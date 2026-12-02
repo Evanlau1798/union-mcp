@@ -8,6 +8,11 @@
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4)](docs/configuration.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+> [!NOTE]
+> Union MCP 在您的 Windows 電腦上執行。請依照 [Windows 安裝指南](docs/agent-setup.md)完成設定，透過本機 stdio 連線，再執行[唯讀連線檢查](docs/agent-setup.md#stage-1-verification)。
+>
+> 託管服務操作的是其所在的主機。若要讓 ChatGPT 或 Gemini 連接您的電腦，請在該電腦執行 Union MCP，並依照[具備認證的網頁端設定指南](docs/web-mcp-setup.md)完成串接。
+
 獨立、輕量的原生本機 Model Context Protocol（MCP）宿主。在執行任何受保護操作前強制完整交付專案規則與能力指南，具備跨重啟持久操作回執與輸出緩衝，不依賴虛擬 OS、WSL 或容器沙箱，讓本機與網頁端 AI Agent（ChatGPT、Gemini、Claude、Cursor、Codex）安全且可控地操作您的 Windows 電腦。
 
 > [!WARNING]

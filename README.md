@@ -8,6 +8,11 @@
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D4)](docs/configuration.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+> [!NOTE]
+> Union MCP runs on your Windows PC. Follow the [Windows setup guide](docs/agent-setup.md), connect over local stdio, then run the [read-only connection check](docs/agent-setup.md#stage-1-verification).
+>
+> A hosted server operates on its host. To connect ChatGPT or Gemini to your PC, run Union MCP on that PC and follow the [authenticated web setup guide](docs/web-mcp-setup.md).
+
 A lightweight, native local Model Context Protocol (MCP) host that delivers mandatory rules before protected operations, maintains durable operation receipts across restarts, and connects local or web AI agents (ChatGPT, Gemini, Claude, Cursor, Codex) to your Windows machine without virtual OS layers or wrapper runtimes.
 
 > [!WARNING]

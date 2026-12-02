@@ -2,6 +2,8 @@
 
 This guide is written for coding agents (Claude Code, Codex, Cursor, Antigravity, and similar tools) tasked with installing, building, verifying, and configuring Union MCP on a user's Windows machine.
 
+Start with local stdio on the Windows PC the user wants to access, including when arriving from a directory such as Glama. Complete the Stage 1 read-only connection check against the cloned repository's `package.json` first. ChatGPT and Gemini can then connect to that locally running instance through the optional authenticated web-access setup in Stage 3.
+
 ## Mandatory Guardrails
 
 Follow these rules strictly throughout setup:
