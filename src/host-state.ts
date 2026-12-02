@@ -14,6 +14,7 @@ import { formatJobReceipt } from './host-run.js';
 import { canonicalPath, directoryPath, isWithin } from './native.js';
 import { type SkillCatalog, type SkillSourceConfig } from './skills.js';
 import { DurableStore, type OperationRecord } from './store.js';
+import { type UpdateSource } from './updates.js';
 
 export type DocumentState = LoadedDocument & { snapshotId: string; delivered: number; complete: boolean };
 export type DynamicDocEntry = {
@@ -42,6 +43,7 @@ export type Cursor = {
 };
 
 export type UnionHostOptions = {
+  updateChecker?: UpdateSource;
   antigravityRoot?: string;
   codexDesktop?: CodexDesktopOptions;
   codexDaemon?: CodexDaemonOptions;

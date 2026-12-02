@@ -15,6 +15,8 @@ import { HostMcp } from './host-mcp.js';
 import { HostRun } from './host-run.js';
 import { HostState, type UnionHostOptions } from './host-state.js';
 import { type McpRequestOptions } from './mcp-client.js';
+import { type UpdateSource } from './updates.js';
+import { maintenanceLease } from './maintenance.js';
 
 export type { UnionHostOptions } from './host-state.js';
 
@@ -28,8 +30,10 @@ export class UnionHost {
   private readonly codex: HostCodex;
   private readonly browser: HostBrowser;
   private readonly desktop: HostDesktop;
+  private readonly updates?: UpdateSource;
 
   constructor(options: UnionHostOptions) {
+    this.updates = options.updateChecker;
     this.antigravity = new AntigravityReader(options.antigravityRoot);
     this.state = new HostState(options);
     this.files = new HostFiles(this.state);
@@ -44,12 +48,25 @@ export class UnionHost {
   get backendInstance() { return this.state.backendInstance; }
   get stats() { return this.state.stats; }
 
+  async checkForUpdates() { return this.updates?.check(); }
+
+  private async withUpdate(result: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const update = await this.checkForUpdates();
+    return update ? { ...result, update_check: update, ...(update.status === 'available' ? { agent_notice: update.reminder } : {}) } : result;
+  }
+
   async shutdown(): Promise<void> {
     this.codex.watches.shutdown();
     await Promise.all([this.mcp.shutdown(), this.desktop.shutdown()]);
   }
 
   async call(name: ToolName, args: unknown, requestOptions: McpRequestOptions = {}): Promise<Record<string, unknown>> {
+    const lease = maintenanceLease(this.state.store.stateDirectory);
+    try { return await this.dispatch(name, args, requestOptions); }
+    finally { lease.close(); }
+  }
+
+  private async dispatch(name: ToolName, args: unknown, requestOptions: McpRequestOptions): Promise<Record<string, unknown>> {
     const definition = toolDefinitions[name];
     if (!definition) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool.');
     let parsed: unknown;
@@ -71,7 +88,7 @@ export class UnionHost {
       case 'codex_watch': return this.codex.watch(parsed as CodexWatchRequest);
       case 'browser_use': return this.browser.call(parsed as BrowserRequest, requestOptions.signal);
       case 'computer_use': return this.desktop.call(parsed as DesktopRequest, requestOptions.signal);
-      case 'context': return this.state.context(parsed as ContextRequest);
+      case 'context': return this.withUpdate(this.state.context(parsed as ContextRequest));
       case 'read': {
         const read = parsed as ReadRequest;
         if (read.source.kind === 'document' && read.source.doc_id.startsWith('mcp_instructions:')) {
@@ -124,7 +141,7 @@ export class UnionHost {
         const jobs = (result.owned_jobs as { job_id: string }[]).map(job => canceledQueued.has(job.job_id)
           ? { job_id: job.job_id, disposition: 'cancelled', status: 'cancelled', stop_observed: false }
           : job);
-        return { ...result, owned_jobs: [...jobs, ...observations] };
+        return this.withUpdate({ ...result, owned_jobs: [...jobs, ...observations] });
       }
     }
   }

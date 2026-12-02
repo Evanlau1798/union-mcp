@@ -13,7 +13,7 @@ const skillSourcesSchema = z.array(z.object({
   scope: z.enum(['global', 'project']),
 }).strict()).refine(sources => new Set(sources.map(source => source.source)).size === sources.length);
 
-export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDirectory'> = {}): UnionHost {
+export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDirectory' | 'updateChecker'> = {}): UnionHost {
   const codexCaller = process.env.UNION_CODEX_CALLER_THREAD_ID;
   const daemonHome = process.env.UNION_CODEX_DAEMON_HOME;
   const daemonExecutable = process.env.UNION_CODEX_DAEMON_EXECUTABLE;
@@ -42,8 +42,9 @@ export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDir
 }
 
 export function createServer(host: UnionHost, requestSignal?: AbortSignal): McpServer {
+  const updateInstructions = ' At context initialization inspect update_check. When an update is available, include an installation reminder in your final user-facing response after task_close. Do not install automatically; use the repository update script from an external terminal only after the user requests it.';
   const server = new McpServer({ name: 'union-mcp', version: '0.7.0' }, {
-    instructions: 'Union MCP is a user-authorized local tool integration running with the native OS account permissions, not an OS sandbox. Its complete fixed tool catalog provides file reading/search/writing/editing, native programs and shell commands, process jobs and stdin/cancellation, skill metadata and documents, Antigravity persisted public history queries without app/session control, downstream MCP tools/resources/prompts including Unity, existing Codex agent thread query/send/resume/stop, Ego Browser JavaScript on an explicit TaskSpace, and desktop capture/input. Execution, downstream calls, browser/desktop input, and Codex messages can change files, applications or remote services. Open a context with a native cwd. Read all returned documents completely using read and its cursor before protected operations, then read the applicable capability guide. Use exact target identities and stable operation IDs; an unknown result is not permission to replay. discover returns metadata within this fixed public interface; it does not add public tools.',
+    instructions: 'Union MCP is a user-authorized local tool integration running with the native OS account permissions, not an OS sandbox. Its complete fixed tool catalog provides file reading/search/writing/editing, native programs and shell commands, process jobs and stdin/cancellation, skill metadata and documents, Antigravity persisted public history queries without app/session control, downstream MCP tools/resources/prompts including Unity, existing Codex agent thread query/send/resume/stop, Ego Browser JavaScript on an explicit TaskSpace, and desktop capture/input. Execution, downstream calls, browser/desktop input, and Codex messages can change files, applications or remote services. Open a context with a native cwd. Read all returned documents completely using read and its cursor before protected operations, then read the applicable capability guide. Use exact target identities and stable operation IDs; an unknown result is not permission to replay. discover returns metadata within this fixed public interface; it does not add public tools.' + updateInstructions,
   });
   registerImageResource(server);
   for (const name of Object.keys(toolDefinitions) as ToolName[]) {

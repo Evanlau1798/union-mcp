@@ -1,0 +1,19 @@
+{
+  "repository": "C:\\path\\to\\union-mcp",
+  "node_executable": "C:\\Program Files\\nodejs\\node.exe",
+  "git_executable": "C:\\Program Files\\Git\\cmd\\git.exe",
+  "startup_config": "C:\\path\\to\\union-mcp\\.artifacts\\union-autostart.json",
+  "targets": [
+    {
+      "service": "union-http",
+      "launcher": "C:\\path\\to\\union-mcp\\.artifacts\\start-http.ps1",
+      "state_directory": "C:\\path\\to\\union-mcp\\.artifacts\\http-state"
+    },
+    {
+      "service": "openai-tunnel",
+      "launcher": "C:\\path\\to\\union-mcp\\.artifacts\\start-stdio.ps1",
+      "state_directory": "C:\\path\\to\\union-mcp\\.artifacts\\stdio-state",
+      "health_url_file": "C:\\path\\to\\union-mcp\\.artifacts\\openai-health.url"
+    }
+  ]
+}

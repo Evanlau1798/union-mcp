@@ -2,11 +2,14 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { accessOwner, readHttpConfig } from './http-access.js';
 import { serveHttp } from './http-server.js';
 import { createHost, createServer } from './server-runtime.js';
+import { installedCommit, UpdateChecker } from './updates.js';
 
 try {
   const configPath = process.env.UNION_MCP_HTTP_CONFIG;
   const config = configPath === undefined ? undefined : await readHttpConfig(configPath);
-  const host = createHost(config ? { owner: accessOwner(config), stateDirectory: config.state_directory } : {});
+  const updateChecker = new UpdateChecker({ commit: installedCommit(), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+  const host = createHost({ updateChecker, ...(config ? { owner: accessOwner(config), stateDirectory: config.state_directory } : {}) });
+  await host.checkForUpdates();
   const handle = config ? await serveHttp(host, config) : serveStdio(() => createServer(host));
   let closing: Promise<void> | undefined;
   const closeAll = () => {

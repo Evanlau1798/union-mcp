@@ -68,6 +68,8 @@ Skills are read and refreshed on demand only. Reading a skill does not authorize
 
 #### H. Changes, Recovery, and Closure
 
+Inspect `update_check` in context initialization and closure receipts. If its status is `available`, tell the user in your final response that a Union MCP update can be installed. An unavailable check is not proof that this installation is current. Do not install automatically; the repository updater runs from an external terminal and can interrupt this MCP connection.
+
 When documents, selected skills, schemas, or project scope change, follow the stale or `required_documents` receipt. Do not start new work on a stale ready state. Even when an old context is stale, it may still query, read, or cancel its original jobs and clean up task resources under the same owner; this recovery path must never start new operations.
 
 After a process restart, open a new context first, then check previously accepted work by its original operation or job ID without replaying writes. If the original record has expired, state what cannot be verified and check for target-side evidence.
