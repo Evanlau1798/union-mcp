@@ -12,6 +12,8 @@ Keep live status, historical snapshots, unloaded state, and unknown state distin
 
 The configured daemon executable must match the process identified by the daemon PID file and creation time. An app update can move the existing daemon to a new versioned executable path; `CODEX_DAEMON_IDENTITY_UNCONFIRMED` then requires verifying the running process and updating the trusted launch configuration. Do not disable identity checks or start a replacement daemon to bypass the error.
 
+Desktop listing requests 50 recent unpinned threads and accepts at most 100 pinned entries. Each call filters and deduplicates that same bounded candidate window before applying offsets, returning at most 100 combined in-scope entries. Follow `next_offset` through known visible entries, including unique pins beyond the first 50; it is null when that bounded list ends. At the boundary `has_more` can remain null, which does not prove older or omitted threads are absent. Larger public limits and offsets never increase the native request above 50. Use a known exact thread ID for read-only status/history outside that listing window; the current listing is not a frozen snapshot across calls.
+
 #### Sending and Resuming
 
 Invoke `codex_send` or `codex_resume` only when the user has requested notifying, messaging, resuming, or equivalent work. Pass the exact `thread_id`, `expected_title`, `execution_backend`, `backend_instance_id`, and `expected_baseline_turn_id` from current observations, the intended message, and a stable `operation_id`. Pass a null baseline only if the thread has no turn. If the title, backend, or baseline changes, re-verify the original target.

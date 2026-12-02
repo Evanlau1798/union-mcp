@@ -90,20 +90,77 @@ test('Codex reads require the guide before opening the native pipe and preserve 
 test('desktop list returns bounded previews, excludes remote results and reports an uncertain capped end', async t => {
   const { host, context_id } = await fixture(t, (request, cwd) => {
     assert.equal(request.params.tool, 'list_threads');
-    assert.equal(request.params.arguments.limit, 100);
-    const threads = Array.from({ length: 100 }, (_, i) => row(cwd, { id: randomUUID(), title: '字'.repeat(160), private: i }));
+    assert.equal(request.params.arguments.limit, 50);
+    const threads = Array.from({ length: 50 }, (_, i) => row(cwd, { id: randomUUID(), title: '字'.repeat(160), private: i }));
     const pinned = threads[0];
     threads[1].hostId = 'remote';
     return reply({ threads, pinnedThreads: [pinned] });
   });
   await readDoc(host, context_id, 'guide:codex');
-  const listed = await host.call('codex_list', { context_id, limit: 5, offset: 96 });
+  const listed = await host.call('codex_list', { context_id, limit: 5, offset: 46 });
   assert.equal(listed.threads.length, 3);
   assert.equal(listed.pagination.has_more, null);
   assert.equal(listed.pagination.native_cursor_supported, false);
   assert.equal(listed.threads[0].title, undefined);
   assert.equal(listed.threads[0].title_preview.length, 120);
   assert.equal(listed.threads[0].private, undefined);
+});
+
+test('desktop list caps large requests and offsets at the native fifty-thread limit', async t => {
+  const { host, context_id, requests } = await fixture(t, (request, cwd) => {
+    const limit = request.params.arguments.limit;
+    if (limit > 50) return { error: { code: -32602, message: 'limit must be at most 50' } };
+    return reply({ threads: Array.from({ length: limit }, () => row(cwd, { id: randomUUID() })), pinnedThreads: [] });
+  });
+  await readDoc(host, context_id, 'guide:codex');
+  for (const [limit, offset, count] of [[100, 0, 50], [51, 0, 50], [50, 0, 50], [5, 49, 1], [5, 50, 0], [1, 99, 0]]) {
+    const listed = await host.call('codex_list', { context_id, execution_backend: 'desktop', limit, offset });
+    assert.equal(listed.threads.length, count);
+    assert.equal(listed.pagination.next_offset, null);
+    assert.equal(listed.pagination.has_more, null);
+  }
+  assert.ok(requests.filter(r => r.method === 'tools/call').every(r => r.params.arguments.limit === 50));
+});
+
+test('desktop list pages unique pins beyond fifty and preserves the bounded pinned response', async t => {
+  let tooManyPins = false;
+  const ids = Array.from({ length: 110 }, () => randomUUID());
+  const { host, context_id } = await fixture(t, (request, cwd) => reply({
+    threads: ids.slice(60, 60 + request.params.arguments.limit).map(id => row(cwd, { id })),
+    pinnedThreads: Array.from({ length: tooManyPins ? 101 : 60 }, (_, i) => row(cwd, { id: ids[i] ?? randomUUID() })),
+  }));
+  await readDoc(host, context_id, 'guide:codex');
+  const seen = [];
+  let offset = 0;
+  do {
+    const result = await host.call('codex_list', { context_id, limit: 10, offset });
+    seen.push(...result.threads.map(thread => thread.id));
+    offset = result.pagination.next_offset;
+    assert.equal(result.pagination.has_more, offset === null ? null : true);
+  } while (offset !== null);
+  assert.deepEqual(seen, ids.slice(0, 100));
+  tooManyPins = true;
+  await assert.rejects(host.call('codex_list', { context_id }), { code: 'CODEX_PROTOCOL_ERROR' });
+});
+
+test('desktop list scope filtering and offsets traverse the same bounded candidates without skips', async t => {
+  const ids = Array.from({ length: 8 }, () => randomUUID());
+  const { host, context_id } = await fixture(t, (request, cwd) => reply({
+    threads: ids.slice(0, request.params.arguments.limit).map((id, i) => row(cwd, {
+      id, ...(i === 1 || i === 4 ? { cwd: path.dirname(cwd) } : {}), ...(i === 6 ? { hostId: 'remote' } : {}),
+    })), pinnedThreads: [],
+  }));
+  await readDoc(host, context_id, 'guide:codex');
+  const seen = [];
+  let offset = 0;
+  do {
+    const result = await host.call('codex_list', { context_id, limit: 2, offset });
+    seen.push(...result.threads.map(thread => thread.id));
+    if (offset === 0) assert.equal(result.threads.length, 2);
+    offset = result.pagination.next_offset;
+    assert.equal(result.pagination.has_more, offset !== null);
+  } while (offset !== null);
+  assert.deepEqual(seen, [ids[0], ids[2], ids[3], ids[5], ids[7]]);
 });
 
 test('desktop history passes the native cursor and returns public messages only with credential redaction', async t => {

@@ -11,7 +11,8 @@ import { type ContextState, type HostState } from './host-state.js';
 import { directoryPath } from './native.js';
 
 const guide = ['guide:codex'];
-const nativeListCap = 100;
+const nativeListCap = 50;
+const desktopSnapshotCap = 100;
 const liveStates = new Set(['idle', 'active', 'systemError']);
 const daemonProtocolError = () => new UnionError('CODEX_DAEMON_PROTOCOL_ERROR', 'The existing Codex daemon returned an invalid page or thread.');
 const threadChanged = () => new UnionError('CODEX_THREAD_MISMATCH', 'The target identity changed or does not match the requested thread.');
@@ -80,21 +81,22 @@ export class HostCodex {
     return withCodexDesktop(this.desktop, async session => {
       const offset = request.offset ?? 0;
       const end = offset + request.limit;
-      const fetched = Math.min(end, nativeListCap);
+      const fetched = nativeListCap;
       const value = desktopList.safeParse(await session.read('list_threads', { limit: fetched }));
-      if (!value.success || value.data.threads.length > nativeListCap || value.data.pinnedThreads.length > nativeListCap) {
+      if (!value.success || value.data.threads.length > nativeListCap || value.data.pinnedThreads.length > desktopSnapshotCap) {
         throw new UnionError('CODEX_PROTOCOL_ERROR', 'Codex Desktop returned an invalid or unbounded thread page.');
       }
       const current = this.recheck(context);
-      const all = this.scopedRows(current, [...value.data.pinnedThreads, ...value.data.threads]);
+      const candidates = this.scopedRows(current, [...value.data.pinnedThreads, ...value.data.threads]);
+      const all = candidates.slice(0, desktopSnapshotCap);
       const rows = all.slice(offset, end).map(thread => publicThread(thread, true));
-      const maybeMore = value.data.threads.length >= fetched;
+      const maybeMore = value.data.threads.length >= fetched || candidates.length > desktopSnapshotCap;
       return {
         context_id: current.id, source: 'codex-desktop-live', execution_backend: 'desktop', backend_instance_id: session.instanceId,
         observed_at: this.state.now(), threads: rows,
         pagination: {
           mode: 'bounded_snapshot_offset', offset, limit: request.limit, returned: rows.length,
-          next_offset: end < nativeListCap && (all.length > end || maybeMore) ? end : null,
+          next_offset: end < all.length ? end : null,
           has_more: all.length > end ? true : maybeMore ? null : false, native_cursor_supported: false,
         },
       };
