@@ -1,0 +1,214 @@
+# Web MCP Setup Guide (ChatGPT and Gemini)
+
+This guide explains how to connect **ChatGPT Web** and **Gemini Web** to a fresh local Union MCP installation on Windows without exposing unauthenticated local ports to the internet.
+
+---
+
+## 1. Choose Your Transport Architecture
+
+ChatGPT Web and Gemini Web use different private transport architectures against the same Union MCP codebase:
+
+| Aspect | ChatGPT Web | Gemini Web |
+|---|---|---|
+| **Web Surface** | https://chatgpt.com/ | https://gemini.google.com/ |
+| **Recommended Transport** | OpenAI Secure MCP Tunnel | Cloudflare Tunnel + Cloudflare Access OAuth |
+| **Local Union MCP Mode** | `stdio` (`UNION_MCP_HTTP_CONFIG` unset) | Loopback HTTP (`UNION_MCP_HTTP_CONFIG` set) |
+| **Web Connection Input** | Connection: **Tunnel** -> select your Tunnel | MCP URL: `https://mcp.example.com/mcp` |
+| **Authentication Layer** | Private OpenAI Tunnel + workspace/org permissions | Cloudflare Access OAuth + local RS256 JWT verification |
+| **Exposed Tools** | 22 fixed tools (9 read-only, 13 write/action) | 22 fixed tools (9 read-only, 13 write/action) |
+
+> [!WARNING]
+> **Security rules**:
+> - Never enter a local Windows executable path, `mcpServers` JSON, or `http://127.0.0.1:...` directly into a web client.
+> - Never expose Union MCP's HTTP port directly without Cloudflare Tunnel and Cloudflare Access OAuth.
+> - Do not confuse your browser account, tunnel access, `context_id`, and Windows OS account permissions. Once a tool runs locally, it executes under the signed-in Windows account running Union MCP.
+
+### Prerequisites
+
+- Union MCP is cloned, built, and passing tests (`npm.cmd run build` and `npm.cmd test`; see [README.md](../README.md#quick-start-local-stdio)).
+- Your Windows machine stays powered on and signed in when you want remote web access.
+- Platform feature availability (custom MCP connectors, tunnels, or developer modes) depends on your ChatGPT / Google account tier, region, and workspace policy. Check the official eligibility guides before purchasing plan upgrades:
+  - [OpenAI: Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+  - [OpenAI: Secure MCP Tunnels](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+  - [Google: Connect custom apps in Gemini](https://support.google.com/gemini/answer/17209137?hl=en)
+
+---
+
+## 2. ChatGPT Web (OpenAI Secure MCP Tunnel)
+
+ChatGPT connects privately over an outbound tunnel client (`openai-tunnel-client`) that spawns Union MCP in `stdio` mode.
+
+### 2.1 Create a Local stdio Launcher Script
+
+1. Copy [examples/start-stdio.example.ps1](../examples/start-stdio.example.ps1) to `.artifacts\start-stdio.ps1` (inside `.artifacts/`, which is gitignored).
+2. Update the absolute paths to `node.exe`, `dist\server.js`, and a dedicated state directory (for example `C:\path\to\union-mcp\.artifacts\stdio-state`).
+3. Uncomment any optional provider environment variables you need (see [configuration.md](configuration.md)).
+4. Ensure `UNION_MCP_HTTP_CONFIG` is **not** set in this launcher so Union MCP runs in `stdio` mode.
+
+### 2.2 Create a Tunnel in OpenAI Platform
+
+1. Open [OpenAI Platform Tunnels](https://platform.openai.com/settings/organization/tunnels).
+2. Confirm you are in the intended organization/project and verify its association with your target ChatGPT workspace.
+   - Creating or modifying tunnels requires **Tunnels Read + Manage** permissions.
+   - Running the tunnel client and selecting it requires **Tunnels Read + Use** permissions.
+3. Create a new Tunnel (for example named `Union MCP`) and note its `tunnel_id` (format: `tunnel_...`).
+4. Create a restricted Runtime API Key scoped to **Tunnels Read + Use** and store it securely in your local environment (`CONTROL_PLANE_API_KEY`). **Never hardcode API keys in YAML or Git.**
+
+### 2.3 Configure and Verify `openai-tunnel-client`
+
+Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP Tunnels guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels).
+
+1. Inspect the installed client's quickstart reference:
+   ```powershell
+   & 'C:\path\to\openai-tunnel-client.exe' help quickstart
+   ```
+2. Create a local config file at `.artifacts\openai-tunnel.yaml` (or use `init --sample sample_mcp_stdio_local`) pointing its stdio command to your launcher script:
+   ```yaml
+   control_plane:
+     tunnel_id: "tunnel_YOUR_TUNNEL_ID"
+   mcp:
+     command: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File C:\\path\\to\\union-mcp\\.artifacts\\start-stdio.ps1"
+   ```
+   *(Verify exact YAML schema keys with `openai-tunnel-client.exe help quickstart` for your installed client version.)*
+3. Set `CONTROL_PLANE_API_KEY` in your secure local environment and run diagnostics before starting:
+   ```powershell
+   & 'C:\path\to\openai-tunnel-client.exe' doctor --config 'C:\path\to\union-mcp\.artifacts\openai-tunnel.yaml'
+   ```
+4. Start the tunnel client:
+   ```powershell
+   & 'C:\path\to\openai-tunnel-client.exe' run --config 'C:\path\to\union-mcp\.artifacts\openai-tunnel.yaml'
+   ```
+
+### 2.4 Connect in ChatGPT Web
+
+1. Sign in to [ChatGPT](https://chatgpt.com/) and switch to the workspace associated with your Tunnel.
+2. Open [Plugins](https://chatgpt.com/plugins) (older UI layouts may use **Settings -> Apps -> Create**) and click **+ -> Add custom MCP server**.
+3. Enter a display name (for example `Union MCP`) and a clear description of its local tool capabilities.
+4. Under **Connection**, select **Tunnel**, then pick your Tunnel (or provide its `tunnel_id` if prompted).
+5. Configure authentication according to your Tunnel profile. A private stdio Tunnel profile may show **None** in the ChatGPT UI because access is governed by the private Tunnel; this never disables OAuth on a separate public HTTPS endpoint.
+6. Review the capability disclosure and click **Create as a plugin**.
+7. Verify that ChatGPT discovers **22 tools**, including `context`, `read`, `run`, `browser_use`, `computer_use`, and `task_close`.
+
+### 2.5 Using and Updating Tools in ChatGPT
+
+- **Selecting in chat**: Open a new conversation, type `@`, and click **Union MCP** from the dropdown menu before sending your prompt. Typing plain text without selecting the app from the menu may not bind it.
+- **Permissions**: You can adjust per-tool confirmation frequency on the plugin's settings page. Tool-level reading gates, target identity checks, and host limits remain active regardless of confirmation settings.
+- **Updating schemas after upgrading Union MCP**:
+  1. Open **Settings -> Plugins / Apps -> Union MCP**.
+  2. Click **Refresh tools** and wait for completion.
+  3. Reload the chat tab, re-select **Union MCP**, and open a fresh `context` to verify. Simply refreshing the browser tab does not guarantee schema updates.
+
+---
+
+## 3. Gemini Web (Cloudflare Tunnel + Access OAuth)
+
+Gemini connects over HTTPS to a custom domain routed by Cloudflare Tunnel and protected by Cloudflare Access OAuth. Union MCP binds only to `127.0.0.1` and independently verifies the `Cf-Access-Jwt-Assertion` RS256 JWT on every request.
+
+### 3.1 Create Local HTTP Configuration and Launcher
+
+1. Copy [examples/union-http.example.json](../examples/union-http.example.json) to `.artifacts\union-http.json`:
+   ```json
+   {
+     "issuer": "https://your-team.cloudflareaccess.com",
+     "audience": "YOUR_CLOUDFLARE_ACCESS_APP_AUD",
+     "allowed_email": "owner@example.com",
+     "public_url": "https://mcp.example.com",
+     "port": 28327,
+     "state_directory": "C:\\path\\to\\union-mcp\\.artifacts\\http-state"
+   }
+   ```
+   Field requirements enforced by `src/http-access.ts`:
+   - `issuer`: HTTPS origin matching `https://<team>.cloudflareaccess.com` (no trailing slash).
+   - `audience`: Application Audience (AUD) tag from your Cloudflare Access application.
+   - `allowed_email`: Exact email address authorized to access this endpoint (matched case-insensitively).
+   - `public_url`: HTTPS origin only (for example `https://mcp.example.com`), **without** a trailing slash or `/mcp`. The HTTP server fixes the MCP endpoint path to `/mcp`.
+   - `port`: Local loopback port (`1024`-`65535`) listening exclusively on `127.0.0.1`.
+   - `state_directory`: Dedicated native absolute path (do not share simultaneously with a `stdio` instance).
+2. Copy [examples/start-http.example.ps1](../examples/start-http.example.ps1) to `.artifacts\start-http.ps1` and set `UNION_MCP_HTTP_CONFIG` to `C:\path\to\union-mcp\.artifacts\union-http.json` along with any optional provider variables.
+3. Start the local HTTP server to verify it binds cleanly:
+   ```powershell
+   & 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -File 'C:\path\to\union-mcp\.artifacts\start-http.ps1'
+   ```
+   *(If configuration is invalid, the process exits immediately with a diagnostic message on `stderr`.)*
+
+### 3.2 Configure Cloudflare Tunnel
+
+1. In [Cloudflare Zero Trust](https://one.dash.cloudflare.com/), go to **Networks -> Tunnels** and create a Cloudflared Tunnel (for example `union-mcp`).
+2. Install `cloudflared` on Windows and save the tunnel token securely (see [autostart.md](autostart.md#step-1-store-the-cloudflare-tunnel-token-with-windows-dpapi) for DPAPI encryption).
+3. Add a **Published application route** (Public Hostname) mapping:
+   - Subdomain / Domain: `mcp.example.com`
+   - Service Type: `HTTP`
+   - URL: `127.0.0.1:28327` (matching `port` in `union-http.json`)
+
+### 3.3 Configure Cloudflare Access OAuth Protection
+
+1. In Cloudflare Zero Trust, go to **Access -> Applications** and create a **Self-hosted** application for `mcp.example.com`.
+2. Add an **Allow** policy permitting only your exact email (`allowed_email` in `union-http.json`), using your chosen identity provider (for example Google OAuth).
+3. Copy the **Application Audience (AUD) Tag** from the application overview and paste it into `audience` in `.artifacts\union-http.json`, then restart `.artifacts\start-http.ps1`.
+4. Confirm that your team domain matches `issuer` (`https://<your-team>.cloudflareaccess.com`).
+
+> [!NOTE]
+> Union MCP verifies `Cf-Access-Jwt-Assertion` locally by fetching JWKS from `<issuer>/cdn-cgi/access/certs`, checking `alg === "RS256"`, exact `iss`, `aud`, `exp`/`nbf`, and `email`, plus strict `Host` and `Origin` checks. Opening `https://mcp.example.com/mcp` directly with a browser `GET` returns `405 Method Not Allowed` after authentication (or `403` without a valid Access JWT) because only `POST /mcp` is accepted.
+
+### 3.4 Connect in Gemini Web
+
+1. Sign in to [Gemini](https://gemini.google.com/) and open [Connectors / Custom Apps](https://gemini.google.com/customize/connectors).
+2. Click **Create custom app** (or search if you already linked an instance to avoid creating duplicates).
+3. Enter the full MCP endpoint URL including `/mcp`:
+   ```text
+   https://mcp.example.com/mcp
+   ```
+4. Click **Next** and complete the Cloudflare Access / OAuth sign-in flow in your browser using the authorized account.
+5. If prompted for OAuth client credentials by a non-auto-registering setup, supply the OAuth client ID/secret created for that Access integration. **Never enter an OpenAI API key or Cloudflare Tunnel token here.**
+6. Save the app (for example `Union MCP`), open its details page, wait for actions to finish loading, and confirm **22 actions** are listed (9 read-only, 13 write/action), including `run`, `browser_use`, and `computer_use`.
+
+### 3.5 Using and Syncing Schemas in Gemini
+
+- **Selecting in chat**: Start with standard/Auto mode, type `@` in the prompt box, select your **Union MCP** app from the autocomplete menu, then enter your prompt.
+- **Permissions**: You can customize per-action confirmation behavior on the connector details page. Read-only vs. write classification in the Gemini UI reflects tool annotations and does not replace Union MCP's internal rules or user authorization.
+- **Schema sync and Developer Mode**: A refreshed "last synced" timestamp on the standard connector page does not prove an existing chat adopted updated tool schemas or UI resources. If your account has access to [Gemini Apps Developer Mode](https://gemini.google.com/devmode), use **Sync schema** under Tool Schemas and inspect requests in the Event Log (see [Google's Developer Mode guide](https://developers.google.com/connected-apps/mcp/dev-mode/usage)). Some personal accounts redirect `/devmode` back to standard chat; if unavailable, do not delete a working connector just to search for that page.
+
+---
+
+## 4. Verify Your Setup (Read-Only Prompts)
+
+In either ChatGPT or Gemini, explicitly select your Union MCP app from the `@` menu and run this read-only verification prompt (replace `C:/path/to/union-mcp` with your actual local repository path):
+
+```text
+Verify the Union MCP connection using read-only calls only. Do not modify files, run programs, or touch browser/desktop apps.
+
+1. Call context(action="open", cwd="C:/path/to/union-mcp", task="Web MCP read-only setup check").
+2. Read every document in required_documents to EOF using read and following next_cursor. Do not skip pages or substitute summaries.
+3. Read C:/path/to/union-mcp/package.json and report its name, version, and full snapshot SHA-256.
+4. Close the context with task_close and report context_id, closed, and owned_jobs.
+
+If tool call budget runs out mid-way, report progress and next_cursor so we can continue in the same context next turn.
+```
+
+A valid check produces a real `context_id`, verified file bytes/hash, and `closed: true`. A model merely claiming "connected" without executing tool calls is not verification.
+
+### Continuing Long Document Reads Across Turns
+
+If a web client reaches its per-turn tool-call limit while reading required documents, continue cleanly in the next turn:
+
+```text
+Continue in the same context. Use only read with the returned next_cursor until EOF.
+Do not open a new context or call any other tool. Report doc_id, byte_end, eof, and next_cursor.
+```
+
+### Before Testing Desktop Capabilities
+
+When you later test desktop inspection, open a dedicated context, read `guide:desktop`, `guide:native-exec`, and `guide:mcp` to EOF, and then call `computer_use(action="guide", provider="agent-desktop")` (or `provider="cua-driver"`) and read the returned provider guide to EOF. Start with read-only window listing and background AX captures before attempting authorized foreground actions.
+
+---
+
+## 5. Known Platform Behavior and Limitations
+
+Web agent platforms evolve continuously. Keep these operational boundaries in mind:
+
+- **Multiple concurrent conversations**: Union MCP supports up to 64 active contexts simultaneously (`context_id` per conversation). Closing conversation A does not invalidate conversation B. However, physical foreground mouse/keyboard delivery shares a single Windows desktop and is serialized across the machine.
+- **Image delivery vs. model vision**: Union MCP returns standard MCP image blocks alongside a JSON receipt and registers an inline image viewer resource (`ui://union-mcp/images-v2.html`) with a strict `data:`-only CSP. Whether a specific web client passes image pixels into the model's visual input (versus showing only image metadata or rendering UI attachments) depends on the host platform. Always confirm the model can actually see screenshot content before authorizing visual canvas interactions.
+- **Uncertain input delivery (`unknown`)**: Certain native desktop or provider actions may return an `unknown` delivery receipt even when a subsequent read-only observation shows the expected UI state. Never replay the same side effect with a new `operation_id` merely to obtain a cleaner receipt.
+- **Read-only and provider boundaries**: Antigravity tools are strictly read-only. Codex Desktop native stop depends on whether the installed Codex Desktop build exposes a native user-stop pipe (daemon stop remains available when configured).
+
+For permanent Windows startup after reboot/sign-in, continue to [docs/autostart.md](autostart.md).

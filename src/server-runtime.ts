@@ -1,0 +1,84 @@
+import { fileURLToPath } from 'node:url';
+import * as z from 'zod/v4';
+import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
+import { toolDefinitions, type ToolName } from './contracts.js';
+import { UnionError } from './errors.js';
+import { UnionHost, type UnionHostOptions } from './host.js';
+import { imageResourceUri, imageToolNames, registerImageResource } from './image-ui.js';
+import { absolutePath } from './native.js';
+
+const skillSourcesSchema = z.array(z.object({
+  source: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/).refine(value => value !== 'project'),
+  root: z.string().transform(value => absolutePath(value)),
+  scope: z.enum(['global', 'project']),
+}).strict()).refine(sources => new Set(sources.map(source => source.source)).size === sources.length);
+
+export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDirectory'> = {}): UnionHost {
+  const codexCaller = process.env.UNION_CODEX_CALLER_THREAD_ID;
+  const daemonHome = process.env.UNION_CODEX_DAEMON_HOME;
+  const daemonExecutable = process.env.UNION_CODEX_DAEMON_EXECUTABLE;
+  const egoExecutable = process.env.UNION_EGO_BROWSER_EXECUTABLE;
+  const desktop = process.env.UNION_AGENT_DESKTOP_EXECUTABLE, desktopHash = process.env.UNION_AGENT_DESKTOP_SHA256;
+  const cua = process.env.UNION_CUA_DRIVER_EXECUTABLE, cuaHash = process.env.UNION_CUA_DRIVER_SHA256;
+  for (const [left, right] of [[daemonHome, daemonExecutable], [desktop, desktopHash], [cua, cuaHash]]) {
+    if ((left === undefined) !== (right === undefined) || left === '' || right === '') {
+      throw new UnionError('INVALID_CONFIG', 'Both settings in a provider configuration pair are required.');
+    }
+  }
+  const sources = process.env.UNION_MCP_SKILL_SOURCES;
+  const skillSources = sources === undefined ? [] : skillSourcesSchema.parse(JSON.parse(sources));
+  return new UnionHost({
+    ...(process.env.UNION_ANTIGRAVITY_ROOT !== undefined ? { antigravityRoot: absolutePath(process.env.UNION_ANTIGRAVITY_ROOT) } : {}),
+    harnessDirectory: fileURLToPath(new URL('../harness/', import.meta.url)),
+    stateDirectory: process.env.UNION_MCP_STATE_DIR || undefined,
+    skillSources,
+    ...(codexCaller ? { codexDesktop: { callerThreadId: codexCaller } } : {}),
+    ...(daemonHome && daemonExecutable ? { codexDaemon: { home: daemonHome, executable: daemonExecutable } } : {}),
+    ...(egoExecutable ? { egoBrowser: { executable: egoExecutable } } : {}),
+    ...(desktop && desktopHash ? { desktopProvider: { executable: desktop, sha256: desktopHash } } : {}),
+    ...(cua && cuaHash ? { cuaDesktopProvider: { executable: cua, sha256: cuaHash } } : {}),
+    ...overrides,
+  });
+}
+
+export function createServer(host: UnionHost, requestSignal?: AbortSignal): McpServer {
+  const server = new McpServer({ name: 'union-mcp', version: '0.7.0' }, {
+    instructions: 'Union MCP is a user-authorized local tool integration running with the native OS account permissions, not an OS sandbox. Its complete fixed tool catalog provides file reading/search/writing/editing, native programs and shell commands, process jobs and stdin/cancellation, skill metadata and documents, Antigravity persisted public history queries without app/session control, downstream MCP tools/resources/prompts including Unity, existing Codex agent thread query/send/resume/stop, Ego Browser JavaScript on an explicit TaskSpace, and desktop capture/input. Execution, downstream calls, browser/desktop input, and Codex messages can change files, applications or remote services. Open a context with a native cwd. Read all returned documents completely using read and its cursor before protected operations, then read the applicable capability guide. Use exact target identities and stable operation IDs; an unknown result is not permission to replay. discover returns metadata within this fixed public interface; it does not add public tools.',
+  });
+  registerImageResource(server);
+  for (const name of Object.keys(toolDefinitions) as ToolName[]) {
+    const definition = toolDefinitions[name];
+    server.registerTool(name, {
+      description: definition.description,
+      inputSchema: definition.schema,
+      annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true },
+      ...(imageToolNames.has(name) ? { _meta: { ui: { resourceUri: imageResourceUri } } } : {}),
+    }, async (args: unknown, ctx: ServerContext): Promise<CallToolResult> => {
+      try {
+        const progressToken = ctx.mcpReq._meta?.progressToken;
+        const data = await host.call(name, args, {
+          signal: requestSignal ? AbortSignal.any([requestSignal, ctx.mcpReq.signal]) : ctx.mcpReq.signal,
+          onprogress: progressToken === undefined ? undefined : progress => ctx.mcpReq.notify({
+            method: 'notifications/progress', params: { ...progress, progressToken },
+          }).catch(() => {}),
+        });
+        const providerError = (name === 'browser_use' && (data.round_state === 'not-sent' || data.round_state === 'unknown')) ||
+          (name === 'computer_use' && (data.action_state === 'not-sent' || data.action_state === 'unknown'));
+        if ((name === 'mcp' || name === 'browser_use' || name === 'computer_use' || name === 'job') && Array.isArray(data.content)) {
+          const { content, ...receipt } = data;
+          const blocks = content as CallToolResult['content'];
+          return { content: [{ type: 'text', text: JSON.stringify(receipt) }, ...blocks],
+            isError: data.isError === true || providerError, structuredContent: receipt };
+        }
+        return { content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data, ...(providerError ? { isError: true } : {}) };
+      } catch (error) {
+        const data = error instanceof UnionError
+          ? { code: error.code, message: error.message, ...error.details }
+          : { code: 'INTERNAL_ERROR', message: 'The local operation failed; no automatic retry was attempted.' };
+        if (!(error instanceof UnionError)) console.error('union-mcp:', error);
+        return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data };
+      }
+    });
+  }
+  return server;
+}

@@ -1,0 +1,8 @@
+{
+  "issuer": "https://your-team.cloudflareaccess.com",
+  "audience": "YOUR_CLOUDFLARE_ACCESS_APP_AUD",
+  "allowed_email": "owner@example.com",
+  "public_url": "https://mcp.example.com",
+  "port": 28327,
+  "state_directory": "C:\\path\\to\\union-mcp\\.artifacts\\http-state"
+}

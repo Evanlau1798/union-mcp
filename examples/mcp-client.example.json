@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "union-mcp": {
+      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "args": ["C:\\path\\to\\union-mcp\\dist\\server.js"],
+      "env": {
+        "UNION_MCP_STATE_DIR": "C:\\path\\to\\union-mcp\\.artifacts\\state"
+      }
+    }
+  }
+}

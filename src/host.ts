@@ -1,0 +1,153 @@
+import * as z from 'zod/v4';
+import { type AntigravityRequest, type AntigravityTool } from './antigravity-contracts.js';
+import { AntigravityReader } from './antigravity-reader.js';
+import { type BrowserRequest } from './browser-contracts.js';
+import { type DesktopRequest } from './desktop-contracts.js';
+import { type CodexListRequest, type CodexReadRequest, type CodexSendRequest, type CodexStatusRequest, type CodexStopRequest, type CodexWatchRequest } from './codex-contracts.js';
+import { toolDefinitions, type ContextRequest, type DiscoverRequest, type EditRequest, type JobRequest, type McpRequest, type ReadRequest, type RunRequest, type SearchRequest, type TaskCloseRequest, type ToolName, type WriteRequest } from './contracts.js';
+import { UnionError } from './errors.js';
+import { HostBrowser } from './host-browser.js';
+import { HostCodex } from './host-codex.js';
+import { HostDesktop } from './host-desktop.js';
+import { HostFiles } from './host-files.js';
+import { HostJobs } from './host-jobs.js';
+import { HostMcp } from './host-mcp.js';
+import { HostRun } from './host-run.js';
+import { HostState, type UnionHostOptions } from './host-state.js';
+import { type McpRequestOptions } from './mcp-client.js';
+
+export type { UnionHostOptions } from './host-state.js';
+
+export class UnionHost {
+  private readonly antigravity: AntigravityReader;
+  private readonly state: HostState;
+  private readonly files: HostFiles;
+  private readonly runs: HostRun;
+  private readonly jobs: HostJobs;
+  private readonly mcp: HostMcp;
+  private readonly codex: HostCodex;
+  private readonly browser: HostBrowser;
+  private readonly desktop: HostDesktop;
+
+  constructor(options: UnionHostOptions) {
+    this.antigravity = new AntigravityReader(options.antigravityRoot);
+    this.state = new HostState(options);
+    this.files = new HostFiles(this.state);
+    this.runs = new HostRun(this.state);
+    this.jobs = new HostJobs(this.state, this.runs);
+    this.mcp = new HostMcp(this.state, options.maxSpoolBytes ?? 16 * 1024 * 1024);
+    this.codex = new HostCodex(this.state, options.codexDesktop, options.codexDaemon);
+    this.browser = new HostBrowser(this.state, this.runs, options.egoBrowser, options.maxSpoolBytes ?? 16 * 1024 * 1024);
+    this.desktop = new HostDesktop(this.state, { 'agent-desktop': options.desktopProvider, 'cua-driver': options.cuaDesktopProvider });
+  }
+
+  get backendInstance() { return this.state.backendInstance; }
+  get stats() { return this.state.stats; }
+
+  async shutdown(): Promise<void> {
+    this.codex.watches.shutdown();
+    await Promise.all([this.mcp.shutdown(), this.desktop.shutdown()]);
+  }
+
+  async call(name: ToolName, args: unknown, requestOptions: McpRequestOptions = {}): Promise<Record<string, unknown>> {
+    const definition = toolDefinitions[name];
+    if (!definition) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool.');
+    let parsed: unknown;
+    try { parsed = definition.schema.parse(args); }
+    catch { throw new UnionError('INVALID_ARGUMENT', 'Arguments do not match this tool\'s closed schema.'); }
+    this.state.sweep();
+    await this.desktop.sweep();
+    this.jobs.sweep();
+    switch (name) {
+      case 'antigravity_list':
+      case 'antigravity_status':
+      case 'antigravity_read': return this.readAntigravity(name, parsed as AntigravityRequest);
+      case 'codex_list': return this.codex.list(parsed as CodexListRequest);
+      case 'codex_status': return this.codex.status(parsed as CodexStatusRequest);
+      case 'codex_read': return this.codex.read(parsed as CodexReadRequest);
+      case 'codex_send':
+      case 'codex_resume': return this.codex.control(name, parsed as CodexSendRequest, requestOptions.signal);
+      case 'codex_stop': return this.codex.control(name, parsed as CodexStopRequest, requestOptions.signal);
+      case 'codex_watch': return this.codex.watch(parsed as CodexWatchRequest);
+      case 'browser_use': return this.browser.call(parsed as BrowserRequest, requestOptions.signal);
+      case 'computer_use': return this.desktop.call(parsed as DesktopRequest, requestOptions.signal);
+      case 'context': return this.state.context(parsed as ContextRequest);
+      case 'read': {
+        const read = parsed as ReadRequest;
+        if (read.source.kind === 'document' && read.source.doc_id.startsWith('mcp_instructions:')) {
+          this.mcp.prepareInstructions(read.context_id, read.source.doc_id);
+        }
+        return this.files.read(read);
+      }
+      case 'search': return this.files.search(parsed as SearchRequest);
+      case 'write': return this.files.write(parsed as WriteRequest);
+      case 'edit': return this.files.edit(parsed as EditRequest);
+      case 'run': return this.runs.run(parsed as RunRequest);
+      case 'job': {
+        const job = parsed as JobRequest;
+        if (this.codex.watches.handles(job)) return this.codex.watches.job(job);
+        const { owner, store } = this.state;
+        if (job.action === 'cancel') {
+          const cancelled = await this.browser.cancelQueued(job.job_id);
+          if (cancelled) return cancelled;
+        }
+        let native = job;
+        if (job.action === 'status' && job.wait_ms > 0) {
+          const jobId = job.job_id ?? (job.operation_id ? store.getOperation(owner, job.operation_id)?.job_id : undefined);
+          const queued = jobId ? this.browser.waitQueued(jobId, job.wait_ms) : undefined;
+          if (queued) {
+            await queued;
+            native = { ...job, wait_ms: 0 };
+          }
+        }
+        const ret = await this.jobs.job(native);
+        const op = typeof ret.operation_id === 'string' ? store.getOperation(owner, ret.operation_id)
+          : job.job_id ? store.getOperation(owner, store.getJob(owner, job.job_id)?.operation_id ?? '') : undefined;
+        if (op?.tool === 'browser_use.run') {
+          if (job.action === 'status') return this.browser.receipt(op);
+          if (job.action === 'cancel') return { ...ret, round_state: op.result?.round_state, automatic_retry_safe: false };
+        }
+        return ret;
+      }
+      case 'discover': return this.discover(parsed as DiscoverRequest);
+      case 'mcp': return this.mcp.call(parsed as McpRequest, requestOptions);
+      case 'task_close': {
+        const request = parsed as TaskCloseRequest;
+        this.state.getContext(request.context_id, true);
+        const [result, observations, queued] = await Promise.all([
+          this.jobs.close(request),
+          this.codex.watches.closeContext(request.context_id, request.owned_jobs === 'cancel'),
+          request.owned_jobs === 'cancel' ? this.browser.cancelContextQueue(request.context_id) : [],
+          this.desktop.closeContext(request.context_id),
+        ]);
+        const canceledQueued = new Set(queued.map(job => job.job_id));
+        const jobs = (result.owned_jobs as { job_id: string }[]).map(job => canceledQueued.has(job.job_id)
+          ? { job_id: job.job_id, disposition: 'cancelled', status: 'cancelled', stop_observed: false }
+          : job);
+        return { ...result, owned_jobs: [...jobs, ...observations] };
+      }
+    }
+  }
+
+  private async readAntigravity(tool: AntigravityTool, request: AntigravityRequest): Promise<Record<string, unknown>> {
+    const required = ['guide:antigravity'];
+    const context = this.state.getContext(request.context_id), revision = context.scopeRevision;
+    this.state.docs.assertReady(context, this.state.docs.synchronize(context, undefined, undefined, required), required);
+    if (this.state.beforeStart) await this.state.beforeStart();
+    const current = this.state.getContext(context.id);
+    if (current.scopeRevision !== revision) throw new UnionError('SCOPE_CHANGED', 'The context changed before the history query started.');
+    this.state.docs.assertReady(current, this.state.docs.synchronize(current, undefined, undefined, required), required);
+    return this.antigravity.call(tool, request);
+  }
+
+  private discover(request: DiscoverRequest): Record<string, unknown> {
+    const context = this.state.getContext(request.context_id);
+    const query = request.query?.toLocaleLowerCase() ?? '';
+    if (request.kind === 'skills') return this.state.docs.discoverSkills(context, request, query);
+    if (request.kind === 'servers') return this.mcp.discover(request, query);
+    const tools = Object.entries(toolDefinitions).filter(([name, definition]) => (!request.id || request.id === name) && `${name} ${definition.description}`.toLocaleLowerCase().includes(query))
+      .map(([name, definition]) => ({ name, description: definition.description, inputSchema: z.toJSONSchema(definition.schema, { io: 'input' }), annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true } }));
+    return { kind: request.kind, catalog_revision: 'union-mcp-0.7.0', tools };
+  }
+
+}

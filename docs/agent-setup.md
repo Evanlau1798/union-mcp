@@ -1,0 +1,163 @@
+# AI Agent Quick Setup Runbook
+
+This guide is written for coding agents (Claude Code, Codex, Cursor, Antigravity, and similar tools) tasked with installing, building, verifying, and configuring Union MCP on a user's Windows machine.
+
+## Mandatory Guardrails
+
+Follow these rules strictly throughout setup:
+
+1. **Ask before sensitive inputs**: Stop and ask the user for any domain name, Cloudflare Access team/AUD/email, OpenAI Tunnel ID, runtime API key, OAuth login, CAPTCHA, or optional binary path. Never invent or guess values.
+2. **Never commit secrets or local configs**: Store all machine-specific JSON/YAML configs, launcher scripts, logs, state directories, and DPAPI token files under `.artifacts/` (gitignored) or an external user directory outside Git.
+3. **Never weaken authentication**: Do not bind HTTP mode outside `127.0.0.1`, do not bypass Cloudflare Access JWT verification, and do not hardcode OpenAI runtime keys or Cloudflare Tunnel tokens in tracked files or YAML profiles.
+4. **Do not overwrite existing client configs silently**: Show the user the exact JSON entry or ask for confirmation before modifying their global MCP client settings (`claude_desktop_config.json`, Cursor MCP config, etc.).
+5. **Do not install unrequested third-party binaries**: Only configure optional providers (`codex`, `ego-browser`, `agent-desktop`, `cua-driver`) if the user asks for them and supplies or confirms the installed paths.
+
+---
+
+## Stage 0: Preflight Check
+
+Run in native PowerShell on Windows:
+
+```powershell
+$PSVersionTable.PSVersion
+(Get-Command node -ErrorAction Stop).Source
+node -v
+git --version
+```
+
+Requirements:
+- OS: Windows 10 or Windows 11.
+- Node.js: `>=22.13.0` (22.x) or `>=23.4.0`. If Node is `<22.13.0` (including Node 20.x), stop and instruct the user to upgrade Node.js before continuing.
+
+Record:
+- `<NODE_EXE>`: absolute path to `node.exe` (for example `C:\Program Files\nodejs\node.exe`)
+- `<REPO_DIR>`: target absolute path for `union-mcp`
+
+---
+
+## Stage 1: Core Local stdio Setup (Default)
+
+Execute these commands in `<REPO_DIR>`:
+
+```powershell
+git clone https://github.com/Evanlau1798/union-mcp.git "<REPO_DIR>"
+Set-Location "<REPO_DIR>"
+npm.cmd ci --ignore-scripts --no-audit --no-fund
+npm.cmd run typecheck
+npm.cmd run build
+npm.cmd test
+```
+
+Verify that all commands exit with code `0` and `<REPO_DIR>\dist\server.js` exists.
+
+Create a dedicated local state directory if desired:
+
+```powershell
+New-Item -ItemType Directory -Force -Path "<REPO_DIR>\.artifacts\stdio-state" | Out-Null
+```
+
+Present this MCP client configuration to the user (substitute `<NODE_EXE>` and `<REPO_DIR>`, escaping backslashes in JSON):
+
+```json
+{
+  "mcpServers": {
+    "union-mcp": {
+      "command": "<NODE_EXE>",
+      "args": ["<REPO_DIR>\\dist\\server.js"],
+      "env": {
+        "UNION_MCP_STATE_DIR": "<REPO_DIR>\\.artifacts\\stdio-state"
+      }
+    }
+  }
+}
+```
+
+Ask the user which local MCP client they want to connect (or whether they only want the snippet printed). Do not run `node dist\server.js` expecting a prompt; it speaks JSON-RPC on `stdin`/`stdout`.
+
+### Stage 1 Verification
+
+Once the user reloads their MCP client, give them this read-only verification prompt:
+
+```text
+Verify Union MCP with read-only calls only:
+1. context(action="open", cwd="<REPO_DIR_FORWARD_SLASHES>", task="Read-only setup check")
+2. Read every document in required_documents to EOF via read using next_cursor.
+3. Read <REPO_DIR_FORWARD_SLASHES>/package.json and report name, version, and snapshot SHA-256.
+4. Close the context with task_close and report context_id, closed, and owned_jobs.
+Do not run commands, modify files, or invoke desktop/browser tools.
+```
+
+Stop here if the user only requested local stdio setup.
+
+---
+
+## Stage 2 (Optional): Configure Local Providers and Skills
+
+Only perform the subsections the user explicitly requests. See [configuration.md](configuration.md) for full details.
+
+- **Extra Skill directories**: Set `UNION_MCP_SKILL_SOURCES` to a valid JSON array of `{ "source": "<id>", "root": "<abs-path>", "scope": "global" | "project" }`. Never use `"project"` as a custom `source` name (reserved for automatic `<cwd>/.agents/skills`).
+- **Antigravity history root**: Works automatically with `<USERPROFILE>\.gemini`. Only set `UNION_ANTIGRAVITY_ROOT` if the user keeps data elsewhere.
+- **Codex Desktop**: Ask the user for their caller thread ID and set `UNION_CODEX_CALLER_THREAD_ID`.
+- **Codex Windows Daemon**: Must set **both** `UNION_CODEX_DAEMON_HOME` and `UNION_CODEX_DAEMON_EXECUTABLE`.
+- **Ego Browser**: Ask for the absolute path to `ego-browser.exe` and set `UNION_EGO_BROWSER_EXECUTABLE`.
+- **Desktop (`agent-desktop` 1.3.1 / `cua-driver` 0.70.7)**: Must set **both** executable and SHA-256 for each enabled provider. Compute the hash with:
+  ```powershell
+  (Get-FileHash -LiteralPath "<EXECUTABLE_PATH>" -Algorithm SHA256).Hash.ToLowerInvariant()
+  ```
+  Set `UNION_AGENT_DESKTOP_EXECUTABLE` + `UNION_AGENT_DESKTOP_SHA256` and/or `UNION_CUA_DRIVER_EXECUTABLE` + `UNION_CUA_DRIVER_SHA256`.
+
+Verify paired env vars: setting only one half of a pair or an empty string causes startup failure (`INVALID_CONFIG`).
+
+---
+
+## Stage 3 (Optional): Remote Web Access (ChatGPT / Gemini)
+
+Ask the user which web surface(s) they want to set up, then follow the corresponding branch:
+
+### Branch A: ChatGPT Web (OpenAI Secure MCP Tunnel)
+
+1. Copy [examples/start-stdio.example.ps1](../examples/start-stdio.example.ps1) to `<REPO_DIR>\.artifacts\start-stdio.ps1` and fill in verified local paths and any Stage 2 provider env vars.
+2. Ask the user to create a Tunnel in OpenAI Platform (`https://platform.openai.com/settings/organization/tunnels`) and provide:
+   - `tunnel_id`
+   - path to `openai-tunnel-client.exe`
+   - confirm the user has set `CONTROL_PLANE_API_KEY` securely in their environment (never hardcode it in YAML).
+3. Initialize or generate `<REPO_DIR>\.artifacts\openai-tunnel.yaml` pointing the stdio command at `powershell.exe -NoProfile -File "<REPO_DIR>\.artifacts\start-stdio.ps1"` and validate with `openai-tunnel-client.exe doctor`.
+4. Instruct the user to connect the Tunnel in ChatGPT (`https://chatgpt.com/plugins` -> Add custom MCP server -> Connection: Tunnel) and run the Stage 1 read-only verification prompt.
+
+### Branch B: Gemini Web (Cloudflare Tunnel + Cloudflare Access)
+
+1. Ask the user for:
+   - Cloudflare Access `issuer` (`https://<team>.cloudflareaccess.com`)
+   - Cloudflare Access Application `audience` (AUD tag)
+   - `allowed_email`
+   - `public_url` (`https://<subdomain.domain>`, no trailing slash and no `/mcp`)
+   - local loopback `port` (default `28327`)
+2. Copy [examples/union-http.example.json](../examples/union-http.example.json) to `<REPO_DIR>\.artifacts\union-http.json` with those values and `state_directory: "<REPO_DIR>\\.artifacts\\http-state"`.
+3. Copy [examples/start-http.example.ps1](../examples/start-http.example.ps1) to `<REPO_DIR>\.artifacts\start-http.ps1` pointing `UNION_MCP_HTTP_CONFIG` to `<REPO_DIR>\.artifacts\union-http.json`.
+4. Guide the user through Cloudflare Tunnel routing (`https://<host>` -> `http://127.0.0.1:<port>`) and Cloudflare Access OAuth app creation (details in [web-mcp-setup.md](web-mcp-setup.md)).
+5. Instruct the user to add `https://<host>/mcp` in Gemini (`https://gemini.google.com/customize/connectors`), complete OAuth in their browser, and run the read-only verification prompt.
+
+---
+
+## Stage 4 (Optional): Windows Logon Autostart
+
+Only perform if the user wants services started automatically at Windows sign-in. See [autostart.md](autostart.md):
+
+1. Create `<REPO_DIR>\.artifacts\logs`.
+2. If using Cloudflare Tunnel, have the user save their tunnel token as a DPAPI-encrypted file (`<REPO_DIR>\.artifacts\cloudflare-tunnel.dpapi`) in their own interactive PowerShell session.
+3. Copy [examples/union-autostart.example.json](../examples/union-autostart.example.json) to `<REPO_DIR>\.artifacts\union-autostart.json` and include only the services actually configured.
+4. Register the scheduled task and trigger a duplicate-safe startup check:
+   ```powershell
+   & 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -File '<REPO_DIR>\scripts\install-autostart.ps1' -ConfigPath '<REPO_DIR>\.artifacts\union-autostart.json'
+   & 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -File '<REPO_DIR>\scripts\start-services.ps1' -ConfigPath '<REPO_DIR>\.artifacts\union-autostart.json'
+   ```
+
+---
+
+## Final Output Checklist
+
+When finishing, report concisely to the user:
+- Verified Node.js version, repository path, and `typecheck` / `build` / `test` pass status
+- Configured transport mode(s) (`stdio`, `http`, or both) and enabled optional providers
+- Exact paths of any local files created under `.artifacts/` (confirming `git status` remains clean)
+- Any remaining manual browser steps (OAuth sign-in, ChatGPT/Gemini connector binding, read-only verification prompt)

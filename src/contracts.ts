@@ -1,0 +1,252 @@
+import * as z from 'zod/v4';
+import { browserTool } from './browser-contracts.js';
+import { desktopTool } from './desktop-contracts.js';
+import { codexControlTools, codexQueryTools } from './codex-contracts.js';
+import { antigravityTools } from './antigravity-contracts.js';
+
+const id = z.string().min(1).max(512);
+const nativePath = z.string().min(1).max(32767);
+const contextSchema = z.union([
+  z.object({ action: z.literal('open'), task: z.string().min(1).max(8192), cwd: nativePath, targets: z.array(nativePath).max(32).optional() }).strict(),
+  z.object({ action: z.literal('status'), context_id: id }).strict(),
+  z.object({ action: z.literal('refresh'), context_id: id, cwd: nativePath.optional(), targets: z.array(nativePath).max(32).optional() }).strict(),
+]);
+const docSource = z.object({ kind: z.literal('document'), doc_id: id }).strict();
+const fileSource = z.object({ kind: z.literal('file'), path: nativePath }).strict();
+const readSchema = z.union([
+  z.object({ context_id: id, source: docSource, cursor: id.optional() }).strict(),
+  z.object({ context_id: id, source: fileSource, offset: z.number().int().positive().optional(), limit: z.number().int().positive().max(10000).optional() }).strict(),
+  z.object({ context_id: id, source: fileSource, cursor: id }).strict(),
+]);
+const searchSchema = z.object({
+  context_id: id,
+  path: nativePath.optional(),
+  mode: z.enum(['files', 'content']).default('content'),
+  pattern: z.string().min(1).max(2048),
+  is_regex: z.boolean().default(false),
+  max_results: z.number().int().positive().max(1000).default(100),
+}).strict();
+const writeSchema = z.object({
+  context_id: id,
+  operation_id: id,
+  path: nativePath,
+  content: z.string(),
+  expected_sha256: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
+  create_only: z.boolean().default(false),
+  mkdir_parents: z.boolean().default(false),
+}).strict();
+const editSchema = z.object({
+  context_id: id,
+  operation_id: id,
+  path: nativePath,
+  old_string: z.string().min(1),
+  new_string: z.string(),
+  replace_all: z.boolean().default(false),
+  expected_sha256: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
+}).strict();
+const runExecutionSchema = z.union([
+  z.object({
+    kind: z.literal('program'),
+    executable: nativePath,
+    args: z.array(z.string().max(32767)).max(256).default([]),
+    show_window: z.boolean().optional().describe('Explicitly allow a Windows GUI window to appear; can affect foreground. Default requests hidden startup.'),
+  }).strict(),
+  z.object({
+    kind: z.literal('command'),
+    shell_id: id,
+    command: z.string().min(1).max(65536),
+  }).strict(),
+]);
+const runSchema = z.object({
+  context_id: id,
+  operation_id: id,
+  cwd: nativePath.optional(),
+  execution: runExecutionSchema,
+  env_overrides: z.record(z.string().min(1).max(256), z.string().max(32767)).optional(),
+  lifetime: z.enum(['oneshot', 'interactive', 'service']).default('oneshot'),
+  stdin: z.object({
+    initial_text: z.string().max(1024 * 1024).optional(),
+    keep_open: z.boolean().optional(),
+  }).strict().optional(),
+  tty: z.boolean().default(false),
+  yield_time_ms: z.number().int().min(0).max(60000).default(5000),
+  execution_deadline_ms: z.number().int().min(100).max(3600000).optional(),
+}).strict();
+const jobSchema = z.union([
+  z.object({
+    action: z.literal('status'),
+    job_id: id.optional(),
+    operation_id: id.optional(),
+    wait_ms: z.number().int().min(0).max(30000).default(0),
+  }).strict(),
+  z.object({
+    action: z.literal('read'),
+    job_id: id,
+    stream: z.enum(['combined', 'stdout', 'stderr']).default('combined'),
+    cursor: id.optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('cancel'),
+    job_id: id,
+  }).strict(),
+  z.object({
+    action: z.literal('input'),
+    context_id: id,
+    operation_id: id,
+    job_id: id,
+    process_generation: id,
+    backend_instance: id,
+    text: z.string().max(1024 * 1024),
+    close_stdin: z.boolean().default(false),
+  }).strict(),
+]);
+const mcpSchema = z.union([
+  z.object({
+    action: z.literal('import'),
+    context_id: id,
+    sources: z.array(z.object({
+      path: nativePath,
+      format: z.enum(['auto', 'json', 'toml']).default('auto'),
+    }).strict()).min(1).max(16),
+  }).strict(),
+  z.object({
+    action: z.literal('connect'),
+    context_id: id,
+    server_id: id,
+    instance_id: id.default('default'),
+    protocol_mode: z.enum(['legacy', 'pin_2026_07_28', 'auto']).optional(),
+    project_id: id.optional(),
+    project_root: nativePath.optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('refresh'),
+    context_id: id,
+    server_id: id,
+    instance_id: id.optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('call'),
+    context_id: id,
+    operation_id: id,
+    server_id: id,
+    instance_id: id.optional(),
+    project_id: id.optional(),
+    project_root: nativePath.optional(),
+    tool_name: id,
+    catalog_revision: id,
+    arguments: z.record(z.string(), z.unknown()).default({}),
+  }).strict(),
+  z.object({
+    action: z.literal('read_resource'),
+    context_id: id,
+    server_id: id,
+    instance_id: id.optional(),
+    project_id: id.optional(),
+    project_root: nativePath.optional(),
+    uri: z.string().min(1).max(4096),
+    catalog_revision: id,
+  }).strict(),
+  z.object({
+    action: z.literal('get_prompt'),
+    context_id: id,
+    server_id: id,
+    instance_id: id.optional(),
+    project_id: id.optional(),
+    project_root: nativePath.optional(),
+    name: id,
+    arguments: z.record(z.string(), z.string()).optional(),
+    catalog_revision: id,
+  }).strict(),
+  z.object({
+    action: z.literal('close'),
+    context_id: id,
+    server_id: id,
+    instance_id: id.optional(),
+  }).strict(),
+]);
+
+export const toolDefinitions = {
+  ...antigravityTools,
+  ...codexQueryTools,
+  ...codexControlTools,
+  browser_use: browserTool,
+  computer_use: desktopTool,
+  context: {
+    description: 'Open, inspect, or refresh a task in the native host. Read every required document with read before file or execution operations. Does not launch providers or version probes.',
+    schema: contextSchema,
+    readOnly: false,
+    destructive: false,
+  },
+  read: {
+    description: 'Read a manifest document completely using its returned cursor, or read a native UTF-8 file after all applicable rules were delivered. File cursors cannot be combined with offset/limit.',
+    schema: readSchema,
+    readOnly: true,
+    destructive: false,
+  },
+  search: {
+    description: 'Search native file names or UTF-8 file contents within the declared context scope after all applicable rules were delivered.',
+    schema: searchSchema,
+    readOnly: true,
+    destructive: false,
+  },
+  write: {
+    description: 'Atomically write a UTF-8 file within declared scope using a stable operation_id for durable deduplication and optional expected_sha256 conflict protection.',
+    schema: writeSchema,
+    readOnly: false,
+    destructive: true,
+  },
+  edit: {
+    description: 'Apply an exact UTF-8 text replacement to an existing file within declared scope using a stable operation_id and optional expected_sha256 check.',
+    schema: editSchema,
+    readOnly: false,
+    destructive: true,
+  },
+  run: {
+    description: 'Execute a user-authorized native program (exact executable + argv) or discovered shell command (shell_id), with native OS permissions and possible filesystem, process and network effects. Supports oneshot, interactive and service lifetimes. Read core, project rules and guide:native-exec first. Requires a stable operation_id; query the original receipt after an unknown outcome instead of resending.',
+    schema: runSchema,
+    readOnly: false,
+    destructive: true,
+  },
+  job: {
+    description: 'Inspect a durable job receipt, read immutable spooled output, cancel owned work, or send gated stdin input to an interactive process. Status/read are observational; cancel can terminate an owned process tree, and input can trigger arbitrary actions in that program. Canceling a watch only ends observation. Use the original job_id or operation_id after an unknown result.',
+    schema: jobSchema,
+    readOnly: false,
+    destructive: true,
+  },
+  discover: {
+    description: 'Inspect local tool metadata, schemas, skill metadata catalog, or imported/connected MCP server previews without launching providers or executing commands.',
+    schema: z.object({
+      context_id: id,
+      kind: z.enum(['tools', 'schema', 'skills', 'servers']),
+      query: z.string().max(1024).optional(),
+      id: id.optional(),
+      refresh: z.boolean().default(false),
+    }).strict(),
+    readOnly: true,
+    destructive: false,
+  },
+  mcp: {
+    description: 'Preview MCP configuration without execution; connect, refresh or close configured downstream MCP servers; call their tools, read resources or get prompts. Connections can start configured server processes. Downstream tool calls can modify local files, Unity projects, applications or remote services and follow the acquired downstream schema. Requires exact server_id, instance_id, project and catalog_revision binding plus the applicable guides and server instructions.',
+    schema: mcpSchema,
+    readOnly: false,
+    destructive: true,
+  },
+  task_close: {
+    description: 'Close this context and release its in-memory snapshots and observations. owned_jobs=retain preserves owned jobs; owned_jobs=cancel requests cancellation of owned work and can terminate owned process trees. Does not delete user files. Inspect each returned disposition; cancel_requested does not mean termination was observed.',
+    schema: z.object({ context_id: id, owned_jobs: z.enum(['retain', 'cancel']).default('retain') }).strict(),
+    readOnly: false,
+    destructive: true,
+  },
+} as const;
+
+export type ToolName = keyof typeof toolDefinitions;
+export type ContextRequest = z.infer<typeof contextSchema>;
+export type ReadRequest = z.infer<typeof readSchema>;
+export type SearchRequest = z.infer<typeof searchSchema>;
+export type WriteRequest = z.infer<typeof writeSchema>;
+export type EditRequest = z.infer<typeof editSchema>;
+export type RunRequest = z.infer<typeof runSchema>;
+export type JobRequest = z.infer<typeof jobSchema>;
+export type DiscoverRequest = z.infer<typeof toolDefinitions.discover.schema>;
+export type McpRequest = z.infer<typeof mcpSchema>;
+export type TaskCloseRequest = z.infer<typeof toolDefinitions.task_close.schema>;

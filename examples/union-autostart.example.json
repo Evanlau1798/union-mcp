@@ -1,0 +1,58 @@
+{
+  "services": [
+    {
+      "name": "union-http",
+      "executable": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "arguments": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "RemoteSigned",
+        "-File",
+        "C:\\path\\to\\union-mcp\\.artifacts\\start-http.ps1"
+      ],
+      "identity_arguments": [
+        "-File",
+        "C:\\path\\to\\union-mcp\\.artifacts\\start-http.ps1"
+      ],
+      "working_directory": "C:\\path\\to\\union-mcp",
+      "stdout": "C:\\path\\to\\union-mcp\\.artifacts\\logs\\union-http.out.log",
+      "stderr": "C:\\path\\to\\union-mcp\\.artifacts\\logs\\union-http.err.log",
+      "ready_port": 28327
+    },
+    {
+      "name": "cloudflare-tunnel",
+      "executable": "C:\\Program Files (x86)\\cloudflared\\cloudflared.exe",
+      "arguments": [
+        "tunnel",
+        "--no-autoupdate",
+        "--metrics",
+        "127.0.0.1:28328",
+        "run"
+      ],
+      "identity_arguments": [
+        "--metrics",
+        "127.0.0.1:28328"
+      ],
+      "working_directory": "C:\\path\\to\\union-mcp",
+      "stdout": "C:\\path\\to\\union-mcp\\.artifacts\\logs\\cloudflared.out.log",
+      "stderr": "C:\\path\\to\\union-mcp\\.artifacts\\logs\\cloudflared.err.log",
+      "dpapi_token_file": "C:\\path\\to\\union-mcp\\.artifacts\\cloudflare-tunnel.dpapi"
+    },
+    {
+      "name": "openai-tunnel",
+      "executable": "C:\\path\\to\\openai-tunnel-client.exe",
+      "arguments": [
+        "run",
+        "--config",
+        "C:\\path\\to\\union-mcp\\.artifacts\\openai-tunnel.yaml"
+      ],
+      "identity_arguments": [
+        "--config",
+        "C:\\path\\to\\union-mcp\\.artifacts\\openai-tunnel.yaml"
+      ],
+      "working_directory": "C:\\path\\to\\union-mcp",
+      "stdout": "C:\\path\\to\\union-mcp\\.artifacts\\logs\\openai-tunnel.out.log",
+      "stderr": "C:\\path\\to\\union-mcp\\.artifacts\\logs\\openai-tunnel.err.log"
+    }
+  ]
+}

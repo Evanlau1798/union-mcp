@@ -1,0 +1,59 @@
+{
+  "name": "union-mcp",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "description": "Native local MCP host with mandatory document delivery, durable receipts, and optional browser, desktop, Codex, and Antigravity integrations",
+  "license": "MIT",
+  "homepage": "https://github.com/Evanlau1798/union-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Evanlau1798/union-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Evanlau1798/union-mcp/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "windows",
+    "local-tools",
+    "computer-use",
+    "browser-automation",
+    "streamable-http",
+    "chatgpt",
+    "gemini"
+  ],
+  "engines": {
+    "node": "^22.13.0 || >=23.4.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test",
+    "start": "node dist/server.js"
+  },
+  "files": [
+    "dist",
+    "harness",
+    "scripts",
+    "docs",
+    "README.md",
+    "README.zh-TW.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "pngjs": "7.0.0",
+    "ses": "2.3.0",
+    "ws": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.17.0",
+    "@types/pngjs": "6.0.5",
+    "@types/ws": "8.18.1",
+    "typescript": "7.0.2"
+  }
+}

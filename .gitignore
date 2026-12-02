@@ -1,0 +1,11 @@
+.references/
+node_modules/
+dist/
+.artifacts/
+*.tsbuildinfo
+.env
+.env.*
+docs/development.md
+docs/gates.md
+docs/evidence/
+docs/reference/

@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "documents": [
+    {
+      "id": "guide:antigravity",
+      "path": "guides/antigravity.md",
+      "requires": ["core"]
+    },
+    {
+      "id": "core",
+      "path": "core.md",
+      "requires": []
+    },
+    {
+      "id": "guide:browser",
+      "path": "guides/browser.md",
+      "requires": [
+        "core"
+      ]
+    },
+    {
+      "id": "guide:codex",
+      "path": "guides/codex.md",
+      "requires": [
+        "core"
+      ]
+    },
+    {
+      "id": "guide:desktop",
+      "path": "guides/desktop.md",
+      "requires": [
+        "core"
+      ]
+    },
+    {
+      "id": "guide:mcp",
+      "path": "guides/mcp.md",
+      "requires": [
+        "core"
+      ]
+    },
+    {
+      "id": "guide:skills",
+      "path": "guides/skills.md",
+      "requires": [
+        "core"
+      ]
+    },
+    {
+      "id": "guide:native-exec",
+      "path": "guides/native-exec.md",
+      "requires": [
+        "core"
+      ]
+    },
+    {
+      "id": "guide:output",
+      "path": "guides/output.md",
+      "requires": [
+        "core"
+      ]
+    }
+  ]
+}
