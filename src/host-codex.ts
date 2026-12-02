@@ -120,17 +120,17 @@ export class HostCodex {
     const context = await this.admit(request.context_id);
     return this.withRoute(request, () => this.recheck(context), route => route.backend === 'daemon'
       ? this.observeDaemon(route.session, context, request, history, route.initial)
-      : this.observeDesktop(route.session, context, request, history, route.initial));
+      : this.observeDesktop(route.session, context, request, history, route.initial), 'read');
   }
 
-  private async withRoute<T>(request: CodexStatusRequest, check: () => void, run: (route: CodexRoute) => Promise<T>): Promise<T> {
+  private async withRoute<T>(request: CodexStatusRequest, check: () => void, run: (route: CodexRoute) => Promise<T>, mode: 'read' | 'control' = 'control'): Promise<T> {
     const threadId = request.thread_id;
     const checkInstance = (instance: string) => {
       if (request.backend_instance_id && instance !== request.backend_instance_id) {
         throw new UnionError('CODEX_BACKEND_CHANGED', 'The requested Codex backend instance is no longer current.');
       }
     };
-    if (this.desktop && this.daemon) {
+    if (this.desktop && this.daemon && (mode === 'control' || request.execution_backend === undefined)) {
       return withCodexDesktop(this.desktop, desktop => withCodexDaemon(this.daemon, async daemon => {
         check();
         const [desktopView, daemonView] = await Promise.all([

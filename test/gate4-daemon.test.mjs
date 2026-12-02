@@ -14,7 +14,7 @@ const harnessDirectory = fileURLToPath(new URL('../harness/', import.meta.url));
 const threadId = '09c0e855-adaa-4844-b76b-e9fd0eeab65b';
 const windows = { skip: process.platform !== 'win32' };
 
-async function fixture(t, { desktop = false, timeoutMs = 3000 } = {}) {
+async function fixture(t, { desktop = false, desktopUnavailable = false, timeoutMs = 3000 } = {}) {
   const home = await mkdtemp(path.join(tmpdir(), 'union-daemon-'));
   const cwd = path.join(home, 'project');
   const daemon = path.join(home, 'app-server-daemon');
@@ -147,9 +147,11 @@ async function fixture(t, { desktop = false, timeoutMs = 3000 } = {}) {
     });
   `);
   const desktopState = { type: 'active' };
+  const desktopOptions = desktop ? await desktopFixture(t, cwd, desktopState) : undefined;
+  if (desktopUnavailable) desktopOptions.pipe += '-unavailable';
   host = new UnionHost({
     harnessDirectory, stateDirectory: path.join(home, 'union-state'), codexDaemon: { home, executable, timeoutMs },
-    ...(desktop ? { codexDesktop: await desktopFixture(t, cwd, desktopState) } : {}),
+    ...(desktopOptions ? { codexDesktop: desktopOptions } : {}),
   });
   const open = await host.call('context', { action: 'open', task: 'Observe a disposable app-server proxy', cwd });
   const context_id = open.context_id;
@@ -230,13 +232,59 @@ test('a stale daemon PID-file identity refuses before starting a proxy', windows
   assert.equal(await readFile(calls, 'utf8'), '');
 });
 
-test('both routes distinguish the current owner from history and reject competing owners', windows, async t => {
+test('explicit readonly Desktop queries survive an unverified daemon without weakening controls', windows, async t => {
+  const { host, context_id, marker, original, calls } = await fixture(t, { desktop: true });
+  await writeFile(marker, JSON.stringify({ pid: original.pid, processStartTime: '100000000000000000' }));
+  const query = { context_id, thread_id: threadId, execution_backend: 'desktop' };
+  let status;
+  for (const tool of ['codex_status', 'codex_read']) {
+    const observed = await host.call(tool, query);
+    assert.equal(observed.execution_backend, 'desktop');
+    assert.equal(observed.thread.id, threadId);
+    assert.equal(observed.live_status_confirmed, true);
+    status = observed;
+  }
+  await assert.rejects(host.call('codex_status', { ...query, backend_instance_id: 'desktop:stale' }), { code: 'CODEX_BACKEND_CHANGED' });
+  await assert.rejects(host.call('codex_read', { ...query, thread_id: randomUUID() }), { code: 'CODEX_THREAD_MISMATCH' });
+  for (const execution_backend of [undefined, 'daemon']) {
+    await assert.rejects(host.call('codex_status', { ...query, execution_backend }), { code: 'CODEX_DAEMON_IDENTITY_UNCONFIRMED' });
+  }
+  const target = { ...query, backend_instance_id: status.backend_instance_id, expected_title: status.thread.title, expected_baseline_turn_id: null };
+  await assert.rejects(host.call('codex_send', { ...target, operation_id: 'unverified-peer-send', message: 'Never sent' }), { code: 'CODEX_DAEMON_IDENTITY_UNCONFIRMED' });
+  await assert.rejects(host.call('codex_watch', { ...target, operation_id: 'unverified-peer-watch', native_turn_id: 'never-watched' }), { code: 'CODEX_DAEMON_IDENTITY_UNCONFIRMED' });
+  assert.equal(await readFile(calls, 'utf8'), '', 'Desktop-only observations must not start a daemon proxy');
+});
+
+test('explicit readonly daemon queries survive a disconnected Desktop without falling back', windows, async t => {
+  const { host, context_id, calls } = await fixture(t, { desktop: true, desktopUnavailable: true });
+  const query = { context_id, thread_id: threadId, execution_backend: 'daemon' };
+  let status;
+  for (const tool of ['codex_status', 'codex_read']) {
+    const observed = await host.call(tool, query);
+    assert.equal(observed.execution_backend, 'daemon');
+    assert.equal(observed.thread.id, threadId);
+    status = observed;
+  }
+  await assert.rejects(host.call('codex_status', { ...query, backend_instance_id: 'daemon:stale' }), { code: 'CODEX_BACKEND_CHANGED' });
+  for (const execution_backend of [undefined, 'desktop']) {
+    await assert.rejects(host.call('codex_status', { ...query, execution_backend }), { code: 'CODEX_DISCONNECTED' });
+  }
+  await assert.rejects(host.call('codex_send', { ...query, backend_instance_id: status.backend_instance_id,
+    expected_title: status.thread.title, expected_baseline_turn_id: 'historical-turn', operation_id: 'disconnected-peer-send', message: 'Never sent' }),
+  { code: 'CODEX_DISCONNECTED' });
+  assert.doesNotMatch(await readFile(calls, 'utf8'), /thread\/resume|turn\/start/);
+});
+
+test('automatic queries reject competing owners while explicit reads inspect only the selected backend', windows, async t => {
   const { host, context_id, daemonState, desktopState } = await fixture(t, { desktop: true });
   const query = { context_id, thread_id: threadId };
   assert.equal((await host.call('codex_status', query)).execution_backend, 'desktop');
   await writeFile(daemonState, 'idle');
-  for (const execution_backend of [undefined, 'desktop', 'daemon']) {
-    await assert.rejects(host.call('codex_status', { ...query, execution_backend }), { code: 'CODEX_BACKEND_OWNER_CONFLICT' });
+  await assert.rejects(host.call('codex_status', query), { code: 'CODEX_BACKEND_OWNER_CONFLICT' });
+  for (const execution_backend of ['desktop', 'daemon']) {
+    const selected = await host.call('codex_status', { ...query, execution_backend });
+    assert.equal(selected.execution_backend, execution_backend);
+    assert.equal(selected.thread.status.type, execution_backend === 'desktop' ? 'active' : 'idle');
   }
   desktopState.type = 'notLoaded';
   const result = await host.call('codex_status', query);
