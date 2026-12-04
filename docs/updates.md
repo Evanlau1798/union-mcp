@@ -47,6 +47,8 @@ The updater:
 4. Acquires exclusive maintenance leases in each exact state directory, waiting up to 30 seconds for admitted requests to finish, and rechecks idle state. New tool calls receive `UPDATE_IN_PROGRESS` throughout switching, readiness and recovery. It saves original launcher bytes in a private release directory, replaces launchers, and restarts only the configured service trees through `start-services.ps1` using a private startup configuration containing only `targets`. Stopped services outside `targets` stay stopped during both update and recovery. It confirms expected runtime identity and stable readiness before releasing the leases.
 5. On startup failure, stops the candidate, restores original launcher bytes and restarts/verifies the previous runtime. Old runtime directories are retained throughout.
 
+For an explicitly authorized local-only deployment, append `--commit FULL_40_CHARACTER_LOCAL_SHA` to the same command. This selects that exact existing local commit instead of fetching GitHub; it does not publish it or move the source branch. The installed commit must still be its ancestor, and clean isolated building, smoke checks, maintenance draining, target isolation and rollback are unchanged. Without `--commit`, updates continue to use official GitHub main. Uncommitted source is never a deployment candidate. A local-only commit may report `unavailable` in the GitHub freshness check until GitHub knows the revision; inspect the installed commit rather than treating that as an update failure.
+
 | Result | Exit code | Interpretation |
 |---|---|---|
 | `updated` | 0 | Candidate passed startup verification. |

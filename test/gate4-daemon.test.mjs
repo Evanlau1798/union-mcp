@@ -224,6 +224,18 @@ test('the pinned daemon proxy serves genuine cursors and notLoaded history witho
   assert.doesNotMatch(methods, /resume|turn\/start|compact/);
 });
 
+test('batch daemon snapshots preserve historical ownership, coverage and unavailable peer isolation', windows, async t => {
+  const {host,context_id,calls}=await fixture(t,{desktop:true,desktopUnavailable:true});
+  const r=await host.call('codex_status',{context_id,targets:[
+    {thread_id:threadId,execution_backend:'daemon'}, {thread_id:threadId,execution_backend:'desktop'},
+  ]});
+  assert.equal(r.results[0].snapshot.native_state,'notLoaded');
+  assert.equal(r.results[0].snapshot.public_text_state,'not_observed');
+  assert.equal(r.results[0].snapshot.continuation.item_order,'desc');
+  assert.equal(r.results[1].observation_state,'unavailable');
+  assert.doesNotMatch(await readFile(calls,'utf8'),/resume|turn\/start|steer|interrupt|load|wake/);
+});
+
 test('a stale daemon PID-file identity refuses before starting a proxy', windows, async t => {
   const { host, context_id, marker, original, calls } = await fixture(t);
   await writeFile(marker, JSON.stringify({ pid: original.pid, processStartTime: '100000000000000000' }));

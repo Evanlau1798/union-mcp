@@ -1,5 +1,6 @@
 import * as z from 'zod/v4';
 import { UnionError } from './errors.js';
+import { sha256 } from './documents.js';
 
 const threadState = z.object({ type: z.string(), activeFlags: z.array(z.string()).optional() });
 const threadRow = z.object({
@@ -8,6 +9,7 @@ const threadRow = z.object({
   updatedAt: z.union([z.string(), z.number()]).optional(),
 });
 const turnItem = z.object({
+  id: z.string().optional(), createdAt: z.union([z.string(), z.number()]).nullish(),
   type: z.string(), phase: z.string().nullish(), text: z.string().optional(), agentThreadId: z.string().optional(),
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional(),
   newThreadId: z.string().nullish(), receiverThreadId: z.string().nullish(), receiverThreadIds: z.array(z.string()).optional(),
@@ -90,8 +92,11 @@ export function turnSummary(record: z.infer<typeof turn>) {
   return { id: record.id, status: record.status, started_at: record.startedAt, completed_at: record.completedAt };
 }
 
-export function publicTurn(record: z.infer<typeof turn>, maxChars: number, nativeLimit = Infinity) {
+export function publicTurn(record: z.infer<typeof turn>, maxChars: number, nativeLimit = Infinity, withRevision = false, initialPage = true) {
   const items = record.items ?? [];
+  const knownTypes = new Set(['userMessage', 'agentMessage', 'reasoning', 'plan', 'commandExecution', 'fileChange',
+    'mcpToolCall', 'dynamicToolCall', 'webSearch', 'imageView', 'imageGeneration', 'enteredReviewMode', 'exitedReviewMode',
+    'contextCompaction', 'subAgentActivity']);
   const ids = new Set<string>();
   for (const item of items) {
     const candidates = item.type === 'subAgentActivity' ? [item.agentThreadId]
@@ -108,8 +113,11 @@ export function publicTurn(record: z.infer<typeof turn>, maxChars: number, nativ
       const text = clip(safe, maxChars);
       return {
         role: item.type === 'userMessage' ? 'user' : 'assistant',
+        ...(item.id ? { id: item.id } : {}),
+        ...(item.createdAt !== undefined ? { source_time: item.createdAt } : {}),
         ...(item.phase ? { phase: item.phase } : {}),
         text,
+        ...(withRevision ? { text_revision: sha256(safe) } : {}),
         ...(text.length < safe.length ? { text_truncated: true } : {}),
         ...(raw.length >= nativeLimit ? { native_text_limit_reached: true } : {}),
       };
@@ -117,5 +125,10 @@ export function publicTurn(record: z.infer<typeof turn>, maxChars: number, nativ
   return {
     ...turnSummary(record), messages, subagents: [...ids].map(thread_id => ({ thread_id })),
     next_item_cursor: record.nextItemCursor ?? null,
+    items_available: record.items !== undefined,
+    items_complete: initialPage && record.items !== undefined && record.nextItemCursor === null,
+    public_text_supported: record.items !== undefined && items.every(item => (knownTypes.has(item.type) || /^collabAgent.*ToolCall$/.test(item.type)) &&
+      (item.type !== 'agentMessage' || ((!item.phase || ['analysis', 'commentary', 'final', 'final_answer'].includes(item.phase)) &&
+        (item.phase === 'analysis' || item.text !== undefined || item.content !== undefined)))),
   };
 }

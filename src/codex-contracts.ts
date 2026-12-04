@@ -4,6 +4,17 @@ const context_id = z.string().min(1).max(512);
 const cursor = z.string().min(1).max(8192).optional();
 const execution_backend = z.enum(['desktop', 'daemon']).optional();
 const target = { context_id, execution_backend, thread_id: z.uuid(), backend_instance_id: z.string().min(1).max(512).optional() };
+const statusSchema = z.object(target).strict();
+const snapshotSchema = z.object({
+  context_id,
+  targets: z.array(z.object({
+    thread_id: z.uuid(), execution_backend: z.enum(['desktop', 'daemon']),
+    backend_instance_id: target.backend_instance_id,
+  }).strict()).min(1).max(8).refine(rows => new Set(rows.map(row => `${row.execution_backend}:${row.thread_id}`)).size === rows.length),
+  observation_revision: z.string().min(1).max(512).optional(),
+  max_chars: z.number().int().min(1).max(2000).default(1000),
+  item_limit: z.number().int().min(1).max(20).default(16),
+}).strict();
 
 export const codexQueryTools = {
   codex_list: {
@@ -15,8 +26,8 @@ export const codexQueryTools = {
     readOnly: true, destructive: false,
   },
   codex_status: {
-    description: 'Read the exact thread identity and last native turn from an existing Codex backend without waking it.',
-    schema: z.object(target).strict(),
+    description: 'Read one exact native thread, or pass up to eight explicit backend/thread targets for bounded public-text snapshots. Optional observation_revision returns changed/unchanged or invalidated baselines. Never loads or wakes threads; native completion is not product acceptance.',
+    schema: z.union([statusSchema, snapshotSchema]),
     readOnly: true, destructive: false,
   },
   codex_read: {
@@ -26,6 +37,7 @@ export const codexQueryTools = {
       item_cursor: cursor, turn_id: z.string().min(1).max(512).optional(),
       item_limit: z.number().int().min(1).max(32).default(16),
       message_limit: z.number().int().min(1).max(20).default(12), max_chars: z.number().int().min(1).max(2000).default(1000),
+      item_order: z.enum(['asc', 'desc']).optional(),
     }).strict().refine(value => Boolean(value.item_cursor) === Boolean(value.turn_id) && !(value.item_cursor && value.cursor)),
     readOnly: true, destructive: false,
   },
@@ -33,7 +45,9 @@ export const codexQueryTools = {
 
 export type CodexQueryTool = keyof typeof codexQueryTools;
 export type CodexListRequest = z.infer<typeof codexQueryTools.codex_list.schema>;
-export type CodexStatusRequest = z.infer<typeof codexQueryTools.codex_status.schema>;
+export type CodexStatusRequest = z.infer<typeof statusSchema>;
+export type CodexSnapshotRequest = z.infer<typeof snapshotSchema>;
+export type CodexStatusInput = z.infer<typeof codexQueryTools.codex_status.schema>;
 export type CodexReadRequest = z.infer<typeof codexQueryTools.codex_read.schema>;
 
 const controlTarget = {

@@ -63,13 +63,13 @@ else{const s=new McpServer({name:'update-fixture',version:'1'});for(const name o
     if (existsSync(controller)) await exec(ps, ['-NoProfile', '-File', controller, '-Mode', 'Stop', '-ConfigPath', config], options).catch(() => {});
     for(const pid of [initial.pid, rootPid])await exec(ps,['-NoProfile','-Command',`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}';if($p -and ($p.CommandLine.Contains(${quote(oldEntry)}) -or $p.CommandLine.EndsWith(${quote('"'+launcher+'"')}))){Stop-Process -Id ${pid} -Force}`],options).catch(()=>{});
   });
-  const publish = async (version, failBuild = false) => {
+  const publish = async (version, failBuild = false, push = true) => {
     await writeFile(path.join(repo, 'version.txt'), version);
     if (failBuild) await writeFile(path.join(repo, 'build.mjs'), 'throw new Error("fixture build failure");');
-    await runGit('add', '.');await runGit('commit', '-m', 'fixture: candidate');await runGit('push', 'origin', 'main');
+    await runGit('add', '.');await runGit('commit', '-m', 'fixture: candidate');if(push)await runGit('push', 'origin', 'main');
     return (await runGit('rev-parse', 'HEAD')).stdout.trim();
   };
-  const run = async (timeout = 120000) => {try { const r = await exec(process.execPath, [updater, config], { ...options, timeout });return { code: 0, result: JSON.parse(r.stdout.trim()) }; } catch(e) { return { code: e.code, result: JSON.parse(e.stdout.trim()) }; }};
+  const run = async (timeout = 120000, commit) => {try { const r = await exec(process.execPath, [updater, config, ...(commit?['--commit',commit]:[])], { ...options, timeout });return { code: 0, result: JSON.parse(r.stdout.trim()) }; } catch(e) { return { code: e.code, result: JSON.parse(e.stdout.trim()) }; }};
   const work = async () => (await fetch(`http://127.0.0.1:${port}/work`)).json();
   return { dir, repo, config, startup, launcher, launcherBytes, oldEntry, old, initial, state, publish, current, run, work };
 }
@@ -112,6 +112,18 @@ test('Windows updater builds the fetched commit in isolation and restarts only i
 test('read-only installations without state receipts can update', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
   const f = await fixture(t);await f.publish('new');await unlink(path.join(f.state, 'state.json'));
   assert.equal((await f.run()).result.status, 'updated');assert.equal((await f.current()).version, 'new');
+});
+
+test('explicit local commits update without publishing and retain automatic rollback', {skip:process.platform!=='win32',timeout:180000},async t=>{
+  const f=await fixture(t),candidate=await f.publish('local-only',false,false);
+  assert.equal((await f.run(120000,candidate)).result.status,'updated');
+  assert.equal((await f.current()).version,'local-only');
+  assert.equal((await f.run(120000,candidate)).result.status,'current');
+  const before=await readFile(f.launcher),broken=await f.publish('broken',false,false);
+  assert.equal((await f.run(120000,broken)).result.status,'rolled_back');
+  assert.deepEqual(await readFile(f.launcher),before);assert.equal((await f.current()).version,'local-only');
+  const head=(await exec(git,['-C',f.repo,'rev-parse','HEAD'],options)).stdout.trim();assert.equal(head,broken);
+  assert.equal((await f.run(120000,'--bad-revision')).result.status,'failed');
 });
 
 test('unsupported durable state envelopes refuse updates before any service switch', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {

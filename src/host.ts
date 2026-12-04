@@ -3,7 +3,7 @@ import { type AntigravityRequest, type AntigravityTool } from './antigravity-con
 import { AntigravityReader } from './antigravity-reader.js';
 import { type BrowserRequest } from './browser-contracts.js';
 import { type DesktopRequest } from './desktop-contracts.js';
-import { type CodexListRequest, type CodexReadRequest, type CodexSendRequest, type CodexStatusRequest, type CodexStopRequest, type CodexWatchRequest } from './codex-contracts.js';
+import { type CodexListRequest, type CodexReadRequest, type CodexSendRequest, type CodexStatusInput, type CodexStopRequest, type CodexWatchRequest } from './codex-contracts.js';
 import { toolDefinitions, type ContextRequest, type DiscoverRequest, type EditRequest, type JobRequest, type McpRequest, type ReadRequest, type RunRequest, type SearchRequest, type TaskCloseRequest, type ToolName, type WriteRequest } from './contracts.js';
 import { UnionError } from './errors.js';
 import { HostBrowser } from './host-browser.js';
@@ -80,7 +80,7 @@ export class UnionHost {
       case 'antigravity_status':
       case 'antigravity_read': return this.readAntigravity(name, parsed as AntigravityRequest);
       case 'codex_list': return this.codex.list(parsed as CodexListRequest);
-      case 'codex_status': return this.codex.status(parsed as CodexStatusRequest);
+      case 'codex_status': return this.codex.status(parsed as CodexStatusInput);
       case 'codex_read': return this.codex.read(parsed as CodexReadRequest);
       case 'codex_send':
       case 'codex_resume': return this.codex.control(name, parsed as CodexSendRequest, requestOptions.signal);

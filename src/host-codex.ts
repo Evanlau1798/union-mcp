@@ -1,4 +1,5 @@
-import { type CodexListRequest, type CodexReadRequest, type CodexSendRequest, type CodexStatusRequest, type CodexStopRequest, type CodexWatchRequest } from './codex-contracts.js';
+import { type CodexListRequest, type CodexReadRequest, type CodexSendRequest, type CodexStatusInput, type CodexStatusRequest, type CodexStopRequest, type CodexWatchRequest } from './codex-contracts.js';
+import { CodexSnapshots, queryCoverage } from './codex-snapshot.js';
 import { type CodexDaemonOptions, type DaemonSession, withCodexDaemon } from './codex-daemon.js';
 import { prepareDaemonControl, readDaemonThread as daemonThread } from './codex-daemon-control.js';
 import { dispatchCodexDelivery, existingCodexDelivery, type CodexAcknowledgment, type CodexDeliveryTool } from './codex-delivery.js';
@@ -32,12 +33,16 @@ type CodexRoute =
 export class HostCodex {
   readonly watches: CodexWatchJobs;
   private readonly activeWriters = new Set<string>();
+  private readonly snapshots: CodexSnapshots;
 
   constructor(
     private readonly state: HostState,
     private readonly desktop: CodexDesktopOptions | undefined,
     private readonly daemon: CodexDaemonOptions | undefined,
-  ) { this.watches = new CodexWatchJobs(state); }
+  ) {
+    this.watches = new CodexWatchJobs(state);
+    this.snapshots = new CodexSnapshots(state, (request, history, recent) => this.observe(request, history, recent));
+  }
 
   private check(context: ContextState, root?: string): void {
     if (root) this.state.checkScope(context, root);
@@ -60,6 +65,16 @@ export class HostCodex {
 
   async list(request: CodexListRequest): Promise<Record<string, unknown>> {
     const context = await this.admit(request.context_id);
+    try { return await this.listPage(request, context); }
+    catch (error) {
+      if (!(error instanceof UnionError) || !error.code.startsWith('CODEX_')) throw error;
+      const current = this.recheck(context), backend = request.execution_backend ?? 'desktop';
+      throw new UnionError(error.code, error.message, { ...error.details,
+        coverage: queryCoverage(current, backend, [], {}, 'unavailable') });
+    }
+  }
+
+  private async listPage(request: CodexListRequest, context: ContextState): Promise<Record<string, unknown>> {
     if (request.execution_backend === 'daemon') {
       return withCodexDaemon(this.daemon, async session => {
         this.recheck(context);
@@ -75,6 +90,7 @@ export class HostCodex {
           context_id: current.id, source: 'codex-daemon-index', execution_backend: 'daemon', backend_instance_id: session.instanceId,
           observed_at: this.state.now(), threads: rows.map(thread => publicThread(thread, true)),
           pagination: { mode: 'native_cursor', limit: request.limit, returned: rows.length, next_cursor: next, has_more: next !== null },
+          coverage: queryCoverage(current, 'daemon', rows, { limit: request.limit, cursor: request.cursor ?? null, native_returned: result.data.data.length }),
         };
       });
     }
@@ -94,6 +110,8 @@ export class HostCodex {
       return {
         context_id: current.id, source: 'codex-desktop-live', execution_backend: 'desktop', backend_instance_id: session.instanceId,
         observed_at: this.state.now(), threads: rows,
+        coverage: queryCoverage(current, 'desktop', all, { recent_limit: nativeListCap, pinned_limit: desktopSnapshotCap,
+          combined_limit: desktopSnapshotCap, offset, limit: request.limit, native_returned: value.data.threads.length + value.data.pinnedThreads.length }, 'queried', rows),
         pagination: {
           mode: 'bounded_snapshot_offset', offset, limit: request.limit, returned: rows.length,
           next_offset: end < all.length ? end : null,
@@ -110,7 +128,11 @@ export class HostCodex {
     });
   }
 
-  async status(input: CodexStatusRequest): Promise<Record<string, unknown>> {
+  async status(input: CodexStatusInput): Promise<Record<string, unknown>> {
+    if ('targets' in input) {
+      const context = await this.admit(input.context_id);
+      return this.snapshots.read(input, context, () => this.recheck(context));
+    }
     return this.observe(input);
   }
 
@@ -118,11 +140,11 @@ export class HostCodex {
     return this.observe(input, input);
   }
 
-  private async observe(request: CodexStatusRequest, history?: CodexReadRequest): Promise<Record<string, unknown>> {
+  private async observe(request: CodexStatusRequest, history?: CodexReadRequest, recent = false): Promise<Record<string, unknown>> {
     const context = await this.admit(request.context_id);
     return this.withRoute(request, () => this.recheck(context), route => route.backend === 'daemon'
-      ? this.observeDaemon(route.session, context, request, history, route.initial)
-      : this.observeDesktop(route.session, context, request, history, route.initial), 'read');
+      ? this.observeDaemon(route.session, context, request, history, route.initial, recent)
+      : this.observeDesktop(route.session, context, request, history, route.initial, recent), 'read');
   }
 
   private async withRoute<T>(request: CodexStatusRequest, check: () => void, run: (route: CodexRoute) => Promise<T>, mode: 'read' | 'control' = 'control'): Promise<T> {
@@ -172,6 +194,7 @@ export class HostCodex {
   private async observeDesktop(
     session: DesktopSession, context: ContextState, request: CodexStatusRequest, history?: CodexReadRequest,
     latest?: Awaited<ReturnType<typeof desktopSnapshot>>,
+    recent = false,
   ) {
     const thread = desktopTarget(request.thread_id);
     this.recheck(context);
@@ -199,7 +222,7 @@ export class HostCodex {
       if (page.data.items.length > itemLimit) throw new UnionError('CODEX_PROTOCOL_ERROR', 'Codex Desktop exceeded the requested item limit.');
       this.recheck(context, root);
       const { turnId, items, nextItemCursor } = page.data;
-      return { ...status, turns: [publicTurn({ id: turnId, items, nextItemCursor }, history.max_chars, perItem)] };
+      return { ...status, turns: [publicTurn({ id: turnId, items, nextItemCursor }, history.max_chars, perItem, false, false)] };
     }
     const page = readSnapshot(await session.read('read_thread', {
       ...thread, ...limits, turnLimit: history.turn_limit,
@@ -216,7 +239,7 @@ export class HostCodex {
     return {
       ...status, thread: publicThread({ ...page.thread, cwd: root }),
       live_status_confirmed: liveStates.has(page.thread.status.type),
-      turns: page.turns.map(turn => publicTurn(turn, history.max_chars, perItem)),
+      turns: page.turns.map(turn => publicTurn(turn, history.max_chars, perItem, recent)),
       pagination: { next_cursor: next, has_more: page.page?.hasMore ?? (next ? true : null) },
     };
   }
@@ -224,6 +247,7 @@ export class HostCodex {
   private async observeDaemon(
     session: DaemonSession, context: ContextState, request: CodexStatusRequest, history?: CodexReadRequest,
     initial?: Awaited<ReturnType<typeof daemonThread>>,
+    recent = false,
   ) {
     const threadId = request.thread_id;
     this.recheck(context);
@@ -242,13 +266,15 @@ export class HostCodex {
       for (const turn of requested) {
         this.recheck(context, initial.cwd);
         const items = daemonItemPage.safeParse(await session.read('thread/items/list', {
-          threadId, turnId: turn.id, limit: itemLimit, sortDirection: 'asc',
+          threadId, turnId: turn.id, limit: itemLimit, sortDirection: recent || history.item_order === 'desc' ? 'desc' : 'asc',
           deferOutput: { commandExecution: true, mcpToolCall: true },
           ...(history.item_cursor ? { cursor: history.item_cursor } : {}),
         }));
         if (!items.success || items.data.data.length > itemLimit) throw daemonProtocolError();
         if (items.data.data.some(entry => entry.turnId !== turn.id)) throw threadChanged();
-        turns.push(publicTurn({ ...turn, items: items.data.data.map(entry => entry.item), nextItemCursor: items.data.nextCursor }, history.max_chars));
+        const publicItems = items.data.data.map(entry => entry.item);
+        turns.push(publicTurn({ ...turn, items: recent || history.item_order === 'desc' ? publicItems.reverse() : publicItems,
+          nextItemCursor: items.data.nextCursor }, history.max_chars, Infinity, recent, !history.item_cursor));
       }
     }
     this.recheck(context, initial.cwd);

@@ -54,7 +54,7 @@ async function smoke(node, entry, state) {
   } finally { clearTimeout(timer); await client.close(); }
 }
 
-export async function updateInstallation(configFile) {
+export async function updateInstallation(configFile, localCommit) {
   let stage = 'configuration', release, lock, lockPath, changed = false, configuration, previous, candidate;
   let nativeCounter = 0;
   const originals = [];
@@ -128,6 +128,7 @@ export async function updateInstallation(configFile) {
   };
   try {
     if (process.platform !== 'win32') throw new Error('Windows is required.');
+    if (localCommit !== undefined && (typeof localCommit !== 'string' || !commitPattern.test(localCommit))) throw new Error('A full local commit SHA is required.');
     configFile = await plain(configFile, true);
     configuration = JSON.parse(await readFile(configFile, 'utf8'));
     for (const field of ['repository', 'node_executable', 'git_executable', 'startup_config']) configuration[field] = await plain(configuration[field], field !== 'repository');
@@ -161,8 +162,10 @@ export async function updateInstallation(configFile) {
     await git('diff', '--quiet', 'HEAD', '--');
     const info = JSON.parse(await readFile(path.join(path.dirname(previous), 'build-info.json'), 'utf8'));
     if (info.repository !== canonicalRepo || !commitPattern.test(info.commit) || info.dirty !== false || info.maintenance_protocol !== 1) throw new Error('Installed revision must be stamped, clean and support maintenance.');
-    stage = 'fetch';await git('fetch', canonicalRepo, 'refs/heads/main:refs/union-mcp/update-main');
-    const latest = (await git('rev-parse', 'refs/union-mcp/update-main')).stdout.trim();
+    stage = localCommit ? 'local_commit' : 'fetch';
+    if (!localCommit) await git('fetch', canonicalRepo, 'refs/heads/main:refs/union-mcp/update-main');
+    const latest = (await git('rev-parse', localCommit ? `${localCommit}^{commit}` : 'refs/union-mcp/update-main')).stdout.trim();
+    if (localCommit && latest !== localCommit) throw new Error('Local commit resolution mismatch.');
     if (!commitPattern.test(latest)) throw new Error('Invalid remote revision.');
     if (latest === info.commit) return report({ status: 'current', commit: latest });
     await git('merge-base', '--is-ancestor', info.commit, latest);
@@ -218,6 +221,10 @@ export async function updateInstallation(configFile) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const result = await updateInstallation(process.argv[2]);console.log(JSON.stringify(result));
+  const args = process.argv.slice(2);
+  const valid = args.length === 1 || (args.length === 3 && args[1] === '--commit');
+  const result = valid ? await updateInstallation(args[0], args[2])
+    : { status: 'failed', stage: 'configuration', message: 'Use update.mjs config.json [--commit FULL_LOCAL_SHA].' };
+  console.log(JSON.stringify(result));
   if (!['updated', 'current'].includes(result.status)) process.exitCode = 1;
 }
