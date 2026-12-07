@@ -22,7 +22,7 @@ const parent = window.parent;
 let initialized = false;
 const send = message => parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
 const resize = () => {
-  if (initialized) send({ method: 'ui/notifications/size-changed', params: { height: document.body.scrollHeight } });
+  if (initialized) send({ method: 'ui/notifications/size-changed', params: { height: Math.max(1, Math.ceil(images.getBoundingClientRect().height)) } });
 };
 const observer = new ResizeObserver(resize);
 observer.observe(images);
@@ -32,6 +32,7 @@ function receive(event) {
   if (message.id === 1 && message.result && !initialized) {
     initialized = true;
     send({ method: 'ui/notifications/initialized', params: {} });
+    resize();
   }
   if (message.method === 'ui/resource-teardown') {
     initialized = false;
@@ -42,8 +43,7 @@ function receive(event) {
   }
   if (!initialized || message.method !== 'ui/notifications/tool-result') return;
   images.replaceChildren();
-  const content = message.params?.content;
-  if (!Array.isArray(content)) return;
+  const content = Array.isArray(message.params?.content) ? message.params.content : [];
   for (const block of content) {
     if (block?.type !== 'image' || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(block.mimeType) ||
         typeof block.data !== 'string' || !block.data) continue;

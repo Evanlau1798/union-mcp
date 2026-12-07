@@ -43,7 +43,8 @@ test('image-producing MCP tools expose a local viewer that renders only the curr
   assert.ok(script, 'the viewer must include its own code without fetching a remote script');
   const listeners = new Map();
   const sent = [];
-  const images = { children: [], replaceChildren(...nodes) { this.children = nodes; }, append(node) { this.children.push(node); } };
+  const images = { children: [], replaceChildren(...nodes) { this.children = nodes; }, append(node) { this.children.push(node); },
+    getBoundingClientRect() { return { height: this.children.length * 120 }; } };
   const parent = { postMessage(message) { sent.push(message); } };
   const window = {
     parent,
@@ -51,18 +52,22 @@ test('image-producing MCP tools expose a local viewer that renders only the curr
     removeEventListener(name) { listeners.delete(name); },
   };
   const document = {
-    body: { scrollHeight: 1 },
+    body: { scrollHeight: 480 },
     getElementById() { return images; },
     createElement(tagName) { return { tagName, style: {}, events: {}, addEventListener(name, listener) { this.events[name] = listener; } }; },
   };
   runInNewContext(script, {
     window, document,
-    ResizeObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { constructor(callback) { this.callback = callback; } observe() { this.callback(); } disconnect() {} },
   });
   const receive = (message, source = parent) => listeners.get('message')?.({ source, data: { jsonrpc: '2.0', ...message } });
   assert.equal(sent[0].method, 'ui/initialize');
   receive({ id: sent[0].id, result: { protocolVersion: '2026-01-26' } });
   assert.ok(sent.some(message => message.method === 'ui/notifications/initialized'));
+  const height = () => sent.filter(message => message.method === 'ui/notifications/size-changed').at(-1)?.params.height;
+  assert.equal(height(), 1, 'initialization must collapse an empty viewer even before a tool result arrives');
+  receive({ method: 'ui/notifications/tool-result', params: { content: [{ type: 'text', text: 'No image in this result' }] } });
+  assert.equal(height(), 1, 'an empty viewer must not retain the host iframe viewport height');
   const png = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' };
   const output = { method: 'ui/notifications/tool-result', params: { content: [png] } };
   receive(output, {});
@@ -71,7 +76,11 @@ test('image-producing MCP tools expose a local viewer that renders only the curr
   assert.equal(images.children.length, 1);
   assert.equal(images.children[0].src, 'data:image/png;base64,' + png.data);
   assert.ok(images.children[0].alt);
+  assert.equal(height(), 120, 'measure content rather than the viewport floor');
   const displayedImage = images.children[0];
+  receive({ method: 'ui/notifications/tool-result', params: { structuredContent: { status: 'completed' } } });
+  assert.equal(images.children.length, 0);
+  assert.equal(height(), 1, 'a content-less result must clear and shrink an earlier image');
   receive({ method: 'ui/notifications/tool-result', params: { content: [{ ...png, mimeType: 'image/svg+xml' }] } });
   assert.equal(images.children.length, 0, 'executable formats must not become a viewer image');
   receive({ method: 'ui/notifications/tool-result', params: { content: [{ type: 'text', text: '<img src="https://example.invalid/private">' }] } });
