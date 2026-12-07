@@ -15,7 +15,7 @@ function Same-Argument([string]$Left, [string]$Right) {
     return [StringComparer]::Ordinal.Equals($Left, $Right)
 }
 
-function Contains-Arguments($Arguments, $Identity) {
+function Contains-Arguments([string[]]$Arguments, [string[]]$Identity) {
     for ($i = 0; $i -le $Arguments.Count - $Identity.Count; $i++) {
         $match = $true
         for ($j = 0; $j -lt $Identity.Count; $j++) {
@@ -97,6 +97,17 @@ public static class UnionStartupArguments {
     $names = @{}
     $protected = @{}
     $protected[$ConfigPath] = $true
+    $daemon = $null
+    $daemonStarter = Join-Path $PSScriptRoot 'start-codex-daemon.ps1'
+    if ($config.PSObject.Properties['codex_daemon']) {
+        $daemon = $config.codex_daemon
+        if ($null -eq $daemon -or @($daemon.PSObject.Properties).Count -ne 2 -or
+            @($daemon.PSObject.Properties.Name | Where-Object { $_ -notin @('home', 'executable') }).Count) { throw 'codex_daemon requires only home and executable.' }
+        foreach ($key in @('home', 'executable')) { $daemon.$key = Absolute-Path $daemon.$key }
+        if (-not [IO.Directory]::Exists($daemon.home) -or -not [IO.File]::Exists($daemon.executable)) { throw 'Configured daemon home and CLI must exist.' }
+        $protected[$daemon.executable] = $true
+        $protected[$daemonStarter] = $true
+    }
     foreach ($service in $config.services) {
         if ($service.name -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$' -or $names.ContainsKey($service.name)) { throw 'Service names must be unique identifiers.' }
         $names[$service.name] = $true
@@ -133,6 +144,7 @@ public static class UnionStartupArguments {
         foreach ($key in @('stdout', 'stderr')) {
             $output = $service.$key
             Plain-LogPath $output
+            if ($daemon -and $output.StartsWith($daemon.home.TrimEnd('\', '/') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Service logs cannot overwrite the configured Codex home.' }
             if ($protected.ContainsKey($output) -or $outputs.ContainsKey($output)) { throw 'Log path overlaps a protected input or another log.' }
             $targetKey = Target-Key $output
             if ($targetKeys.ContainsKey($targetKey)) { throw 'Log path overlaps a protected filesystem target.' }
@@ -154,6 +166,8 @@ public static class UnionStartupArguments {
     try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) { '{"status":"already_starting"}'; exit 0 }
 
+    $daemonResult = $null
+    if ($daemon) { $daemonResult = & $daemonStarter -HomePath $daemon.home -Executable $daemon.executable | ConvertFrom-Json }
     $results = @()
     foreach ($service in $config.services) {
         $processes = @(Get-CimInstance Win32_Process)
@@ -211,7 +225,9 @@ public static class UnionStartupArguments {
         } while ($true)
         $results += [pscustomobject]@{ name = $service.name; status = $state; process_id = $servicePid }
     }
-    [pscustomobject]@{ services = $results } | ConvertTo-Json -Depth 3 -Compress
+    $receipt = @{ services = $results }
+    if ($daemon) { $receipt.codex_daemon = $daemonResult }
+    [pscustomobject]$receipt | ConvertTo-Json -Depth 6 -Compress
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

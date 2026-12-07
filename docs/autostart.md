@@ -61,6 +61,32 @@ Each entry in the `"services"` array supports:
 
 Ensure the log parent directory (for example `C:\path\to\union-mcp\.artifacts\logs`) exists before running either script.
 
+### Optional Managed Codex Daemon Prerequisite
+
+If Union is configured to check both Codex Desktop and the existing daemon, add this top-level block alongside `services`:
+
+```json
+"codex_daemon": {
+  "home": "C:\\Users\\YOUR_USER\\.codex",
+  "executable": "C:\\Users\\YOUR_USER\\.codex\\packages\\app-server-daemon\\current\\bin\\codex.exe"
+}
+```
+
+Use the same home and executable in `UNION_CODEX_DAEMON_HOME` and `UNION_CODEX_DAEMON_EXECUTABLE` in your launchers. The managed `current` junction follows official package updates while Union still verifies the actual process executable, PID and creation time. A version-specific executable path will become stale when the official updater moves the daemon to a newer release.
+
+With this explicit opt-in, the serialized startup flow calls [start-codex-daemon.ps1](../scripts/start-codex-daemon.ps1) before starting or adopting Union services. The helper uses only the official idempotent `app-server daemon start` command, with a 30-second deadline and local readiness receipt. Failures leave service startup unperformed and hide raw provider stderr; inspect native Codex daemon logs for details. Service logs may not overwrite the configured Codex home or helper. Omitting the block preserves existing startup behavior. The updater's filtered startup configuration retains the prerequisite.
+
+For explicit recovery without restarting Union or Desktop:
+
+```powershell
+& 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' `
+  -NoProfile -File 'C:\path\to\union-mcp\scripts\start-codex-daemon.ps1' `
+  -HomePath 'C:\Users\YOUR_USER\.codex' `
+  -Executable 'C:\Users\YOUR_USER\.codex\packages\app-server-daemon\current\bin\codex.exe'
+```
+
+This does not install or bootstrap a missing package, replace a running server, enable remote control, send messages, resume Goals, or add a periodic restart schedule. MCP requests do not invoke lifecycle recovery automatically. If the native daemon stops after login, an operator can run this explicit recovery command; the login task is not a watchdog. See the [official daemon lifecycle contract](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md).
+
 ---
 
 ## Step 3: Register the Windows Scheduled Task

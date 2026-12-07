@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -14,12 +14,13 @@ const harnessDirectory = fileURLToPath(new URL('../harness/', import.meta.url));
 const threadId = '09c0e855-adaa-4844-b76b-e9fd0eeab65b';
 const windows = { skip: process.platform !== 'win32' };
 
-async function fixture(t, { desktop = false, desktopUnavailable = false, timeoutMs = 3000 } = {}) {
+async function fixture(t, { desktop = false, desktopUnavailable = false, timeoutMs = 3000, managedAlias = false } = {}) {
   const home = await mkdtemp(path.join(tmpdir(), 'union-daemon-'));
   const cwd = path.join(home, 'project');
   const daemon = path.join(home, 'app-server-daemon');
   const sessions = path.join(home, 'sessions');
-  const executable = path.join(home, 'codex.exe');
+  const bin = managedAlias ? path.join(home, 'release') : home;
+  const executable = path.join(managedAlias ? path.join(home, 'current') : home, 'codex.exe');
   let host;
   await Promise.all([mkdir(cwd), mkdir(daemon), mkdir(sessions), mkdir(path.join(home, 'app-server-control'))]);
   const rollout = path.join(sessions, 'fixture.jsonl');
@@ -27,7 +28,8 @@ async function fixture(t, { desktop = false, desktopUnavailable = false, timeout
     type: 'turn_context',
     payload: { turn_id: 'historical-turn', cwd, model: 'existing-model', effort: 'low', approval_policy: 'never', sandbox_policy: {type:'read-only',network_access:false} },
   }) + '\n');
-  await copyFile(process.execPath, executable);
+  if (managedAlias) { await mkdir(bin); await symlink(bin, path.join(home, 'current'), 'junction'); }
+  await copyFile(process.execPath, path.join(bin, 'codex.exe'));
   const original = spawn(executable, ['-e', 'process.stdin.resume()'], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
   const exited = once(original, 'close');
   t.after(async () => {
@@ -234,6 +236,13 @@ test('batch daemon snapshots preserve historical ownership, coverage and unavail
   assert.equal(r.results[0].snapshot.continuation.item_order,'desc');
   assert.equal(r.results[1].observation_state,'unavailable');
   assert.doesNotMatch(await readFile(calls,'utf8'),/resume|turn\/start|steer|interrupt|load|wake/);
+});
+
+test('a managed current junction still verifies the native executable identity without starting or waking threads', windows, async t => {
+  const { host, context_id, calls } = await fixture(t, { managedAlias: true });
+  const status = await host.call('codex_status', { context_id, thread_id: threadId, execution_backend: 'daemon' });
+  assert.equal(status.thread.status.type, 'notLoaded');
+  assert.doesNotMatch(await readFile(calls, 'utf8'), /resume|turn\/start|steer|interrupt|load|wake/);
 });
 
 test('a stale daemon PID-file identity refuses before starting a proxy', windows, async t => {
