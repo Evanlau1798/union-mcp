@@ -48,7 +48,8 @@ else{const s=new McpServer({name:'update-fixture',version:'1'});for(const name o
   const startup = path.join(dir, 'startup.json');
   await writeFile(startup, JSON.stringify({ services: [{ name: 'fixture', executable: ps, arguments: ['-NoProfile', '-File', launcher], identity_arguments: ['-File', launcher], working_directory: repo, stdout: path.join(dir, 'out.log'), stderr: path.join(dir, 'err.log'), ready_port: port }] }));
   const config = path.join(dir, 'update.json');
-  await writeFile(config, JSON.stringify({ repository: repo, node_executable: process.execPath, git_executable: git, startup_config: startup, targets: [{ service: 'fixture', launcher, state_directory: state }], ready_timeout_ms: 8000 }));
+  // Match production readiness: two Windows identity probes can each take over eight seconds.
+  await writeFile(config, JSON.stringify({ repository: repo, node_executable: process.execPath, git_executable: git, startup_config: startup, targets: [{ service: 'fixture', launcher, state_directory: state }], ready_timeout_ms: 45000 }));
   const startedFile = path.join(dir, 'startup.stdout'), errorFile = path.join(dir, 'startup.stderr');
   const out = openSync(startedFile, 'wx'), err = openSync(errorFile, 'wx');let startCode;
   try {
@@ -88,7 +89,7 @@ async function unselectedService(t, f) {
   return marker;
 }
 
-test('Windows updater builds the fetched commit in isolation and restarts only its managed service', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
+test('Windows updater builds the fetched commit in isolation and restarts only its managed service', { skip: process.platform !== 'win32', timeout: 180000 }, async t => {
   const f = await fixture(t);const latest = await f.publish('new');
   const excluded = await unselectedService(t, f);
   let probing = true, blocked = false;
@@ -114,7 +115,7 @@ test('read-only installations without state receipts can update', { skip: proces
   assert.equal((await f.run()).result.status, 'updated');assert.equal((await f.current()).version, 'new');
 });
 
-test('explicit local commits update without publishing and retain automatic rollback', {skip:process.platform!=='win32',timeout:180000},async t=>{
+test('explicit local commits update without publishing and retain automatic rollback', {skip:process.platform!=='win32',timeout:300000},async t=>{
   const f=await fixture(t),candidate=await f.publish('local-only',false,false);
   assert.equal((await f.run(120000,candidate)).result.status,'updated');
   assert.equal((await f.current()).version,'local-only');
@@ -170,7 +171,7 @@ test('recovery preserves an externally changed launcher and reports unconfirmed 
   assert.equal(await readFile(f.launcher, 'utf8'), 'external launcher change');
 });
 
-test('Windows updater rolls back exact launcher bytes and the original runtime after candidate startup fails', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
+test('Windows updater rolls back exact launcher bytes and the original runtime after candidate startup fails', { skip: process.platform !== 'win32', timeout: 180000 }, async t => {
   const f = await fixture(t);await f.publish('broken');
   const excluded = await unselectedService(t, f);
   const result = await f.run();assert.notEqual(result.code, 0);assert.equal(result.result.status, 'rolled_back');
@@ -188,7 +189,7 @@ test('preparation errors and active jobs leave the original runtime and launcher
   assert.equal((await f.current()).pid, f.initial.pid);assert.deepEqual(await readFile(f.launcher), f.launcherBytes);
 });
 
-test('failed updates restore three sequential slow-start services without truncating rollback', { skip: process.platform !== 'win32', timeout: 240000 }, async t => {
+test('failed updates restore three sequential slow-start services without truncating rollback', { skip: process.platform !== 'win32', timeout: 360000 }, async t => {
   const f = await fixture(t), delayFile = path.join(f.dir, 'startup-delay.txt');await writeFile(delayFile, '0');
   const startup = JSON.parse(await readFile(f.startup, 'utf8')), config = JSON.parse(await readFile(f.config, 'utf8'));
   const base = startup.services[0], prefix = `\ufeff$env:FIXTURE_DELAY_FILE = ${quote(delayFile)}\r\n`;
@@ -210,7 +211,7 @@ test('failed updates restore three sequential slow-start services without trunca
     assert.equal(await new Promise((resolve, reject) => { child.once('error', reject);child.once('exit', resolve); }), 0);
   } finally { closeSync(out);closeSync(err); }
   await f.publish('broken');await writeFile(delayFile, '17000');
-  const result = await f.run(210000);assert.equal(result.result.status, 'rolled_back', JSON.stringify(result.result));
+  const result = await f.run(300000);assert.equal(result.result.status, 'rolled_back', JSON.stringify(result.result));
   for (const launcher of launchers) assert.deepEqual(await readFile(launcher.path), launcher.bytes);
   for (const service of startup.services) assert.equal((await (await fetch(`http://127.0.0.1:${service.ready_port}`)).json()).version, 'old');
 });

@@ -36,6 +36,7 @@ export async function raceWithTimeout(promise: Promise<void>, ms: number): Promi
 
 export function formatJobReceipt(state: HostState, job: JobRecord): Record<string, unknown> {
   const preview = state.store.readPreview(job, 'combined', state.pageBytes);
+  const error = state.store.getOperation(state.owner, job.operation_id)?.error;
   return {
     job_id: job.job_id,
     operation_id: job.operation_id,
@@ -50,6 +51,7 @@ export function formatJobReceipt(state: HostState, job: JobRecord): Record<strin
     resolved_executable: job.executable,
     status: job.status,
     dispatch_state: job.dispatch_state,
+    ...(error ? { error } : {}),
     exit_code: job.exit_code,
     signal: job.signal,
     cancel: {
@@ -80,40 +82,29 @@ export class HostRun {
   constructor(private readonly state: HostState) {}
 
   readonly liveProcesses = new Map<string, LiveProcess>();
+  private readonly pending = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private activeRunSlots = 0;
   private readonly runQueueWaiters: Array<() => void> = [];
 
-  private async acquireRunSlot(deadlineAt: number | undefined): Promise<void> {
+  private async acquireRunSlot(signal: AbortSignal): Promise<void> {
     while (this.activeRunSlots >= this.state.maxConcurrentRuns) {
-      if (deadlineAt !== undefined && this.state.now() >= deadlineAt) {
-        throw new UnionError('DEADLINE_EXCEEDED', 'The execution deadline expired while queued; nothing was dispatched.');
-      }
-      let deadlineFired = false;
-      await new Promise<void>((resolve) => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let done = false;
+      signal.throwIfAborted();
+      await new Promise<void>((resolve, reject) => {
         const wake = () => {
-          if (done) return;
-          done = true;
-          if (timer) clearTimeout(timer);
+          signal.removeEventListener('abort', abort);
           resolve();
         };
+        const abort = () => {
+          const idx = this.runQueueWaiters.indexOf(wake);
+          if (idx >= 0) this.runQueueWaiters.splice(idx, 1);
+          signal.removeEventListener('abort', abort);
+          reject(signal.reason);
+        };
         this.runQueueWaiters.push(wake);
-        if (deadlineAt !== undefined) {
-          const remaining = Math.max(1, deadlineAt - this.state.now());
-          timer = setTimeout(() => {
-            deadlineFired = true;
-            const idx = this.runQueueWaiters.indexOf(wake);
-            if (idx >= 0) this.runQueueWaiters.splice(idx, 1);
-            wake();
-          }, remaining);
-          timer.unref?.();
-        }
+        signal.addEventListener('abort', abort, { once: true });
       });
-      if (deadlineFired) {
-        throw new UnionError('DEADLINE_EXCEEDED', 'The execution deadline expired while queued; nothing was dispatched.');
-      }
     }
+    signal.throwIfAborted();
     this.activeRunSlots++;
   }
 
@@ -121,6 +112,19 @@ export class HostRun {
     this.activeRunSlots = Math.max(0, this.activeRunSlots - 1);
     const next = this.runQueueWaiters.shift();
     if (next) next();
+  }
+
+  waitQueued(jobId: string, waitMs: number): Promise<void> | undefined {
+    const pending = this.pending.get(jobId);
+    return pending && raceWithTimeout(pending.done, waitMs);
+  }
+
+  async cancelQueued(jobId: string): Promise<boolean> {
+    const pending = this.pending.get(jobId);
+    if (!pending || this.liveProcesses.has(jobId)) return false;
+    pending.controller.abort(new UnionError('RUN_QUEUE_CANCELLED', 'The queued run was cancelled; nothing was dispatched.'));
+    await pending.done;
+    return true;
   }
 
   async run(request: RunRequest): Promise<Record<string, unknown>> {
@@ -160,185 +164,209 @@ export class HostRun {
       lifetime: request.lifetime,
       stdinKeepOpen,
     }));
-    const { existing } = this.state.store.reserveOperation({
+    if (this.pending.size >= this.state.maxConcurrentRuns + 32) {
+      throw new UnionError('LIMIT_EXCEEDED', 'The bounded native run queue is full.');
+    }
+    const { existing, job: reservedJob } = this.state.store.reserveOperation({
       owner: this.state.owner,
       operationId: request.operation_id,
       tool: 'run',
       payloadHash,
       backendInstance: this.state.backendInstance,
+    }, {
+      jobId: this.state.id('job'), contextId: context.id, processGeneration: this.state.id('gen'),
+      lifetime: request.lifetime, stdinKeepOpen, tty: false, cwd: resolvedCwd,
+      executable: resolvedExec.executable, outputId: this.state.id('output'),
     });
     if (existing) return this.state.formatDuplicateOperation(existing);
-
-    const jobId = this.state.id('job');
-    const outputId = this.state.id('output');
-    const processGeneration = this.state.id('gen');
-
-    let live: LiveProcess;
-    let slotAcquired = false;
-    let spawned = false;
-    try {
-      await this.acquireRunSlot(deadlineAt);
-      slotAcquired = true;
-      if (this.state.beforeStart) await this.state.beforeStart();
-      if (deadlineAt !== undefined && this.state.now() >= deadlineAt) {
-        throw new UnionError('DEADLINE_EXCEEDED', 'The execution deadline expired before the operation started; nothing was dispatched.');
-      }
-
-      const current = this.state.getContext(context.id);
-      const startedCwd = directoryPath(path.isAbsolute(cwdInput) ? cwdInput : canonicalPath(cwdInput, current.cwd));
-      if (current.scopeRevision !== scopeRevision || startedCwd !== resolvedCwd) {
-        throw new UnionError('SCOPE_CHANGED', 'The prepared run cwd or context scope changed before start.');
-      }
-      this.state.checkScope(current, startedCwd);
-      this.state.docs.assertReady(current, this.state.docs.synchronize(current, logicalCwdTarget, undefined, extraDocs), extraDocs);
-      if (this.state.docs.requiredRevision(current, extraDocs) !== prepared) {
-        throw new UnionError('DOCUMENT_STALE', 'The prepared document binding changed before the process started.');
-      }
-
-      const job = this.state.store.createJob({
-        jobId,
-        operationId: request.operation_id,
-        owner: this.state.owner,
-        contextId: current.id,
-        backendInstance: this.state.backendInstance,
-        processGeneration,
-        lifetime: request.lifetime,
-        stdinKeepOpen,
-        tty: false,
-        cwd: startedCwd,
-        executable: resolvedExec.executable,
-        outputId,
-      });
-
-      this.state.store.updateOperation(this.state.owner, request.operation_id, { dispatch_state: 'dispatched', job_id: job.job_id });
-      this.state.stats.protectedSpawns++;
-      const env = request.env_overrides
-        ? { ...process.env, ...request.env_overrides }
-        : { ...process.env };
-      const child = spawn(resolvedExec.executable, resolvedExec.args, {
-        cwd: startedCwd,
-        env,
-        shell: false,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        windowsHide: !(request.execution.kind === 'program' && request.execution.show_window === true),
-      });
-      spawned = true;
-
-      let resolveDone!: () => void;
-      const done = new Promise<void>((resolve) => { resolveDone = resolve; });
-      const entry: LiveProcess = {
-        child,
-        jobId: job.job_id,
-        generation: processGeneration,
-        done,
-        timedOut: false,
-        stdinClosed: !stdinKeepOpen,
-      };
-      this.liveProcesses.set(job.job_id, entry);
-
-      if (child.stdin) {
-        child.stdin.on('error', () => { /* Ignore EPIPE if child exits before consuming stdin. */ });
-        if (request.stdin?.initial_text !== undefined && request.stdin.initial_text.length > 0) {
-          child.stdin.write(request.stdin.initial_text, 'utf8');
-        }
-        if (!stdinKeepOpen) {
-          child.stdin.end();
-        }
-      }
-
-      let outputFailed = false;
-      const appendOutput = (stream: 'stdout' | 'stderr', chunk: Buffer) => {
-        if (outputFailed) return;
-        try { this.state.store.appendOutput(job.job_id, stream, chunk); }
-        catch {
-          outputFailed = true;
-          if (child.pid) void terminateProcessTree(child.pid);
-        }
-      };
-      child.stdout?.on('data', (chunk: Buffer) => appendOutput('stdout', chunk));
-      child.stderr?.on('data', (chunk: Buffer) => appendOutput('stderr', chunk));
-
-      if (deadlineAt !== undefined) {
-        const remainingMs = Math.max(1, deadlineAt - this.state.now());
-        entry.deadlineTimer = setTimeout(() => {
-          entry.timedOut = true;
-          if (child.pid) void terminateProcessTree(child.pid);
-        }, remainingMs);
-        entry.deadlineTimer.unref?.();
-      }
-
-      let settled = false;
-      const settle = (
-        jobPatch: Partial<Pick<JobRecord, 'status' | 'dispatch_state' | 'exit_code' | 'signal' | 'stdin_writable' | 'stop_observed'>>,
-        opPatch: Partial<Pick<OperationRecord, 'dispatch_state' | 'job_id' | 'error'>>,
-      ): void => {
-        if (settled) return;
-        settled = true;
-        if (entry.deadlineTimer) clearTimeout(entry.deadlineTimer);
-        this.liveProcesses.delete(job.job_id);
-        try {
-          try { this.state.store.updateJob(job.job_id, jobPatch); } finally {
-            this.state.store.updateOperation(this.state.owner, request.operation_id, opPatch);
-          }
-        } catch {
-          // The persisted dispatch remains recoverable even if settlement cannot be written.
-        } finally {
-          this.releaseRunSlot();
-          resolveDone();
-        }
-      };
-
-      child.on('error', (err) => {
-        if (child.pid) return;
-        settle(
-          { status: 'failed', dispatch_state: 'failed', stdin_writable: false, stop_observed: true },
-          { dispatch_state: 'failed', job_id: job.job_id, error: { code: 'SPAWN_ERROR', message: err.message } },
-        );
-      });
-
-      child.on('close', (code, signal) => {
-        const latest = this.state.store.getJob(this.state.owner, job.job_id);
-        const finalStatus = outputFailed ? 'failed' : latest?.cancel_requested
-          ? 'cancelled'
-          : entry.timedOut
-            ? 'timed_out'
-            : code === 0
-              ? 'completed'
-              : 'failed';
-        settle(
-          {
-            status: finalStatus,
-            dispatch_state: 'completed',
-            exit_code: code,
-            signal: signal ?? null,
-            stdin_writable: false,
-            stop_observed: true,
-          },
-          outputFailed
-            ? { dispatch_state: 'failed', job_id: job.job_id, error: { code: 'OUTPUT_WRITE_FAILED', message: 'The job output could not be retained.' } }
-            : { dispatch_state: 'completed', job_id: job.job_id },
-        );
-      });
-
-      live = entry;
-      this.state.store.updateJob(job.job_id, {
-        pid: child.pid ?? null, status: 'running', dispatch_state: 'dispatched', stdin_writable: stdinKeepOpen,
-      });
-    } catch (error) {
-      if (slotAcquired && !spawned) {
-        this.releaseRunSlot();
-      }
-      if (!spawned) {
-        const err = error instanceof UnionError
-          ? { code: error.code, message: error.message, details: error.details }
-          : { code: 'INTERNAL_ERROR', message: 'Run operation failed before dispatch.' };
-        this.state.store.updateOperation(this.state.owner, request.operation_id, { dispatch_state: 'failed', error: err });
-      }
-      throw error;
+    const job = reservedJob!;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    let queueTimer: ReturnType<typeof setTimeout> | undefined;
+    if (deadlineAt !== undefined) {
+      queueTimer = setTimeout(() => controller.abort(new UnionError('DEADLINE_EXCEEDED', 'The execution deadline expired before dispatch; nothing was dispatched.')), Math.max(1, deadlineAt - this.state.now()));
+      queueTimer.unref?.();
     }
+    const start = async () => {
+      let live: LiveProcess;
+      let slotAcquired = false;
+      let spawned = false;
+      try {
+        await this.acquireRunSlot(signal);
+        slotAcquired = true;
+        if (this.state.beforeStart) {
+          let abort!: () => void;
+          try {
+            await Promise.race([this.state.beforeStart(), new Promise<never>((_, reject) => {
+              abort = () => reject(signal.reason);
+              signal.addEventListener('abort', abort, { once: true });
+              if (signal.aborted) abort();
+            })]);
+          } finally { signal.removeEventListener('abort', abort); }
+        }
+        signal.throwIfAborted();
+        if (deadlineAt !== undefined && this.state.now() >= deadlineAt) {
+          throw new UnionError('DEADLINE_EXCEEDED', 'The execution deadline expired before the operation started; nothing was dispatched.');
+        }
 
-    await raceWithTimeout(live.done, request.yield_time_ms);
-    const latest = this.state.store.getJob(this.state.owner, live.jobId)!;
+        const current = this.state.getContext(context.id);
+        const startedCwd = directoryPath(path.isAbsolute(cwdInput) ? cwdInput : canonicalPath(cwdInput, current.cwd));
+        if (current.scopeRevision !== scopeRevision || startedCwd !== resolvedCwd) {
+          throw new UnionError('SCOPE_CHANGED', 'The prepared run cwd or context scope changed before start.');
+        }
+        this.state.checkScope(current, startedCwd);
+        this.state.docs.assertReady(current, this.state.docs.synchronize(current, logicalCwdTarget, undefined, extraDocs), extraDocs);
+        if (this.state.docs.requiredRevision(current, extraDocs) !== prepared) {
+          throw new UnionError('DOCUMENT_STALE', 'The prepared document binding changed before the process started.');
+        }
+
+        if (queueTimer) clearTimeout(queueTimer);
+        this.state.store.updateOperation(this.state.owner, request.operation_id, { dispatch_state: 'dispatched', job_id: job.job_id });
+        this.state.stats.protectedSpawns++;
+        const env = request.env_overrides
+          ? { ...process.env, ...request.env_overrides }
+          : { ...process.env };
+        const child = spawn(resolvedExec.executable, resolvedExec.args, {
+          cwd: startedCwd,
+          env,
+          shell: false,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          windowsHide: !(request.execution.kind === 'program' && request.execution.show_window === true),
+        });
+        spawned = true;
+
+        let resolveDone!: () => void;
+        const done = new Promise<void>((resolve) => { resolveDone = resolve; });
+        const entry: LiveProcess = {
+          child,
+          jobId: job.job_id,
+          generation: job.process_generation,
+          done,
+          timedOut: false,
+          stdinClosed: !stdinKeepOpen,
+        };
+        this.liveProcesses.set(job.job_id, entry);
+
+        if (child.stdin) {
+          child.stdin.on('error', () => { /* Ignore EPIPE if child exits before consuming stdin. */ });
+          if (request.stdin?.initial_text !== undefined && request.stdin.initial_text.length > 0) {
+            child.stdin.write(request.stdin.initial_text, 'utf8');
+          }
+          if (!stdinKeepOpen) {
+            child.stdin.end();
+          }
+        }
+
+        let outputFailed = false;
+        const appendOutput = (stream: 'stdout' | 'stderr', chunk: Buffer) => {
+          if (outputFailed) return;
+          try { this.state.store.appendOutput(job.job_id, stream, chunk); }
+          catch {
+            outputFailed = true;
+            if (child.pid) void terminateProcessTree(child.pid);
+          }
+        };
+        child.stdout?.on('data', (chunk: Buffer) => appendOutput('stdout', chunk));
+        child.stderr?.on('data', (chunk: Buffer) => appendOutput('stderr', chunk));
+
+        if (deadlineAt !== undefined) {
+          const remainingMs = Math.max(1, deadlineAt - this.state.now());
+          entry.deadlineTimer = setTimeout(() => {
+            entry.timedOut = true;
+            if (child.pid) void terminateProcessTree(child.pid);
+          }, remainingMs);
+          entry.deadlineTimer.unref?.();
+        }
+
+        let settled = false;
+        const settle = (
+          jobPatch: Partial<Pick<JobRecord, 'status' | 'dispatch_state' | 'exit_code' | 'signal' | 'stdin_writable' | 'stop_observed'>>,
+          opPatch: Partial<Pick<OperationRecord, 'dispatch_state' | 'job_id' | 'error'>>,
+        ): void => {
+          if (settled) return;
+          settled = true;
+          if (entry.deadlineTimer) clearTimeout(entry.deadlineTimer);
+          this.liveProcesses.delete(job.job_id);
+          try {
+            try { this.state.store.updateJob(job.job_id, jobPatch); } finally {
+              this.state.store.updateOperation(this.state.owner, request.operation_id, opPatch);
+            }
+          } catch {
+            // The persisted dispatch remains recoverable even if settlement cannot be written.
+          } finally {
+            this.releaseRunSlot();
+            resolveDone();
+          }
+        };
+
+        child.on('error', (err) => {
+          if (child.pid) return;
+          settle(
+            { status: 'failed', dispatch_state: 'failed', stdin_writable: false, stop_observed: true },
+            { dispatch_state: 'failed', job_id: job.job_id, error: { code: 'SPAWN_ERROR', message: err.message } },
+          );
+        });
+
+        child.on('close', (code, signal) => {
+          const latest = this.state.store.getJob(this.state.owner, job.job_id);
+          const finalStatus = outputFailed ? 'failed' : latest?.cancel_requested
+            ? 'cancelled'
+            : entry.timedOut
+              ? 'timed_out'
+              : code === 0
+                ? 'completed'
+                : 'failed';
+          settle(
+            {
+              status: finalStatus,
+              dispatch_state: 'completed',
+              exit_code: code,
+              signal: signal ?? null,
+              stdin_writable: false,
+              stop_observed: true,
+            },
+            outputFailed
+              ? { dispatch_state: 'failed', job_id: job.job_id, error: { code: 'OUTPUT_WRITE_FAILED', message: 'The job output could not be retained.' } }
+              : { dispatch_state: 'completed', job_id: job.job_id },
+          );
+        });
+
+        live = entry;
+        this.state.store.updateJob(job.job_id, {
+          pid: child.pid ?? null, status: 'running', dispatch_state: 'dispatched', stdin_writable: stdinKeepOpen,
+        });
+      } catch (error) {
+        if (slotAcquired && !spawned) {
+          this.releaseRunSlot();
+        }
+        if (!spawned) {
+          const err = error instanceof UnionError
+            ? { code: error.code, message: error.message, details: error.details }
+            : { code: 'INTERNAL_ERROR', message: 'Run operation failed before dispatch.' };
+          const cancelled = signal.aborted && err.code === 'RUN_QUEUE_CANCELLED';
+          this.state.store.updateJob(job.job_id, {
+            status: cancelled ? 'cancelled' : err.code === 'DEADLINE_EXCEEDED' ? 'timed_out' : 'failed',
+            dispatch_state: cancelled ? 'completed' : 'failed', stop_observed: true,
+            cancel_requested: cancelled, cancel_acknowledged: cancelled,
+          });
+          this.state.store.updateOperation(this.state.owner, request.operation_id, cancelled
+            ? { dispatch_state: 'completed' } : { dispatch_state: 'failed', error: err });
+          if (cancelled) return;
+        }
+        throw error;
+      }
+
+      await live.done;
+    };
+    let failure: unknown;
+    const done = Promise.resolve().then(start).catch(error => { failure = error; }).finally(() => {
+      if (queueTimer) clearTimeout(queueTimer);
+      this.pending.delete(job.job_id);
+    });
+    this.pending.set(job.job_id, { controller, done });
+    await raceWithTimeout(done, request.yield_time_ms);
+    if (failure) throw failure;
+    const latest = this.state.store.getJob(this.state.owner, job.job_id)!;
     this.state.store.flushJob(latest.job_id);
     return {
       ...formatJobReceipt(this.state, latest),

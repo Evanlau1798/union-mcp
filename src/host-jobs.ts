@@ -90,8 +90,10 @@ export class HostJobs {
         });
       }
       const live = this.run.liveProcesses.get(job.job_id);
-      if (live && request.wait_ms > 0) {
-        await raceWithTimeout(live.done, request.wait_ms);
+      if (request.wait_ms > 0) {
+        const queued = this.run.waitQueued(job.job_id, request.wait_ms);
+        if (queued) await queued;
+        else if (live) await raceWithTimeout(live.done, request.wait_ms);
       }
       job = this.state.store.getJob(this.state.owner, job.job_id)!;
       this.state.store.flushJob(job.job_id);
@@ -116,6 +118,11 @@ export class HostJobs {
     if (request.action === 'cancel') {
       const job = this.state.store.getJob(this.state.owner, request.job_id);
       if (!job) throw new UnionError('JOB_NOT_FOUND', 'The requested job does not exist for this owner.');
+      if (await this.run.cancelQueued(job.job_id)) {
+        const updated = this.state.store.getJob(this.state.owner, job.job_id)!;
+        return { ...formatJobReceipt(this.state, updated), requested: updated.cancel_requested,
+          acknowledged: updated.cancel_acknowledged, stop_observed: updated.stop_observed };
+      }
       const live = this.run.liveProcesses.get(job.job_id);
       if (!live) {
         const isOrphaned = job.status === 'orphaned';
@@ -239,9 +246,15 @@ export class HostJobs {
       context.expiresAt = this.state.now() + this.state.ttlMs;
     }
     const ownedJobs = this.state.store.listContextJobs(this.state.owner, context.id);
+    const cancelledQueue = new Set<string>();
+    if (request.owned_jobs === 'cancel') {
+      for (const job of ownedJobs) {
+        if (await this.run.cancelQueued(job.job_id)) cancelledQueue.add(job.job_id);
+      }
+    }
     const jobSummaries: Array<Record<string, unknown>> = [];
     for (const job of ownedJobs) {
-      if (request.owned_jobs === 'cancel' && this.run.liveProcesses.has(job.job_id)) {
+      if (request.owned_jobs === 'cancel' && (cancelledQueue.has(job.job_id) || this.run.liveProcesses.has(job.job_id))) {
         const canceled = await this.job({ action: 'cancel', job_id: job.job_id });
         jobSummaries.push({
           job_id: job.job_id,
