@@ -145,24 +145,49 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     } catch { /* Best-effort tray status export. */ }
   };
 
-  const buildOverview = async (includeServiceStatus = true) => {
+  let lastServiceStatusAt = 0;
+  let lastServiceAttemptAt = -Infinity;
+  let cachedServices: Awaited<ReturnType<typeof channels.listChannelViews>> | null = null;
+  let serviceRefresh: Promise<void> | null = null;
+  let refreshAgain = false;
+  let serviceRevision = 0;
+  const refreshServices = (force = false): void => {
+    if (closing) return;
+    if (serviceRefresh) { refreshAgain ||= force; return; }
+    if (!force && (now() - lastServiceAttemptAt < 5000 || (cachedServices && now() - lastServiceStatusAt < 5000))) return;
+    const revision = serviceRevision;
+    lastServiceAttemptAt = now();
+    serviceRefresh = channels.listChannelViews().then(result => {
+      if (closing) return;
+      if (revision !== serviceRevision) { refreshAgain = true; return; }
+      cachedServices = result;
+      lastServiceStatusAt = now();
+    }).catch(() => { /* Retain telemetry even when native inspection fails. */ }).finally(() => {
+      serviceRefresh = null;
+      if (refreshAgain && !closing) { refreshAgain = false; refreshServices(true); }
+      else if (!closing) { void broadcastSnapshot(true); }
+    });
+  };
+
+  const buildOverview = async () => {
+    refreshServices();
     const controlState = store.getControlState();
     const instances = store.listInstances(true);
     const activeContexts = store.listActiveContexts();
     const activeJobs = store.listActiveJobs();
     const downstream = store.listDownstreamConnections();
     const recentCommands = store.listRecentCommands(25);
-    const channelData = includeServiceStatus
-      ? await channels.listChannelViews()
-      : {
+    const statuses = new Map(cachedServices?.services.map(item => [item.name, item]) ?? []);
+    const secrets = new Map(cachedServices?.channels.map(item => [item.channel_id, item.secret_status]) ?? []);
+    const channelData = {
         channels: store.listChannels().map(ch => ({
           ...ch,
           service_names: channels.getServiceNames(ch),
-          service_statuses: [],
-          secret_status: null,
+          service_statuses: channels.getServiceNames(ch).flatMap(name => statuses.has(name) ? [statuses.get(name)!] : []),
+          secret_status: secrets.get(ch.channel_id) ?? null,
           client_snippet: channels.buildClientSnippet(ch),
         })),
-        services: [],
+        services: cachedServices?.services ?? [],
       };
     const onlineInstances = instances.filter(item => item.status !== 'offline');
     const onlineChannelIds = new Set(onlineInstances.map(item => item.channel_id));
@@ -182,6 +207,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       },
       channels: channelData.channels,
       services: channelData.services,
+      services_pending: serviceRefresh !== null,
       instances,
       active_contexts: activeContexts,
       active_jobs: activeJobs,
@@ -191,38 +217,15 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   };
 
   let lastBroadcastDigest = '';
-  let lastServiceStatusAt = 0;
-  let cachedServices: Awaited<ReturnType<typeof channels.listChannelViews>> | null = null;
   let broadcastPending = false;
   let broadcastForced = false;
-  let serviceRevision = 0;
 
   const broadcastSnapshot = async (force = false) => {
     if (sseClients.size === 0) return;
     if (broadcastPending) { broadcastForced ||= force; return; }
     broadcastPending = true;
     try {
-      const ts = now();
-      if (!cachedServices || ts - lastServiceStatusAt >= 5000 || force) {
-        const revision = serviceRevision;
-        const refreshed = await channels.listChannelViews();
-        if (revision !== serviceRevision) { broadcastForced = true; return; }
-        cachedServices = refreshed;
-        lastServiceStatusAt = now();
-      }
-      const overview = await buildOverview(false);
-      if (cachedServices) {
-        const statusByName = new Map(cachedServices.services.map(item => [item.name, item]));
-        const secretByChannel = new Map(cachedServices.channels.map(item => [item.channel_id, item.secret_status]));
-        overview.channels = overview.channels.map(ch => ({
-          ...ch,
-          secret_status: secretByChannel.get(ch.channel_id) ?? ch.secret_status,
-          service_statuses: ch.service_names.map(name => statusByName.get(name) ?? {
-            name, running: false, pid: null, ambiguous: false, ready_port: null,
-          }),
-        }));
-        overview.services = cachedServices.services;
-      }
+      const overview = await buildOverview();
       const recentRequests = store.listRequests({ limit: 80 });
       const payload = { ...overview, recent_requests: recentRequests };
       const digest = JSON.stringify([
@@ -284,7 +287,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   };
 
   const handleApi=createDashboardRoutes({auth,store,channels,updates:options.updates??new DashboardUpdateService(options),repoRoot:options.repoRoot,port:()=>boundPort,
-    overview:()=>buildOverview(true),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;},
+    overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
     signalTrayShutdown:()=>signalTrayShutdown(options.trayShutdownEventName),
     shutdown:()=>{if(options.onSystemShutdown)options.onSystemShutdown();else void handleClose();}});
