@@ -84,3 +84,5 @@ The dashboard runs as an independent sibling service alongside `union-http`, `cl
 - **Mobile**: Navigation moves to the bottom, with safe-area spacing. The desktop brand/action strip is hidden; Channels and Settings retain their page-specific actions. Advanced circuit breakers and destructive controls start collapsed.
 
 The dashboard keeps the existing Liquid Glass components. Flat-background filter controls use tinted glass without a persistent shadow, while popups retain their own immediate shadow; native autofill is styled to preserve the field surface. Motion respects reduced-motion preferences.
+
+Live stream timer ticks share one pending service-status refresh. Mutations retain one queued forced refresh, invalidate older query results, and publish changes to service PIDs and ports even when the service stays running.

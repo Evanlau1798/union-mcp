@@ -193,14 +193,22 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   let lastBroadcastDigest = '';
   let lastServiceStatusAt = 0;
   let cachedServices: Awaited<ReturnType<typeof channels.listChannelViews>> | null = null;
+  let broadcastPending = false;
+  let broadcastForced = false;
+  let serviceRevision = 0;
 
   const broadcastSnapshot = async (force = false) => {
     if (sseClients.size === 0) return;
+    if (broadcastPending) { broadcastForced ||= force; return; }
+    broadcastPending = true;
     try {
       const ts = now();
       if (!cachedServices || ts - lastServiceStatusAt >= 5000 || force) {
-        cachedServices = await channels.listChannelViews();
-        lastServiceStatusAt = ts;
+        const revision = serviceRevision;
+        const refreshed = await channels.listChannelViews();
+        if (revision !== serviceRevision) { broadcastForced = true; return; }
+        cachedServices = refreshed;
+        lastServiceStatusAt = now();
       }
       const overview = await buildOverview(false);
       if (cachedServices) {
@@ -221,7 +229,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
         overview.control_state.revision,
         overview.summary,
         overview.instances.map(i => [i.backend_instance, i.status, i.last_heartbeat_at, i.metrics.in_flight_tools, i.http_in_flight]),
-        overview.channels.map(c => [c.channel_id, c.paused, c.autostart, c.name, c.service_statuses.map(s => s.running)]),
+        overview.channels.map(c => [c.channel_id, c.paused, c.autostart, c.name, c.service_statuses.map(s => [s.running, s.pid, s.ambiguous, s.ready_port])]),
         recentRequests[0]?.seq ?? 0,
         recentRequests[0]?.status ?? '',
       ]);
@@ -236,6 +244,10 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
         client.write(frame);
       }
     } catch { /* Keep SSE loop resilient. */ }
+    finally {
+      broadcastPending = false;
+      if (broadcastForced) { broadcastForced = false; void broadcastSnapshot(true); }
+    }
   };
 
   const serveStatic = (reqUrl: URL, res: ServerResponse): void => {
@@ -272,7 +284,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   };
 
   const handleApi=createDashboardRoutes({auth,store,channels,updates:options.updates??new DashboardUpdateService(options),repoRoot:options.repoRoot,port:()=>boundPort,
-    overview:()=>buildOverview(true),sseClients,invalidateServices:()=>{cachedServices=null;},
+    overview:()=>buildOverview(true),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
     signalTrayShutdown:()=>signalTrayShutdown(options.trayShutdownEventName),
     shutdown:()=>{if(options.onSystemShutdown)options.onSystemShutdown();else void handleClose();}});
