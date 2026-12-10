@@ -1,6 +1,6 @@
 import { HugeiconsIcon } from '@hugeicons/react';
-import { ArrowRight01Icon, Copy01Icon, RefreshIcon, Search01Icon } from '@hugeicons/core-free-icons';
-import { useCallback, useEffect, useState } from 'react';
+import { ArrowRight01Icon, Copy01Icon, Search01Icon } from '@hugeicons/core-free-icons';
+import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/api';
 import { Checkbox } from '@/components/liquid-glass/controls/Checkbox';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
@@ -54,13 +54,11 @@ export function TrafficView({
   const [channelFilter, setChannelFilter] = useState<string>('all');
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [search, setSearch] = useState('');
-  const [historyMode, setHistoryMode] = useState(false);
   const [items, setItems] = useState<RequestView[]>(liveRequests);
   const [selected, setSelected] = useState<RequestView | null>(initialSelected ?? liveRequests[0] ?? null);
   const [loading, setLoading] = useState(false);
 
   const isFiltered = channelFilter !== 'all' || errorsOnly || search.trim().length > 0;
-  const usingServerQuery = isFiltered || historyMode;
 
   useEffect(() => {
     if (initialSelected) {
@@ -69,57 +67,53 @@ export function TrafficView({
     }
   }, [initialSelected, onConsumeInitialSelected]);
 
-  const fetchFiltered = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.requests({
-        channelId: channelFilter !== 'all' ? channelFilter : undefined,
-        status: errorsOnly ? 'errors' : undefined,
-        search: search.trim() || undefined,
-        limit: 200,
-      });
-      setItems(res.requests);
-      setSelected(prev => {
-        if (!prev) return res.requests[0] ?? null;
-        return res.requests.find(item => item.request_id === prev.request_id) ?? prev;
-      });
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      toast.error(err instanceof ApiError ? err.message : '查詢流量紀錄失敗');
-    } finally {
-      setLoading(false);
-    }
-  }, [channelFilter, errorsOnly, search, onUnauthorized]);
-
   useEffect(() => {
-    if (usingServerQuery) return;
+    if (isFiltered) return;
     setItems(liveRequests);
     setSelected(prev => {
       if (!prev) return liveRequests[0] ?? null;
       return liveRequests.find(item => item.request_id === prev.request_id) ?? prev;
     });
-  }, [usingServerQuery, liveRequests]);
+  }, [isFiltered, liveRequests]);
 
   useEffect(() => {
-    if (!usingServerQuery) return;
-    const timer = window.setTimeout(() => void fetchFiltered(), 220);
-    return () => window.clearTimeout(timer);
-  }, [usingServerQuery, fetchFiltered]);
-
-  const handleManualRefresh = () => {
-    setHistoryMode(true);
-    void fetchFiltered();
-  };
-
-  const handleReturnLive = () => {
-    setChannelFilter('all');
-    setErrorsOnly(false);
-    setSearch('');
-    setHistoryMode(false);
-  };
+    if (!isFiltered) { setLoading(false); return; }
+    const controller = new AbortController();
+    let timer: number;
+    let stopped = false;
+    setItems([]);
+    setSelected(null);
+    setLoading(true);
+    const refresh = async () => {
+      try {
+        const res = await api.requests({
+          channelId: channelFilter !== 'all' ? channelFilter : undefined,
+          status: errorsOnly ? 'errors' : undefined,
+          search: search.trim() || undefined,
+          limit: 200,
+        }, AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]));
+        if (stopped) return;
+        setItems(res.requests);
+        setSelected(prev => res.requests.find(item => item.request_id === prev?.request_id) ?? res.requests[0] ?? null);
+      } catch (err) {
+        if (stopped) return;
+        if (err instanceof ApiError && err.status === 401) {
+          stopped = true;
+          onUnauthorized();
+          return;
+        }
+        toast.error(err instanceof ApiError ? err.message : '查詢流量紀錄失敗');
+      } finally {
+        if (!stopped) {
+          setLoading(false);
+          // Schedule after settlement so slow queries never overlap or get starved by SSE frames.
+          timer = window.setTimeout(() => void refresh(), 2000);
+        }
+      }
+    };
+    timer = window.setTimeout(() => void refresh(), 220);
+    return () => { stopped = true; controller.abort(); window.clearTimeout(timer); };
+  }, [isFiltered, channelFilter, errorsOnly, search, onUnauthorized]);
 
   const copyPreview = async (label: string, text: string | null) => {
     if (!text) return;
@@ -142,14 +136,15 @@ export function TrafficView({
         <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-2 px-1">
           <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">流量</h1>
           <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">
-            {usingServerQuery ? `篩選／歷史結果 ${items.length} 筆` : `即時串流最新 ${items.length} 筆`}
+            {isFiltered ? `即時篩選最新 ${items.length} 筆` : `即時串流最新 ${items.length} 筆`}
           </span>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-3">
           <GlassSelect
             label="篩選通道"
-            className="w-52! gap-0! [&>div:first-child]:sr-only"
+            hideLabel
+            className="w-full! shrink-0 gap-0! sm:w-72!"
             value={channelFilter}
             onValueChange={val => setChannelFilter(val ?? 'all')}
             options={channelOptions}
@@ -175,25 +170,6 @@ export function TrafficView({
             onChange={setErrorsOnly}
           />
 
-          {historyMode && !isFiltered ? (
-            <button
-              type="button"
-              onClick={handleReturnLive}
-              className="cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#007AFF] transition hover:bg-black/[0.05] dark:text-[#0A84FF] dark:hover:bg-white/[0.07]"
-            >
-              回到即時串流
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            aria-label="查詢最新 200 筆歷史紀錄"
-            title="查詢最新 200 筆歷史紀錄"
-            onClick={handleManualRefresh}
-            className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6E6E73] transition hover:bg-black/[0.06] hover:text-[#1D1D1F] focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#98989D] dark:hover:bg-white/[0.08] dark:hover:text-[#F5F5F7]"
-          >
-            <HugeiconsIcon icon={RefreshIcon} className={`size-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
         </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">

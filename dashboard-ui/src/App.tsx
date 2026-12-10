@@ -1,6 +1,6 @@
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from './api';
 import { AddChannelDialog } from './components/AddChannelDialog';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
@@ -278,7 +278,6 @@ export function App() {
   };
 
   const frozen = Boolean(snapshot?.control_state.global_freeze);
-  const navVars = { '--nav-offset': frozen ? '132px' : '76px' } as CSSProperties;
 
   return (
     <>
@@ -344,7 +343,7 @@ export function App() {
           }}
         />
       ) : (
-        <div className="relative h-dvh w-full overflow-hidden" style={navVars}>
+        <div className="relative h-dvh w-full overflow-hidden">
           <TopBar
             tab={tab}
             onTabChange={handleTabChange}

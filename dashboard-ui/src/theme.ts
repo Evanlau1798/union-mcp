@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 export type ThemeMode = 'dark' | 'light';
 
 const STORAGE_KEY = 'union-mcp-theme';
+let switchRevision = 0;
 
 export function getInitialTheme(): ThemeMode {
   try {
@@ -17,6 +18,15 @@ export function getInitialTheme(): ThemeMode {
 
 export function applyTheme(theme: ThemeMode): void {
   const root = document.documentElement;
+  if (root.dataset.theme !== theme) {
+    const revision = ++switchRevision;
+    root.setAttribute('data-theme-switching', '');
+    // Flush the transition guard before changing colors sampled by the glass renderer.
+    void root.offsetWidth;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (revision === switchRevision) root.removeAttribute('data-theme-switching');
+    }));
+  }
   root.classList.toggle('dark', theme === 'dark');
   root.dataset.theme = theme;
   root.style.colorScheme = theme;

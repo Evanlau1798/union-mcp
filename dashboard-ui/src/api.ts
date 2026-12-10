@@ -115,14 +115,14 @@ export const api = {
     return request<OverviewSnapshot>('/api/overview');
   },
 
-  requests(params: { channelId?: string; status?: string; search?: string; limit?: number }): Promise<{ requests: RequestView[]; total: number }> {
+  requests(params: { channelId?: string; status?: string; search?: string; limit?: number }, signal?: AbortSignal): Promise<{ requests: RequestView[]; total: number }> {
     const qs = new URLSearchParams();
     if (params.channelId) qs.set('channel_id', params.channelId);
     if (params.status) qs.set('status', params.status);
     if (params.search) qs.set('search', params.search);
     if (params.limit) qs.set('limit', String(params.limit));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<{ requests: RequestView[]; total: number }>(`/api/requests${suffix}`);
+    return request<{ requests: RequestView[]; total: number }>(`/api/requests${suffix}`, { signal });
   },
 
   setFreeze(frozen: boolean, reason?: string): Promise<Record<string, unknown>> {

@@ -4,10 +4,17 @@
 
 :root {
   color-scheme: light;
+  --nav-offset: 76px;
 }
 
 :root.dark {
   color-scheme: dark;
+}
+
+html[data-theme-switching] *,
+html[data-theme-switching] *::before,
+html[data-theme-switching] *::after {
+  transition: none !important;
 }
 
 html,

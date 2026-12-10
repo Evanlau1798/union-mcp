@@ -11,7 +11,7 @@ import {
   Settings02Icon,
   Sun03Icon,
 } from '@hugeicons/core-free-icons';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   GlassButton,
   GlassButtonGroup,
@@ -60,6 +60,22 @@ export function TopBar({
   onOpenAddChannel,
   onLogout,
 }: Props) {
+  const headerRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const style = document.documentElement.style;
+    const previous = style.getPropertyValue('--nav-offset');
+    const measure = () => style.setProperty('--nav-offset', `${Math.ceil(header.getBoundingClientRect().bottom) + 14}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      if (previous) style.setProperty('--nav-offset', previous);
+      else style.removeProperty('--nav-offset');
+    };
+  }, []);
   const [confirmUnfreeze] = useState(() => createConfirm());
   const [unfreezing, setUnfreezing] = useState(false);
 
@@ -78,11 +94,11 @@ export function TopBar({
   return (
     <>
       {/* Floating Apple Liquid Glass Navigation Layer */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 pt-3.5 pb-2 sm:px-6">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+      <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 pt-3.5 pb-2 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 md:flex-nowrap">
           {/* Left floating brand capsule */}
           <div
-            className="pointer-events-auto flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
+            className="pointer-events-auto order-1 flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
             title={
               frozen
                 ? '全域急停凍結中'
@@ -103,10 +119,11 @@ export function TopBar({
           </div>
 
           {/* Center floating Liquid Glass segmented navigation */}
-          <div className="pointer-events-auto">
+          <div className="pointer-events-auto order-3 flex basis-full justify-center md:order-none md:basis-auto">
             <GlassTabs
               aria-label="主導覽"
               size="md"
+              className="max-w-full [&_[role=radio]]:px-2 md:[&_[role=radio]]:px-3.5"
               value={tab}
               onValueChange={val => onTabChange(val as TabKey)}
               options={[
@@ -120,7 +137,7 @@ export function TopBar({
           </div>
 
           {/* Right floating unified Liquid Glass toolbar pill */}
-          <div className="pointer-events-auto shrink-0">
+          <div className="pointer-events-auto order-2 shrink-0 md:order-none">
             <GlassButtonGroup aria-label="控制台動作" size="md" material="clear">
               <GlassButtonGroupItem
                 aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}

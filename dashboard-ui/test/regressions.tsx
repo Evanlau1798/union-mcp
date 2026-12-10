@@ -1,0 +1,58 @@
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { api, ApiError } from '../src/api';
+import { TrafficView } from '../src/components/TrafficView';
+import { AmbientBackdrop } from '../src/components/AmbientBackdrop';
+import { TopBar } from '../src/components/TopBar';
+import { applyTheme } from '../src/theme';
+import type { RequestView, ChannelView } from '../src/types';
+import '../src/index.css';
+
+const requests: Array<{ params: unknown; resolve: (value: { requests: RequestView[]; total: number }) => void; reject: (error: unknown) => void }> = [];
+let honorAbort = false;
+api.requests = (params, signal) => new Promise((resolve, reject) => {
+  requests.push({ params, resolve, reject });
+  if (honorAbort) signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+});
+let unauthorized = 0;
+let root = createRoot(document.getElementById('root')!);
+let live: RequestView[] = [];
+let withHeader = false;
+let freezeReason: string | null = null;
+const onUnauthorized = () => { unauthorized += 1; };
+const channels = [{ channel_id: 'long', name: 'Local stdio (union-production-openai-state)' }] as ChannelView[];
+const row = (id: string): RequestView => ({
+  seq: 1, request_id: id, backend_instance: 'fixture', channel_id: 'long', channel_name: channels[0].name, transport: 'stdio',
+  tool: id, action: null, status: 'completed', started_at: 1,
+  finished_at: 2, duration_ms: 1, target_summary: id, response_bytes: 0, context_id: null, operation_id: null,
+  args_preview: '{}', result_preview: null, error_code: null, has_images: false,
+});
+const render = () => flushSync(() => root.render(<>
+  <AmbientBackdrop frozen={false} />
+  {withHeader && <TopBar tab="traffic" onTabChange={() => {}} theme="dark" onToggleTheme={() => {}}
+    connected frozen={freezeReason !== null} freezeReason={freezeReason} onUnfreeze={async () => {}} onOpenAddChannel={() => {}} onLogout={async () => {}} />}
+  <button id="theme-toggle" className="transition-colors bg-white dark:bg-black"
+    onClick={() => applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}>主題</button>
+  <main style={{ height: '800px', '--nav-offset': withHeader ? undefined : '0px' } as React.CSSProperties}>
+    <TrafficView channels={channels} liveRequests={live} initialSelected={null}
+      onConsumeInitialSelected={() => {}} onUnauthorized={onUnauthorized} onOpenSettings={() => {}} />
+  </main>
+</>));
+
+Object.assign(window, { dashboardTest: {
+  mount(ids = ['live-one'], header = false) {
+    flushSync(() => root.unmount());
+    root = createRoot(document.getElementById('root')!);
+    live = ids.map(row); requests.length = 0; unauthorized = 0; honorAbort = false;
+    withHeader = header; freezeReason = null;
+    render();
+  },
+  feed(ids: string[]) { live = ids.map(row); render(); },
+  requests: () => requests.map(r => r.params),
+  resolve(index: number, ids: string[]) { requests[index].resolve({ requests: ids.map(row), total: ids.length }); },
+  reject(index: number, status: number) { requests[index].reject(new ApiError(status, 'TEST_FAILURE', 'fixture error')); },
+  unauthorized: () => unauthorized,
+  honorAbort: () => { honorAbort = true; },
+  freeze(reason: string | null) { freezeReason = reason; render(); },
+} });
+render();
