@@ -33,11 +33,11 @@ const KIND_DESCRIPTIONS: Record<ChannelKind, string> = {
 function FieldLabel({ htmlFor, label, hint, required }: { htmlFor: string; label: string; hint?: string; required?: boolean }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-1 px-0.5">
-      <label htmlFor={htmlFor} className="text-xs font-medium text-white/85">
+      <label htmlFor={htmlFor} className="text-xs font-medium text-neutral-800 dark:text-white/85">
         {label}
-        {required ? <span className="ml-0.5 text-rose-400">*</span> : null}
+        {required ? <span className="ml-0.5 text-rose-500 dark:text-rose-400">*</span> : null}
       </label>
-      {hint ? <span className="text-[11px] text-white/55">{hint}</span> : null}
+      {hint ? <span className="text-[11px] text-neutral-500 dark:text-white/55">{hint}</span> : null}
     </div>
   );
 }
@@ -49,7 +49,6 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const [autostart, setAutostart] = useState(true);
   const [startNow, setStartNow] = useState(false);
 
-  // HTTP + Cloudflare
   const [port, setPort] = useState('28331');
   const [publicUrl, setPublicUrl] = useState('');
   const [issuer, setIssuer] = useState('');
@@ -58,7 +57,6 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const [cfExe, setCfExe] = useState(DEFAULT_CF_EXE);
   const [cfToken, setCfToken] = useState('');
 
-  // OpenAI Tunnel
   const [tunnelId, setTunnelId] = useState('');
   const [openaiExe, setOpenaiExe] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
@@ -170,9 +168,9 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
         {createdSnippet ? (
           <div className="mt-2 flex min-h-0 flex-1 flex-col gap-3">
             <GlassDialogDescription>
-              請將以下設定加入 Claude Desktop、Cursor 或其他本機 MCP 客戶端的 <code className="font-mono text-white/90">mcpServers</code> 設定檔中即可連線。
+              請將以下設定加入 Claude Desktop、Cursor 或其他本機 MCP 客戶端的 <code className="font-mono text-neutral-900 dark:text-white/90">mcpServers</code> 設定檔中即可連線。
             </GlassDialogDescription>
-            <pre className="max-h-72 overflow-auto rounded-2xl border border-white/10 bg-black/45 p-3.5 font-mono text-xs leading-relaxed text-sky-100">
+            <pre className="max-h-72 overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-3.5 font-mono text-xs leading-relaxed text-slate-800 dark:border-white/10 dark:bg-[#0d121b] dark:text-sky-100">
               {createdSnippet}
             </pre>
             <GlassDialogFooter className="shrink-0">
@@ -180,7 +178,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                 type="button"
                 data-glass-pick=""
                 onClick={() => void copySnippet()}
-                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white/[0.1] px-5 text-[15px] font-semibold text-white outline-none transition hover:bg-white/[0.15] focus-visible:ring-2 focus-visible:ring-[#3291FF]"
+                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-black/[0.06] px-5 text-[15px] font-semibold text-neutral-900 outline-none transition hover:bg-black/[0.1] focus-visible:ring-2 focus-visible:ring-[#3291FF] dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.15]"
               >
                 <HugeiconsIcon icon={Copy01Icon} className="size-4" />
                 複製設定 JSON
@@ -211,7 +209,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   { value: 'stdio_local', label: '本機 Stdio' },
                 ]}
               />
-              <p className="px-0.5 text-xs leading-relaxed text-white/65">
+              <p className="px-0.5 text-xs leading-relaxed text-neutral-600 dark:text-white/65">
                 {KIND_DESCRIPTIONS[kind]}
               </p>
             </div>
@@ -403,7 +401,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
               ) : null}
 
               {kind !== 'stdio_local' ? (
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 dark:border-white/10 dark:bg-[#192130]">
                   <Switch size="sm" label="開機自動啟動" color="#0A84FF" checked={autostart} onChange={setAutostart} />
                   <Switch size="sm" label="建立後立即啟動" color="#34c759" checked={startNow} onChange={setStartNow} />
                 </div>
@@ -412,7 +410,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
               {error ? (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3.5 py-2.5 text-xs leading-relaxed text-rose-200"
+                  className="rounded-xl border border-rose-500/35 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-700 dark:bg-rose-500/15 dark:text-rose-200"
                 >
                   {error}
                 </div>

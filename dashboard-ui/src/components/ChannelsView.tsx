@@ -106,7 +106,6 @@ export function ChannelsView({
     try {
       await onToggleAutostart(ch.channel_id, checked);
     } catch {
-      // Force Switch to resync to server state on API error
       setRevertCounters(prev => ({ ...prev, [ch.channel_id]: (prev[ch.channel_id] ?? 0) + 1 }));
     }
   };
@@ -137,8 +136,8 @@ export function ChannelsView({
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-white">通道管理</h1>
-          <p className="mt-0.5 text-xs text-white/65">
+          <h1 className="text-sm font-semibold text-neutral-900 dark:text-white">通道管理</h1>
+          <p className="mt-0.5 text-xs text-neutral-600 dark:text-white/65">
             共 {channels.length} 個通道 · 管理自動啟動、加密憑證、背景服務與客戶端設定；如需熔斷通道請前往「設定」。
           </p>
         </div>
@@ -166,7 +165,7 @@ export function ChannelsView({
 
       <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto pr-1">
         {channels.length === 0 ? (
-          <div className="grid flex-1 place-items-center rounded-2xl border border-white/10 bg-white/[0.03] text-xs text-white/60">
+          <div className="grid flex-1 place-items-center rounded-2xl border border-neutral-200 bg-white text-xs text-neutral-500 dark:border-white/10 dark:bg-[#131924] dark:text-white/60">
             尚無通道，請點擊上方「新增通道」或「匯入自啟動設定」。
           </div>
         ) : (
@@ -183,25 +182,25 @@ export function ChannelsView({
             return (
               <div
                 key={ch.channel_id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#0f182a]/80 px-4 py-3.5"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-neutral-200 bg-white px-4 py-3.5 dark:border-white/10 dark:bg-[#131924]"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`size-2.5 shrink-0 rounded-full ${
-                        ch.paused ? 'bg-amber-400' : isOnline ? 'bg-emerald-400' : 'bg-neutral-500'
+                        ch.paused ? 'bg-amber-500 dark:bg-amber-400' : isOnline ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-neutral-400 dark:bg-neutral-500'
                       }`}
                       title={ch.paused ? '已熔斷阻擋' : isOnline ? '在線運作中' : '離線'}
                     />
-                    <span className="truncate text-sm font-semibold text-white">{ch.name}</span>
-                    <span className="inline-flex shrink-0 items-center rounded-full border border-white/12 bg-white/8 px-2 py-0.5 text-[11px] font-medium text-white/80">
+                    <span className="truncate text-sm font-semibold text-neutral-900 dark:text-white">{ch.name}</span>
+                    <span className="inline-flex shrink-0 items-center rounded-full border border-neutral-200 bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:border-white/12 dark:bg-white/8 dark:text-white/80">
                       {badgeFor(ch)}
                     </span>
                     {ch.paused ? (
                       <button
                         type="button"
                         onClick={onOpenSettings}
-                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-500/25"
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-amber-500/35 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
                         title="前往設定頁解除熔斷"
                       >
                         已熔斷 · 前往設定
@@ -212,8 +211,8 @@ export function ChannelsView({
                       <span
                         className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] ${
                           ch.secret_status.configured
-                            ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
-                            : 'border-white/10 bg-white/5 text-white/60'
+                            ? 'border-emerald-600/25 bg-emerald-50 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/10 dark:text-emerald-200'
+                            : 'border-neutral-200 bg-neutral-100 text-neutral-600 dark:border-white/10 dark:bg-white/5 dark:text-white/60'
                         }`}
                         title="使用 Windows DPAPI 本機使用者金鑰單向加密儲存"
                       >
@@ -221,7 +220,7 @@ export function ChannelsView({
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-white/60">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-neutral-500 dark:text-white/60">
                     <span>{ch.channel_id}</span>
                     {port ? <span>127.0.0.1:{port}</span> : null}
                     {typeof ch.config.public_url === 'string' ? <span className="break-all">{ch.config.public_url}</span> : null}
@@ -242,12 +241,7 @@ export function ChannelsView({
                     />
                   ) : null}
 
-                  <GlassButtonGroup
-                    aria-label={`${ch.name} 操作`}
-                    size="sm"
-                    material="tinted"
-                    className="bg-[#1b2944] text-white"
-                  >
+                  <GlassButtonGroup aria-label={`${ch.name} 操作`} size="sm" material="clear">
                     {hasServices ? (
                       <>
                         <GlassButtonGroupItem
@@ -313,7 +307,7 @@ export function ChannelsView({
                       aria-label="移除通道"
                       title="移除此通道"
                       disabled={isBusy}
-                      className="w-8 px-0! text-rose-400 hover:text-rose-300"
+                      className="w-8 px-0! text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
                       onClick={() => void handleDeleteClick(ch)}
                     >
                       <HugeiconsIcon icon={Delete02Icon} />
@@ -326,7 +320,6 @@ export function ChannelsView({
         )}
       </div>
 
-      {/* Confirm delete channel */}
       <GlassDialog alert controller={confirmDelete.controller}>
         <GlassDialogContent>
           <GlassDialogIcon>
@@ -343,7 +336,6 @@ export function ChannelsView({
         </GlassDialogContent>
       </GlassDialog>
 
-      {/* Confirm stop service */}
       <GlassDialog alert controller={confirmStop.controller}>
         <GlassDialogContent>
           <GlassDialogIcon>
@@ -360,7 +352,6 @@ export function ChannelsView({
         </GlassDialogContent>
       </GlassDialog>
 
-      {/* Rotate DPAPI secret */}
       <GlassDialog open={Boolean(secretTarget)} onOpenChange={open => { if (!open) setSecretTarget(null); }}>
         <GlassDialogContent className="w-[min(28rem,calc(100vw-2rem))]!">
           <GlassDialogTitle>
@@ -379,7 +370,7 @@ export function ChannelsView({
             }}
           >
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="rotate-secret-input" className="text-xs font-medium text-white/80">
+              <label htmlFor="rotate-secret-input" className="text-xs font-medium text-neutral-700 dark:text-white/80">
                 {secretTarget?.kind === 'http_cloudflare' ? '新的 Tunnel Token' : '新的 API Key'}
               </label>
               <GlassInput

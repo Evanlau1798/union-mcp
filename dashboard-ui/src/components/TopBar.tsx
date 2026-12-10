@@ -6,15 +6,14 @@ import {
   DashboardSquare01Icon,
   Layers01Icon,
   Logout01Icon,
+  Moon02Icon,
   ServerStack01Icon,
   Settings02Icon,
+  Sun03Icon,
   User02Icon,
 } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
-import {
-  GlassButton,
-  GlassTabs,
-} from '@/components/liquid-glass';
+import { GlassButton, GlassTabs } from '@/components/liquid-glass';
 import {
   createConfirm,
   GlassDialog,
@@ -25,12 +24,15 @@ import {
   GlassDialogIcon,
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
+import type { ThemeMode } from '@/theme';
 
 export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels' | 'settings';
 
 type Props = {
   tab: TabKey;
   onTabChange: (tab: TabKey) => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   username?: string;
   frozen: boolean;
   freezeReason?: string | null;
@@ -43,6 +45,8 @@ type Props = {
 export function TopBar({
   tab,
   onTabChange,
+  theme,
+  onToggleTheme,
   username,
   frozen,
   freezeReason,
@@ -68,21 +72,21 @@ export function TopBar({
 
   return (
     <div className="flex shrink-0 flex-col">
-      <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-black/25 px-5 py-2">
+      <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-white px-5 py-2 dark:border-white/10 dark:bg-[#11161f]">
         <div className="flex shrink-0 items-center gap-2.5">
           <span
-            className="flex items-center gap-2 text-sm font-semibold tracking-tight text-white"
+            className="flex items-center gap-2 text-sm font-semibold tracking-tight text-neutral-900 dark:text-white"
             title={frozen ? '全域急停凍結中' : connected ? '已建立即時監控連線' : '即時串流重新連線中'}
           >
             <span
               className={`size-2 shrink-0 rounded-full ${
-                frozen ? 'bg-rose-500' : connected ? 'bg-emerald-400' : 'bg-amber-400'
+                frozen ? 'bg-rose-500' : connected ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400'
               }`}
             />
             Union MCP
           </span>
           {!connected && !frozen ? (
-            <span className="inline-flex items-center rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+            <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
               重新連線中
             </span>
           ) : null}
@@ -102,16 +106,26 @@ export function TopBar({
           ]}
         />
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
           {username ? (
             <span
-              className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white/75 xl:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-100 px-3 py-1.5 text-xs text-neutral-700 xl:inline-flex dark:border-white/10 dark:bg-[#192130] dark:text-white/80"
               title={`目前已登入帳號：${username}`}
             >
-              <HugeiconsIcon icon={User02Icon} className="size-3.5 text-white/55" />
+              <HugeiconsIcon icon={User02Icon} className="size-3.5 text-neutral-500 dark:text-white/55" />
               <span className="max-w-28 truncate">{username}</span>
             </span>
           ) : null}
+
+          <GlassButton
+            size="sm"
+            material="clear"
+            aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
+            title={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
+            className="w-9 px-0!"
+            icon={<HugeiconsIcon icon={theme === 'dark' ? Sun03Icon : Moon02Icon} />}
+            onClick={onToggleTheme}
+          />
 
           <GlassButton
             size="sm"
@@ -138,12 +152,12 @@ export function TopBar({
       {frozen ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-500/40 bg-rose-950/75 px-5 py-2.5 text-xs text-rose-100"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-300 bg-rose-50 px-5 py-2.5 text-xs text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/85 dark:text-rose-100"
         >
           <div className="flex items-center gap-2.5">
-            <HugeiconsIcon icon={Alert02Icon} className="size-4 shrink-0 text-rose-400" />
+            <HugeiconsIcon icon={Alert02Icon} className="size-4 shrink-0 text-rose-600 dark:text-rose-400" />
             <span>
-              <strong className="font-semibold text-white">全域急停已啟動</strong>
+              <strong className="font-semibold text-rose-950 dark:text-white">全域急停已啟動</strong>
               {' — '}所有 MCP 通道目前均已阻擋新工具呼叫
               {freezeReason ? `（原因：${freezeReason}）` : ''}。
             </span>

@@ -20,12 +20,12 @@ type Props = {
 
 function statusLabel(status: RequestView['status']): { badge: string; dot: string } {
   switch (status) {
-    case 'running': return { badge: '執行中', dot: 'bg-sky-400' };
-    case 'completed': return { badge: '成功', dot: 'bg-emerald-400' };
-    case 'blocked_frozen': return { badge: '急停阻擋', dot: 'bg-amber-400' };
-    case 'blocked_paused': return { badge: '已熔斷', dot: 'bg-amber-400' };
-    case 'aborted': return { badge: '已中止', dot: 'bg-rose-400' };
-    default: return { badge: '失敗', dot: 'bg-rose-500' };
+    case 'running': return { badge: '執行中', dot: 'bg-sky-500 dark:bg-sky-400' };
+    case 'completed': return { badge: '成功', dot: 'bg-emerald-500 dark:bg-emerald-400' };
+    case 'blocked_frozen': return { badge: '急停阻擋', dot: 'bg-amber-500 dark:bg-amber-400' };
+    case 'blocked_paused': return { badge: '已熔斷', dot: 'bg-amber-500 dark:bg-amber-400' };
+    case 'aborted': return { badge: '已中止', dot: 'bg-rose-500 dark:bg-rose-400' };
+    default: return { badge: '失敗', dot: 'bg-rose-600 dark:bg-rose-500' };
   }
 }
 
@@ -95,7 +95,6 @@ export function TrafficView({
     }
   }, [channelFilter, errorsOnly, search, onUnauthorized]);
 
-  // Live stream sync ONLY when not querying server history/filters
   useEffect(() => {
     if (usingServerQuery) return;
     setItems(liveRequests);
@@ -105,7 +104,6 @@ export function TrafficView({
     });
   }, [usingServerQuery, liveRequests]);
 
-  // Filtered query with debounce; does NOT re-fire on every SSE tick
   useEffect(() => {
     if (!usingServerQuery) return;
     const timer = window.setTimeout(() => void fetchFiltered(), 220);
@@ -195,10 +193,10 @@ export function TrafficView({
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-        <section className="flex min-h-72 flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] xl:min-h-0">
+        <section className="flex min-h-72 flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white xl:min-h-0 dark:border-white/10 dark:bg-[#131924]">
           <div className="min-h-0 flex-1 overflow-auto">
             <div className="min-w-[580px]">
-              <div className="sticky top-0 z-10 grid grid-cols-[72px_124px_132px_72px_72px_minmax(0,1fr)] gap-2 border-b border-white/10 bg-[#0d1526]/95 px-4 py-2.5 text-[11px] font-medium text-white/65 backdrop-blur-sm">
+              <div className="sticky top-0 z-10 grid grid-cols-[72px_124px_132px_72px_72px_minmax(0,1fr)] gap-2 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-600 dark:border-white/10 dark:bg-[#101622] dark:text-white/65">
                 <span>時間</span>
                 <span>通道</span>
                 <span>工具</span>
@@ -208,7 +206,7 @@ export function TrafficView({
               </div>
 
               {items.length === 0 ? (
-                <div className="grid min-h-48 place-items-center text-xs text-white/60">
+                <div className="grid min-h-48 place-items-center text-xs text-neutral-500 dark:text-white/60">
                   {loading ? '正在查詢流量紀錄...' : '沒有符合條件的請求紀錄。'}
                 </div>
               ) : (
@@ -221,26 +219,28 @@ export function TrafficView({
                       type="button"
                       aria-current={active ? 'true' : undefined}
                       onClick={() => setSelected(req)}
-                      className={`grid w-full cursor-pointer grid-cols-[72px_124px_132px_72px_72px_minmax(0,1fr)] items-center gap-2 border-b border-white/[0.05] px-4 py-2.5 text-left text-xs transition focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#3291FF] ${
-                        active ? 'bg-[#0A84FF]/18 text-white' : 'text-white/85 hover:bg-white/[0.05]'
+                      className={`grid w-full cursor-pointer grid-cols-[72px_124px_132px_72px_72px_minmax(0,1fr)] items-center gap-2 border-b border-neutral-100 px-4 py-2.5 text-left text-xs transition focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#3291FF] dark:border-white/[0.05] ${
+                        active
+                          ? 'bg-[#0A84FF]/12 text-neutral-900 dark:bg-[#0A84FF]/18 dark:text-white'
+                          : 'text-neutral-800 hover:bg-neutral-50 dark:text-white/85 dark:hover:bg-white/[0.05]'
                       }`}
                     >
-                      <span className="font-mono text-[11px] text-white/65 tabular-nums">
+                      <span className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-white/65">
                         {new Date(req.started_at).toLocaleTimeString('zh-TW', { hour12: false })}
                       </span>
-                      <span className="truncate text-[11px] text-white/80">{req.channel_name}</span>
-                      <span className="truncate font-mono text-[11px] font-medium text-white">
+                      <span className="truncate text-[11px] text-neutral-700 dark:text-white/80">{req.channel_name}</span>
+                      <span className="truncate font-mono text-[11px] font-medium text-neutral-900 dark:text-white">
                         {req.tool}
                         {req.action ? `.${req.action}` : ''}
                       </span>
-                      <span className="flex items-center gap-1.5 text-[11px] text-white/85">
+                      <span className="flex items-center gap-1.5 text-[11px] text-neutral-800 dark:text-white/85">
                         <span className={`size-1.5 shrink-0 rounded-full ${st.dot}`} />
                         <span className="truncate">{st.badge}</span>
                       </span>
-                      <span className="text-right font-mono text-[11px] text-white/70 tabular-nums">
+                      <span className="text-right font-mono text-[11px] text-neutral-600 tabular-nums dark:text-white/70">
                         {req.duration_ms !== null ? `${req.duration_ms}ms` : '…'}
                       </span>
-                      <span className="truncate font-mono text-[11px] text-white/65">
+                      <span className="truncate font-mono text-[11px] text-neutral-500 dark:text-white/65">
                         {req.target_summary || req.error_code || '—'}
                       </span>
                     </button>
@@ -251,98 +251,100 @@ export function TrafficView({
           </div>
         </section>
 
-        <aside className="flex min-h-72 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4 xl:min-h-0">
+        <aside className="flex min-h-72 flex-col rounded-2xl border border-neutral-200 bg-white p-4 xl:min-h-0 dark:border-white/10 dark:bg-[#131924]">
           {!selected ? (
-            <div className="grid flex-1 place-items-center py-8 text-xs text-white/60">點選左側請求列以檢視參數與回傳明細</div>
+            <div className="grid flex-1 place-items-center py-8 text-xs text-neutral-500 dark:text-white/60">
+              點選左側請求列以檢視參數與回傳明細
+            </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="truncate font-mono text-sm font-semibold text-white">
+                <h2 className="truncate font-mono text-sm font-semibold text-neutral-900 dark:text-white">
                   {selected.tool}
                   {selected.action ? `.${selected.action}` : ''}
                 </h2>
-                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/12 bg-white/8 px-2.5 py-0.5 text-[11px] font-medium text-white/90">
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-100 px-2.5 py-0.5 text-[11px] font-medium text-neutral-800 dark:border-white/12 dark:bg-white/8 dark:text-white/90">
                   <span className={`size-1.5 rounded-full ${statusLabel(selected.status).dot}`} />
                   {statusLabel(selected.status).badge}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/25 p-3 text-xs sm:grid-cols-3 xl:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-xs sm:grid-cols-3 xl:grid-cols-2 dark:border-white/10 dark:bg-[#192130]">
                 <div className="min-w-0">
-                  <div className="text-[11px] text-white/60">通道</div>
-                  <div className="mt-0.5 truncate font-medium text-white">{selected.channel_name}</div>
+                  <div className="text-[11px] text-neutral-500 dark:text-white/60">通道</div>
+                  <div className="mt-0.5 truncate font-medium text-neutral-900 dark:text-white">{selected.channel_name}</div>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11px] text-white/60">耗時</div>
-                  <div className="mt-0.5 font-mono text-white tabular-nums">
+                  <div className="text-[11px] text-neutral-500 dark:text-white/60">耗時</div>
+                  <div className="mt-0.5 font-mono text-neutral-900 tabular-nums dark:text-white">
                     {selected.duration_ms !== null ? `${selected.duration_ms} ms` : '執行中'}
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11px] text-white/60">回傳大小</div>
-                  <div className="mt-0.5 font-mono text-white/85 tabular-nums">
+                  <div className="text-[11px] text-neutral-500 dark:text-white/60">回傳大小</div>
+                  <div className="mt-0.5 font-mono text-neutral-800 tabular-nums dark:text-white/85">
                     {formatBytes(selected.response_bytes)}
                     {selected.has_images ? ' · 含圖片' : ''}
                   </div>
                 </div>
                 {selected.error_code ? (
                   <div className="min-w-0">
-                    <div className="text-[11px] text-white/60">錯誤碼</div>
-                    <div className="mt-0.5 truncate font-mono text-rose-300">{selected.error_code}</div>
+                    <div className="text-[11px] text-neutral-500 dark:text-white/60">錯誤碼</div>
+                    <div className="mt-0.5 truncate font-mono text-rose-600 dark:text-rose-300">{selected.error_code}</div>
                   </div>
                 ) : null}
                 {selected.context_id ? (
                   <div className="col-span-2 min-w-0 sm:col-span-3 xl:col-span-2">
-                    <div className="text-[11px] text-white/60">工作階段識別碼（Context ID）</div>
-                    <div className="mt-0.5 truncate font-mono text-white/85">{selected.context_id}</div>
+                    <div className="text-[11px] text-neutral-500 dark:text-white/60">工作階段識別碼（Context ID）</div>
+                    <div className="mt-0.5 truncate font-mono text-neutral-800 dark:text-white/85">{selected.context_id}</div>
                   </div>
                 ) : null}
               </div>
 
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-white/70">請求參數（去敏截斷預覽）</span>
+                  <span className="text-[11px] font-medium text-neutral-600 dark:text-white/70">請求參數（去敏截斷預覽）</span>
                   {selected.args_preview ? (
                     <button
                       type="button"
                       onClick={() => void copyPreview('請求參數', selected.args_preview)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-sky-300 transition hover:bg-white/8"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[#0A84FF] transition hover:bg-neutral-100 dark:text-sky-300 dark:hover:bg-white/8"
                     >
                       <HugeiconsIcon icon={Copy01Icon} className="size-3" />
                       複製
                     </button>
                   ) : null}
                 </div>
-                <pre className="max-h-44 overflow-auto rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[11px] leading-relaxed text-sky-100/90">
+                <pre className="max-h-44 overflow-auto rounded-xl border border-slate-200 bg-slate-100 p-3 font-mono text-[11px] leading-relaxed text-slate-800 dark:border-white/10 dark:bg-[#0d121b] dark:text-sky-100/90">
                   {prettyJson(selected.args_preview)}
                 </pre>
               </div>
 
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-white/70">回傳結果（去敏截斷預覽）</span>
+                  <span className="text-[11px] font-medium text-neutral-600 dark:text-white/70">回傳結果（去敏截斷預覽）</span>
                   {selected.result_preview ? (
                     <button
                       type="button"
                       onClick={() => void copyPreview('回傳結果', selected.result_preview)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-sky-300 transition hover:bg-white/8"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[#0A84FF] transition hover:bg-neutral-100 dark:text-sky-300 dark:hover:bg-white/8"
                     >
                       <HugeiconsIcon icon={Copy01Icon} className="size-3" />
                       複製
                     </button>
                   ) : null}
                 </div>
-                <pre className="max-h-52 overflow-auto rounded-xl border border-white/10 bg-black/40 p-3 font-mono text-[11px] leading-relaxed text-white/85">
+                <pre className="max-h-52 overflow-auto rounded-xl border border-slate-200 bg-slate-100 p-3 font-mono text-[11px] leading-relaxed text-slate-800 dark:border-white/10 dark:bg-[#0d121b] dark:text-white/85">
                   {prettyJson(selected.result_preview)}
                 </pre>
               </div>
 
-              <div className="mt-auto flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 text-[11px] text-white/60">
+              <div className="mt-auto flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-[11px] text-neutral-600 dark:border-white/10 dark:bg-[#192130] dark:text-white/60">
                 <span>如需熔斷通道或強制關閉工作階段，已獨立收斂至設定頁。</span>
                 <button
                   type="button"
                   onClick={onOpenSettings}
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium text-sky-300 hover:text-sky-200"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium text-[#0A84FF] hover:opacity-80 dark:text-sky-300"
                 >
                   <HugeiconsIcon icon={Settings02Icon} className="size-3.5" />
                   前往設定
