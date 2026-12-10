@@ -151,6 +151,8 @@ export function verifyMutationHeaders(
   return { ok: true };
 }
 
+type AuthFailure={ok:false;status:number;code:string;message:string;retryAfterMs?:number};
+
 export class DashboardAuthManager {
   private readonly sessions = new Map<string, DashboardSession>();
   private readonly now: () => number;
@@ -174,9 +176,7 @@ export class DashboardAuthManager {
     return remaining > 0 ? remaining : 0;
   }
 
-  login(username: string, password: string):
-    | { ok: true; session: DashboardSession; setCookie: string }
-    | { ok: false; status: number; code: string; message: string; retryAfterMs?: number } {
+  private checkCredentials(username:string,password:string):{ok:true;record:AuthFileRecord}|AuthFailure {
     const now = this.now();
     if (now < this.lockedUntil) {
       return {
@@ -227,8 +227,19 @@ export class DashboardAuthManager {
       };
     }
 
-    this.failedAttempts = 0;
-    this.lockedUntil = 0;
+
+    this.failedAttempts=0;this.lockedUntil=0;return {ok:true,record};
+  }
+
+  reauthenticate(session:DashboardSession,password:string):{ok:true}|AuthFailure {
+    if(this.sessions.get(session.sessionId)!==session)return {ok:false,status:403,code:'REAUTH_FAILED',message:'Session is no longer valid.'};
+    const result=this.checkCredentials(session.username,password);
+    return result.ok?{ok:true}:{...result,status:result.status===401?403:result.status};
+  }
+
+  login(username:string,password:string):{ok:true;session:DashboardSession;setCookie:string}|AuthFailure {
+    const result=this.checkCredentials(username,password);if(!result.ok)return result;
+    const {record}=result;const now=this.now();
     this.sweepSessions();
     while (this.sessions.size >= MAX_SESSIONS) {
       const oldest = this.sessions.keys().next().value;

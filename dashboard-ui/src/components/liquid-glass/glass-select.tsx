@@ -15,12 +15,14 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 
 import type { GlassTempo } from './engine'
 import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './glass-popup'
+import {GlassLayer,type GlassMaterial} from './glass-layer'
 
 export type GlassSelectOption = { value: string; label: ReactNode; disabled?: boolean }
 
 export type GlassSelectProps = {
   label: ReactNode
   hideLabel?: boolean
+  material?: GlassMaterial
   options: GlassSelectOption[]
   value?: string | null
   defaultValue?: string | null
@@ -33,7 +35,7 @@ export type GlassSelectProps = {
   className?: string
 }
 
-export function GlassSelect({ label, hideLabel = false, options, value, defaultValue, onValueChange, placeholder, disabled, name, tempo, className = '' }: GlassSelectProps) {
+export function GlassSelect({ label, hideLabel = false, material='clear', options, value, defaultValue, onValueChange, placeholder, disabled, name, tempo, className = '' }: GlassSelectProps) {
   const popup = useGlassPopup({ matchWidth: true, tempo })
   const [selection, setSelection] = useState(defaultValue)
   const selectedLabel = options.find(o => o.value === (value !== undefined ? value : selection))?.label
@@ -57,9 +59,10 @@ export function GlassSelect({ label, hideLabel = false, options, value, defaultV
         <SelectLabel className={hideLabel ? 'sr-only' : 'text-sm font-medium text-neutral-900 dark:text-white'}>{label}</SelectLabel>
         <SelectTrigger
           data-glass-host=""
+          style={material==='tinted'?{backgroundColor:'var(--dashboard-control-bg)',color:'var(--dashboard-control-text)'}:undefined}
           className="flex h-12 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-black/10 bg-white/60 pr-4 pl-5 text-sm font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
         >
-          <GlassPopupAnchor popup={popup} />
+          {material==='clear'?<GlassPopupAnchor popup={popup} />:<GlassLayer material="tinted" optics={{shadow:0}}/>}
           <span className="min-w-0 flex-1 truncate text-left" title={typeof selectedLabel === 'string' ? selectedLabel : undefined}>
             <SelectValue />
           </span>
@@ -70,11 +73,13 @@ export function GlassSelect({ label, hideLabel = false, options, value, defaultV
       </div>
       <SelectContent
         data-glass-popup=""
+        data-glass-off={material==='tinted'?'':undefined}
         data-glass-skip=""
         sideOffset={12}
+        style={material==='tinted'?{backgroundColor:'var(--dashboard-control-bg)',color:'var(--dashboard-control-text)',boxShadow:'0 8px 28px rgb(0 0 0 / .14)'}:undefined}
         className="max-w-[calc(100vw-2rem)] rounded-3xl p-1.5 text-sm text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
       >
-        <GlassPopupSurface popup={popup} />
+        {material==='clear'?<GlassPopupSurface popup={popup} />:null}
         <SelectList className="max-h-72 overflow-y-auto rounded-[18px] outline-none">
           {options.map((o, i) => (
             <SelectItem

@@ -1,3 +1,4 @@
+import {ChannelEditor} from './ChannelEditor';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Add01Icon,
@@ -31,8 +32,7 @@ type Props = {
   instances: InstanceView[];
   onOpenAdd: () => void;
   onImportAutostart: () => Promise<void>;
-  onToggleAutostart: (channelId: string, autostart: boolean) => Promise<void>;
-  onRotateSecret: (channel: ChannelView, secret: string) => Promise<void>;
+  onEditChannel: (id:string,patch:Record<string,unknown>,password:string)=>Promise<void>;
   onServiceAction: (channelId: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
   onDeleteChannel: (channelId: string) => Promise<void>;
   onOpenSettings: () => void;
@@ -53,8 +53,7 @@ export function ChannelsView({
   instances,
   onOpenAdd,
   onImportAutostart,
-  onToggleAutostart,
-  onRotateSecret,
+  onEditChannel,
   onServiceAction,
   onDeleteChannel,
   onOpenSettings,
@@ -63,11 +62,8 @@ export function ChannelsView({
   const [deleteTarget, setDeleteTarget] = useState<ChannelView | null>(null);
   const [confirmStop] = useState(() => createConfirm());
   const [stopTarget, setStopTarget] = useState<ChannelView | null>(null);
-  const [secretTarget, setSecretTarget] = useState<ChannelView | null>(null);
-  const [secretValue, setSecretValue] = useState('');
-  const [savingSecret, setSavingSecret] = useState(false);
+  const [editTarget,setEditTarget]=useState<ChannelView|null>(null);
   const [busyChannel, setBusyChannel] = useState<string | null>(null);
-  const [revertCounters, setRevertCounters] = useState<Record<string, number>>({});
 
   const onlineInstanceChannels = new Set(
     instances.filter(item => item.status !== 'offline').map(item => item.channel_id),
@@ -96,26 +92,6 @@ export function ChannelsView({
       await onServiceAction(ch.channel_id, action);
     } finally {
       setBusyChannel(null);
-    }
-  };
-
-  const handleAutostartChange = async (ch: ChannelView, checked: boolean) => {
-    try {
-      await onToggleAutostart(ch.channel_id, checked);
-    } catch {
-      setRevertCounters(prev => ({ ...prev, [ch.channel_id]: (prev[ch.channel_id] ?? 0) + 1 }));
-    }
-  };
-
-  const handleSaveSecret = async () => {
-    if (!secretTarget || !secretValue.trim()) return;
-    setSavingSecret(true);
-    try {
-      await onRotateSecret(secretTarget, secretValue.trim());
-      setSecretValue('');
-      setSecretTarget(null);
-    } finally {
-      setSavingSecret(false);
     }
   };
 
@@ -184,9 +160,9 @@ export function ChannelsView({
               return (
                 <div
                   key={ch.channel_id}
-                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+                  className="flex flex-col items-stretch gap-4 px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 sm:min-w-48">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                       <span
                         className={`size-2 shrink-0 rounded-full ${
@@ -217,17 +193,9 @@ export function ChannelsView({
                   </div>
 
                   {/* Quiet borderless native controls (HIG: no Liquid Glass spam per row) */}
-                  <div className="flex flex-wrap items-center gap-4">
-                    {hasServices ? (
-                      <Switch
-                        key={`${ch.channel_id}:${revertCounters[ch.channel_id] ?? 0}`}
-                        size="sm"
-                        label="開機自啟"
-                        color="#007AFF"
-                        checked={ch.autostart}
-                        onChange={checked => void handleAutostartChange(ch, checked)}
-                      />
-                    ) : null}
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:justify-end sm:gap-4">
+                    <button type="button" className="text-xs font-medium text-[#007AFF]" onClick={()=>setEditTarget(ch)}>編輯設定</button>
+                    {ch.config.requires_restart===true&&<span className="text-xs text-amber-600 dark:text-amber-400">待重啟</span>}
 
                     <div role="group" aria-label={`${ch.name} 操作`} className="flex items-center gap-0.5">
                       {hasServices ? (
@@ -282,8 +250,7 @@ export function ChannelsView({
                           title="更新 Windows DPAPI 加密憑證"
                           className={ROW_ICON_BTN}
                           onClick={() => {
-                            setSecretValue('');
-                            setSecretTarget(ch);
+                            setEditTarget(ch);
                           }}
                         >
                           <HugeiconsIcon icon={Key01Icon} className="size-4" />
@@ -343,52 +310,7 @@ export function ChannelsView({
         </GlassDialogContent>
       </GlassDialog>
 
-      <GlassDialog open={Boolean(secretTarget)} onOpenChange={open => { if (!open) setSecretTarget(null); }}>
-        <GlassDialogContent className="w-[min(28rem,calc(100vw-2rem))]!">
-          <GlassDialogTitle>
-            {secretTarget?.kind === 'http_cloudflare'
-              ? '更新 Cloudflare Tunnel Token'
-              : '更新 OpenAI Control Plane API Key'}
-          </GlassDialogTitle>
-          <GlassDialogDescription>
-            憑證將以 Windows DPAPI 加密寫入本機檔案（僅寫入、永不回顯明文）。更新完成後請重啟該通道背景服務才會套用新憑證。
-          </GlassDialogDescription>
-          <form
-            className="mt-4 flex flex-col gap-3"
-            onSubmit={event => {
-              event.preventDefault();
-              void handleSaveSecret();
-            }}
-          >
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="rotate-secret-input" className="text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
-                {secretTarget?.kind === 'http_cloudflare' ? '新的 Tunnel Token' : '新的 API Key'}
-              </label>
-              <GlassInput
-                id="rotate-secret-input"
-                size="md"
-                type="password"
-                autoComplete="off"
-                clearLabel="清除"
-                placeholder="貼上新的機密金鑰"
-                value={secretValue}
-                onValueChange={setSecretValue}
-                className="w-full"
-              />
-            </div>
-            <GlassDialogFooter>
-              <GlassDialogClose>取消</GlassDialogClose>
-              <GlassDialogClose
-                type="submit"
-                variant="solid"
-                disabled={savingSecret || !secretValue.trim()}
-              >
-                {savingSecret ? '加密寫入中...' : '加密儲存憑證'}
-              </GlassDialogClose>
-            </GlassDialogFooter>
-          </form>
-        </GlassDialogContent>
-      </GlassDialog>
+      {editTarget&&<ChannelEditor channel={editTarget} onClose={()=>setEditTarget(null)} onSave={onEditChannel}/>}
     </div>
   );
 }

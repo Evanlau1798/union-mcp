@@ -65,7 +65,9 @@ export function useTheme() {
     const origin = control?.isConnected && control !== document.body
       ? sweepFrom(control, 'top')
       : { at: { x: innerWidth / 2, y: 0 }, from: 'top' as const };
-    if (!sweepPage({ ...origin, tune: THEME_TURN, work: Promise.resolve(), change })) change();
+    // A toolbar shares one glass body; keeping a single item cuts a hole in that body.
+    const {keep: _keep,under: _under,...pageOrigin}=origin as typeof origin & {keep?:Element;under?:Element|null};
+    if (!sweepPage({ ...pageOrigin, tune: THEME_TURN, work: Promise.resolve(), change })) change();
   }, []);
 
   const toggleTheme = useCallback((event?: { currentTarget: HTMLElement }) => {

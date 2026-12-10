@@ -1,6 +1,6 @@
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { api, ApiError } from '@/api';
 import { GlassTabs } from '@/components/liquid-glass';
 import { Switch } from '@/components/liquid-glass/controls/Switch';
@@ -87,8 +87,10 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     setCreatedName('');
   };
 
+  useLayoutEffect(()=>{if(open)resetForm();},[open]);
+
   const handleClose = (nextOpen: boolean) => {
-    if (!nextOpen) resetForm();
+    if (!nextOpen) {setCfToken('');setOpenaiKey('');}
     onOpenChange(nextOpen);
   };
 

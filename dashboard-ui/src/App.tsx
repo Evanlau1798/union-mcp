@@ -166,29 +166,9 @@ export function App() {
     }
   };
 
-  const handleToggleAutostart = async (channelId: string, autostart: boolean) => {
-    try {
-      await api.updateChannel(channelId, { autostart });
-      await refreshOverview();
-      toast.success(autostart ? '已加入開機自動啟動' : '已移出開機自動啟動');
-    } catch (err) {
-      handleApiError(err, '更新開機自啟失敗');
-      throw err;
-    }
-  };
-
-  const handleRotateSecret = async (ch: ChannelView, secret: string) => {
-    try {
-      const payload = ch.kind === 'http_cloudflare'
-        ? { cloudflare_tunnel_token: secret }
-        : { openai_api_key: secret };
-      await api.updateChannel(ch.channel_id, payload);
-      await refreshOverview();
-      toast.success('已透過 Windows DPAPI 加密儲存，請重啟該通道服務套用');
-    } catch (err) {
-      handleApiError(err, '加密寫入憑證失敗');
-      throw err;
-    }
+  const handleEditChannel=async(id:string,patch:Record<string,unknown>,password:string)=>{
+    try{await api.updateChannel(id,{...patch,password});await refreshOverview();toast.success('已儲存；連線參數與憑證需重啟後套用。');}
+    catch(err){handleApiError(err,'修改通道失敗');throw err;}
   };
 
   const handleServiceAction = async (channelId: string, action: 'start' | 'stop' | 'restart') => {
@@ -358,7 +338,7 @@ export function App() {
             onLogout={handleLogout}
           />
 
-          <main className="h-full w-full overflow-hidden">
+          <main className="h-full w-full overflow-hidden pb-[var(--bottom-nav-offset)]">
             {!snapshot ? (
               <div className="grid h-full place-items-center p-6 pt-[var(--nav-offset)]">
                 <div className="flex flex-col items-center gap-3 text-center">
@@ -393,18 +373,14 @@ export function App() {
                 onOpenSettings={() => handleTabChange('settings')}
               />
             ) : tab === 'sessions' ? (
-              <SessionsView
-                snapshot={snapshot}
-                onOpenSettings={() => handleTabChange('settings')}
-              />
+              <SessionsView snapshot={snapshot}/>
             ) : tab === 'channels' ? (
               <ChannelsView
                 channels={snapshot.channels}
                 instances={snapshot.instances}
                 onOpenAdd={() => setAddOpen(true)}
                 onImportAutostart={handleImportAutostart}
-                onToggleAutostart={handleToggleAutostart}
-                onRotateSecret={handleRotateSecret}
+                onEditChannel={handleEditChannel}
                 onServiceAction={handleServiceAction}
                 onDeleteChannel={handleDeleteChannel}
                 onOpenSettings={() => handleTabChange('settings')}
@@ -412,6 +388,7 @@ export function App() {
             ) : (
               <SettingsView
                 auth={auth}
+                onLogout={handleLogout}
                 theme={theme}
                 onThemeChange={setTheme}
                 snapshot={snapshot}

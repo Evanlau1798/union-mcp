@@ -1,0 +1,296 @@
+import {randomBytes} from 'node:crypto';
+import {existsSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync,realpathSync} from 'node:fs';
+import path from 'node:path';
+import * as z from 'zod/v4';
+import {absolutePath,isWithin} from './native.js';
+import {UnionError} from './errors.js';
+import {writeDpapiSecret} from './dashboard-secrets.js';
+import type {ServiceController} from './dashboard-services.js';
+import type {ChannelRecord,TelemetryStore} from './telemetry-store.js';
+import {optionalProvidersSchema,SLUG_PATTERN,type AutostartConfigFile,type AutostartServiceEntry,type ChannelManagerOptions,type UpdateChannelInput} from './dashboard-channel-contracts.js';
+export function psSingleQuote(value: string): string {
+  return "'" + value.replaceAll("'", "''") + "'";
+}
+
+export function yamlDoubleQuote(value: string): string {
+  return '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
+}
+
+export function slugifyName(name: string): string {
+  const ascii = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  if (ascii && SLUG_PATTERN.test(ascii)) return ascii;
+  return `ch-${randomBytes(4).toString('hex')}`;
+}
+
+export function writeAtomicUtf8(filePath: string, content: string): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  const temp = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    writeFileSync(temp, content, { encoding: 'utf8', flush: true });
+    renameSync(temp, filePath);
+  } finally {
+    try { unlinkSync(temp); } catch { /* Consumed by rename. */ }
+  }
+}
+
+export function readAutostartFile(filePath: string): AutostartConfigFile {
+  if (!existsSync(filePath)) return { services: [] };
+  const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<AutostartConfigFile>;
+  return {
+    ...(parsed.codex_daemon ? { codex_daemon: parsed.codex_daemon } : {}),
+    services: Array.isArray(parsed.services) ? parsed.services : [],
+  };
+}
+
+export function providerEnvLines(providers?: z.infer<typeof optionalProvidersSchema>): string[] {
+  if (!providers) return [];
+  const pairs: Array<[string, string | undefined]> = [
+    ['UNION_ANTIGRAVITY_ROOT', providers.antigravity_root],
+    ['UNION_CODEX_CALLER_THREAD_ID', providers.codex_caller_thread_id],
+    ['UNION_CODEX_DAEMON_HOME', providers.codex_daemon_home],
+    ['UNION_CODEX_DAEMON_EXECUTABLE', providers.codex_daemon_executable],
+    ['UNION_EGO_BROWSER_EXECUTABLE', providers.ego_browser_executable],
+    ['UNION_AGENT_DESKTOP_EXECUTABLE', providers.agent_desktop_executable],
+    ['UNION_AGENT_DESKTOP_SHA256', providers.agent_desktop_sha256],
+    ['UNION_CUA_DRIVER_EXECUTABLE', providers.cua_driver_executable],
+    ['UNION_CUA_DRIVER_SHA256', providers.cua_driver_sha256],
+  ];
+  return pairs
+    .filter(([, value]) => typeof value === 'string' && value.length > 0)
+    .map(([key, value]) => `$env:${key} = ${psSingleQuote(value!)}`);
+}
+
+export function providerEnvRecord(providers?: z.infer<typeof optionalProvidersSchema>): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!providers) return out;
+  const pairs: Array<[string, string | undefined]> = [
+    ['UNION_ANTIGRAVITY_ROOT', providers.antigravity_root],
+    ['UNION_CODEX_CALLER_THREAD_ID', providers.codex_caller_thread_id],
+    ['UNION_CODEX_DAEMON_HOME', providers.codex_daemon_home],
+    ['UNION_CODEX_DAEMON_EXECUTABLE', providers.codex_daemon_executable],
+    ['UNION_EGO_BROWSER_EXECUTABLE', providers.ego_browser_executable],
+    ['UNION_AGENT_DESKTOP_EXECUTABLE', providers.agent_desktop_executable],
+    ['UNION_AGENT_DESKTOP_SHA256', providers.agent_desktop_sha256],
+    ['UNION_CUA_DRIVER_EXECUTABLE', providers.cua_driver_executable],
+    ['UNION_CUA_DRIVER_SHA256', providers.cua_driver_sha256],
+  ];
+  for (const [key, value] of pairs) {
+    if (typeof value === 'string' && value.length > 0) out[key] = value;
+  }
+  return out;
+}
+
+
+export class DashboardChannelFiles {
+  protected async configurationTransaction<T>(channel:ChannelRecord,work:()=>Promise<T>):Promise<T>{
+    const directory=path.join(this.artifactsRoot,'channels',channel.channel_id);
+    const candidates=[this.managedServicesPath,this.autostartPath,
+      ...['http_config_path','launcher_path','tunnel_config_path','dpapi_token_file'].map(key=>channel.config[key]).filter((file):file is string=>typeof file==='string'&&isWithin(path.resolve(file),this.artifactsRoot)),
+      path.join(directory,'cloudflare-tunnel.dpapi'),path.join(directory,'openai-api-key.dpapi')];
+    const before=new Map([...new Set(candidates)].map(file=>[file,existsSync(file)?readFileSync(file):null]));
+    try{return await work();}catch(error){
+      try{
+        for(const [file,bytes] of before){if(bytes){if(!existsSync(file)||!readFileSync(file).equals(bytes))writeFileSync(file,bytes);}else if(existsSync(file))unlinkSync(file);}
+        const current=this.store.getChannel(channel.channel_id);
+        if(current&&JSON.stringify(current)!==JSON.stringify({...channel,paused:current.paused,updated_at:current.updated_at}))this.store.upsertChannel({...channel,paused:current.paused});
+      }catch{throw new UnionError('CONFIG_ROLLBACK_FAILED','Configuration restoration needs manual inspection.');}
+      throw error;
+    }
+  }
+  getConfiguration(channelId:string):Record<string,unknown>{
+    const channel=this.store.getChannel(channelId);if(!channel)throw new UnionError('CHANNEL_NOT_FOUND','Channel not found.');
+    const out={...channel.config};
+    if(channel.managed&&typeof out.launcher_path==='string'){
+      const script=readFileSync(this.ownedFile(out.launcher_path,channelId),'utf8');
+      const keys=['antigravity_root','codex_caller_thread_id','codex_daemon_home','codex_daemon_executable','ego_browser_executable','agent_desktop_executable','agent_desktop_sha256','cua_driver_executable','cua_driver_sha256'];
+      const providers:Record<string,string>={};
+      for(const key of keys){
+        const assignment=new RegExp(`^\\$env:UNION_${key.toUpperCase()}[ \\t]*=[ \\t]*'((?:[^'\\r\\n]|'')*)'[ \\t]*$`,'m').exec(script);
+        if(assignment)providers[key]=assignment[1]!.replaceAll("''", "'");
+      }
+      out.providers=providers;
+    }
+    if(channel.managed&&channel.kind==='http_cloudflare'&&typeof out.http_config_path==='string'){
+      const file=this.ownedFile(out.http_config_path,channelId);
+      const cfg=JSON.parse(readFileSync(file,'utf8'));for(const key of ['port','issuer','audience','public_url','allowed_email'])out[key]=cfg[key];
+    }
+    delete out.dpapi_token_file;return out;
+  }
+  protected ownedFile(file:string,channelId:string):string{
+    const allowed=path.join(this.artifactsRoot,'channels',channelId);
+    if(!isWithin(path.resolve(file),allowed)||!isWithin(realpathSync(file),realpathSync(allowed)))throw new UnionError('INVALID_PATH','Channel configuration is outside its owned directory.');
+    return file;
+  }
+  protected async patchConfiguration(existing:ChannelRecord,patch:UpdateChannelInput):Promise<Record<string,unknown>>{
+    const config={...existing.config};
+    const runtimeKeys=['providers','port','public_url','issuer','audience','allowed_email','cloudflared_executable','tunnel_id','openai_tunnel_executable'] as const;
+    const changing=runtimeKeys.some(key=>patch[key]!==undefined);
+    if(!existing.managed&&Object.keys(patch).some(key=>key!=='name'))throw new UnionError('INVALID_ARGUMENT','External channel settings are managed by their launcher.');
+    const clientOnly=existing.kind==='stdio_local'&&this.getServiceNames(existing).length===0;
+    if(patch.providers!==undefined&&!clientOnly&&typeof config.launcher_path!=='string')throw new UnionError('INVALID_ARGUMENT','Provider settings are managed by the original launcher.');
+    if((patch.cloudflare_tunnel_token&&existing.kind!=='http_cloudflare')||(patch.openai_api_key&&existing.kind!=='stdio_openai_tunnel'))throw new UnionError('INVALID_ARGUMENT','Credential does not apply to this channel type.');
+    const http=['port','public_url','issuer','audience','allowed_email','cloudflared_executable'];
+    const openai=['tunnel_id','openai_tunnel_executable'];
+    if(Object.keys(patch).some(key=>(existing.kind!=='http_cloudflare'&&http.includes(key))||(existing.kind!=='stdio_openai_tunnel'&&openai.includes(key))))throw new UnionError('INVALID_ARGUMENT','Setting does not apply to this channel type.');
+    if(patch.cloudflared_executable)absolutePath(patch.cloudflared_executable);
+    if(patch.openai_tunnel_executable)absolutePath(patch.openai_tunnel_executable);
+    for(const [key,value] of Object.entries(patch.providers??{}))if(/_(root|home|executable)$/.test(key)&&typeof value==='string')absolutePath(value);
+    if(!changing&&patch.name===undefined)return config;
+    if(patch.port!==undefined&&this.store.listChannels().some(c=>c.channel_id!==existing.channel_id&&c.config.port===patch.port))throw new UnionError('PORT_CONFLICT','Port is assigned to another channel.');
+    for(const key of runtimeKeys)if(patch[key]!==undefined)config[key]=patch[key];
+    if(changing&&existing.kind!=='stdio_local')config.requires_restart=true;
+    const writes=new Map<string,string>();
+    const serviceFiles=[this.managedServicesPath,this.autostartPath].filter(existsSync);
+    const configs=serviceFiles.map(file=>({file,cfg:readAutostartFile(file)}));
+    if(patch.cloudflared_executable&&!configs.some(({cfg})=>cfg.services.some(entry=>this.getServiceNames(existing).includes(entry.name)&&entry.name.includes('cloudflare'))))throw new UnionError('INVALID_ARGUMENT','This channel has no managed Cloudflare service; its executable is managed externally.');
+    if(changing&&existing.kind==='http_cloudflare'&&typeof config.http_config_path!=='string')throw new UnionError('INVALID_ARGUMENT','Imported runtime settings are managed by their original launcher.');
+    if(existing.managed&&existing.kind==='http_cloudflare'&&typeof config.http_config_path==='string'){
+      const file=this.ownedFile(String(config.http_config_path),existing.channel_id);
+      const cfg=JSON.parse(readFileSync(file,'utf8'));
+      for(const key of http.filter(key=>key!=='cloudflared_executable'))if(patch[key as keyof UpdateChannelInput]!==undefined)cfg[key]=patch[key as keyof UpdateChannelInput];
+      writes.set(file,JSON.stringify(cfg,null,2)+'\n');
+      for(const entry of configs.flatMap(c=>c.cfg.services)){
+        if(entry.name===existing.service_name&&patch.port!==undefined)entry.ready_port=patch.port;
+        if(this.getServiceNames(existing).includes(entry.name)&&entry.name.includes('cloudflare')&&patch.cloudflared_executable)entry.executable=absolutePath(patch.cloudflared_executable);
+      }
+    }
+    if(existing.managed&&existing.kind==='stdio_openai_tunnel'&&patch.tunnel_id){
+      const file=this.ownedFile(String(config.tunnel_config_path),existing.channel_id);
+      const content=readFileSync(file,'utf8').replace(/^(\s*tunnel_id:)\s*.*$/m,(_,prefix)=>`${prefix} ${yamlDoubleQuote(patch.tunnel_id!)}`);writes.set(file,content);
+    }
+    if(patch.openai_tunnel_executable)for(const entry of configs.flatMap(c=>c.cfg.services))if(this.getServiceNames(existing).includes(entry.name))entry.executable=absolutePath(patch.openai_tunnel_executable);
+    if(existing.managed&&typeof config.launcher_path==='string'){
+      const file=this.ownedFile(config.launcher_path,existing.channel_id);
+      let content=readFileSync(file,'utf8');
+      if(patch.name!==undefined)content=content.replace(/^\$env:UNION_MCP_CHANNEL_NAME\s*=.*$/m,()=>`$env:UNION_MCP_CHANNEL_NAME = ${psSingleQuote(patch.name!)}`);
+      if(patch.providers!==undefined){
+        content=content.replace(/^\$env:UNION_(?:ANTIGRAVITY|CODEX|EGO|AGENT_DESKTOP|CUA_DRIVER)[^\r\n]*\r?\n/gm,'');
+        content=content.replace(/^& /m,()=>providerEnvLines(patch.providers).join('\r\n')+'\r\n& ');
+      }
+      writes.set(file,content);
+    }
+    if(changing)for(const {file,cfg} of configs)writes.set(file,JSON.stringify(cfg,null,2)+'\n');
+    const originals=new Map([...writes].map(([file])=>[file,readFileSync(file,'utf8')]));
+    try{for(const [file,content] of writes)writeAtomicUtf8(file,content);}catch(error){for(const [file,content] of originals)writeAtomicUtf8(file,content);throw error;}
+    return config;
+  }
+  protected readonly repoRoot: string;
+  protected readonly artifactsRoot: string;
+  protected readonly autostartPath: string;
+  protected readonly managedServicesPath: string;
+  protected readonly dbPath: string;
+  protected readonly nodeExecutable: string;
+  protected readonly serverEntry: string;
+  protected readonly store: TelemetryStore;
+  protected readonly services: ServiceController;
+  protected readonly secretWriter: typeof writeDpapiSecret;
+
+  constructor(options: ChannelManagerOptions) {
+    this.repoRoot = path.resolve(options.repoRoot);
+    this.artifactsRoot = path.resolve(options.artifactsRoot);
+    this.autostartPath = path.resolve(options.autostartPath);
+    this.managedServicesPath = path.resolve(options.managedServicesPath);
+    this.dbPath = path.resolve(options.dbPath);
+    this.nodeExecutable = options.nodeExecutable ?? process.execPath;
+    this.serverEntry = path.join(this.repoRoot, 'dist', 'server.js');
+    this.store = options.store;
+    this.services = options.services;
+    this.secretWriter = options.secretWriter ?? writeDpapiSecret;
+  }
+
+  getServiceNames(channel: ChannelRecord): string[] {
+    const list = channel.config.service_names;
+    if (Array.isArray(list)) {
+      return list.filter((item): item is string => typeof item === 'string' && item.length > 0);
+    }
+    return channel.service_name ? [channel.service_name] : [];
+  }
+
+  buildClientSnippet(channel: ChannelRecord): Record<string, unknown> | null {
+    if (channel.kind !== 'stdio_local') return null;
+    const providers = channel.config.providers && typeof channel.config.providers === 'object'
+      ? channel.config.providers as z.infer<typeof optionalProvidersSchema>
+      : undefined;
+    const env: Record<string, string> = {
+      UNION_MCP_CHANNEL_ID: channel.channel_id,
+      UNION_MCP_CHANNEL_NAME: channel.name,
+      UNION_MCP_CHANNEL_KIND: 'stdio_local',
+      UNION_MCP_DASHBOARD_DB: this.dbPath,
+      ...(channel.state_directory ? { UNION_MCP_STATE_DIR: channel.state_directory } : {}),
+      ...providerEnvRecord(providers),
+    };
+    return {
+      mcpServers: {
+        [`union-mcp-${channel.channel_id}`]: {
+          command: this.nodeExecutable,
+          args: [this.serverEntry],
+          env,
+        },
+      },
+    };
+  }
+
+
+  protected attachDpapiToService(channel: ChannelRecord, dpapiPath: string, envVar: 'TUNNEL_TOKEN' | 'CONTROL_PLANE_API_KEY'): void {
+    const names = this.getServiceNames(channel);
+    const targetName = envVar === 'TUNNEL_TOKEN'
+      ? names.find(name => name.includes('cloudflare')) ?? names[names.length - 1]
+      : names[0];
+    if (!targetName) return;
+    for (const filePath of [this.managedServicesPath, this.autostartPath]) {
+      if (!existsSync(filePath)) continue;
+      const cfg = readAutostartFile(filePath);
+      let changed = false;
+      for (const svc of cfg.services) {
+        if (svc.name === targetName) {
+          svc.dpapi_token_file = dpapiPath;
+          svc.dpapi_env_var = envVar;
+          changed = true;
+        }
+      }
+      if (changed) writeAtomicUtf8(filePath, JSON.stringify(cfg, null, 2) + '\n');
+    }
+  }
+
+  protected syncServiceConfigs(entries: AutostartServiceEntry[], enableAutostart: boolean): void {
+    const managed = readAutostartFile(this.managedServicesPath);
+    const managedMap = new Map(managed.services.map(item => [item.name, item]));
+    for (const entry of entries) managedMap.set(entry.name, entry);
+    writeAtomicUtf8(this.managedServicesPath, JSON.stringify({
+      ...(managed.codex_daemon ? { codex_daemon: managed.codex_daemon } : {}),
+      services: [...managedMap.values()],
+    }, null, 2) + '\n');
+
+    const autostart = readAutostartFile(this.autostartPath);
+    const autostartMap = new Map(autostart.services.map(item => [item.name, item]));
+    for (const entry of entries) {
+      if (enableAutostart) autostartMap.set(entry.name, entry);
+      else autostartMap.delete(entry.name);
+    }
+    if (autostartMap.size > 0 || existsSync(this.autostartPath)) {
+      writeAtomicUtf8(this.autostartPath, JSON.stringify({
+        ...(autostart.codex_daemon ? { codex_daemon: autostart.codex_daemon } : {}),
+        services: [...autostartMap.values()],
+      }, null, 2) + '\n');
+    }
+  }
+
+  protected removeServicesFromFiles(names: string[]): void {
+    const removeSet = new Set(names);
+    for (const filePath of [this.managedServicesPath, this.autostartPath]) {
+      if (!existsSync(filePath)) continue;
+      const cfg = readAutostartFile(filePath);
+      const next = cfg.services.filter(item => !removeSet.has(item.name));
+      if (next.length !== cfg.services.length) {
+        writeAtomicUtf8(filePath, JSON.stringify({
+          ...(cfg.codex_daemon ? { codex_daemon: cfg.codex_daemon } : {}),
+          services: next,
+        }, null, 2) + '\n');
+      }
+    }
+  }
+}

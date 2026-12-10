@@ -1,5 +1,6 @@
+import {TrafficInspector} from './TrafficInspector';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { ArrowRight01Icon, Copy01Icon, Search01Icon } from '@hugeicons/core-free-icons';
+import { Search01Icon } from '@hugeicons/core-free-icons';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/api';
 import { Checkbox } from '@/components/liquid-glass/controls/Checkbox';
@@ -25,21 +26,6 @@ function statusLabel(status: RequestView['status']): { badge: string; dot: strin
     case 'blocked_paused': return { badge: '已熔斷', dot: 'bg-[#FF9500]' };
     case 'aborted': return { badge: '已中止', dot: 'bg-[#FF3B30] dark:bg-[#FF453A]' };
     default: return { badge: '失敗', dot: 'bg-[#FF3B30] dark:bg-[#FF453A]' };
-  }
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function prettyJson(raw: string | null): string {
-  if (!raw) return '—';
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return raw;
   }
 }
 
@@ -115,16 +101,6 @@ export function TrafficView({
     return () => { stopped = true; controller.abort(); window.clearTimeout(timer); };
   }, [isFiltered, channelFilter, errorsOnly, search, onUnauthorized]);
 
-  const copyPreview = async (label: string, text: string | null) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(prettyJson(text));
-      toast.success(`已複製${label}`);
-    } catch {
-      toast.error('無法存取剪貼簿');
-    }
-  };
-
   const channelOptions = [
     { value: 'all', label: '全部通道' },
     ...channels.map(ch => ({ value: ch.channel_id, label: ch.name })),
@@ -144,6 +120,7 @@ export function TrafficView({
           <GlassSelect
             label="篩選通道"
             hideLabel
+            material="tinted"
             className="w-full! shrink-0 gap-0! sm:w-72!"
             value={channelFilter}
             onValueChange={val => setChannelFilter(val ?? 'all')}
@@ -153,13 +130,15 @@ export function TrafficView({
           <div className="min-w-52 flex-1">
             <GlassInput
               size="lg"
+              material="tinted"
+              optics={{shadow:0}}
               placeholder="搜尋工具名稱、檔案路徑、錯誤碼..."
               aria-label="搜尋流量"
               clearLabel="清除"
               value={search}
               onValueChange={setSearch}
               start={<HugeiconsIcon icon={Search01Icon} />}
-              className="w-full"
+              className="w-full bg-white text-[#1D1D1F] shadow-none dark:bg-[#2C2C2E] dark:text-[#F5F5F7]"
             />
           </div>
 
@@ -236,106 +215,7 @@ export function TrafficView({
 
           {/* Inspector Grouped Surface */}
           <aside className="flex min-h-72 flex-col overflow-hidden rounded-2xl bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] xl:min-h-0 dark:bg-[#1C1C1E] dark:shadow-none dark:ring-white/[0.08]">
-            {!selected ? (
-              <div className="grid flex-1 place-items-center py-8 text-xs text-[#6E6E73] dark:text-[#98989D]">
-                點選左側請求列以檢視參數與回傳明細
-              </div>
-            ) : (
-              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
-                <div className="flex items-center justify-between gap-2 border-b border-black/[0.07] pb-3 dark:border-white/[0.08]">
-                  <h2 className="truncate font-mono text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    {selected.tool}
-                    {selected.action ? `.${selected.action}` : ''}
-                  </h2>
-                  <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
-                    <span className={`size-2 rounded-full ${statusLabel(selected.status).dot}`} />
-                    {statusLabel(selected.status).badge}
-                  </span>
-                </div>
-
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-b border-black/[0.07] pb-4 text-xs sm:grid-cols-3 xl:grid-cols-2 dark:border-white/[0.08]">
-                  <div className="min-w-0">
-                    <dt className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">通道</dt>
-                    <dd className="mt-0.5 truncate font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{selected.channel_name}</dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">耗時</dt>
-                    <dd className="mt-0.5 font-mono text-[#1D1D1F] tabular-nums dark:text-[#F5F5F7]">
-                      {selected.duration_ms !== null ? `${selected.duration_ms} ms` : '執行中'}
-                    </dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">回傳大小</dt>
-                    <dd className="mt-0.5 font-mono text-[#1D1D1F] tabular-nums dark:text-[#F5F5F7]">
-                      {formatBytes(selected.response_bytes)}
-                      {selected.has_images ? ' · 含圖片' : ''}
-                    </dd>
-                  </div>
-                  {selected.error_code ? (
-                    <div className="min-w-0">
-                      <dt className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">錯誤碼</dt>
-                      <dd className="mt-0.5 truncate font-mono text-[#1D1D1F] dark:text-[#F5F5F7]">{selected.error_code}</dd>
-                    </div>
-                  ) : null}
-                  {selected.context_id ? (
-                    <div className="col-span-2 min-w-0 sm:col-span-3 xl:col-span-2">
-                      <dt className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">工作階段識別碼（Context ID）</dt>
-                      <dd className="mt-0.5 truncate font-mono text-[#1D1D1F] dark:text-[#F5F5F7]">{selected.context_id}</dd>
-                    </div>
-                  ) : null}
-                </dl>
-
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">請求參數（去敏截斷預覽）</span>
-                    {selected.args_preview ? (
-                      <button
-                        type="button"
-                        onClick={() => void copyPreview('請求參數', selected.args_preview)}
-                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#007AFF] hover:opacity-75 dark:text-[#0A84FF]"
-                      >
-                        <HugeiconsIcon icon={Copy01Icon} className="size-3" />
-                        複製
-                      </button>
-                    ) : null}
-                  </div>
-                  <pre className="max-h-44 overflow-auto rounded-xl bg-[#F5F5F7] p-3 font-mono text-[11px] leading-relaxed text-[#1D1D1F] dark:bg-[#141416] dark:text-[#F5F5F7]">
-                    {prettyJson(selected.args_preview)}
-                  </pre>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">回傳結果（去敏截斷預覽）</span>
-                    {selected.result_preview ? (
-                      <button
-                        type="button"
-                        onClick={() => void copyPreview('回傳結果', selected.result_preview)}
-                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[#007AFF] hover:opacity-75 dark:text-[#0A84FF]"
-                      >
-                        <HugeiconsIcon icon={Copy01Icon} className="size-3" />
-                        複製
-                      </button>
-                    ) : null}
-                  </div>
-                  <pre className="max-h-52 overflow-auto rounded-xl bg-[#F5F5F7] p-3 font-mono text-[11px] leading-relaxed text-[#1D1D1F] dark:bg-[#141416] dark:text-[#F5F5F7]">
-                    {prettyJson(selected.result_preview)}
-                  </pre>
-                </div>
-
-                <div className="mt-auto flex items-center justify-between gap-2 border-t border-black/[0.07] pt-3 text-[11px] text-[#6E6E73] dark:border-white/[0.08] dark:text-[#98989D]">
-                  <span>如需熔斷通道或強制關閉工作階段</span>
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 font-medium text-[#007AFF] hover:opacity-75 dark:text-[#0A84FF]"
-                  >
-                    前往設定
-                    <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
+            <TrafficInspector request={selected} onOpenSettings={onOpenSettings}/>
           </aside>
         </div>
       </div>

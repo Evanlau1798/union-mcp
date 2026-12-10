@@ -5,11 +5,34 @@
 :root {
   color-scheme: light;
   --nav-offset: 76px;
+  --dashboard-control-bg: #fff;
+  --dashboard-control-text: #1D1D1F;
+  --bottom-nav-offset: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 
 :root.dark {
   color-scheme: dark;
+  --dashboard-control-bg: #2C2C2E;
+  --dashboard-control-text: #F5F5F7;
 }
+
+input:autofill,
+input:-webkit-autofill {
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-fill-color: var(--dashboard-control-text) !important;
+  caret-color: var(--dashboard-control-text);
+}
+
+[data-slot="dialog-backdrop"]:not([data-open]) {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+@media (min-width: 768px) { :root { --bottom-nav-offset: 0px; } }
+@keyframes connection-flow { to { stroke-dashoffset: -24; } }
+.connection-flow { animation: connection-flow 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .connection-flow { animation: none; } }
 
 html[data-theme-switching] *,
 html[data-theme-switching] *::before,

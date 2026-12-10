@@ -2,6 +2,7 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Copy01Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 import { GlassTabs } from '@/components/liquid-glass';
+import {VersionPanel} from './VersionPanel';
 import {
   createConfirm,
   GlassDialog,
@@ -18,6 +19,7 @@ import type { AuthState, ChannelView, OverviewSnapshot } from '@/types';
 
 type Props = {
   auth: AuthState;
+  onLogout:()=>Promise<void>;
   theme: ThemeMode;
   onThemeChange: (next: ThemeMode) => void;
   snapshot: OverviewSnapshot;
@@ -68,6 +70,7 @@ const GROUP_CARD =
 
 export function SettingsView({
   auth,
+  onLogout,
   theme,
   onThemeChange,
   snapshot,
@@ -159,6 +162,7 @@ export function SettingsView({
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
               <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">帳號</span>
               <span className="font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
+              <button type="button" className="text-xs text-[#007AFF]" onClick={()=>void onLogout()}>登出</button>
             </div>
 
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
@@ -193,6 +197,8 @@ export function SettingsView({
           </div>
         </section>
 
+        <VersionPanel instances={snapshot.instances}/>
+
         {/* 指令紀錄 */}
         {recentCommands.length > 0 ? (
           <section className="flex flex-col gap-2">
@@ -219,7 +225,10 @@ export function SettingsView({
         ) : null}
 
         {/* 危險操作（獨立置底，無多餘說明文字） */}
-        <div className="flex flex-col gap-6 pt-3">
+        <details className="rounded-2xl border border-black/10 p-4 dark:border-white/10">
+         <summary className="cursor-pointer text-sm font-semibold">進階設定</summary>
+         <p className="mt-2 text-xs text-[#86868B]">危險操作、通道熔斷與強制中止，請確認影響後使用。</p>
+         <div className="flex flex-col gap-6 pt-4">
           <section className="flex flex-col gap-2">
             <h2 className="px-1 text-xs font-semibold text-[#FF3B30] dark:text-[#FF453A]">危險操作</h2>
             <div className={GROUP_CARD}>
@@ -445,7 +454,8 @@ export function SettingsView({
               )}
             </div>
           </section>
-        </div>
+         </div>
+        </details>
       </div>
 
       <GlassDialog alert controller={confirmDialog.controller}>

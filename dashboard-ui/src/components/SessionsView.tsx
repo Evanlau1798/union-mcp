@@ -1,3 +1,4 @@
+import {ConnectionFlow} from './ConnectionFlow';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowRight01Icon, CpuIcon, Layers01Icon, Plug01Icon } from '@hugeicons/core-free-icons';
 import { useEffect, useState } from 'react';
@@ -5,7 +6,6 @@ import type { OverviewSnapshot } from '@/types';
 
 type Props = {
   snapshot: OverviewSnapshot;
-  onOpenSettings: () => void;
 };
 
 function formatBytes(bytes: number): string {
@@ -32,9 +32,11 @@ function jobStatusText(status: string): string {
   }
 }
 
-export function SessionsView({ snapshot, onOpenSettings }: Props) {
-  const activeContexts = snapshot.active_contexts.filter(ctx => ctx.state === 'active');
-  const { active_jobs, downstream_connections } = snapshot;
+export function SessionsView({ snapshot }: Props) {
+  const liveBackends=new Set(snapshot.instances.filter(i=>i.status!=='offline').map(i=>i.backend_instance));
+  const activeContexts = snapshot.active_contexts.filter(ctx => ctx.state === 'active'&&ctx.expires_at>Date.now()&&liveBackends.has(ctx.backend_instance));
+  const active_jobs=snapshot.active_jobs.filter(job=>liveBackends.has(job.backend_instance)&&!['completed','failed','cancelled','timed_out'].includes(job.status));
+  const downstream_connections=snapshot.downstream_connections.filter(conn=>liveBackends.has(conn.backend_instance));
 
   const [clockNow, setClockNow] = useState(() => Date.now());
   useEffect(() => {
@@ -47,15 +49,10 @@ export function SessionsView({ snapshot, onOpenSettings }: Props) {
       <div className="mx-auto flex max-w-6xl flex-col gap-7">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">連線</h1>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-[#007AFF] transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF]"
-          >
-            前往設定
-            <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
-          </button>
+
         </div>
+
+        <ConnectionFlow snapshot={snapshot}/>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {/* Active Sessions */}

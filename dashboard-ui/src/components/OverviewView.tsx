@@ -1,3 +1,4 @@
+import {GlassCard} from './liquid-glass';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Activity01Icon,
@@ -175,31 +176,18 @@ export function OverviewView({
           </span>
         </div>
 
-        {/* Unified Apple Grouped Metric Strip (zero GlassCard abuse, zero rainbow icons) */}
-        <section
-          aria-label="關鍵運作指標"
-          className="grid grid-cols-2 divide-y divide-black/[0.07] overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-white/[0.08] dark:bg-[#1C1C1E] dark:shadow-none dark:ring-white/[0.08]"
-        >
-          {metrics.map(item => (
-            <button
-              key={item.label}
-              type="button"
-              onClick={item.onClick}
-              className="flex cursor-pointer flex-col gap-1 px-5 py-4 text-left transition hover:bg-black/[0.025] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#007AFF] dark:hover:bg-white/[0.03]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">{item.label}</span>
-                <HugeiconsIcon icon={item.icon} className="size-4 shrink-0 text-[#86868B] dark:text-[#8E8E93]" />
-              </div>
-              <div className="mt-0.5 flex items-baseline gap-1 text-[26px] leading-tight font-semibold tracking-tight text-[#1D1D1F] tabular-nums dark:text-[#F5F5F7]">
-                <span>{item.value}</span>
-                {item.total !== null ? (
-                  <span className="text-sm font-normal text-[#86868B] dark:text-[#8E8E93]">/ {item.total}</span>
-                ) : null}
-              </div>
-              <div className="truncate text-[11px] text-[#86868B] dark:text-[#8E8E93]">{item.hint}</div>
+        <section aria-label="關鍵運作指標" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {metrics.map(item=><GlassCard key={item.label} material="tinted" className="rounded-2xl bg-white p-0 dark:bg-[#1C1C1E]">
+            <button type="button" onClick={item.onClick} className="flex w-full flex-col gap-2 p-5 text-left">
+              <div className="flex w-full justify-between gap-2 text-xs text-[#86868B]"><span>{item.label}</span><HugeiconsIcon icon={item.icon} className="size-4"/></div>
+              <strong className="text-3xl tabular-nums">{item.value}{item.total!==null&&<span className="ml-1 text-sm font-normal text-[#86868B]">/ {item.total}</span>}</strong>
+              <span className="text-[11px] text-[#86868B]">{item.hint}</span>
             </button>
-          ))}
+          </GlassCard>)}
+        </section>
+        <section aria-label="資源狀態" className="grid gap-3 sm:grid-cols-2">
+          <GlassCard material="tinted" className="rounded-2xl bg-white p-4 dark:bg-[#1C1C1E]"><h2 className="text-xs text-[#86868B]">執行容量</h2><p className="mt-2 text-sm">使用 {instances.filter(i=>i.status!=='offline').reduce((n,i)=>n+i.metrics.active_run_slots,0)} / {instances.filter(i=>i.status!=='offline').reduce((n,i)=>n+i.metrics.max_concurrent_runs,0)} 個名額 · 排隊 {instances.filter(i=>i.status!=='offline').reduce((n,i)=>n+i.metrics.queued_jobs,0)}</p></GlassCard>
+          <GlassCard material="tinted" className="rounded-2xl bg-white p-4 dark:bg-[#1C1C1E]"><h2 className="text-xs text-[#86868B]">近期請求狀態（最新 {recent.length} 筆）</h2><p className="mt-2 text-sm">執行中 {recent.filter(r=>r.status==='running').length} · 成功 {recent.filter(r=>r.status==='completed').length} · 異常 {recent.filter(r=>!['running','completed'].includes(r.status)).length}</p></GlassCard>
         </section>
 
         {/* Two Single-Layer Grouped Inset Lists */}

@@ -1,0 +1,333 @@
+import type {IncomingMessage,ServerResponse} from 'node:http';
+import path from 'node:path';
+import * as z from 'zod/v4';
+import {verifyMutationHeaders,type DashboardAuthManager} from './dashboard-auth.js';
+import type {DashboardChannelManager} from './dashboard-channels.js';
+import type {TelemetryStore,RequestStatus} from './telemetry-store.js';
+import {sendJson,readJsonBody,baseSecurityHeaders} from './dashboard-http.js';
+import type {DashboardUpdates} from './dashboard-updates.js';
+import {UnionError} from './errors.js';
+const loginSchema = z.object({
+  username: z.string().min(1).max(128),
+  password: z.string().min(1).max(256),
+}).strict();
+
+const freezeSchema = z.object({
+  frozen: z.boolean(),
+  reason: z.string().max(256).optional(),
+}).strict();
+
+const pauseSchema = z.object({
+  paused: z.boolean(),
+}).strict();
+
+const cancelJobSchema = z.object({
+  backend_instance: z.string().min(1).max(128),
+}).strict();
+
+const closeContextSchema = z.object({
+  backend_instance: z.string().min(1).max(128),
+  cancel_jobs: z.boolean().default(true),
+}).strict();
+
+const disconnectMcpSchema = z.object({
+  backend_instance: z.string().min(1).max(128),
+  server_id: z.string().min(1).max(128),
+  instance_id: z.string().min(1).max(128).default('default'),
+}).strict();
+
+
+type Dependencies={auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+ port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
+ writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void};
+export function createDashboardRoutes(deps:Dependencies){
+ const {auth,store,channels,sseClients}=deps;
+ let channelBusy=false;
+ const mutateChannel=async<T>(work:()=>Promise<T>|T):Promise<T>=>{
+   if(channelBusy||['running','unknown'].includes(deps.updates.read().job?.status??''))throw new UnionError('CHANNEL_BUSY','通道設定或更新正在處理，請稍後重試。');
+   channelBusy=true;try{return await work();}finally{channelBusy=false;}
+ };
+  return async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
+    const boundPort = deps.port();
+    const method = req.method ?? 'GET';
+    const pathname = url.pathname;
+    const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+
+    if (pathname === '/api/auth/me' && method === 'GET') {
+      const session = auth.getSession(req);
+      const configured = auth.isConfigured();
+      const resolvedRoot = path.resolve(deps.repoRoot);
+      const initCommand = `node "${path.join(resolvedRoot, 'dist', 'dashboard.js')}" init-auth`;
+      sendJson(res, 200, {
+        configured,
+        authenticated: Boolean(session),
+        lockout_remaining_ms: auth.getLockoutRemainingMs(),
+        project_root: resolvedRoot,
+        init_command: initCommand,
+        ...(session ? { username: session.username, csrf_token: session.csrfToken } : {}),
+      });
+      return;
+    }
+
+    if (pathname === '/api/auth/login' && method === 'POST') {
+      const headerCheck = verifyMutationHeaders(req, boundPort);
+      if (!headerCheck.ok) {
+        sendJson(res, headerCheck.status, { code: headerCheck.code, message: headerCheck.message });
+        return;
+      }
+      const body = loginSchema.parse(await readJsonBody(req));
+      const result = auth.login(body.username, body.password);
+      if (!result.ok) {
+        sendJson(res, result.status, {
+          code: result.code,
+          message: result.message,
+          ...(result.retryAfterMs ? { retry_after_ms: result.retryAfterMs } : {}),
+        });
+        return;
+      }
+      sendJson(res, 200, {
+        authenticated: true,
+        username: result.session.username,
+        csrf_token: result.session.csrfToken,
+      }, { 'Set-Cookie': result.setCookie });
+      return;
+    }
+
+    const session = auth.getSession(req);
+    if (!session) {
+      sendJson(res, 401, { code: 'UNAUTHORIZED', message: 'Authentication required.' });
+      return;
+    }
+
+    if (isMutation) {
+      const check = verifyMutationHeaders(req, boundPort, session);
+      if (!check.ok) {
+        sendJson(res, check.status, { code: check.code, message: check.message });
+        return;
+      }
+    }
+
+    const confirmPassword=(body:unknown):boolean=>{
+      const password=body&&typeof body==='object'&&'password' in body?body.password:undefined;
+      if(typeof password!=='string'||password.length>256||password.length===0){sendJson(res,403,{code:'PASSWORD_REQUIRED',message:'請重新輸入密碼以確認修改。'});return false;}
+      const result=auth.reauthenticate(session,password);
+      if(!result.ok){sendJson(res,result.status,{code:result.code,message:result.status===429?'密碼驗證失敗過多，請稍後重試。':'密碼不正確，未套用修改。'});return false;}
+      return true;
+    };
+    if(pathname==='/api/version'&&method==='GET'){sendJson(res,200,deps.updates.read());return;}
+    if(pathname==='/api/version/check'&&method==='POST'){
+      z.object({}).strict().parse(await readJsonBody(req));sendJson(res,200,await deps.updates.check());return;
+    }
+    if(pathname==='/api/version/install'&&method==='POST'){
+      const body=z.object({password:z.string().max(256).optional()}).strict().parse(await readJsonBody(req));
+      if(!confirmPassword(body))return;
+      if(channelBusy){sendJson(res,409,{code:'CHANNEL_BUSY',message:'通道設定正在儲存，請稍後更新。'});return;}
+      sendJson(res,202,await deps.updates.install());return;
+    }
+
+    if (pathname === '/api/auth/logout' && method === 'POST') {
+      const clearCookie = auth.logout(req);
+      sendJson(res, 200, { authenticated: false }, { 'Set-Cookie': clearCookie });
+      return;
+    }
+
+    if (pathname === '/api/stream' && method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        ...baseSecurityHeaders(false),
+      });
+      sseClients.add(res);
+      req.once('close', () => { sseClients.delete(res); });
+      const overview = await deps.overview();
+      const recentRequests = store.listRequests({ limit: 80 });
+      res.write(`event: snapshot\ndata: ${JSON.stringify({ ...overview, recent_requests: recentRequests })}\n\n`);
+      return;
+    }
+
+    if (pathname === '/api/overview' && method === 'GET') {
+      const overview = await deps.overview();
+      sendJson(res, 200, overview);
+      return;
+    }
+
+    if (pathname === '/api/requests' && method === 'GET') {
+      const statusParam = url.searchParams.get('status') ?? undefined;
+      const validStatuses = new Set(['running', 'completed', 'error', 'blocked_paused', 'blocked_frozen', 'aborted', 'errors']);
+      const limit = Number(url.searchParams.get('limit') ?? 100);
+      const beforeSeqRaw = url.searchParams.get('before_seq');
+      const afterSeqRaw = url.searchParams.get('after_seq');
+      const items = store.listRequests({
+        channelId: url.searchParams.get('channel_id') || undefined,
+        status: statusParam && validStatuses.has(statusParam) ? statusParam as RequestStatus | 'errors' : undefined,
+        tool: url.searchParams.get('tool') || undefined,
+        search: url.searchParams.get('search') || undefined,
+        limit: Number.isFinite(limit) ? limit : 100,
+        beforeSeq: beforeSeqRaw && /^\d+$/.test(beforeSeqRaw) ? Number(beforeSeqRaw) : undefined,
+        afterSeq: afterSeqRaw && /^\d+$/.test(afterSeqRaw) ? Number(afterSeqRaw) : undefined,
+      });
+      sendJson(res, 200, { requests: items, total: store.countRequests() });
+      return;
+    }
+
+    const reqMatch = /^\/api\/requests\/([^/]+)$/.exec(pathname);
+    if (reqMatch && method === 'GET') {
+      const item = store.getRequest(decodeURIComponent(reqMatch[1]!));
+      if (!item) { sendJson(res, 404, { code: 'NOT_FOUND', message: 'Request record not found.' }); return; }
+      sendJson(res, 200, item);
+      return;
+    }
+
+    if (pathname === '/api/control/freeze' && method === 'POST') {
+      const body = freezeSchema.parse(await readJsonBody(req));
+      const state = store.setGlobalFreeze(body.frozen, body.reason);
+      const dispatched: string[] = [];
+      if (body.frozen) {
+        for (const inst of store.listInstances(false)) {
+          const cmd = store.enqueueCommand(inst.backend_instance, 'cancel_all_jobs', { reason: state.freeze_reason });
+          dispatched.push(cmd.command_id);
+        }
+      }
+      sendJson(res, 200, { control_state: state, dispatched_commands: dispatched });
+      deps.writeTrayStatus();
+      deps.broadcast();
+      return;
+    }
+
+    const pauseMatch = /^\/api\/channels\/([^/]+)\/pause$/.exec(pathname);
+    if (pauseMatch && method === 'POST') {
+      const channelId = decodeURIComponent(pauseMatch[1]!);
+      const body = pauseSchema.parse(await readJsonBody(req));
+      const channel = store.setChannelPaused(channelId, body.paused);
+      const dispatched: string[] = [];
+      if (body.paused) {
+        for (const inst of store.listInstances(false)) {
+          if (inst.channel_id === channelId) {
+            const cmd = store.enqueueCommand(inst.backend_instance, 'cancel_all_jobs', { reason: 'Channel paused' });
+            dispatched.push(cmd.command_id);
+          }
+        }
+      }
+      sendJson(res, 200, { channel, dispatched_commands: dispatched });
+      deps.writeTrayStatus();
+      deps.broadcast();
+      return;
+    }
+
+    const jobCancelMatch = /^\/api\/jobs\/([^/]+)\/cancel$/.exec(pathname);
+    if (jobCancelMatch && method === 'POST') {
+      const jobId = decodeURIComponent(jobCancelMatch[1]!);
+      const body = cancelJobSchema.parse(await readJsonBody(req));
+      const cmd = store.enqueueCommand(body.backend_instance, 'cancel_job', { job_id: jobId });
+      sendJson(res, 202, { command: cmd });
+      deps.broadcast();
+      return;
+    }
+
+    const ctxCloseMatch = /^\/api\/contexts\/([^/]+)\/close$/.exec(pathname);
+    if (ctxCloseMatch && method === 'POST') {
+      const contextId = decodeURIComponent(ctxCloseMatch[1]!);
+      const body = closeContextSchema.parse(await readJsonBody(req));
+      const cmd = store.enqueueCommand(body.backend_instance, 'close_context', {
+        context_id: contextId,
+        cancel_jobs: body.cancel_jobs,
+      });
+      sendJson(res, 202, { command: cmd });
+      deps.broadcast();
+      return;
+    }
+
+    if (pathname === '/api/downstream/disconnect' && method === 'POST') {
+      const body = disconnectMcpSchema.parse(await readJsonBody(req));
+      const cmd = store.enqueueCommand(body.backend_instance, 'disconnect_mcp', {
+        server_id: body.server_id,
+        instance_id: body.instance_id,
+      });
+      sendJson(res, 202, { command: cmd });
+      deps.broadcast();
+      return;
+    }
+
+    const shutdownMatch = /^\/api\/instances\/([^/]+)\/shutdown$/.exec(pathname);
+    if (shutdownMatch && method === 'POST') {
+      const backendInstance = decodeURIComponent(shutdownMatch[1]!);
+      const cmd = store.enqueueCommand(backendInstance, 'shutdown_instance', {});
+      sendJson(res, 202, { command: cmd });
+      deps.broadcast();
+      return;
+    }
+
+    if (pathname === '/api/system/shutdown' && method === 'POST') {
+      const traySignaled = await deps.signalTrayShutdown();
+      sendJson(res, 200, { shutting_down: true, tray_signaled: traySignaled });
+      const timer = setTimeout(() => {
+        deps.shutdown();
+      }, 200);
+      timer.unref?.();
+      return;
+    }
+
+    if (pathname === '/api/channels' && method === 'GET') {
+      const data = await channels.listChannelViews();
+      sendJson(res, 200, data);
+      return;
+    }
+
+    if (pathname === '/api/channels' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const created = await mutateChannel(()=>channels.createChannel(body));
+      deps.invalidateServices();
+      sendJson(res, 201, created);
+      deps.broadcast();
+      return;
+    }
+
+    if (pathname === '/api/channels/import-autostart' && method === 'POST') {
+      const imported = await mutateChannel(()=>channels.importFromAutostart());
+      deps.invalidateServices();
+      sendJson(res, 200, imported);
+      deps.broadcast();
+      return;
+    }
+
+    const svcActionMatch = /^\/api\/channels\/([^/]+)\/service\/(start|stop|restart)$/.exec(pathname);
+    if (svcActionMatch && method === 'POST') {
+      const channelId = decodeURIComponent(svcActionMatch[1]!);
+      const action = svcActionMatch[2] as 'start' | 'stop' | 'restart';
+      const results = await mutateChannel(()=>channels.controlChannelServices(channelId, action));
+      deps.invalidateServices();
+      sendJson(res, 200, { channel_id: channelId, action, results });
+      deps.broadcast();
+      return;
+    }
+
+    const channelMatch = /^\/api\/channels\/([^/]+)$/.exec(pathname);
+    const configMatch=/^\/api\/channels\/([^/]+)\/configuration$/.exec(pathname);
+    if(configMatch&&method==='GET'){sendJson(res,200,{configuration:channels.getConfiguration(decodeURIComponent(configMatch[1]!))});return;}
+    if (channelMatch && method === 'PATCH') {
+      const channelId = decodeURIComponent(channelMatch[1]!);
+      const body = await readJsonBody(req);
+      if(!confirmPassword(body))return;
+      const {password:_,...patch}=body as Record<string,unknown>;
+      const updated = await mutateChannel(()=>channels.updateChannel(channelId, patch));
+      deps.invalidateServices();
+      sendJson(res, 200, { channel: updated });
+      deps.broadcast();
+      return;
+    }
+
+    if (channelMatch && method === 'DELETE') {
+      const channelId = decodeURIComponent(channelMatch[1]!);
+      const result = await mutateChannel(()=>channels.deleteChannel(channelId));
+      deps.invalidateServices();
+      sendJson(res, 200, result);
+      deps.broadcast();
+      return;
+    }
+
+    sendJson(res, 404, { code: 'NOT_FOUND', message: 'API route not found.' });
+  };
+
+
+}

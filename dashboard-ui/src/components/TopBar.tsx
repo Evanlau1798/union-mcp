@@ -94,7 +94,7 @@ export function TopBar({
   return (
     <>
       {/* Floating Apple Liquid Glass Navigation Layer */}
-      <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 pt-3.5 pb-2 sm:px-6">
+      <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 hidden px-4 pt-3.5 pb-2 sm:px-6 md:block">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 md:flex-nowrap">
           {/* Left floating brand capsule */}
           <div
@@ -138,7 +138,7 @@ export function TopBar({
 
           {/* Right floating unified Liquid Glass toolbar pill */}
           <div className="pointer-events-auto order-2 shrink-0 md:order-none">
-            <GlassButtonGroup aria-label="控制台動作" size="md" material="clear">
+            <GlassButtonGroup aria-label="控制台動作" size="md" material="tinted" className="bg-white text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]">
               <GlassButtonGroupItem
                 aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
                 title={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
@@ -198,6 +198,18 @@ export function TopBar({
           </div>
         ) : null}
       </header>
+
+      <nav aria-label="行動版主導覽" className="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-black/5 bg-[#F5F5F7]/95 px-2 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] backdrop-blur-xl md:hidden dark:border-white/10 dark:bg-[#111113]/95">
+        <GlassTabs aria-label="主導覽" size="md" value={tab} onValueChange={value=>onTabChange(value as TabKey)}
+          className="max-w-full [&_[role=radio]]:px-2"
+          options={[
+            {value:'overview',label:'總覽',icon:<HugeiconsIcon icon={DashboardSquare01Icon}/>},
+            {value:'traffic',label:'流量',icon:<HugeiconsIcon icon={Activity01Icon}/>},
+            {value:'sessions',label:'連線',icon:<HugeiconsIcon icon={Layers01Icon}/>},
+            {value:'channels',label:'通道',icon:<HugeiconsIcon icon={ServerStack01Icon}/>},
+            {value:'settings',label:'設定',icon:<HugeiconsIcon icon={Settings02Icon}/>},
+          ]}/>
+      </nav>
 
       <GlassDialog alert controller={confirmUnfreeze.controller}>
         <GlassDialogContent>

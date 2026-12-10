@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {DashboardUpdateService} from '../dist/dashboard-updates.js';
+const a='a'.repeat(40),b='b'.repeat(40);
+async function fixture(t,run){
+ const root=await mkdtemp(path.join(tmpdir(),'union-dash-update-'));const artifactsRoot=path.join(root,'.artifacts');
+ await mkdir(path.join(root,'dist'),{recursive:true});await mkdir(artifactsRoot);
+ await writeFile(path.join(root,'package.json'),JSON.stringify({version:'0.7.0'}));
+ await writeFile(path.join(root,'dist','build-info.json'),JSON.stringify({repository:'https://github.com/Evanlau1798/union-mcp',commit:a,dirty:false}));
+ await writeFile(path.join(artifactsRoot,'union-update.json'),'{}');
+ const checker={snapshot:{repository:'https://github.com/Evanlau1798/union-mcp',installed_commit:a,status:'available',latest_commit:b},async check(){return this.snapshot;}};
+ const options={repoRoot:root,artifactsRoot,checker,run};
+ t.after(()=>rm(root,{recursive:true,force:true,maxRetries:6,retryDelay:50}));
+ return {service:new DashboardUpdateService(options),options,root,artifactsRoot};
+}
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test('updates return promptly, use only the fixed script/config and pin the checked commit',async t=>{
+ let release;const calls=[];const f=await fixture(t,(...args)=>{calls.push(args);return new Promise(resolve=>{release=resolve;});});
+ const job=await f.service.install();assert.equal(job.status,'running');await tick();
+ assert.equal(calls.length,1);assert.equal(calls[0][0],path.join(f.root,'scripts','update.mjs'));assert.equal(calls[0][1],path.join(f.artifactsRoot,'union-update.json'));assert.equal(calls[0][2],b);
+ await assert.rejects(f.service.install(),error=>error.code==='UPDATE_BUSY');
+ release('updated');await tick();
+ assert.equal(f.service.read().job.status,'updated');assert.equal(f.service.read().can_install,false);
+ assert.equal(f.service.read().check.installed_commit,b);
+});
+test('rollback outcome is durable and a synchronous launcher failure does not leave a permanent running job',async t=>{
+ const rolled=await fixture(t,async()=> 'rolled_back');await rolled.service.install();await tick();
+ assert.equal(new DashboardUpdateService(rolled.options).read().job.status,'rolled_back');
+ const failed=await fixture(t,()=>{throw Error('synthetic launch failure');});
+ await failed.service.install();await tick();assert.equal(failed.service.read().job.status,'failed');
+});
+test('after dashboard reconnect, an in-progress update is reconciled only from its bounded final receipt',async t=>{
+ let finish;let log;const f=await fixture(t,(_s,_c,_commit,file)=>{log=file;return new Promise(resolve=>{finish=resolve;});});
+ await f.service.install();await tick();const restored=new DashboardUpdateService(f.options);
+ assert.equal(restored.read().job.status,'unknown');await assert.rejects(restored.install(),error=>error.code==='UPDATE_BUSY');
+ await writeFile(log,JSON.stringify({status:'updated'}));
+ assert.equal(restored.read().job.status,'updated');assert.equal(restored.read().check.installed_commit,b);
+ finish('updated');await tick();
+});
+
+test('native updater progress on stderr cannot corrupt the final JSON receipt',async t=>{
+ const f=await fixture(t);await mkdir(path.join(f.root,'scripts'));
+ await writeFile(path.join(f.root,'scripts','update.mjs'),`console.error('union-mcp update: preparing isolated candidate');console.log(JSON.stringify({status:'updated'}));`);
+ await f.service.install();
+ const deadline=Date.now()+5000;
+ while(f.service.read().job.status==='running'&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));
+ assert.equal(f.service.read().job.status,'updated');
+ assert.equal(new DashboardUpdateService(f.options).read().job.status,'updated');
+});

@@ -1,254 +1,17 @@
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {existsSync,mkdirSync,readFileSync} from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod/v4';
-import { UnionError } from './errors.js';
-import { getSecretStatus, writeDpapiSecret, type SecretStatus } from './dashboard-secrets.js';
-import { type ManagedServiceStatus, type ServiceController } from './dashboard-services.js';
-import { absolutePath } from './native.js';
-import { type ChannelKind, type ChannelRecord, type TelemetryStore } from './telemetry-store.js';
+import {UnionError} from './errors.js';
+import {getSecretStatus} from './dashboard-secrets.js';
+import {type ManagedServiceStatus} from './dashboard-services.js';
+import {absolutePath} from './native.js';
+import {type ChannelKind,type ChannelRecord} from './telemetry-store.js';
+import {createChannelSchema,updateChannelSchema,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
+import {DashboardChannelFiles,readAutostartFile,writeAtomicUtf8,slugifyName,psSingleQuote,yamlDoubleQuote,providerEnvLines} from './dashboard-channel-files.js';
+export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type UpdateChannelInput,type ChannelManagerOptions,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
+const POWERSHELL='C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 
-const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
-const httpsOrigin = z.url().refine(value => {
-  const url = new URL(value);
-  return url.protocol === 'https:' && url.origin === value;
-});
-
-const optionalProvidersSchema = z.object({
-  antigravity_root: z.string().min(1).max(1024).optional(),
-  codex_caller_thread_id: z.string().min(1).max(128).optional(),
-  codex_daemon_home: z.string().min(1).max(1024).optional(),
-  codex_daemon_executable: z.string().min(1).max(1024).optional(),
-  ego_browser_executable: z.string().min(1).max(1024).optional(),
-  agent_desktop_executable: z.string().min(1).max(1024).optional(),
-  agent_desktop_sha256: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
-  cua_driver_executable: z.string().min(1).max(1024).optional(),
-  cua_driver_sha256: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
-}).strict().optional();
-
-const createHttpChannelSchema = z.object({
-  kind: z.literal('http_cloudflare'),
-  name: z.string().trim().min(1).max(80),
-  slug: z.string().regex(SLUG_PATTERN).optional(),
-  autostart: z.boolean().default(true),
-  start_immediately: z.boolean().default(false),
-  port: z.number().int().min(1024).max(65535),
-  issuer: httpsOrigin.refine(value => /^[a-z0-9-]+\.cloudflareaccess\.com$/.test(new URL(value).host)),
-  public_url: httpsOrigin,
-  audience: z.string().min(1).max(256),
-  allowed_email: z.email().max(320),
-  cloudflared_executable: z.string().min(1).max(1024).optional(),
-  cloudflared_metrics_port: z.number().int().min(1024).max(65535).optional(),
-  cloudflare_tunnel_token: z.string().min(1).max(16384).optional(),
-  providers: optionalProvidersSchema,
-}).strict();
-
-const createOpenAiChannelSchema = z.object({
-  kind: z.literal('stdio_openai_tunnel'),
-  name: z.string().trim().min(1).max(80),
-  slug: z.string().regex(SLUG_PATTERN).optional(),
-  autostart: z.boolean().default(true),
-  start_immediately: z.boolean().default(false),
-  tunnel_id: z.string().trim().min(1).max(256),
-  openai_tunnel_executable: z.string().min(1).max(1024),
-  openai_api_key: z.string().min(1).max(16384).optional(),
-  providers: optionalProvidersSchema,
-}).strict();
-
-const createLocalStdioChannelSchema = z.object({
-  kind: z.literal('stdio_local'),
-  name: z.string().trim().min(1).max(80),
-  slug: z.string().regex(SLUG_PATTERN).optional(),
-  providers: optionalProvidersSchema,
-}).strict();
-
-export const createChannelSchema = z.union([
-  createHttpChannelSchema,
-  createOpenAiChannelSchema,
-  createLocalStdioChannelSchema,
-]);
-
-export const updateChannelSchema = z.object({
-  name: z.string().trim().min(1).max(80).optional(),
-  autostart: z.boolean().optional(),
-  cloudflare_tunnel_token: z.string().min(1).max(16384).optional(),
-  openai_api_key: z.string().min(1).max(16384).optional(),
-}).strict();
-
-export type CreateChannelInput = z.infer<typeof createChannelSchema>;
-export type UpdateChannelInput = z.infer<typeof updateChannelSchema>;
-
-export type AutostartServiceEntry = {
-  name: string;
-  executable: string;
-  arguments: string[];
-  identity_arguments: string[];
-  working_directory: string;
-  stdout: string;
-  stderr: string;
-  ready_port?: number;
-  dpapi_token_file?: string;
-  dpapi_env_var?: 'TUNNEL_TOKEN' | 'CONTROL_PLANE_API_KEY';
-};
-
-type AutostartConfigFile = {
-  codex_daemon?: { home: string; executable: string };
-  services: AutostartServiceEntry[];
-};
-
-export type DashboardChannelView = ChannelRecord & {
-  service_names: string[];
-  service_statuses: ManagedServiceStatus[];
-  secret_status: SecretStatus | null;
-  client_snippet: Record<string, unknown> | null;
-};
-
-export type ChannelManagerOptions = {
-  repoRoot: string;
-  artifactsRoot: string;
-  autostartPath: string;
-  managedServicesPath: string;
-  dbPath: string;
-  nodeExecutable?: string;
-  store: TelemetryStore;
-  services: ServiceController;
-  secretWriter?: typeof writeDpapiSecret;
-};
-
-function psSingleQuote(value: string): string {
-  return "'" + value.replaceAll("'", "''") + "'";
-}
-
-function yamlDoubleQuote(value: string): string {
-  return '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
-}
-
-function slugifyName(name: string): string {
-  const ascii = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 32);
-  if (ascii && SLUG_PATTERN.test(ascii)) return ascii;
-  return `ch-${randomBytes(4).toString('hex')}`;
-}
-
-function writeAtomicUtf8(filePath: string, content: string): void {
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  const temp = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
-  try {
-    writeFileSync(temp, content, { encoding: 'utf8', flush: true });
-    renameSync(temp, filePath);
-  } finally {
-    try { unlinkSync(temp); } catch { /* Consumed by rename. */ }
-  }
-}
-
-function readAutostartFile(filePath: string): AutostartConfigFile {
-  if (!existsSync(filePath)) return { services: [] };
-  const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<AutostartConfigFile>;
-  return {
-    ...(parsed.codex_daemon ? { codex_daemon: parsed.codex_daemon } : {}),
-    services: Array.isArray(parsed.services) ? parsed.services : [],
-  };
-}
-
-function providerEnvLines(providers?: z.infer<typeof optionalProvidersSchema>): string[] {
-  if (!providers) return [];
-  const pairs: Array<[string, string | undefined]> = [
-    ['UNION_ANTIGRAVITY_ROOT', providers.antigravity_root],
-    ['UNION_CODEX_CALLER_THREAD_ID', providers.codex_caller_thread_id],
-    ['UNION_CODEX_DAEMON_HOME', providers.codex_daemon_home],
-    ['UNION_CODEX_DAEMON_EXECUTABLE', providers.codex_daemon_executable],
-    ['UNION_EGO_BROWSER_EXECUTABLE', providers.ego_browser_executable],
-    ['UNION_AGENT_DESKTOP_EXECUTABLE', providers.agent_desktop_executable],
-    ['UNION_AGENT_DESKTOP_SHA256', providers.agent_desktop_sha256],
-    ['UNION_CUA_DRIVER_EXECUTABLE', providers.cua_driver_executable],
-    ['UNION_CUA_DRIVER_SHA256', providers.cua_driver_sha256],
-  ];
-  return pairs
-    .filter(([, value]) => typeof value === 'string' && value.length > 0)
-    .map(([key, value]) => `$env:${key} = ${psSingleQuote(value!)}`);
-}
-
-function providerEnvRecord(providers?: z.infer<typeof optionalProvidersSchema>): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!providers) return out;
-  const pairs: Array<[string, string | undefined]> = [
-    ['UNION_ANTIGRAVITY_ROOT', providers.antigravity_root],
-    ['UNION_CODEX_CALLER_THREAD_ID', providers.codex_caller_thread_id],
-    ['UNION_CODEX_DAEMON_HOME', providers.codex_daemon_home],
-    ['UNION_CODEX_DAEMON_EXECUTABLE', providers.codex_daemon_executable],
-    ['UNION_EGO_BROWSER_EXECUTABLE', providers.ego_browser_executable],
-    ['UNION_AGENT_DESKTOP_EXECUTABLE', providers.agent_desktop_executable],
-    ['UNION_AGENT_DESKTOP_SHA256', providers.agent_desktop_sha256],
-    ['UNION_CUA_DRIVER_EXECUTABLE', providers.cua_driver_executable],
-    ['UNION_CUA_DRIVER_SHA256', providers.cua_driver_sha256],
-  ];
-  for (const [key, value] of pairs) {
-    if (typeof value === 'string' && value.length > 0) out[key] = value;
-  }
-  return out;
-}
-
-export class DashboardChannelManager {
-  private readonly repoRoot: string;
-  private readonly artifactsRoot: string;
-  private readonly autostartPath: string;
-  private readonly managedServicesPath: string;
-  private readonly dbPath: string;
-  private readonly nodeExecutable: string;
-  private readonly serverEntry: string;
-  private readonly store: TelemetryStore;
-  private readonly services: ServiceController;
-  private readonly secretWriter: typeof writeDpapiSecret;
-
-  constructor(options: ChannelManagerOptions) {
-    this.repoRoot = path.resolve(options.repoRoot);
-    this.artifactsRoot = path.resolve(options.artifactsRoot);
-    this.autostartPath = path.resolve(options.autostartPath);
-    this.managedServicesPath = path.resolve(options.managedServicesPath);
-    this.dbPath = path.resolve(options.dbPath);
-    this.nodeExecutable = options.nodeExecutable ?? process.execPath;
-    this.serverEntry = path.join(this.repoRoot, 'dist', 'server.js');
-    this.store = options.store;
-    this.services = options.services;
-    this.secretWriter = options.secretWriter ?? writeDpapiSecret;
-  }
-
-  getServiceNames(channel: ChannelRecord): string[] {
-    const list = channel.config.service_names;
-    if (Array.isArray(list)) {
-      return list.filter((item): item is string => typeof item === 'string' && item.length > 0);
-    }
-    return channel.service_name ? [channel.service_name] : [];
-  }
-
-  buildClientSnippet(channel: ChannelRecord): Record<string, unknown> | null {
-    if (channel.kind !== 'stdio_local') return null;
-    const providers = channel.config.providers && typeof channel.config.providers === 'object'
-      ? channel.config.providers as z.infer<typeof optionalProvidersSchema>
-      : undefined;
-    const env: Record<string, string> = {
-      UNION_MCP_CHANNEL_ID: channel.channel_id,
-      UNION_MCP_CHANNEL_NAME: channel.name,
-      UNION_MCP_CHANNEL_KIND: 'stdio_local',
-      UNION_MCP_DASHBOARD_DB: this.dbPath,
-      ...(channel.state_directory ? { UNION_MCP_STATE_DIR: channel.state_directory } : {}),
-      ...providerEnvRecord(providers),
-    };
-    return {
-      mcpServers: {
-        [`union-mcp-${channel.channel_id}`]: {
-          command: this.nodeExecutable,
-          args: [this.serverEntry],
-          env,
-        },
-      },
-    };
-  }
-
+export class DashboardChannelManager extends DashboardChannelFiles {
   async listChannelViews(): Promise<{ channels: DashboardChannelView[]; services: ManagedServiceStatus[] }> {
     const statusMap = new Map<string, ManagedServiceStatus>();
     const paths = new Set([this.managedServicesPath, this.autostartPath]);
@@ -534,6 +297,7 @@ export class DashboardChannelManager {
       state_directory: stateDir,
       config: {
         ...extraConfig,
+        providers: input.providers ?? {},
         service_names: serviceNames,
       },
     });
@@ -561,7 +325,8 @@ export class DashboardChannelManager {
     const existing = this.store.getChannel(channelId);
     if (!existing) throw new UnionError('CHANNEL_NOT_FOUND', `Channel "${channelId}" does not exist.`);
 
-    const nextConfig = { ...existing.config };
+    return this.configurationTransaction(existing,async()=>{
+    const nextConfig = await this.patchConfiguration(existing,patch);
     const channelDir = path.join(this.artifactsRoot, 'channels', channelId);
 
     if (patch.cloudflare_tunnel_token) {
@@ -570,6 +335,7 @@ export class DashboardChannelManager {
         : path.join(channelDir, 'cloudflare-tunnel.dpapi');
       await this.secretWriter({ targetPath: target, allowedRoot: this.artifactsRoot, secret: patch.cloudflare_tunnel_token });
       nextConfig.dpapi_token_file = target;
+      nextConfig.requires_restart=true;
       this.attachDpapiToService(existing, target, 'TUNNEL_TOKEN');
     }
     if (patch.openai_api_key) {
@@ -578,6 +344,7 @@ export class DashboardChannelManager {
         : path.join(channelDir, 'openai-api-key.dpapi');
       await this.secretWriter({ targetPath: target, allowedRoot: this.artifactsRoot, secret: patch.openai_api_key });
       nextConfig.dpapi_token_file = target;
+      nextConfig.requires_restart=true;
       this.attachDpapiToService(existing, target, 'CONTROL_PLANE_API_KEY');
     }
 
@@ -597,7 +364,7 @@ export class DashboardChannelManager {
       kind: existing.kind,
       managed: existing.managed,
       autostart: nextAutostart,
-      paused: existing.paused,
+      paused: this.store.getChannel(channelId)?.paused??existing.paused,
       service_name: existing.service_name,
       state_directory: existing.state_directory,
       config: nextConfig,
@@ -607,6 +374,7 @@ export class DashboardChannelManager {
     const updated = views.channels.find(item => item.channel_id === channelId);
     if (!updated) throw new UnionError('CHANNEL_NOT_FOUND', `Channel "${channelId}" not found after update.`);
     return updated;
+    });
   }
 
   async deleteChannel(channelId: string): Promise<{ deleted: boolean; stopped: Record<string, unknown>[] }> {
@@ -645,65 +413,8 @@ export class DashboardChannelManager {
       else if (action === 'stop') results.push(await this.services.stopService(configFile, name));
       else results.push(await this.services.restartService(configFile, name));
     }
+    if(action==='restart'&&existing.config.requires_restart)this.store.upsertChannel({...existing,config:{...existing.config,requires_restart:false}});
     return results;
   }
 
-  private attachDpapiToService(channel: ChannelRecord, dpapiPath: string, envVar: 'TUNNEL_TOKEN' | 'CONTROL_PLANE_API_KEY'): void {
-    const names = this.getServiceNames(channel);
-    const targetName = envVar === 'TUNNEL_TOKEN'
-      ? names.find(name => name.includes('cloudflare')) ?? names[names.length - 1]
-      : names[0];
-    if (!targetName) return;
-    for (const filePath of [this.managedServicesPath, this.autostartPath]) {
-      if (!existsSync(filePath)) continue;
-      const cfg = readAutostartFile(filePath);
-      let changed = false;
-      for (const svc of cfg.services) {
-        if (svc.name === targetName) {
-          svc.dpapi_token_file = dpapiPath;
-          svc.dpapi_env_var = envVar;
-          changed = true;
-        }
-      }
-      if (changed) writeAtomicUtf8(filePath, JSON.stringify(cfg, null, 2) + '\n');
-    }
-  }
-
-  private syncServiceConfigs(entries: AutostartServiceEntry[], enableAutostart: boolean): void {
-    const managed = readAutostartFile(this.managedServicesPath);
-    const managedMap = new Map(managed.services.map(item => [item.name, item]));
-    for (const entry of entries) managedMap.set(entry.name, entry);
-    writeAtomicUtf8(this.managedServicesPath, JSON.stringify({
-      ...(managed.codex_daemon ? { codex_daemon: managed.codex_daemon } : {}),
-      services: [...managedMap.values()],
-    }, null, 2) + '\n');
-
-    const autostart = readAutostartFile(this.autostartPath);
-    const autostartMap = new Map(autostart.services.map(item => [item.name, item]));
-    for (const entry of entries) {
-      if (enableAutostart) autostartMap.set(entry.name, entry);
-      else autostartMap.delete(entry.name);
-    }
-    if (autostartMap.size > 0 || existsSync(this.autostartPath)) {
-      writeAtomicUtf8(this.autostartPath, JSON.stringify({
-        ...(autostart.codex_daemon ? { codex_daemon: autostart.codex_daemon } : {}),
-        services: [...autostartMap.values()],
-      }, null, 2) + '\n');
-    }
-  }
-
-  private removeServicesFromFiles(names: string[]): void {
-    const removeSet = new Set(names);
-    for (const filePath of [this.managedServicesPath, this.autostartPath]) {
-      if (!existsSync(filePath)) continue;
-      const cfg = readAutostartFile(filePath);
-      const next = cfg.services.filter(item => !removeSet.has(item.name));
-      if (next.length !== cfg.services.length) {
-        writeAtomicUtf8(filePath, JSON.stringify({
-          ...(cfg.codex_daemon ? { codex_daemon: cfg.codex_daemon } : {}),
-          services: next,
-        }, null, 2) + '\n');
-      }
-    }
-  }
 }

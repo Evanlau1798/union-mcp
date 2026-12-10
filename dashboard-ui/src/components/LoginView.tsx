@@ -106,7 +106,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
 
   return (
     <div className="relative h-dvh overflow-y-auto">
-      <div className="fixed top-4 right-5 z-10">
+      <div className="fixed top-4 right-5 z-10 hidden md:block">
         <GlassButton
           size="sm"
           material="clear"
@@ -288,7 +288,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
               <div className="flex justify-center pt-1">
                 <GlassActionButton
                   data-login-submit=""
-                  type="submit"
+                  type="button"
                   aria-label="登入控制台"
                   disabled={lockoutSeconds > 0}
                   resetKey={resetKey}
@@ -310,6 +310,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                 >
                   登入控制台
                 </GlassActionButton>
+                <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
               </div>
 
               <div className="flex flex-col items-center gap-1.5 border-t border-black/[0.07] pt-3.5 text-center text-[11px] text-[#6E6E73] dark:border-white/[0.08] dark:text-[#98989D]">

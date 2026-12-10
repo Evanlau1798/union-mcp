@@ -1,4 +1,5 @@
 import type { AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
+import type {DashboardVersion} from '../../src/dashboard-updates';
 
 let currentCsrf = '';
 
@@ -91,6 +92,10 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  version:()=>request<DashboardVersion>('/api/version'),
+  checkVersion:()=>request<DashboardVersion>('/api/version/check',{method:'POST',body:'{}'}),
+  installVersion:(password:string)=>request<{id:string;status:string}>('/api/version/install',{method:'POST',body:JSON.stringify({password})}),
+  channelConfiguration:(id:string)=>request<{configuration:Record<string,unknown>}>(`/api/channels/${encodeURIComponent(id)}/configuration`),
   async me(): Promise<AuthState> {
     const res = await request<AuthState>('/api/auth/me');
     setCsrfToken(res.csrf_token);
