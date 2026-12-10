@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -7,7 +6,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
 using System.Net.Sockets;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
@@ -17,6 +15,131 @@ using System.Windows.Forms;
 
 namespace UnionMcpTray
 {
+    internal static class NativeWin32
+    {
+        internal const uint MF_STRING = 0x00000000;
+        internal const uint MF_GRAYED = 0x00000001;
+        internal const uint MF_DISABLED = 0x00000002;
+        internal const uint MF_SEPARATOR = 0x00000800;
+
+        internal const uint TPM_LEFTALIGN = 0x0000;
+        internal const uint TPM_RIGHTBUTTON = 0x0002;
+        internal const uint TPM_BOTTOMALIGN = 0x0020;
+        internal const uint TPM_NONOTIFY = 0x0080;
+        internal const uint TPM_RETURNCMD = 0x0100;
+
+        internal const uint WM_NULL = 0x0000;
+        internal const int WS_EX_TOOLWINDOW = 0x00000080;
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool DestroyIcon(IntPtr hIcon);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern IntPtr CreatePopupMenu();
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern bool AppendMenuW(IntPtr hMenu, uint uFlags, UIntPtr uIDNewItem, string lpNewItem);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool SetMenuDefaultItem(IntPtr hMenu, uint uItem, uint fByPos);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern uint TrackPopupMenuEx(IntPtr hMenu, uint uFlags, int x, int y, IntPtr hwnd, IntPtr lptpm);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool DestroyMenu(IntPtr hMenu);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
+        // Windows 10 1903+ / Windows 11 native dark-mode menu support (uxtheme.dll ordinals 135 & 136).
+        // PreferredAppMode: 1 = AllowDark (automatically follows Windows system Light/Dark mode).
+        [DllImport("uxtheme.dll", EntryPoint = "#135", SetLastError = true)]
+        private static extern int SetPreferredAppMode(int preferredAppMode);
+
+        [DllImport("uxtheme.dll", EntryPoint = "#136", SetLastError = true)]
+        private static extern void FlushMenuThemes();
+
+        internal static void EnableHighDpi()
+        {
+            try
+            {
+                // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = (HANDLE)-4
+                if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return;
+            }
+            catch { }
+            try
+            {
+                SetProcessDPIAware();
+            }
+            catch { }
+        }
+
+        internal static void EnableNativeSystemMenuTheme()
+        {
+            try
+            {
+                SetPreferredAppMode(1);
+                FlushMenuThemes();
+            }
+            catch
+            {
+                // Older Windows builds fall back cleanly to standard native Win32 menu theme.
+            }
+        }
+
+        internal static void TryFlushMenuThemes()
+        {
+            try
+            {
+                FlushMenuThemes();
+            }
+            catch { }
+        }
+    }
+
+    internal sealed class HiddenMenuHostForm : Form
+    {
+        public HiddenMenuHostForm()
+        {
+            ShowInTaskbar = false;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-32000, -32000);
+            Size = new Size(1, 1);
+            CreateHandle();
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= NativeWin32.WS_EX_TOOLWINDOW;
+                return cp;
+            }
+        }
+    }
+
     internal sealed class SessionItem
     {
         public string ContextId;
@@ -53,15 +176,11 @@ namespace UnionMcpTray
 
     internal sealed class TrayApplicationContext : ApplicationContext
     {
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool DestroyIcon(IntPtr hIcon);
-
         private const string PowerShellExe = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
         private readonly TrayOptions _options;
         private readonly NotifyIcon _notifyIcon;
-        private readonly ContextMenuStrip _menu;
         private readonly System.Windows.Forms.Timer _pollTimer;
-        private readonly Control _invoker;
+        private readonly HiddenMenuHostForm _hostWindow;
         private readonly EventWaitHandle _shutdownEvent;
         private readonly Thread _shutdownWatcher;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 1024 * 1024 };
@@ -71,30 +190,23 @@ namespace UnionMcpTray
         private string _lastVisualKey = string.Empty;
         private volatile bool _busyAction = false;
         private volatile bool _disposed = false;
+        private bool _menuOpen = false;
 
         public TrayApplicationContext(TrayOptions options)
         {
             _options = options;
 
-            _invoker = new Control();
-            var unusedHandle = _invoker.Handle;
-            if (unusedHandle == IntPtr.Zero)
+            _hostWindow = new HiddenMenuHostForm();
+            if (_hostWindow.Handle == IntPtr.Zero)
             {
                 throw new InvalidOperationException("Unable to initialize WinForms message handle.");
             }
 
-            _menu = new ContextMenuStrip();
-            _menu.ShowImageMargin = false;
-            _menu.Opening += (sender, args) => RebuildMenu();
-
             _notifyIcon = new NotifyIcon();
-            _notifyIcon.ContextMenuStrip = _menu;
-            _notifyIcon.MouseClick += OnTrayMouseClick;
-            _notifyIcon.MouseDoubleClick += OnTrayMouseDoubleClick;
+            _notifyIcon.MouseUp += OnTrayMouseUp;
 
             RefreshSnapshot();
             UpdateIconAndTooltip();
-            RebuildMenu();
             _notifyIcon.Visible = true;
 
             _pollTimer = new System.Windows.Forms.Timer();
@@ -125,7 +237,7 @@ namespace UnionMcpTray
             if (_disposed) return;
             try
             {
-                _invoker.BeginInvoke((Action)GracefulExit);
+                _hostWindow.BeginInvoke((Action)GracefulExit);
             }
             catch
             {
@@ -140,43 +252,144 @@ namespace UnionMcpTray
             try { _pollTimer.Stop(); _pollTimer.Dispose(); } catch { }
             try { _notifyIcon.Visible = false; _notifyIcon.Dispose(); } catch { }
             ReleaseCurrentIcon();
-            try { _menu.Dispose(); } catch { }
             try { _shutdownEvent.Dispose(); } catch { }
-            try { _invoker.Dispose(); } catch { }
+            try { _hostWindow.Dispose(); } catch { }
             ExitThread();
         }
 
-        private void OnTrayMouseClick(object sender, MouseEventArgs e)
+        private void OnTrayMouseUp(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left)
+            if (e.Button == MouseButtons.Right || e.Button == MouseButtons.Left)
             {
-                RefreshSnapshot();
-                RebuildMenu();
-                try
-                {
-                    var showMethod = typeof(NotifyIcon).GetMethod(
-                        "ShowContextMenu",
-                        BindingFlags.Instance | BindingFlags.NonPublic
-                    );
-                    if (showMethod != null)
-                    {
-                        showMethod.Invoke(_notifyIcon, null);
-                    }
-                }
-                catch
-                {
-                    // Fallback to cursor position if internal method is unavailable.
-                    _menu.Show(Cursor.Position);
-                }
+                ShowNativePopupMenu();
             }
         }
 
-        private void OnTrayMouseDoubleClick(object sender, MouseEventArgs e)
+        private void ShowNativePopupMenu()
         {
-            if (e.Button == MouseButtons.Left)
+            if (_disposed || _menuOpen) return;
+            _menuOpen = true;
+            IntPtr hMenu = IntPtr.Zero;
+            Action selectedAction = null;
+            try
             {
-                OpenDashboardAsync(string.Empty);
+                RefreshSnapshot();
+                UpdateIconAndTooltip();
+                NativeWin32.TryFlushMenuThemes();
+
+                hMenu = NativeWin32.CreatePopupMenu();
+                if (hMenu == IntPtr.Zero) return;
+
+                var actions = new Dictionary<uint, Action>();
+                uint nextId = 100;
+
+                string headerText;
+                if (!_snapshot.Online) headerText = "Union MCP · Dashboard 未啟動";
+                else if (_snapshot.GlobalFreeze) headerText = "Union MCP · 全域急停凍結中";
+                else headerText = string.Format("Union MCP · 在線（{0} Session · {1} 執行中）", _snapshot.ActiveSessions.Count, _snapshot.InFlightTools);
+
+                AppendDisabledItem(hMenu, nextId++, headerText);
+                NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_SEPARATOR, UIntPtr.Zero, null);
+
+                if (!_snapshot.Online)
+                {
+                    AppendDisabledItem(hMenu, nextId++, "點擊下方「開啟 Dashboard」將自動補啟");
+                }
+                else if (_snapshot.ActiveSessions.Count == 0)
+                {
+                    AppendDisabledItem(hMenu, nextId++, "目前無運作中 Session");
+                }
+                else
+                {
+                    int limit = Math.Min(_snapshot.ActiveSessions.Count, 10);
+                    for (int i = 0; i < limit; i++)
+                    {
+                        var s = _snapshot.ActiveSessions[i];
+                        string channel = string.IsNullOrEmpty(s.ChannelName) ? "MCP" : s.ChannelName;
+                        string task = Clip(string.IsNullOrEmpty(s.Task) ? s.ContextId : s.Task, 34);
+                        string suffix = s.RunningJobs > 0 ? string.Format(" · {0} Job", s.RunningJobs) : string.Empty;
+                        string label = string.Format("[{0}] {1}{2}", channel, task, suffix);
+                        uint itemId = nextId++;
+                        NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_STRING, new UIntPtr(itemId), EscapeMenuText(label));
+                        actions[itemId] = () => OpenDashboardAsync("#sessions");
+                    }
+                    if (_snapshot.ActiveSessions.Count > limit)
+                    {
+                        uint moreId = nextId++;
+                        string moreLabel = string.Format("尚有 {0} 個 Session（開啟 Dashboard 檢視）", _snapshot.ActiveSessions.Count - limit);
+                        NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_STRING, new UIntPtr(moreId), EscapeMenuText(moreLabel));
+                        actions[moreId] = () => OpenDashboardAsync("#sessions");
+                    }
+                }
+
+                NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_SEPARATOR, UIntPtr.Zero, null);
+
+                uint openId = nextId++;
+                NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_STRING, new UIntPtr(openId), "開啟 Dashboard");
+                NativeWin32.SetMenuDefaultItem(hMenu, openId, 0);
+                actions[openId] = () => OpenDashboardAsync(string.Empty);
+
+                uint restartId = nextId++;
+                bool canRestart = !_busyAction && !string.IsNullOrEmpty(_options.ConfigPath) && !string.IsNullOrEmpty(_options.ScriptsDir);
+                uint restartFlags = canRestart ? NativeWin32.MF_STRING : (NativeWin32.MF_STRING | NativeWin32.MF_DISABLED | NativeWin32.MF_GRAYED);
+                NativeWin32.AppendMenuW(hMenu, restartFlags, new UIntPtr(restartId), _busyAction ? "重啟 Dashboard 中..." : "重啟 Dashboard");
+                if (canRestart)
+                {
+                    actions[restartId] = () => RestartDashboardAsync();
+                }
+                // Intentionally no Exit item: shutdown is handled exclusively through authenticated Web UI.
+
+                NativeWin32.POINT pt;
+                if (!NativeWin32.GetCursorPos(out pt))
+                {
+                    pt.X = Cursor.Position.X;
+                    pt.Y = Cursor.Position.Y;
+                }
+
+                NativeWin32.SetForegroundWindow(_hostWindow.Handle);
+                uint cmd = NativeWin32.TrackPopupMenuEx(
+                    hMenu,
+                    NativeWin32.TPM_LEFTALIGN | NativeWin32.TPM_BOTTOMALIGN | NativeWin32.TPM_RIGHTBUTTON | NativeWin32.TPM_RETURNCMD | NativeWin32.TPM_NONOTIFY,
+                    pt.X,
+                    pt.Y,
+                    _hostWindow.Handle,
+                    IntPtr.Zero
+                );
+                NativeWin32.PostMessage(_hostWindow.Handle, NativeWin32.WM_NULL, IntPtr.Zero, IntPtr.Zero);
+
+                if (cmd != 0)
+                {
+                    actions.TryGetValue(cmd, out selectedAction);
+                }
             }
+            finally
+            {
+                if (hMenu != IntPtr.Zero)
+                {
+                    NativeWin32.DestroyMenu(hMenu);
+                }
+                _menuOpen = false;
+            }
+
+            if (selectedAction != null)
+            {
+                selectedAction();
+            }
+        }
+
+        private static void AppendDisabledItem(IntPtr hMenu, uint id, string text)
+        {
+            NativeWin32.AppendMenuW(
+                hMenu,
+                NativeWin32.MF_STRING | NativeWin32.MF_DISABLED | NativeWin32.MF_GRAYED,
+                new UIntPtr(id),
+                EscapeMenuText(text)
+            );
+        }
+
+        private static string EscapeMenuText(string value)
+        {
+            return string.IsNullOrEmpty(value) ? string.Empty : value.Replace("&", "&&");
         }
 
         private void RefreshSnapshot()
@@ -386,66 +599,9 @@ namespace UnionMcpTray
         {
             if (_currentIconHandle != IntPtr.Zero)
             {
-                DestroyIcon(_currentIconHandle);
+                NativeWin32.DestroyIcon(_currentIconHandle);
                 _currentIconHandle = IntPtr.Zero;
             }
-        }
-
-        private void RebuildMenu()
-        {
-            _menu.Items.Clear();
-
-            string headerText;
-            if (!_snapshot.Online) headerText = "Union MCP · Dashboard 未啟動";
-            else if (_snapshot.GlobalFreeze) headerText = "Union MCP · 全域急停凍結中";
-            else headerText = string.Format("Union MCP · 在線（{0} Session · {1} 執行中）", _snapshot.ActiveSessions.Count, _snapshot.InFlightTools);
-
-            var header = new ToolStripMenuItem(headerText) { Enabled = false };
-            _menu.Items.Add(header);
-            _menu.Items.Add(new ToolStripSeparator());
-
-            if (!_snapshot.Online)
-            {
-                _menu.Items.Add(new ToolStripMenuItem("點擊下方「開啟 Dashboard」將自動補啟") { Enabled = false });
-            }
-            else if (_snapshot.ActiveSessions.Count == 0)
-            {
-                _menu.Items.Add(new ToolStripMenuItem("目前無運作中 Session") { Enabled = false });
-            }
-            else
-            {
-                int limit = Math.Min(_snapshot.ActiveSessions.Count, 10);
-                for (int i = 0; i < limit; i++)
-                {
-                    var s = _snapshot.ActiveSessions[i];
-                    string channel = string.IsNullOrEmpty(s.ChannelName) ? "MCP" : s.ChannelName;
-                    string task = Clip(string.IsNullOrEmpty(s.Task) ? s.ContextId : s.Task, 34);
-                    string suffix = s.RunningJobs > 0 ? string.Format(" · {0} Job", s.RunningJobs) : string.Empty;
-                    string label = string.Format("[{0}] {1}{2}", channel, task, suffix);
-                    var item = new ToolStripMenuItem(label);
-                    item.Click += (sender, args) => OpenDashboardAsync("#sessions");
-                    _menu.Items.Add(item);
-                }
-                if (_snapshot.ActiveSessions.Count > limit)
-                {
-                    var more = new ToolStripMenuItem(string.Format("尚有 {0} 個 Session（開啟 Dashboard 檢視）", _snapshot.ActiveSessions.Count - limit));
-                    more.Click += (sender, args) => OpenDashboardAsync("#sessions");
-                    _menu.Items.Add(more);
-                }
-            }
-
-            _menu.Items.Add(new ToolStripSeparator());
-
-            var openItem = new ToolStripMenuItem("開啟 Dashboard");
-            openItem.Font = new Font(openItem.Font, FontStyle.Bold);
-            openItem.Click += (sender, args) => OpenDashboardAsync(string.Empty);
-            _menu.Items.Add(openItem);
-
-            var restartItem = new ToolStripMenuItem(_busyAction ? "重啟 Dashboard 中..." : "重啟 Dashboard");
-            restartItem.Enabled = !_busyAction && !string.IsNullOrEmpty(_options.ConfigPath) && !string.IsNullOrEmpty(_options.ScriptsDir);
-            restartItem.Click += (sender, args) => RestartDashboardAsync();
-            _menu.Items.Add(restartItem);
-            // Intentionally no Exit item: shutdown is handled exclusively through authenticated Web UI.
         }
 
         private void OpenDashboardAsync(string hash)
@@ -493,7 +649,7 @@ namespace UnionMcpTray
                     {
                         try
                         {
-                            _invoker.BeginInvoke((Action)(() =>
+                            _hostWindow.BeginInvoke((Action)(() =>
                             {
                                 RefreshSnapshot();
                                 UpdateIconAndTooltip();
@@ -544,7 +700,7 @@ namespace UnionMcpTray
                     {
                         try
                         {
-                            _invoker.BeginInvoke((Action)(() =>
+                            _hostWindow.BeginInvoke((Action)(() =>
                             {
                                 RefreshSnapshot();
                                 UpdateIconAndTooltip();
@@ -660,6 +816,8 @@ namespace UnionMcpTray
                     return 0;
                 }
 
+                NativeWin32.EnableHighDpi();
+                NativeWin32.EnableNativeSystemMenuTheme();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 using (var ctx = new TrayApplicationContext(options))
