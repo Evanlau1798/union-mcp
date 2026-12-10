@@ -168,7 +168,7 @@ export function OverviewView({
 
   return (
     <div className="h-full overflow-y-auto px-4 pt-[var(--nav-offset)] pb-10 sm:px-6">
-      <div className="mx-auto flex max-w-6xl flex-col gap-7">
+      <div className="mx-auto flex max-w-[1760px] flex-col gap-7">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">總覽</h1>
           <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">

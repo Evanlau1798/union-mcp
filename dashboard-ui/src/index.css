@@ -30,9 +30,6 @@ input:-webkit-autofill {
 }
 
 @media (min-width: 768px) { :root { --bottom-nav-offset: 0px; } }
-@keyframes connection-flow { to { stroke-dashoffset: -24; } }
-.connection-flow { animation: connection-flow 1.2s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .connection-flow { animation: none; } }
 
 html[data-theme-switching] *,
 html[data-theme-switching] *::before,

@@ -12,10 +12,10 @@ export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type Upd
 const POWERSHELL='C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 
 export class DashboardChannelManager extends DashboardChannelFiles {
-  async listChannelViews(): Promise<{ channels: DashboardChannelView[]; services: ManagedServiceStatus[] }> {
+  async listChannelViews(inspectServices=true): Promise<{ channels: DashboardChannelView[]; services: ManagedServiceStatus[] }> {
     const statusMap = new Map<string, ManagedServiceStatus>();
     const paths = new Set([this.managedServicesPath, this.autostartPath]);
-    for (const filePath of paths) {
+    for (const filePath of inspectServices?paths:[]) {
       if (!existsSync(filePath)) continue;
       try {
         const statuses = await this.services.listStatuses(filePath);
@@ -28,13 +28,13 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       return {
         ...channel,
         service_names: names,
-        service_statuses: names.map(name => statusMap.get(name) ?? {
+        service_statuses: inspectServices?names.map(name => statusMap.get(name) ?? {
           name,
           running: false,
           pid: null,
           ambiguous: false,
           ready_port: null,
-        }),
+        }):[],
         secret_status: dpapiPath ? getSecretStatus(dpapiPath) : null,
         client_snippet: this.buildClientSnippet(channel),
       };
@@ -309,7 +309,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       }
     }
 
-    const views = await this.listChannelViews();
+    const views = await this.listChannelViews(false);
     const view = views.channels.find(item => item.channel_id === slug) ?? {
       ...saved,
       service_names: serviceNames,
@@ -370,7 +370,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       config: nextConfig,
     });
 
-    const views = await this.listChannelViews();
+    const views = await this.listChannelViews(false);
     const updated = views.channels.find(item => item.channel_id === channelId);
     if (!updated) throw new UnionError('CHANNEL_NOT_FOUND', `Channel "${channelId}" not found after update.`);
     return updated;

@@ -95,7 +95,7 @@ export function TopBar({
     <>
       {/* Floating Apple Liquid Glass Navigation Layer */}
       <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 sm:px-6 md:pt-3.5 md:pb-2">
-        <div className="mx-auto hidden max-w-6xl flex-wrap items-center justify-between gap-3 md:flex md:flex-nowrap">
+        <div className="mx-auto hidden max-w-[1760px] flex-wrap items-center justify-between gap-3 md:flex md:flex-nowrap">
           {/* Left floating brand capsule */}
           <div
             className="pointer-events-auto order-1 flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
@@ -138,11 +138,11 @@ export function TopBar({
 
           {/* Right floating unified Liquid Glass toolbar pill */}
           <div className="pointer-events-auto order-2 shrink-0 md:order-none">
-            <GlassButtonGroup aria-label="控制台動作" size="md" material="tinted" className="bg-white text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]">
+            <GlassButtonGroup aria-label="控制台動作" size="md" material="clear" tint={0.4} className="text-[#1D1D1F] dark:text-[#F5F5F7]">
               <GlassButtonGroupItem
                 aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
                 title={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
-                className="w-8 px-0!"
+                reveal="切換外觀"
                 onClick={onToggleTheme}
               >
                 <HugeiconsIcon icon={theme === 'dark' ? Sun03Icon : Moon02Icon} />
@@ -151,7 +151,7 @@ export function TopBar({
               <GlassButtonGroupItem
                 aria-label="新增通道"
                 title="新增 MCP 通道"
-                className="w-8 px-0!"
+                reveal="新增通道"
                 onClick={onOpenAddChannel}
               >
                 <HugeiconsIcon icon={Add01Icon} />
@@ -159,7 +159,7 @@ export function TopBar({
               <GlassButtonGroupItem
                 aria-label="登出"
                 title={username ? `登出（${username}）` : '登出控制台'}
-                className="w-8 px-0!"
+                reveal="登出"
                 onClick={() => void onLogout()}
               >
                 <HugeiconsIcon icon={Logout01Icon} />
@@ -170,7 +170,7 @@ export function TopBar({
 
         {/* Floating emergency notice ONLY when global freeze is active */}
         {frozen ? (
-          <div className="mx-auto mt-2.5 max-w-6xl">
+          <div className="mx-auto mt-2.5 max-w-[1760px]">
             <div
               role="alert"
               className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/95 px-4 py-2.5 text-xs text-[#1D1D1F] shadow-[0_4px_20px_rgba(0,0,0,0.08)] ring-1 ring-[#FF3B30]/30 backdrop-blur-xl dark:bg-[#1C1C1E]/95 dark:text-[#F5F5F7] dark:ring-[#FF453A]/35"

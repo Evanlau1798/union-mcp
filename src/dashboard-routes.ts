@@ -7,6 +7,7 @@ import type {TelemetryStore,RequestStatus} from './telemetry-store.js';
 import {sendJson,readJsonBody,baseSecurityHeaders} from './dashboard-http.js';
 import type {DashboardUpdates} from './dashboard-updates.js';
 import {UnionError} from './errors.js';
+import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
 const loginSchema = z.object({
   username: z.string().min(1).max(128),
   password: z.string().min(1).max(256),
@@ -141,7 +142,7 @@ export function createDashboardRoutes(deps:Dependencies){
       sseClients.add(res);
       req.once('close', () => { sseClients.delete(res); });
       const overview = await deps.overview();
-      const recentRequests = store.listRequests({ limit: 80 });
+      const recentRequests = store.listRequests({ limit: 80 }).map(sanitizeRequestPreviews);
       res.write(`event: snapshot\ndata: ${JSON.stringify({ ...overview, recent_requests: recentRequests })}\n\n`);
       return;
     }
@@ -167,7 +168,7 @@ export function createDashboardRoutes(deps:Dependencies){
         beforeSeq: beforeSeqRaw && /^\d+$/.test(beforeSeqRaw) ? Number(beforeSeqRaw) : undefined,
         afterSeq: afterSeqRaw && /^\d+$/.test(afterSeqRaw) ? Number(afterSeqRaw) : undefined,
       });
-      sendJson(res, 200, { requests: items, total: store.countRequests() });
+      sendJson(res, 200, { requests: items.map(sanitizeRequestPreviews), total: store.countRequests() });
       return;
     }
 
@@ -175,7 +176,7 @@ export function createDashboardRoutes(deps:Dependencies){
     if (reqMatch && method === 'GET') {
       const item = store.getRequest(decodeURIComponent(reqMatch[1]!));
       if (!item) { sendJson(res, 404, { code: 'NOT_FOUND', message: 'Request record not found.' }); return; }
-      sendJson(res, 200, item);
+      sendJson(res, 200, sanitizeRequestPreviews(item));
       return;
     }
 
@@ -269,8 +270,8 @@ export function createDashboardRoutes(deps:Dependencies){
     }
 
     if (pathname === '/api/channels' && method === 'GET') {
-      const data = await channels.listChannelViews();
-      sendJson(res, 200, data);
+      const overview = await deps.overview();
+      sendJson(res, 200, {channels:overview.channels,services:overview.services});
       return;
     }
 

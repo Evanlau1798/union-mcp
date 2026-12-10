@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { pageEnd } from './documents.js';
+import {redactCliArgs,redactStoredPreview} from './telemetry-display-redact.js';
 
 export const DEFAULT_PREVIEW_MAX_BYTES = 4096;
 
@@ -27,7 +28,7 @@ function redactString(value: string): string {
   if (value.length > 1024 && LARGE_BLOB_PATTERN.test(value)) {
     return `[OMITTED_BLOB:${value.length}c]`;
   }
-  return value
+  return redactStoredPreview(value)!
     .replace(BEARER_PATTERN, 'Bearer [REDACTED]')
     .replace(JWT_PATTERN, '[REDACTED_JWT]')
     .replace(API_KEY_PATTERN, '[REDACTED_KEY]');
@@ -61,8 +62,9 @@ function sanitizeValue(
       const cap = 64;
       const out: unknown[] = [];
       const limit = Math.min(value.length, cap);
+      const items=redactCliArgs(value);
       for (let i = 0; i < limit; i++) {
-        out.push(sanitizeValue(value[i], seen, depth + 1, state));
+        out.push(sanitizeValue(items[i], seen, depth + 1, state));
       }
       if (value.length > cap) {
         out.push(`[+${value.length - cap} more items]`);

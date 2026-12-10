@@ -1,28 +1,44 @@
+import {useEffect,useRef,useState} from 'react';
 import {HugeiconsIcon} from '@hugeicons/react';
-import {Globe02Icon,ComputerTerminal01Icon,ServerStack01Icon,Plug01Icon} from '@hugeicons/core-free-icons';
+import {Globe02Icon,ComputerTerminal01Icon,ArrowRight01Icon,ServerStack01Icon,Plug01Icon} from '@hugeicons/core-free-icons';
+import {buildConnectionView,type ConnectionTask} from '../../../src/dashboard-connections';
 import type {OverviewSnapshot} from '@/types';
+import {TrafficInspector} from './TrafficInspector';
 
 export function ConnectionFlow({snapshot}:{snapshot:OverviewSnapshot}){
- const live=snapshot.instances.filter(i=>i.status!=='offline');
- const channels=[...new Set(live.map(i=>i.channel_id))].map(id=>({id,instances:live.filter(i=>i.channel_id===id),name:snapshot.channels.find(c=>c.channel_id===id)?.name??live.find(i=>i.channel_id===id)!.channel_name}));
- const active=live.reduce((sum,i)=>sum+i.metrics.in_flight_tools,0);
- return <section aria-label="正在運行的連線流程" className="rounded-2xl border border-black/5 bg-white p-5 dark:border-white/10 dark:bg-[#1C1C1E]">
-  <div className="mb-5 flex flex-wrap justify-between gap-2"><h2 className="text-sm font-semibold">正在運行</h2><span className="text-xs text-[#86868B]">{channels.length} 個通道 · {live.length} 個實例 · {active} 個工具執行中</span></div>
-  {live.length===0?<p className="py-8 text-center text-xs text-[#86868B]">目前沒有運行中的通道。通道啟動後會自動出現在這裡。</p>:<div className="grid items-center gap-4 md:grid-cols-[minmax(0,1fr)_64px_200px_64px_minmax(0,1fr)]">
-   <div className="space-y-3">{channels.map(channel=><article key={channel.id} className="rounded-xl border border-black/5 bg-[#F5F5F7] p-3 dark:border-white/5 dark:bg-[#252528]">
-    <div className="flex items-center gap-2"><HugeiconsIcon icon={channel.instances[0].transport==='http'?Globe02Icon:ComputerTerminal01Icon} className="size-5 text-[#007AFF]"/><h3 className="min-w-0 truncate text-xs font-semibold" title={channel.name}>{channel.name}</h3>
-     <span className={`ml-auto size-2 shrink-0 rounded-full ${channel.instances.some(i=>i.status==='paused')?'bg-amber-500':'bg-green-500'}`}/></div>
-    {channel.instances.map(i=><div key={i.backend_instance} className="mt-2 space-y-1 text-[11px] text-[#86868B]">
-     <p>{i.transport.toUpperCase()} · PID {i.pid} · {i.status==='paused'?'已暫停':i.status==='draining'?'結束中':i.metrics.in_flight_tools?'處理工具請求':'等候請求'}</p>
-     <p>執行名額 {i.metrics.active_run_slots}/{i.metrics.max_concurrent_runs} · 排隊 {i.metrics.queued_jobs} · 背景 {i.metrics.live_jobs}</p>
-     <p className="break-words">已載入：{Object.entries(i.providers).filter(([,enabled])=>enabled).map(([name])=>name).join('、')||'原生檔案／執行'}</p>
-    </div>)}
-   </article>)}</div>
-   <svg aria-hidden viewBox="0 0 64 30" className="hidden h-8 w-full text-[#007AFF] md:block"><path d="M0 15H60" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 4" className={active?'connection-flow':''}/><path d="m54 10 6 5-6 5" fill="none" stroke="currentColor"/></svg>
-   <div className="flex flex-col items-center gap-2 rounded-2xl border border-[#007AFF]/20 bg-[#007AFF]/5 p-5"><HugeiconsIcon icon={ServerStack01Icon} className="size-8 text-[#007AFF]"/><span className="text-sm font-semibold">Union MCP</span><span className="text-xs text-[#86868B]">驗證範圍 · 必讀文件 · 工具路由</span><span className="text-xs">{snapshot.active_contexts.filter(c=>c.state==='active'&&c.expires_at>Date.now()&&live.some(i=>i.backend_instance===c.backend_instance)).length} 個工作階段</span></div>
-   <svg aria-hidden viewBox="0 0 64 30" className="hidden h-8 w-full text-[#007AFF] md:block"><path d="M0 15H60" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 4" className={active?'connection-flow':''}/><path d="m54 10 6 5-6 5" fill="none" stroke="currentColor"/></svg>
-   <div className="space-y-3"><div className="rounded-xl bg-[#F5F5F7] p-4 text-xs dark:bg-[#252528]"><div className="mb-2 flex items-center gap-2"><HugeiconsIcon icon={Plug01Icon} className="size-5 text-[#007AFF]"/><strong>工具與下游服務</strong></div><p>背景工作 {snapshot.active_jobs.filter(j=>['running','queued'].includes(j.status)).length}</p><p className="mt-1">下游 MCP {snapshot.downstream_connections.filter(c=>live.some(i=>i.backend_instance===c.backend_instance)).length}</p></div>
-    <p className="text-[11px] leading-relaxed text-[#86868B]">流程與階段隨實際回報更新；沒有請求時，連線保持等候，動效停止。</p></div>
-  </div>}
+ const [selected,setSelected]=useState<ConnectionTask|null>(null);
+ const inspector=useRef<HTMLElement>(null),origin=useRef<HTMLButtonElement|null>(null);
+ const view=buildConnectionView(snapshot);
+ const current=selected?view.tasks.find(t=>t.key===selected.key):undefined;
+ const history=selected?snapshot.recent_requests?.find(r=>r.backend_instance===selected.request.backend_instance&&r.request_id===selected.request.request_id):undefined;
+ const request=current?.request??history??selected?.request??null;
+ useEffect(()=>{if(!selected)return;inspector.current?.focus({preventScroll:true});if(innerWidth<1280)inspector.current?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});},[selected?.key]);
+ const close=()=>{setSelected(null);origin.current?.focus({preventScroll:true});};
+ const stage=(name:string,items:ConnectionTask[],icon:typeof ServerStack01Icon)=><section className="min-w-0 space-y-4">
+  <h2 className="flex items-center gap-2 text-sm font-semibold"><HugeiconsIcon icon={icon} className="size-4 text-[#007AFF]"/>{name}<span className="ml-auto text-xs font-normal tabular-nums text-[#86868B]">{items.length}</span></h2>
+  <div className="space-y-2">{items.map(task=><button key={task.key} type="button" aria-pressed={selected?.key===task.key} title={task.command} onClick={event=>{origin.current=event.currentTarget;setSelected(task);}}
+   className={`flex h-20 w-full min-w-0 items-center gap-3 rounded-xl border px-4 text-left focus-visible:outline-2 focus-visible:outline-[#007AFF] ${selected?.key===task.key?'border-[#007AFF]/40 bg-[#007AFF]/8':'border-black/5 bg-[#F5F5F7] hover:bg-black/5 dark:border-white/5 dark:bg-[#252528] dark:hover:bg-white/10'}`}>
+   <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#007AFF]/10 text-[#007AFF]"><HugeiconsIcon icon={task.stage==='downstream'?Plug01Icon:ComputerTerminal01Icon} className="size-5"/></span>
+   <span className="min-w-0 flex-1"><span className="flex items-center gap-2 text-xs"><strong className="truncate">{task.name}</strong><span className="truncate text-[11px] text-[#86868B]">{task.source} · {task.transport}</span></span><span className="mt-1.5 block truncate font-mono text-xs text-[#6E6E73] dark:text-[#AEAEB2]">{task.command}</span></span>
+   <span className="size-1.5 shrink-0 rounded-full bg-[#007AFF]"/><HugeiconsIcon icon={ArrowRight01Icon} className="size-3 shrink-0 text-[#86868B]"/>
+  </button>)}{!items.length&&<div className="grid h-20 place-items-center rounded-xl border border-dashed border-black/10 text-xs text-[#86868B] dark:border-white/10">無執行中的指令</div>}</div>
  </section>;
+ return <div className={`grid min-h-0 gap-5 ${selected?'xl:grid-cols-[minmax(0,1fr)_380px]':''}`}>
+  <section aria-label="即時連線與指令" className="min-w-0 rounded-2xl border border-black/5 bg-white p-5 sm:p-6 dark:border-white/10 dark:bg-[#1C1C1E]">
+   <div className="grid items-start gap-6 lg:grid-cols-[minmax(180px,.8fr)_minmax(0,1fr)_minmax(0,1fr)]">
+    <section className="min-w-0 space-y-4"><h2 className="flex items-center gap-2 text-sm font-semibold"><HugeiconsIcon icon={Globe02Icon} className="size-4 text-[#007AFF]"/>連線通道<span className="ml-auto text-xs font-normal tabular-nums text-[#86868B]">{view.channels.length}</span></h2>
+     <div className="space-y-2">{view.channels.map(channel=><article key={channel.id} className="flex h-20 min-w-0 items-center gap-3 rounded-xl border border-black/5 bg-[#F5F5F7] px-4 dark:border-white/5 dark:bg-[#252528]">
+      <HugeiconsIcon icon={channel.transport.includes('HTTP')?Globe02Icon:ComputerTerminal01Icon} className="size-5 shrink-0 text-[#007AFF]"/>
+      <div className="min-w-0 flex-1"><p className="flex items-center gap-2 text-xs"><strong className="truncate" title={channel.name}>{channel.name}</strong><span role="img" aria-label={channel.status==='paused'?'已暫停':channel.status==='draining'?'正在結束連線':'已連線'} title={channel.status==='paused'?'已暫停':channel.status==='draining'?'正在結束連線':'已連線'} className={`ml-auto size-1.5 shrink-0 rounded-full ${channel.status==='online'?'bg-[#34C759]':'bg-[#FF9F0A]'}`}/></p><p className="mt-1 text-[11px] text-[#86868B]">{channel.transport}</p><p className="mt-1 truncate text-[11px] tabular-nums text-[#86868B]">執行 {channel.slots} · 排隊 {channel.queued} · 背景 {channel.background}</p></div>
+     </article>)}{!view.channels.length&&<div className="grid h-20 place-items-center text-xs text-[#86868B]">目前沒有連線</div>}</div>
+    </section>
+    {stage('Union MCP 正在處理的指令',view.tasks.filter(t=>t.stage==='processing'),ServerStack01Icon)}
+    {stage('下發到下游的指令',view.tasks.filter(t=>t.stage==='downstream'),Plug01Icon)}
+   </div>
+  </section>
+  {selected&&<aside ref={inspector} tabIndex={-1} aria-label="指令執行狀態" className="flex min-h-80 min-w-0 flex-col rounded-2xl border border-black/5 bg-white p-5 outline-none dark:border-white/10 dark:bg-[#1C1C1E]" onKeyDown={event=>{if(event.key==='Escape')close();}}>
+   <div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-semibold">指令執行狀態</h2><button type="button" aria-label="關閉指令狀態" className="rounded-lg px-3 py-1 text-lg text-[#86868B] hover:bg-black/5 dark:hover:bg-white/5" onClick={close}>×</button></div>
+   <TrafficInspector request={request} showDetails={false} observedOnly={!current&&!history}/>
+  </aside>}
+ </div>;
 }

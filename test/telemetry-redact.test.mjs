@@ -2,6 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractRequestSummary, redactPreview } from '../dist/telemetry-redact.js';
 
+test('CLI credential flags redact paired and assigned values before telemetry persistence',()=>{
+ const input={execution:{kind:'program',executable:'node',args:['worker.mjs','--password','SyntheticCredential#2026','--api-key=AssignedCredential#2026','-Token','PairedToken#2026','--path','safe.txt']}};
+ const out=redactPreview(input).preview;
+ for(const secret of ['SyntheticCredential#2026','AssignedCredential#2026','PairedToken#2026'])assert.ok(!out.includes(secret));
+ assert.match(out,/safe\.txt/);assert.match(out,/REDACTED/);
+ const embedded=redactPreview({text:JSON.stringify(input),command:'node --password "QuotedCredential#2026" --check',argv:['/api_key:WindowsCredential#2026']}).preview;
+ for(const secret of ['SyntheticCredential#2026','AssignedCredential#2026','PairedToken#2026','QuotedCredential#2026','WindowsCredential#2026'])assert.ok(!embedded.includes(secret));
+});
+
+test('prefixed and repeatedly serialized JSON credentials are removed before ingestion',()=>{
+ const payload={password:'PrefixedSecret#2026',api_key:'RepeatedSecret#2026'};
+ for(const text of ['tool output: '+JSON.stringify(payload),JSON.stringify(JSON.stringify(payload)),'tool output: '+JSON.stringify(JSON.stringify(payload))]){
+  const result=redactPreview({text}).preview;
+  assert.doesNotMatch(result,/PrefixedSecret#2026|RepeatedSecret#2026/);
+ }
+});
+
+test('escaped JSON keys and mixed legacy argv stay private',()=>{
+ const text='tool output: {"p\\u0061ssword":"EscapedKeySecret#2026"}';
+ const mixed={argv:['--password','MixedArraySecret#2026',{marker:true},'--safe','visible']};
+ assert.doesNotMatch(redactPreview({text,...mixed}).preview,/EscapedKeySecret#2026|MixedArraySecret#2026/);
+});
+test('unparseable prefixed argv and inline private-key commands fail closed',()=>{
+ const input={text:'tool output: {"args":["--password","PrefixedArgSecret#2026"]}',command:'node --private-key "PrivateKeySecret#2026"'};
+ assert.doesNotMatch(redactPreview(input).preview,/PrefixedArgSecret#2026|PrivateKeySecret#2026/);
+});
+test('telemetry inspects only the bounded visible array prefix',()=>{
+ let reads=0;const huge=new Proxy(Array(4096).fill('visible'),{get(target,key,receiver){if(/^\d+$/.test(String(key)))reads++;return Reflect.get(target,key,receiver);}});
+ const result=redactPreview(huge);assert.ok(reads<=64,`only the visible array prefix may be read, got ${reads}`);assert.match(result.preview,/more items/);
+});
+
 test('redactPreview masks sensitive keys, bearer tokens, JWTs, API keys, and image blocks', () => {
   const jwt = 'eyJhbGciOiJSUzI1NiJ9.eyJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20ifQ.signaturePart123456';
   const payload = {

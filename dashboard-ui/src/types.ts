@@ -162,9 +162,11 @@ export type OverviewSnapshot = {
   };
   channels: ChannelView[];
   services: ManagedServiceStatus[];
+  services_pending?: boolean;
   instances: InstanceView[];
   active_contexts: ActiveContextView[];
   active_jobs: ActiveJobView[];
+  active_requests?: RequestView[];
   downstream_connections: DownstreamConnectionView[];
   recent_commands: CommandView[];
   recent_requests?: RequestView[];

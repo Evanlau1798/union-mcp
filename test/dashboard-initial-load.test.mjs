@@ -17,14 +17,23 @@ test('initial overview and live telemetry do not wait for slow native service in
  const abort=new AbortController();let reader;
  t.after(async()=>{release();abort.abort();await reader?.cancel().catch(()=>{});await server.close();await rm(root,{recursive:true,force:true,maxRetries:6,retryDelay:50});});
  server.store.upsertChannel({channel_id:'visible',name:'Visible immediately',kind:'stdio_local',managed:true,autostart:false,paused:false,service_name:null,state_directory:null,config:{}});
+ const record={backend_instance:'fixture',channel_id:'visible',channel_name:'Visible immediately',transport:'stdio',tool:'run',action:null,context_id:null,operation_id:null,target_summary:'node --password LegacyTarget#2026',started_at:1,args_preview:JSON.stringify({execution:{args:['--password','LegacyArg#2026']}})};
+ server.store.recordRequestStart({...record,request_id:'long-running',status:'running'});
+ for(let i=0;i<90;i++)server.store.recordRequestStart({...record,request_id:`finished-${i}`,status:'completed',started_at:i+2,finished_at:i+3,duration_ms:1});
  const login=await fetch(server.url+'/api/auth/login',{method:'POST',headers:{origin:server.url,'content-type':'application/json'},body:JSON.stringify({username:'reader',password:'SyntheticOnly#2026'})});
  const headers={cookie:login.headers.get('set-cookie').split(';')[0]};
  const overviewPromise=fetch(server.url+'/api/overview',{headers,signal:abort.signal}).then(r=>r.json()).catch(()=>null);
  const initial=await Promise.race([overviewPromise,new Promise(resolve=>setTimeout(()=>resolve(null),500))]);
  assert.ok(initial,'already available telemetry must return before native inspection settles');assert.equal(initial.channels[0].name,'Visible immediately');
+ assert.ok(Array.isArray(initial.active_requests),'active requests need their own bounded feed independent of the latest traffic page');
+ assert.equal(initial.active_requests[0].request_id,'long-running');
+ for(const url of ['/api/overview','/api/requests','/api/requests/long-running']){
+  const text=await(await fetch(server.url+url,{headers})).text();assert.doesNotMatch(text,/LegacyTarget#2026|LegacyArg#2026/,'legacy stored previews must be redacted at every read boundary');
+ }
  const streamPromise=fetch(server.url+'/api/stream',{headers,signal:abort.signal}).then(r=>{reader=r.body.getReader();return reader.read();}).catch(()=>null);
  const frame=await Promise.race([streamPromise,new Promise(resolve=>setTimeout(()=>resolve(null),500))]);
  assert.ok(frame,'the first SSE snapshot must also be available while native inspection is pending');
+ assert.doesNotMatch(new TextDecoder().decode(frame.value),/LegacyTarget#2026|LegacyArg#2026/);
  server.store.upsertChannel({channel_id:'visible',name:'Changed while inspection pending',kind:'stdio_local',managed:true,autostart:false,paused:false,service_name:null,state_directory:null,config:{}});
  const timeout=setTimeout(()=>abort.abort(),1000);try{let text='';while(!text.includes('Changed while inspection pending')){const next=await reader.read();assert.equal(next.done,false);text+=new TextDecoder().decode(next.value);}}finally{clearTimeout(timeout);}
  assert.equal(peak,1,'initial API, SSE and timer share the same pending service inspection');

@@ -1,4 +1,5 @@
 import {createDashboardRoutes} from './dashboard-routes.js';
+import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
 import {DashboardUpdateService,type DashboardUpdates} from './dashboard-updates.js';
 import {sendJson,baseSecurityHeaders,signalTrayShutdown} from './dashboard-http.js';
 export {signalTrayShutdown} from './dashboard-http.js';
@@ -211,6 +212,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       instances,
       active_contexts: activeContexts,
       active_jobs: activeJobs,
+      active_requests: store.listRequests({status:'running',limit:200}).map(sanitizeRequestPreviews),
       downstream_connections: downstream,
       recent_commands: recentCommands,
     };
@@ -226,11 +228,12 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     broadcastPending = true;
     try {
       const overview = await buildOverview();
-      const recentRequests = store.listRequests({ limit: 80 });
+      const recentRequests = store.listRequests({ limit: 80 }).map(sanitizeRequestPreviews);
       const payload = { ...overview, recent_requests: recentRequests };
       const digest = JSON.stringify([
         overview.control_state.revision,
         overview.summary,
+        overview.active_requests.map(r => [r.request_id, r.status]),
         overview.instances.map(i => [i.backend_instance, i.status, i.last_heartbeat_at, i.metrics.in_flight_tools, i.http_in_flight]),
         overview.channels.map(c => [c.channel_id, c.paused, c.autostart, c.name, c.service_statuses.map(s => [s.running, s.pid, s.ambiguous, s.ready_port])]),
         recentRequests[0]?.seq ?? 0,

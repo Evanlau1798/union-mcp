@@ -13,17 +13,18 @@ async function fixture(t){
  writeAuthFile(authPath,'operator','SyntheticPassword#2026');
  const calls=[];
  let statuses=[];
+ let statusGate=null;
  const updates={read:()=>({version:'0.7.0',commit:'a'.repeat(40),dirty:false,check:{status:'available',latest_commit:'b'.repeat(40)},job:null}),
   async check(){calls.push('check');return this.read();},async install(){calls.push('install');return {status:'running',id:'synthetic-update'};}};
  const handle=await serveDashboard({port:0,repoRoot:dir,artifactsRoot:artifacts,dbPath:path.join(artifacts,'telemetry.sqlite'),authPath,
   autostartPath:path.join(artifacts,'startup.json'),managedServicesPath:path.join(artifacts,'services.json'),staticDir:path.join(dir,'static'),updates,
-  services:{async listStatuses(){return statuses;},async startService(){throw Error('No real starts');},async stopService(){throw Error('No real stops');},async restartService(_file,name){calls.push('restart:'+name);return {started:true};}}});
+  services:{async listStatuses(){if(statusGate)await statusGate;return statuses;},async startService(){throw Error('No real starts');},async stopService(){throw Error('No real stops');},async restartService(_file,name){calls.push('restart:'+name);return {started:true};}}});
  t.after(async()=>{await handle.close();await rm(dir,{recursive:true,force:true,maxRetries:6,retryDelay:100});});
  const login=await fetch(handle.url+'/api/auth/login',{method:'POST',headers:{origin:handle.url,'content-type':'application/json'},body:JSON.stringify({username:'operator',password:'SyntheticPassword#2026'})});
  const headers={cookie:login.headers.get('set-cookie').split(';')[0],origin:handle.url,'content-type':'application/json','x-union-csrf':(await login.json()).csrf_token};
  const req=(url,method='GET',body)=>fetch(handle.url+url,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
  const created=await req('/api/channels','POST',{kind:'stdio_local',slug:'editable',name:'Before'});assert.equal(created.status,201);
- return {handle,req,calls,dir,artifacts,setStatuses(next){statuses=next;}};
+ return {handle,req,calls,dir,artifacts,setStatuses(next){statuses=next;},setStatusGate(value){statusGate=value;}};
 }
 
 test('channel configuration changes require current password, share lockout and never expose it',async t=>{
@@ -121,4 +122,17 @@ for(const serviceName of ['http-imported','openai-imported','legacy-worker'])tes
  assert.equal(saved.status,400);
  assert.equal(f.handle.store.getChannel(serviceName).config.providers,undefined);
  assert.equal(await readFile(startup,'utf8'),before);
+});
+
+test('channel rename and listing return without waiting for native status inspection',async t=>{
+ const f=await fixture(t);
+ await f.req('/api/channels','POST',{kind:'http_cloudflare',slug:'fast-edit',name:'Fast edit',autostart:false,port:28573,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test'});
+ let release;f.setStatusGate(new Promise(resolve=>{release=resolve;}));
+ const pending=f.req('/api/channels/fast-edit','PATCH',{password:'SyntheticPassword#2026',name:'Renamed immediately'});
+ try{
+  const response=await Promise.race([pending,new Promise(resolve=>setTimeout(()=>resolve(null),500))]);
+  assert.ok(response,'writing a name must not wait for unrelated process enumeration');assert.equal(response.status,200);
+  const list=await Promise.race([f.req('/api/channels'),new Promise(resolve=>setTimeout(()=>resolve(null),500))]);
+  assert.ok(list,'channel metadata listing must also remain available during inspection');assert.equal(list.status,200);
+ }finally{release();await pending;}
 });

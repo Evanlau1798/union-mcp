@@ -1,4 +1,5 @@
 import {ChannelEditor} from './ChannelEditor';
+import {ChannelName} from './ChannelName';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Add01Icon,
@@ -107,7 +108,7 @@ export function ChannelsView({
 
   return (
     <div className="h-full overflow-y-auto px-4 pt-[var(--nav-offset)] pb-10 sm:px-6">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <div className="mx-auto flex max-w-[1760px] flex-col gap-6">
         <div className="flex flex-wrap items-center justify-between gap-3 px-1">
           <div className="flex items-baseline gap-2.5">
             <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">通道</h1>
@@ -148,7 +149,7 @@ export function ChannelsView({
               const hasOnlineInstance = onlineInstanceChannels.has(ch.channel_id);
               const isOnline = hasOnlineInstance || runningServices > 0;
               const port = typeof ch.config.port === 'number' ? ch.config.port : null;
-              const canRotateSecret = ch.kind === 'http_cloudflare' || ch.kind === 'stdio_openai_tunnel';
+              const canRotateSecret = ch.managed && (ch.kind === 'http_cloudflare' || ch.kind === 'stdio_openai_tunnel');
               const isBusy = busyChannel === ch.channel_id;
               const allServicesRunning = hasServices && runningServices >= ch.service_names.length;
 
@@ -170,7 +171,7 @@ export function ChannelsView({
                         }`}
                         title={ch.paused ? '已熔斷阻擋' : isOnline ? '在線運作中' : '離線'}
                       />
-                      <span className="truncate text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{ch.name}</span>
+                      <ChannelName channel={ch} onRename={onEditChannel}/>
                       <span className="text-xs text-[#6E6E73] dark:text-[#98989D]">{metaParts.join(' · ')}</span>
                       {ch.paused ? (
                         <button
@@ -194,7 +195,7 @@ export function ChannelsView({
 
                   {/* Quiet borderless native controls (HIG: no Liquid Glass spam per row) */}
                   <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:justify-end sm:gap-4">
-                    <button type="button" className="text-xs font-medium text-[#007AFF]" onClick={()=>setEditTarget(ch)}>編輯設定</button>
+                    {ch.managed&&<button type="button" className="text-xs font-medium text-[#007AFF]" onClick={()=>setEditTarget(ch)}>編輯設定</button>}
                     {ch.config.requires_restart===true&&<span className="text-xs text-amber-600 dark:text-amber-400">待重啟</span>}
 
                     <div role="group" aria-label={`${ch.name} 操作`} className="flex items-center gap-0.5">
