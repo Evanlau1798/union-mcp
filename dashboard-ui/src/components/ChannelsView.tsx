@@ -132,12 +132,10 @@ export function ChannelsView({
   return (
     <div className="h-full overflow-y-auto px-4 pt-[var(--nav-offset)] pb-10 sm:px-6">
       <div className="mx-auto flex max-w-6xl flex-col gap-6">
-        <div className="flex flex-wrap items-end justify-between gap-3 px-1">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+          <div className="flex items-baseline gap-2.5">
             <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">通道</h1>
-            <p className="mt-0.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
-              共 {channels.length} 個通道 · 管理自動啟動、加密憑證、背景服務與客戶端設定；通道熔斷已集中於「設定」。
-            </p>
+            <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">{channels.length} 個</span>
           </div>
           <div className="flex items-center gap-2.5">
             <button
@@ -147,7 +145,7 @@ export function ChannelsView({
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium text-[#1D1D1F] transition hover:bg-black/[0.06] focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#F5F5F7] dark:hover:bg-white/[0.08]"
             >
               <HugeiconsIcon icon={Download01Icon} className="size-3.5 text-[#6E6E73] dark:text-[#98989D]" />
-              匯入自啟動設定
+              匯入自啟動
             </button>
             <GlassButton
               size="sm"

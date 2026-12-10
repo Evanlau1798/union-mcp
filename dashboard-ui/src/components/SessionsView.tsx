@@ -45,19 +45,14 @@ export function SessionsView({ snapshot, onOpenSettings }: Props) {
   return (
     <div className="h-full overflow-y-auto px-4 pt-[var(--nav-offset)] pb-10 sm:px-6">
       <div className="mx-auto flex max-w-6xl flex-col gap-7">
-        <div className="flex flex-wrap items-end justify-between gap-2 px-1">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">連線</h1>
-            <p className="mt-0.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
-              即時檢視客戶端工作階段、背景程序與下游 MCP 伺服器連線。
-            </p>
-          </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">連線</h1>
           <button
             type="button"
             onClick={onOpenSettings}
             className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-[#007AFF] transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF]"
           >
-            需要強制中止？前往設定頁
+            前往設定
             <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
           </button>
         </div>
