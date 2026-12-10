@@ -15,7 +15,7 @@ import { toast } from '@/components/liquid-glass/glass-toast';
 import type { AuthState } from '@/types';
 
 const BLUE_SWEEP = ['#0b3fb8', '#0a6cff', '#5aa9ff', '#d6e9ff'];
-const INIT_COMMAND = 'npm.cmd run dashboard:init-auth';
+const FALLBACK_INIT_COMMAND = 'node dist/dashboard.js init-auth';
 
 type Props = {
   auth: AuthState;
@@ -48,10 +48,15 @@ export function LoginView({ auth, onAuthenticated, onRecheck }: Props) {
     }
   };
 
-  const copyCommand = async () => {
+  const initCommand = auth.init_command || FALLBACK_INIT_COMMAND;
+  const cdNpmCommand = auth.project_root
+    ? `cd "${auth.project_root}"; npm.cmd run dashboard:init-auth`
+    : 'npm.cmd run dashboard:init-auth';
+
+  const copyCommand = async (text = initCommand) => {
     try {
-      await navigator.clipboard.writeText(INIT_COMMAND);
-      toast.success('已複製初始化指令');
+      await navigator.clipboard.writeText(text);
+      toast.success('已複製初始化指令，可直接貼到終端機執行');
     } catch {
       toast.error('無法存取剪貼簿，請手動選取指令複製');
     }
@@ -114,23 +119,23 @@ export function LoginView({ auth, onAuthenticated, onRecheck }: Props) {
               <li className="flex flex-col gap-2">
                 <div className="flex items-center gap-2 font-medium text-white/90">
                   <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#0A84FF]/25 font-mono text-[11px] text-sky-200">1</span>
-                  <span>在專案目錄開啟 PowerShell，執行以下指令並依提示設定帳號與密碼：</span>
+                  <span>開啟任意 PowerShell 或命令提示字元（無須切換目錄），貼上並執行：</span>
                 </div>
-                <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/12 bg-black/40 px-3.5 py-2.5 font-mono text-xs text-sky-200">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <HugeiconsIcon icon={ComputerTerminal01Icon} className="size-4 shrink-0 text-white/45" />
-                    <code className="select-all truncate">{INIT_COMMAND}</code>
+                <div className="flex items-start justify-between gap-2 rounded-2xl border border-white/12 bg-black/40 px-3.5 py-2.5 font-mono text-xs text-sky-200">
+                  <div className="flex min-w-0 items-start gap-2 pt-0.5">
+                    <HugeiconsIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-4 shrink-0 text-white/45" />
+                    <code className="select-all break-all leading-relaxed">{initCommand}</code>
                   </div>
                   <GlassButton
                     size="sm"
                     aria-label="複製初始化指令"
                     className="w-8 shrink-0 !px-0"
                     icon={<HugeiconsIcon icon={Copy01Icon} />}
-                    onClick={() => void copyCommand()}
+                    onClick={() => void copyCommand(initCommand)}
                   />
                 </div>
-                <p className="pl-7 text-[11px] text-white/45">
-                  或直接執行 <code className="font-mono text-white/65">node dist/dashboard.js init-auth</code>
+                <p className="pl-7 text-[11px] leading-relaxed text-white/45">
+                  或於 PowerShell 執行：<code className="select-all break-all font-mono text-white/65">{cdNpmCommand}</code>
                 </p>
               </li>
 
@@ -241,9 +246,17 @@ export function LoginView({ auth, onAuthenticated, onRecheck }: Props) {
               </GlassActionButton>
             </div>
 
-            <p className="text-center text-[11px] text-white/45">
-              忘記帳密？可於本機重新執行 <code className="font-mono text-white/65">{INIT_COMMAND}</code> 重設。
-            </p>
+            <div className="flex flex-col items-center gap-1 text-center text-[11px] text-white/45">
+              <span>忘記帳密？可於本機任意終端機執行以下指令重設：</span>
+              <button
+                type="button"
+                className="max-w-full cursor-pointer break-all rounded-lg px-2 py-0.5 font-mono text-white/65 transition hover:bg-white/8 hover:text-sky-200"
+                onClick={() => void copyCommand(initCommand)}
+                title="點擊複製重設指令"
+              >
+                {initCommand}
+              </button>
+            </div>
           </form>
         )}
       </GlassCard>

@@ -174,6 +174,8 @@ export type AuthState = {
   configured: boolean;
   authenticated: boolean;
   lockout_remaining_ms: number;
+  project_root?: string;
+  init_command?: string;
   username?: string;
   csrf_token?: string;
 };

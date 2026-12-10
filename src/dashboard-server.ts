@@ -366,10 +366,15 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
 
     if (pathname === '/api/auth/me' && method === 'GET') {
       const session = auth.getSession(req);
+      const configured = auth.isConfigured();
+      const resolvedRoot = path.resolve(options.repoRoot);
+      const initCommand = `node "${path.join(resolvedRoot, 'dist', 'dashboard.js')}" init-auth`;
       sendJson(res, 200, {
-        configured: auth.isConfigured(),
+        configured,
         authenticated: Boolean(session),
         lockout_remaining_ms: auth.getLockoutRemainingMs(),
+        project_root: resolvedRoot,
+        init_command: initCommand,
         ...(session ? { username: session.username, csrf_token: session.csrfToken } : {}),
       });
       return;
