@@ -1,13 +1,11 @@
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Cancel01Icon, CpuIcon, Layers01Icon, Plug01Icon, StopIcon, Unlink02Icon } from '@hugeicons/core-free-icons';
-import { GlassButton } from '@/components/liquid-glass';
+import { CpuIcon, Layers01Icon, Plug01Icon, Settings02Icon } from '@hugeicons/core-free-icons';
+import { useEffect, useState } from 'react';
 import type { OverviewSnapshot } from '@/types';
 
 type Props = {
   snapshot: OverviewSnapshot;
-  onCloseContext: (contextId: string, backendInstance: string) => Promise<void>;
-  onCancelJob: (jobId: string, backendInstance: string) => Promise<void>;
-  onDisconnectMcp: (backendInstance: string, serverId: string, instanceId: string) => Promise<void>;
+  onOpenSettings: () => void;
 };
 
 function formatBytes(bytes: number): string {
@@ -16,148 +14,182 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function ttlRemaining(expiresAt: number, now: number): string {
-  const sec = Math.max(0, Math.floor((expiresAt - now) / 1000));
+function formatDuration(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
   const min = Math.floor(sec / 60);
   const rem = sec % 60;
   return `${min}:${String(rem).padStart(2, '0')}`;
 }
 
-export function SessionsView({ snapshot, onCloseContext, onCancelJob, onDisconnectMcp }: Props) {
-  const { active_contexts, active_jobs, downstream_connections, timestamp } = snapshot;
+function jobStatusText(status: string): string {
+  switch (status) {
+    case 'running': return '執行中';
+    case 'queued': return '排隊中';
+    case 'completed': return '已完成';
+    case 'failed': return '失敗';
+    case 'cancelled': return '已取消';
+    default: return status;
+  }
+}
+
+export function SessionsView({ snapshot, onOpenSettings }: Props) {
+  const activeContexts = snapshot.active_contexts.filter(ctx => ctx.state === 'active');
+  const { active_jobs, downstream_connections } = snapshot;
+
+  // Live 1-second tick so TTL remaining and job elapsed time count smoothly even when SSE is quiet
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-3">
-      <section className="flex min-h-0 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <span className="flex items-center gap-2 text-sm font-semibold text-white">
-            <HugeiconsIcon icon={Layers01Icon} className="size-4 text-emerald-400" />
-            Sessions
-          </span>
-          <span className="font-mono text-xs text-white/45 tabular-nums">{active_contexts.length}</span>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 lg:overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-sm font-semibold text-white">即時連線與運作中資源</h1>
+          <p className="mt-0.5 text-xs text-white/65">
+            即時檢視客戶端工作階段、背景執行程序與下游 MCP 伺服器連線狀態。
+          </p>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto pr-1">
-          {active_contexts.length === 0 ? (
-            <div className="grid flex-1 place-items-center text-xs text-white/40">無運作中 Session</div>
-          ) : (
-            active_contexts.map(ctx => {
-              const ratio = ctx.docs_required > 0 ? Math.min(1, ctx.docs_complete / ctx.docs_required) : 1;
-              return (
-                <div key={ctx.context_id} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white/75 transition hover:border-white/20 hover:bg-white/[0.08] hover:text-white focus-visible:outline-2 focus-visible:outline-[#3291FF]"
+        >
+          <HugeiconsIcon icon={Settings02Icon} className="size-3.5 text-sky-300" />
+          <span>如需強制中止，請前往「設定 → 危險操作」</span>
+        </button>
+      </div>
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-3">
+        <section className="flex min-h-48 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4 lg:min-h-0">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <HugeiconsIcon icon={Layers01Icon} className="size-4 text-emerald-400" />
+                運作中工作階段
+              </h2>
+              <p className="mt-0.5 text-[11px] text-white/60">已開啟的 MCP Context 與必讀文件進度</p>
+            </div>
+            <span className="rounded-full border border-white/10 bg-white/6 px-2.5 py-0.5 font-mono text-xs text-white/75 tabular-nums">
+              {activeContexts.length}
+            </span>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1">
+            {activeContexts.length === 0 ? (
+              <div className="grid min-h-32 flex-1 place-items-center text-xs text-white/60">目前無運作中工作階段</div>
+            ) : (
+              activeContexts.map(ctx => {
+                const ratio = ctx.docs_required > 0 ? Math.min(1, ctx.docs_complete / ctx.docs_required) : 1;
+                return (
+                  <div key={ctx.context_id} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-white" title={ctx.task}>{ctx.task}</div>
+                      <div className="mt-0.5 truncate font-mono text-[11px] text-white/60" title={ctx.cwd}>{ctx.cwd}</div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-white/70 tabular-nums">
+                      <span className="font-mono text-white/65">{ctx.channel_id}</span>
+                      <span>
+                        必讀文件 {ctx.docs_complete}/{ctx.docs_required} · 剩餘存活 {formatDuration(ctx.expires_at - clockNow)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className={`h-full rounded-full transition-all ${ratio >= 1 ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                        style={{ width: `${ratio * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        <section className="flex min-h-48 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4 lg:min-h-0">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <HugeiconsIcon icon={CpuIcon} className="size-4 text-violet-400" />
+                進行中背景工作
+              </h2>
+              <p className="mt-0.5 text-[11px] text-white/60">透過工具啟動的非同步原生程序</p>
+            </div>
+            <span className="rounded-full border border-white/10 bg-white/6 px-2.5 py-0.5 font-mono text-xs text-white/75 tabular-nums">
+              {active_jobs.length}
+            </span>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1">
+            {active_jobs.length === 0 ? (
+              <div className="grid min-h-32 flex-1 place-items-center text-xs text-white/60">目前無進行中背景工作</div>
+            ) : (
+              active_jobs.map(job => (
+                <div key={job.job_id} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-semibold text-white">{ctx.task}</div>
-                      <div className="mt-0.5 truncate font-mono text-[11px] text-white/45">{ctx.cwd}</div>
+                      <div className="truncate font-mono text-xs font-semibold text-white" title={job.executable}>
+                        {job.executable}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[11px] text-white/60" title={job.cwd}>{job.cwd}</div>
                     </div>
-                    <GlassButton
-                      size="sm"
-                      aria-label="關閉 Session"
-                      className="w-8 shrink-0 !px-0"
-                      icon={<HugeiconsIcon icon={Cancel01Icon} />}
-                      onClick={() => void onCloseContext(ctx.context_id, ctx.backend_instance)}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between font-mono text-[11px] text-white/55 tabular-nums">
-                    <span>{ctx.channel_id}</span>
-                    <span>
-                      DOC {ctx.docs_complete}/{ctx.docs_required} · TTL {ttlRemaining(ctx.expires_at, timestamp)}
+                    <span className="shrink-0 rounded-full border border-violet-400/30 bg-violet-500/15 px-2 py-0.5 text-[11px] font-medium text-violet-200">
+                      {jobStatusText(job.status)}
                     </span>
                   </div>
-                  <div className="h-1 overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className={`h-full rounded-full ${ratio >= 1 ? 'bg-emerald-400' : 'bg-amber-400'}`}
-                      style={{ width: `${ratio * 100}%` }}
-                    />
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-white/70 tabular-nums">
+                    <span className="font-mono">
+                      工具：{job.tool} · PID {job.pid ?? '—'} · 已執行 {formatDuration(clockNow - job.started_at)}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] text-white/60 tabular-nums">
+                    標準輸出 {formatBytes(job.stdout_bytes)} · 錯誤輸出 {formatBytes(job.stderr_bytes)}
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
-      </section>
+              ))
+            )}
+          </div>
+        </section>
 
-      <section className="flex min-h-0 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <span className="flex items-center gap-2 text-sm font-semibold text-white">
-            <HugeiconsIcon icon={CpuIcon} className="size-4 text-violet-400" />
-            Jobs
-          </span>
-          <span className="font-mono text-xs text-white/45 tabular-nums">{active_jobs.length}</span>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto pr-1">
-          {active_jobs.length === 0 ? (
-            <div className="grid flex-1 place-items-center text-xs text-white/40">無背景工作</div>
-          ) : (
-            active_jobs.map(job => (
-              <div key={job.job_id} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="truncate font-mono text-xs font-semibold text-white">{job.executable}</div>
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-white/45">{job.cwd}</div>
-                  </div>
-                  <GlassButton
-                    size="sm"
-                    material="tinted"
-                    aria-label="取消工作"
-                    className="w-8 shrink-0 bg-rose-600 !px-0 text-white"
-                    icon={<HugeiconsIcon icon={StopIcon} />}
-                    onClick={() => void onCancelJob(job.job_id, job.backend_instance)}
-                  />
-                </div>
-                <div className="flex items-center justify-between font-mono text-[11px] text-white/55 tabular-nums">
-                  <span>
-                    {job.status} · PID {job.pid ?? '—'}
-                  </span>
-                  <span>
-                    OUT {formatBytes(job.stdout_bytes)} / ERR {formatBytes(job.stderr_bytes)}
-                  </span>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
-
-      <section className="flex min-h-0 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <span className="flex items-center gap-2 text-sm font-semibold text-white">
-            <HugeiconsIcon icon={Plug01Icon} className="size-4 text-sky-400" />
-            Downstream MCP
-          </span>
-          <span className="font-mono text-xs text-white/45 tabular-nums">{downstream_connections.length}</span>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto pr-1">
-          {downstream_connections.length === 0 ? (
-            <div className="grid flex-1 place-items-center text-xs text-white/40">無下游 MCP 連線</div>
-          ) : (
-            downstream_connections.map(conn => (
-              <div key={conn.connection_id} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                <div className="flex items-start justify-between gap-2">
+        <section className="flex min-h-48 flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-4 lg:min-h-0">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <HugeiconsIcon icon={Plug01Icon} className="size-4 text-sky-400" />
+                下游 MCP 連線
+              </h2>
+              <p className="mt-0.5 text-[11px] text-white/60">由 Union MCP 代理轉接的外部伺服器</p>
+            </div>
+            <span className="rounded-full border border-white/10 bg-white/6 px-2.5 py-0.5 font-mono text-xs text-white/75 tabular-nums">
+              {downstream_connections.length}
+            </span>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1">
+            {downstream_connections.length === 0 ? (
+              <div className="grid min-h-32 flex-1 place-items-center text-xs text-white/60">目前無下游 MCP 連線</div>
+            ) : (
+              downstream_connections.map(conn => (
+                <div key={conn.connection_id} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
                   <div className="min-w-0">
                     <div className="truncate font-mono text-xs font-semibold text-white">
                       {conn.server_id} / {conn.instance_id}
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-white/45">{conn.project_root}</div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-white/60" title={conn.project_root}>
+                      {conn.project_root}
+                    </div>
                   </div>
-                  <GlassButton
-                    size="sm"
-                    aria-label="斷開下游連線"
-                    className="w-8 shrink-0 !px-0"
-                    icon={<HugeiconsIcon icon={Unlink02Icon} />}
-                    onClick={() => void onDisconnectMcp(conn.backend_instance, conn.server_id, conn.instance_id)}
-                  />
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-white/70 tabular-nums">
+                    <span className="font-mono text-white/65">{conn.channel_id}</span>
+                    <span>
+                      {conn.tool_count} 個工具 · 協議 {conn.protocol_version}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between font-mono text-[11px] text-white/55 tabular-nums">
-                  <span>{conn.channel_id}</span>
-                  <span>
-                    {conn.tool_count} tools · {conn.protocol_version}
-                  </span>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
+              ))
+            )}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

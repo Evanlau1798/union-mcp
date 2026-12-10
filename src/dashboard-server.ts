@@ -295,8 +295,10 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       const overview = await buildOverview(false);
       if (cachedServices) {
         const statusByName = new Map(cachedServices.services.map(item => [item.name, item]));
+        const secretByChannel = new Map(cachedServices.channels.map(item => [item.channel_id, item.secret_status]));
         overview.channels = overview.channels.map(ch => ({
           ...ch,
+          secret_status: secretByChannel.get(ch.channel_id) ?? ch.secret_status,
           service_statuses: ch.service_names.map(name => statusByName.get(name) ?? {
             name, running: false, pid: null, ambiguous: false, ready_port: null,
           }),

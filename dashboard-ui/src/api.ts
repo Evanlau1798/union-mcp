@@ -6,14 +6,53 @@ export function setCsrfToken(token: string | undefined): void {
   currentCsrf = token ?? '';
 }
 
+export type ValidationIssue = {
+  path?: Array<string | number>;
+  message?: string;
+};
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
     message: string,
+    public readonly retryAfterMs?: number,
+    public readonly issues?: ValidationIssue[],
   ) {
     super(message);
   }
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  name: '通道名稱',
+  slug: '通道識別碼（Slug）',
+  port: '本機監聽連接埠',
+  public_url: '對外網址（Public URL）',
+  issuer: 'Cloudflare Access Issuer',
+  audience: 'Access Audience（AUD）',
+  allowed_email: '允許登入信箱',
+  cloudflared_executable: 'cloudflared 執行檔路徑',
+  tunnel_id: 'Tunnel ID',
+  openai_tunnel_executable: 'OpenAI Tunnel 執行檔路徑',
+  cloudflare_tunnel_token: 'Cloudflare Tunnel Token',
+  openai_api_key: 'OpenAI API Key',
+  username: '帳號',
+  password: '密碼',
+};
+
+function formatApiErrorMessage(data: Record<string, unknown>, fallbackStatus: number): { message: string; issues?: ValidationIssue[] } {
+  const rawIssues = Array.isArray(data.issues) ? (data.issues as ValidationIssue[]) : undefined;
+  if (rawIssues && rawIssues.length > 0) {
+    const parts = rawIssues.slice(0, 3).map(issue => {
+      const key = Array.isArray(issue.path) && issue.path.length > 0 ? String(issue.path[issue.path.length - 1]) : '';
+      const label = FIELD_LABELS[key] ?? key;
+      const msg = typeof issue.message === 'string' ? issue.message : '格式不正確';
+      return label ? `${label}：${msg}` : msg;
+    });
+    return { message: `欄位格式驗證失敗（${parts.join('；')}）`, issues: rawIssues };
+  }
+  const msg = typeof data.message === 'string' ? data.message : `HTTP ${fallbackStatus}`;
+  return { message: msg, issues: rawIssues };
 }
 
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -38,10 +77,14 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
     catch { data = { message: text }; }
   }
   if (!response.ok) {
+    const { message, issues } = formatApiErrorMessage(data, response.status);
+    const retryAfterMs = typeof data.retry_after_ms === 'number' ? data.retry_after_ms : undefined;
     throw new ApiError(
       response.status,
       typeof data.code === 'string' ? data.code : 'REQUEST_FAILED',
-      typeof data.message === 'string' ? data.message : `HTTP ${response.status}`,
+      message,
+      retryAfterMs,
+      issues,
     );
   }
   return data as T;

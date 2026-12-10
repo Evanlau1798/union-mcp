@@ -1,3 +1,5 @@
+import { HugeiconsIcon } from '@hugeicons/react';
+import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from './api';
 import { AddChannelDialog } from './components/AddChannelDialog';
@@ -6,12 +8,14 @@ import { ChannelsView } from './components/ChannelsView';
 import { LoginView } from './components/LoginView';
 import { OverviewView } from './components/OverviewView';
 import { SessionsView } from './components/SessionsView';
+import { SettingsView } from './components/SettingsView';
 import { TopBar, type TabKey } from './components/TopBar';
 import { TrafficView } from './components/TrafficView';
+import { GlassButton, GlassCard } from './components/liquid-glass';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
 import type { AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
 
-const VALID_TABS = new Set<TabKey>(['overview', 'traffic', 'sessions', 'channels']);
+const VALID_TABS = new Set<TabKey>(['overview', 'traffic', 'sessions', 'channels', 'settings']);
 
 function readHashTab(): TabKey {
   const raw = window.location.hash.replace(/^#\/?/, '') as TabKey;
@@ -20,7 +24,10 @@ function readHashTab(): TabKey {
 
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [shutdownDone, setShutdownDone] = useState(false);
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
+  const [streamError, setStreamError] = useState(false);
   const [connected, setConnected] = useState(false);
   const [tab, setTab] = useState<TabKey>(() => readHashTab());
   const [selectedRequest, setSelectedRequest] = useState<RequestView | null>(null);
@@ -40,15 +47,23 @@ export function App() {
     }
   }, []);
 
-  const loadAuth = useCallback(async (): Promise<AuthState> => {
+  const markUnauthorized = useCallback(() => {
+    setSnapshot(null);
+    setConnected(false);
+    setAuth(prev => (prev ? { ...prev, authenticated: false, username: undefined, csrf_token: undefined } : null));
+  }, []);
+
+  const loadAuth = useCallback(async (): Promise<AuthState | null> => {
     try {
       const state = await api.me();
+      setConnectionError(null);
+      setShutdownDone(false);
       setAuth(state);
       return state;
-    } catch {
-      const fallback: AuthState = { configured: false, authenticated: false, lockout_remaining_ms: 0 };
-      setAuth(fallback);
-      return fallback;
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '無法連線至本機 Dashboard 服務，請確認服務已啟動。';
+      setConnectionError(msg);
+      return null;
     }
   }, []);
 
@@ -59,22 +74,24 @@ export function App() {
   const refreshOverview = useCallback(async () => {
     try {
       const data = await api.overview();
+      setStreamError(false);
       setSnapshot(prev => ({
         ...data,
         recent_requests: prev?.recent_requests ?? [],
       }));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        setAuth(prev => (prev ? { ...prev, authenticated: false } : null));
+        markUnauthorized();
       }
     }
-  }, []);
+  }, [markUnauthorized]);
 
   useEffect(() => {
-    if (!auth?.authenticated) return;
+    if (!auth?.authenticated || shutdownDone) return;
     let closed = false;
     let source: EventSource | null = null;
     let retryTimer: number | undefined;
+    let failCount = 0;
 
     const connect = () => {
       if (closed) return;
@@ -82,6 +99,8 @@ export function App() {
       source.addEventListener('snapshot', event => {
         try {
           const data = JSON.parse((event as MessageEvent<string>).data) as OverviewSnapshot;
+          failCount = 0;
+          setStreamError(false);
           setSnapshot(data);
           setConnected(true);
         } catch { /* Ignore malformed frame. */ }
@@ -89,13 +108,15 @@ export function App() {
       source.onerror = () => {
         setConnected(false);
         source?.close();
+        failCount += 1;
+        if (failCount >= 2) setStreamError(true);
         if (!closed) {
           retryTimer = window.setTimeout(() => {
             void api.me().then(state => {
               setAuth(state);
               if (state.authenticated) connect();
             }).catch(() => {
-              retryTimer = window.setTimeout(connect, 2500);
+              if (!closed) retryTimer = window.setTimeout(connect, 2500);
             });
           }, 1500);
         }
@@ -109,16 +130,25 @@ export function App() {
       source?.close();
       setConnected(false);
     };
-  }, [auth?.authenticated]);
+  }, [auth?.authenticated, shutdownDone]);
+
+  const handleApiError = (err: unknown, fallback: string) => {
+    if (err instanceof ApiError && err.status === 401) {
+      markUnauthorized();
+      toast.warning('登入已過期，請重新登入');
+      return;
+    }
+    toast.error(err instanceof ApiError ? err.message : fallback);
+  };
 
   const handleToggleFreeze = async (freeze: boolean) => {
     try {
-      await api.setFreeze(freeze, freeze ? 'Dashboard emergency freeze' : undefined);
+      await api.setFreeze(freeze, freeze ? '管理員於設定頁啟動全域急停' : undefined);
       await refreshOverview();
       if (freeze) toast.warning('已啟動全域急停');
-      else toast.success('已解除全域凍結');
+      else toast.success('已解除全域急停');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '急停操作失敗');
+      handleApiError(err, '急停操作失敗');
       throw err;
     }
   };
@@ -127,9 +157,10 @@ export function App() {
     try {
       await api.setChannelPaused(channelId, paused);
       await refreshOverview();
-      toast(paused ? `已熔斷 ${channelId}` : `已恢復 ${channelId}`);
+      toast(paused ? `已熔斷通道 ${channelId}` : `已恢復通道 ${channelId} 放行`);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '更新通道狀態失敗');
+      handleApiError(err, '更新通道熔斷狀態失敗');
+      throw err;
     }
   };
 
@@ -137,9 +168,10 @@ export function App() {
     try {
       await api.updateChannel(channelId, { autostart });
       await refreshOverview();
-      toast.success(autostart ? '已加入開機自啟' : '已移出開機自啟');
+      toast.success(autostart ? '已加入開機自動啟動' : '已移出開機自動啟動');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '更新開機自啟失敗');
+      handleApiError(err, '更新開機自啟失敗');
+      throw err;
     }
   };
 
@@ -150,31 +182,36 @@ export function App() {
         : { openai_api_key: secret };
       await api.updateChannel(ch.channel_id, payload);
       await refreshOverview();
-      toast.success('已透過 DPAPI 加密更新');
+      toast.success('已透過 Windows DPAPI 加密儲存，請重啟該通道服務套用');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'DPAPI 寫入失敗');
+      handleApiError(err, '加密寫入憑證失敗');
+      throw err;
     }
   };
 
   const handleServiceAction = async (channelId: string, action: 'start' | 'stop' | 'restart') => {
     const label = action === 'start' ? '啟動' : action === 'stop' ? '停止' : '重啟';
-    await toast.promise(
-      api.controlService(channelId, action).then(() => refreshOverview()),
-      {
-        loading: `${label} ${channelId}`,
-        success: `已${label} ${channelId}`,
-        error: err => (err instanceof ApiError ? err.message : `${label}失敗`),
-      },
-    );
+    try {
+      await toast.promise(
+        api.controlService(channelId, action).then(() => refreshOverview()),
+        {
+          loading: `正在${label} ${channelId}...`,
+          success: `已${label} ${channelId}`,
+          error: err => (err instanceof ApiError ? err.message : `${label}失敗`),
+        },
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) markUnauthorized();
+    }
   };
 
   const handleDeleteChannel = async (channelId: string) => {
     try {
       await api.deleteChannel(channelId);
       await refreshOverview();
-      toast.success(`已移除 ${channelId}`);
+      toast.success(`已移除通道 ${channelId}`);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '移除失敗');
+      handleApiError(err, '移除通道失敗');
     }
   };
 
@@ -182,53 +219,59 @@ export function App() {
     try {
       const res = await api.importAutostart();
       await refreshOverview();
-      toast.success(`已匯入 ${res.imported.length} 個通道`);
+      if (res.imported.length > 0) {
+        toast.success(`已匯入 ${res.imported.length} 個通道`);
+      } else {
+        toast.info(`沒有新的可匯入通道（略過 ${res.skipped.length} 項已納管或系統服務）`);
+      }
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '匯入失敗');
+      handleApiError(err, '匯入自啟動設定失敗');
     }
   };
 
   const handleCloseContext = async (contextId: string, backendInstance: string) => {
     try {
       await api.closeContext(contextId, backendInstance, true);
-      toast.success('已派發關閉 Session 指令');
+      await refreshOverview();
+      toast.success('已派發強制關閉工作階段指令');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '關閉 Session 失敗');
+      handleApiError(err, '關閉工作階段失敗');
     }
   };
 
   const handleCancelJob = async (jobId: string, backendInstance: string) => {
     try {
       await api.cancelJob(jobId, backendInstance);
-      toast.warning('已派發取消工作指令');
+      await refreshOverview();
+      toast.warning('已派發強制取消背景工作指令');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '取消工作失敗');
+      handleApiError(err, '取消背景工作失敗');
     }
   };
 
   const handleDisconnectMcp = async (backendInstance: string, serverId: string, instanceId: string) => {
     try {
       await api.disconnectMcp(backendInstance, serverId, instanceId);
-      toast.success(`已斷開 ${serverId}`);
+      await refreshOverview();
+      toast.success(`已派發斷開 ${serverId} 指令`);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '斷開下游連線失敗');
+      handleApiError(err, '斷開下游連線失敗');
     }
   };
 
   const handleSystemShutdown = async () => {
     try {
       await api.systemShutdown();
-      toast.warning('已啟動維護停機');
+      setShutdownDone(true);
+      setConnected(false);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : '維護停機失敗');
+      handleApiError(err, '維護停機失敗');
     }
   };
 
   const handleLogout = async () => {
     try { await api.logout(); } finally {
-      setSnapshot(null);
-      setConnected(false);
-      setAuth(prev => (prev ? { ...prev, authenticated: false, username: undefined, csrf_token: undefined } : null));
+      markUnauthorized();
     }
   };
 
@@ -239,8 +282,42 @@ export function App() {
       <AmbientBackdrop frozen={frozen} />
       <GlassToaster side="bottom" align="end" title="通知" labels={{ less: '收合', clear: '清除' }} />
 
-      {!auth ? (
-        <div className="grid h-dvh place-items-center text-xs text-white/55">正在檢查驗證狀態...</div>
+      {shutdownDone ? (
+        <div className="grid h-dvh place-items-center p-6">
+          <GlassCard className="flex w-full max-w-md flex-col items-center gap-4 p-7 text-center">
+            <div className="flex size-11 items-center justify-center rounded-2xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-300">
+              <HugeiconsIcon icon={ShutDownIcon} className="size-6" />
+            </div>
+            <div>
+              <h1 className="text-base font-semibold text-white">Dashboard 與工作列圖示已安全停機</h1>
+              <p className="mt-1.5 text-xs leading-relaxed text-white/70">
+                所有運作中的 MCP 通道未受影響。您現在可以關閉此瀏覽器分頁；日後若需重新開啟，請點選 Windows 開始功能表的「Union MCP」。
+              </p>
+            </div>
+            <GlassButton size="md" material="clear" icon={<HugeiconsIcon icon={RefreshIcon} />} onClick={() => void loadAuth()}>
+              檢查是否已重新啟動
+            </GlassButton>
+          </GlassCard>
+        </div>
+      ) : connectionError && !auth ? (
+        <div className="grid h-dvh place-items-center p-6">
+          <GlassCard className="flex w-full max-w-md flex-col items-center gap-4 p-7 text-center">
+            <div className="flex size-11 items-center justify-center rounded-2xl border border-amber-400/30 bg-amber-500/15 text-amber-300">
+              <HugeiconsIcon icon={WifiDisconnected01Icon} className="size-6" />
+            </div>
+            <div>
+              <h1 className="text-base font-semibold text-white">無法連線至本機 Dashboard 服務</h1>
+              <p className="mt-1.5 text-xs leading-relaxed text-white/70">
+                {connectionError} 若已執行維護停機，可透過 Windows 開始功能表「Union MCP」重新啟動。
+              </p>
+            </div>
+            <GlassButton size="md" material="tinted" className="bg-[#0A84FF] text-white" icon={<HugeiconsIcon icon={RefreshIcon} />} onClick={() => void loadAuth()}>
+              重新連線
+            </GlassButton>
+          </GlassCard>
+        </div>
+      ) : !auth ? (
+        <div className="grid h-dvh place-items-center text-xs text-white/65">正在檢查本機驗證狀態...</div>
       ) : !auth.authenticated ? (
         <LoginView
           auth={auth}
@@ -254,52 +331,76 @@ export function App() {
           <TopBar
             tab={tab}
             onTabChange={handleTabChange}
+            username={auth.username}
             frozen={frozen}
+            freezeReason={snapshot?.control_state.freeze_reason}
             connected={connected}
-            onToggleFreeze={handleToggleFreeze}
+            onUnfreeze={() => handleToggleFreeze(false)}
             onOpenAddChannel={() => setAddOpen(true)}
-            onSystemShutdown={handleSystemShutdown}
             onLogout={handleLogout}
           />
 
           <main className="flex min-h-0 flex-col overflow-hidden">
             {!snapshot ? (
-              <div className="grid flex-1 place-items-center text-xs text-white/55">正在同步即時監控資料...</div>
+              <div className="grid flex-1 place-items-center p-6">
+                <div className="flex flex-col items-center gap-3 text-center">
+                  <span className="text-xs text-white/70">
+                    {streamError ? '無法取得即時監控串流，請檢查本機服務狀態。' : '正在同步即時監控資料...'}
+                  </span>
+                  {streamError ? (
+                    <GlassButton size="sm" material="clear" icon={<HugeiconsIcon icon={RefreshIcon} />} onClick={() => void refreshOverview()}>
+                      手動重試
+                    </GlassButton>
+                  ) : null}
+                </div>
+              </div>
             ) : tab === 'overview' ? (
               <OverviewView
                 snapshot={snapshot}
-                onToggleChannelPause={handleTogglePause}
-                onServiceAction={handleServiceAction}
                 onSelectRequest={req => {
                   setSelectedRequest(req);
-                  setTab('traffic');
+                  handleTabChange('traffic');
                 }}
+                onOpenTraffic={() => handleTabChange('traffic')}
+                onOpenChannels={() => handleTabChange('channels')}
+                onOpenSessions={() => handleTabChange('sessions')}
               />
             ) : tab === 'traffic' ? (
               <TrafficView
                 channels={snapshot.channels}
                 liveRequests={snapshot.recent_requests ?? []}
                 initialSelected={selectedRequest}
-                onPauseChannel={chId => handleTogglePause(chId, true)}
-                onCloseContext={handleCloseContext}
+                onConsumeInitialSelected={() => setSelectedRequest(null)}
+                onUnauthorized={markUnauthorized}
+                onOpenSettings={() => handleTabChange('settings')}
               />
             ) : tab === 'sessions' ? (
               <SessionsView
                 snapshot={snapshot}
-                onCloseContext={handleCloseContext}
-                onCancelJob={handleCancelJob}
-                onDisconnectMcp={handleDisconnectMcp}
+                onOpenSettings={() => handleTabChange('settings')}
               />
-            ) : (
+            ) : tab === 'channels' ? (
               <ChannelsView
                 channels={snapshot.channels}
+                instances={snapshot.instances}
                 onOpenAdd={() => setAddOpen(true)}
                 onImportAutostart={handleImportAutostart}
-                onTogglePause={handleTogglePause}
                 onToggleAutostart={handleToggleAutostart}
                 onRotateSecret={handleRotateSecret}
                 onServiceAction={handleServiceAction}
                 onDeleteChannel={handleDeleteChannel}
+                onOpenSettings={() => handleTabChange('settings')}
+              />
+            ) : (
+              <SettingsView
+                auth={auth}
+                snapshot={snapshot}
+                onToggleFreeze={handleToggleFreeze}
+                onToggleChannelPause={handleTogglePause}
+                onCloseContext={handleCloseContext}
+                onCancelJob={handleCancelJob}
+                onDisconnectMcp={handleDisconnectMcp}
+                onSystemShutdown={handleSystemShutdown}
               />
             )}
           </main>
@@ -307,7 +408,9 @@ export function App() {
           <AddChannelDialog
             open={addOpen}
             onOpenChange={setAddOpen}
-            onCreated={() => { void refreshOverview(); }}
+            onCreated={() => {
+              void refreshOverview();
+            }}
           />
         </div>
       )}

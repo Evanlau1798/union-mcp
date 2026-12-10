@@ -1,14 +1,12 @@
 import type { CSSProperties } from 'react';
 
-const COLS = 16;
-const ROWS = 9;
-
-function fade(col: number, row: number): number {
-  const dx = (col - (COLS - 1) / 2) / (COLS / 2);
-  const dy = (row - (ROWS - 1) / 2) / (ROWS / 2);
-  const distance = Math.hypot(dx, dy);
-  return Math.min(1, Math.max(0.08, (1 - distance * 0.85) * 0.45));
-}
+const GRID_STYLE: CSSProperties = {
+  backgroundImage:
+    'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px)',
+  backgroundSize: '84px 84px',
+  maskImage: 'radial-gradient(ellipse 72% 72% at 50% 45%, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.12) 100%)',
+  WebkitMaskImage: 'radial-gradient(ellipse 72% 72% at 50% 45%, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.12) 100%)',
+};
 
 export function AmbientBackdrop({ frozen }: { frozen: boolean }) {
   const palette: CSSProperties = {
@@ -42,18 +40,7 @@ export function AmbientBackdrop({ frozen }: { frozen: boolean }) {
             : 'radial-gradient(circle, rgba(48,209,88,0.22) 0%, rgba(48,209,88,0) 70%)',
         }}
       />
-      <div className="absolute inset-0 grid grid-cols-16 grid-rows-9">
-        {Array.from({ length: COLS * ROWS }, (_, i) => (
-          <span
-            key={i}
-            className="relative"
-            style={{ opacity: fade(i % COLS, Math.floor(i / COLS)) }}
-          >
-            <span className="absolute inset-x-0 top-0 h-px bg-white/10" />
-            <span className="absolute inset-y-0 left-0 w-px bg-white/10" />
-          </span>
-        ))}
-      </div>
+      <div className="absolute inset-0" style={GRID_STYLE} />
     </div>
   );
 }

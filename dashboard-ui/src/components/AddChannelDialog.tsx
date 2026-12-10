@@ -2,12 +2,13 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 import { api, ApiError } from '@/api';
-import { GlassButton, GlassTabs } from '@/components/liquid-glass';
+import { GlassTabs } from '@/components/liquid-glass';
 import { Switch } from '@/components/liquid-glass/controls/Switch';
 import {
   GlassDialog,
   GlassDialogClose,
   GlassDialogContent,
+  GlassDialogDescription,
   GlassDialogFooter,
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
@@ -20,6 +21,26 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onCreated: (channel: ChannelView) => void;
 };
+
+const DEFAULT_CF_EXE = 'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe';
+
+const KIND_DESCRIPTIONS: Record<ChannelKind, string> = {
+  http_cloudflare: '透過本機 HTTP 服務與 Cloudflare Tunnel + Access 對遠端網頁／行動端安全開放 MCP。',
+  stdio_openai_tunnel: '透過 OpenAI Tunnel 用戶端將本機 stdio MCP 安全轉接至 ChatGPT 遠端執行環境。',
+  stdio_local: '產生專用的本機 stdio 通道設定 JSON，可直接貼入 Claude Desktop、Cursor 等本機客戶端。',
+};
+
+function FieldLabel({ htmlFor, label, hint, required }: { htmlFor: string; label: string; hint?: string; required?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-1 px-0.5">
+      <label htmlFor={htmlFor} className="text-xs font-medium text-white/85">
+        {label}
+        {required ? <span className="ml-0.5 text-rose-400">*</span> : null}
+      </label>
+      {hint ? <span className="text-[11px] text-white/55">{hint}</span> : null}
+    </div>
+  );
+}
 
 export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const [kind, setKind] = useState<ChannelKind>('http_cloudflare');
@@ -34,7 +55,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const [issuer, setIssuer] = useState('');
   const [audience, setAudience] = useState('');
   const [allowedEmail, setAllowedEmail] = useState('');
-  const [cfExe, setCfExe] = useState('C:\\Program Files (x86)\\cloudflared\\cloudflared.exe');
+  const [cfExe, setCfExe] = useState(DEFAULT_CF_EXE);
   const [cfToken, setCfToken] = useState('');
 
   // OpenAI Tunnel
@@ -43,21 +64,44 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const [openaiKey, setOpenaiKey] = useState('');
 
   const [createdSnippet, setCreatedSnippet] = useState<string | null>(null);
+  const [createdName, setCreatedName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const resetForm = () => {
+    setKind('http_cloudflare');
     setName('');
     setSlug('');
+    setAutostart(true);
+    setStartNow(false);
+    setPort('28331');
+    setPublicUrl('');
+    setIssuer('');
+    setAudience('');
+    setAllowedEmail('');
+    setCfExe(DEFAULT_CF_EXE);
     setCfToken('');
+    setTunnelId('');
+    setOpenaiExe('');
     setOpenaiKey('');
     setError(null);
     setCreatedSnippet(null);
+    setCreatedName('');
   };
 
   const handleClose = (nextOpen: boolean) => {
     if (!nextOpen) resetForm();
     onOpenChange(nextOpen);
+  };
+
+  const copySnippet = async () => {
+    if (!createdSnippet) return;
+    try {
+      await navigator.clipboard.writeText(createdSnippet);
+      toast.success('已複製客戶端 MCP 設定 JSON');
+    } catch {
+      toast.error('無法存取剪貼簿，請手動選取複製');
+    }
   };
 
   const submit = async () => {
@@ -79,8 +123,8 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
           autostart,
           start_immediately: startNow,
           port: Number(port),
-          public_url: publicUrl.trim(),
-          issuer: issuer.trim(),
+          public_url: publicUrl.trim().replace(/\/+$/, ''),
+          issuer: issuer.trim().replace(/\/+$/, ''),
           audience: audience.trim(),
           allowed_email: allowedEmail.trim(),
           ...(cfExe.trim() ? { cloudflared_executable: cfExe.trim() } : {}),
@@ -106,12 +150,13 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
       toast.success(`已建立通道 ${res.channel.name}`);
 
       if (res.channel.client_snippet) {
+        setCreatedName(res.channel.name);
         setCreatedSnippet(JSON.stringify(res.channel.client_snippet, null, 2));
       } else {
         handleClose(false);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '建立失敗');
+      setError(err instanceof ApiError ? err.message : '建立通道失敗，請檢查欄位內容');
     } finally {
       setSubmitting(false);
     }
@@ -119,203 +164,266 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
 
   return (
     <GlassDialog open={open} onOpenChange={handleClose}>
-      <GlassDialogContent className="max-h-[85dvh] w-[min(34rem,calc(100%-2rem))]">
-        <GlassDialogTitle>新增通道</GlassDialogTitle>
+      <GlassDialogContent className="max-h-[85dvh]! w-[min(36rem,calc(100vw-2rem))]!">
+        <GlassDialogTitle>{createdSnippet ? `已建立本機通道「${createdName}」` : '新增 MCP 通道'}</GlassDialogTitle>
 
         {createdSnippet ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-            <pre className="max-h-72 overflow-auto rounded-2xl border border-white/10 bg-black/45 p-3.5 font-mono text-xs text-sky-100">
+          <div className="mt-2 flex min-h-0 flex-1 flex-col gap-3">
+            <GlassDialogDescription>
+              請將以下設定加入 Claude Desktop、Cursor 或其他本機 MCP 客戶端的 <code className="font-mono text-white/90">mcpServers</code> 設定檔中即可連線。
+            </GlassDialogDescription>
+            <pre className="max-h-72 overflow-auto rounded-2xl border border-white/10 bg-black/45 p-3.5 font-mono text-xs leading-relaxed text-sky-100">
               {createdSnippet}
             </pre>
-            <GlassDialogFooter>
-              <GlassButton
-                size="md"
-                icon={<HugeiconsIcon icon={Copy01Icon} />}
-                iconPosition="start"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(createdSnippet);
-                  toast.success('已複製 JSON');
-                }}
+            <GlassDialogFooter className="shrink-0">
+              <button
+                type="button"
+                data-glass-pick=""
+                onClick={() => void copySnippet()}
+                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white/[0.1] px-5 text-[15px] font-semibold text-white outline-none transition hover:bg-white/[0.15] focus-visible:ring-2 focus-visible:ring-[#3291FF]"
               >
-                複製 JSON
-              </GlassButton>
+                <HugeiconsIcon icon={Copy01Icon} className="size-4" />
+                複製設定 JSON
+              </button>
               <GlassDialogClose variant="solid">完成</GlassDialogClose>
             </GlassDialogFooter>
           </div>
         ) : (
           <form
-            className="flex min-h-0 flex-1 flex-col gap-4"
+            className="mt-2 flex min-h-0 flex-1 flex-col gap-3.5"
             onSubmit={event => {
               event.preventDefault();
               void submit();
             }}
           >
-            <GlassTabs
-              aria-label="通道類型"
-              size="md"
-              value={kind}
-              onValueChange={val => {
-                setKind(val as ChannelKind);
-                setError(null);
-              }}
-              options={[
-                { value: 'http_cloudflare', label: 'HTTP / CF' },
-                { value: 'stdio_openai_tunnel', label: 'OpenAI Tunnel' },
-                { value: 'stdio_local', label: 'Local stdio' },
-              ]}
-            />
+            <div className="flex shrink-0 flex-col gap-2">
+              <GlassTabs
+                aria-label="通道類型"
+                size="md"
+                value={kind}
+                onValueChange={val => {
+                  setKind(val as ChannelKind);
+                  setError(null);
+                }}
+                options={[
+                  { value: 'http_cloudflare', label: 'HTTP 遠端' },
+                  { value: 'stdio_openai_tunnel', label: 'OpenAI 通道' },
+                  { value: 'stdio_local', label: '本機 Stdio' },
+                ]}
+              />
+              <p className="px-0.5 text-xs leading-relaxed text-white/65">
+                {KIND_DESCRIPTIONS[kind]}
+              </p>
+            </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-1 py-1">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <GlassInput
-                  size="md"
-                  required
-                  placeholder="通道名稱"
-                  aria-label="通道名稱"
-                  value={name}
-                  onValueChange={setName}
-                  className="w-full"
-                />
-                <GlassInput
-                  size="md"
-                  placeholder="Slug（選填）"
-                  aria-label="Slug"
-                  value={slug}
-                  onValueChange={setSlug}
-                  className="w-full"
-                />
+                <div className="flex flex-col gap-1.5">
+                  <FieldLabel htmlFor="ch-name" label="通道名稱" required />
+                  <GlassInput
+                    id="ch-name"
+                    size="md"
+                    required
+                    clearLabel="清除"
+                    placeholder="例如：個人雲端工作區"
+                    value={name}
+                    onValueChange={setName}
+                    className="w-full"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <FieldLabel htmlFor="ch-slug" label="通道識別碼（Slug）" hint="小寫英數與 -，可留空" />
+                  <GlassInput
+                    id="ch-slug"
+                    size="md"
+                    clearLabel="清除"
+                    pattern="^[a-z0-9][a-z0-9-]{0,47}$"
+                    placeholder="留空則自動產生"
+                    value={slug}
+                    onValueChange={setSlug}
+                    className="w-full"
+                  />
+                </div>
               </div>
 
               {kind === 'http_cloudflare' ? (
                 <>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1.5">
+                      <FieldLabel htmlFor="ch-port" label="本機監聽連接埠（Port）" hint="1024–65535" required />
+                      <GlassInput
+                        id="ch-port"
+                        size="md"
+                        required
+                        type="number"
+                        min={1024}
+                        max={65535}
+                        clearLabel="清除"
+                        placeholder="28331"
+                        value={port}
+                        onValueChange={setPort}
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <FieldLabel htmlFor="ch-email" label="允許登入信箱" hint="Cloudflare Access 帳號" required />
+                      <GlassInput
+                        id="ch-email"
+                        size="md"
+                        required
+                        type="email"
+                        clearLabel="清除"
+                        placeholder="you@example.com"
+                        value={allowedEmail}
+                        onValueChange={setAllowedEmail}
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="ch-public-url" label="對外網址（Public URL）" hint="HTTPS 來源，勿加尾斜線" required />
                     <GlassInput
+                      id="ch-public-url"
                       size="md"
                       required
-                      type="number"
-                      placeholder="本機 Port"
-                      aria-label="本機 Port"
-                      value={port}
-                      onValueChange={setPort}
-                      className="w-full"
-                    />
-                    <GlassInput
-                      size="md"
-                      required
-                      type="email"
-                      placeholder="Allowed Email"
-                      aria-label="Allowed Email"
-                      value={allowedEmail}
-                      onValueChange={setAllowedEmail}
+                      type="url"
+                      clearLabel="清除"
+                      placeholder="https://mcp.example.com"
+                      value={publicUrl}
+                      onValueChange={setPublicUrl}
                       className="w-full"
                     />
                   </div>
-                  <GlassInput
-                    size="md"
-                    required
-                    placeholder="Public URL (https://mcp.example.com)"
-                    aria-label="Public URL"
-                    value={publicUrl}
-                    onValueChange={setPublicUrl}
-                    className="w-full"
-                  />
-                  <GlassInput
-                    size="md"
-                    required
-                    placeholder="Cloudflare Access Issuer (https://team.cloudflareaccess.com)"
-                    aria-label="Issuer"
-                    value={issuer}
-                    onValueChange={setIssuer}
-                    className="w-full"
-                  />
-                  <GlassInput
-                    size="md"
-                    required
-                    placeholder="Access Audience (AUD)"
-                    aria-label="Audience"
-                    value={audience}
-                    onValueChange={setAudience}
-                    className="w-full"
-                  />
-                  <GlassInput
-                    size="md"
-                    placeholder="cloudflared.exe 路徑（選填）"
-                    aria-label="cloudflared 路徑"
-                    value={cfExe}
-                    onValueChange={setCfExe}
-                    className="w-full"
-                  />
-                  <GlassInput
-                    size="md"
-                    type="password"
-                    autoComplete="off"
-                    placeholder="Cloudflare Tunnel Token（DPAPI Write-Only，選填）"
-                    aria-label="Cloudflare Tunnel Token"
-                    value={cfToken}
-                    onValueChange={setCfToken}
-                    className="w-full"
-                  />
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="ch-issuer" label="Cloudflare Access Issuer" hint="團隊驗證網域" required />
+                    <GlassInput
+                      id="ch-issuer"
+                      size="md"
+                      required
+                      type="url"
+                      clearLabel="清除"
+                      placeholder="https://your-team.cloudflareaccess.com"
+                      value={issuer}
+                      onValueChange={setIssuer}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="ch-aud" label="Access Audience（AUD 標籤）" hint="於 Zero Trust 應用程式取得" required />
+                    <GlassInput
+                      id="ch-aud"
+                      size="md"
+                      required
+                      clearLabel="清除"
+                      placeholder="貼上 64 字元 AUD 雜湊標籤"
+                      value={audience}
+                      onValueChange={setAudience}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="ch-cf-exe" label="cloudflared.exe 路徑" hint="選填，保留預設或填實際路徑" />
+                    <GlassInput
+                      id="ch-cf-exe"
+                      size="md"
+                      clearLabel="清除"
+                      placeholder={DEFAULT_CF_EXE}
+                      value={cfExe}
+                      onValueChange={setCfExe}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="ch-cf-token" label="Cloudflare Tunnel Token" hint="選填，以 Windows DPAPI 單向加密儲存" />
+                    <GlassInput
+                      id="ch-cf-token"
+                      size="md"
+                      type="password"
+                      autoComplete="off"
+                      clearLabel="清除"
+                      placeholder="可留空，日後再至通道頁更新"
+                      value={cfToken}
+                      onValueChange={setCfToken}
+                      className="w-full"
+                    />
+                  </div>
                 </>
               ) : null}
 
               {kind === 'stdio_openai_tunnel' ? (
                 <>
-                  <GlassInput
-                    size="md"
-                    required
-                    placeholder="Tunnel ID (tunnel_...)"
-                    aria-label="Tunnel ID"
-                    value={tunnelId}
-                    onValueChange={setTunnelId}
-                    className="w-full"
-                  />
-                  <GlassInput
-                    size="md"
-                    required
-                    placeholder="openai-tunnel-client.exe 絕對路徑"
-                    aria-label="OpenAI Tunnel 執行檔"
-                    value={openaiExe}
-                    onValueChange={setOpenaiExe}
-                    className="w-full"
-                  />
-                  <GlassInput
-                    size="md"
-                    type="password"
-                    autoComplete="off"
-                    placeholder="CONTROL_PLANE_API_KEY（DPAPI Write-Only，選填）"
-                    aria-label="CONTROL_PLANE_API_KEY"
-                    value={openaiKey}
-                    onValueChange={setOpenaiKey}
-                    className="w-full"
-                  />
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="ch-tunnel-id" label="Tunnel ID" hint="OpenAI 控制平面提供的識別碼" required />
+                    <GlassInput
+                      id="ch-tunnel-id"
+                      size="md"
+                      required
+                      clearLabel="清除"
+                      placeholder="tunnel_..."
+                      value={tunnelId}
+                      onValueChange={setTunnelId}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="ch-openai-exe" label="openai-tunnel-client.exe 絕對路徑" required />
+                    <GlassInput
+                      id="ch-openai-exe"
+                      size="md"
+                      required
+                      clearLabel="清除"
+                      placeholder="例如：C:\Tools\openai-tunnel-client.exe"
+                      value={openaiExe}
+                      onValueChange={setOpenaiExe}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <FieldLabel htmlFor="ch-openai-key" label="Control Plane API Key" hint="選填，以 Windows DPAPI 單向加密儲存" />
+                    <GlassInput
+                      id="ch-openai-key"
+                      size="md"
+                      type="password"
+                      autoComplete="off"
+                      clearLabel="清除"
+                      placeholder="可留空，日後再至通道頁更新"
+                      value={openaiKey}
+                      onValueChange={setOpenaiKey}
+                      className="w-full"
+                    />
+                  </div>
                 </>
               ) : null}
 
               {kind !== 'stdio_local' ? (
-                <div className="flex items-center justify-between gap-4 px-1 pt-1">
-                  <Switch size="sm" label="開機自啟動" color="#0A84FF" checked={autostart} onChange={setAutostart} />
-                  <Switch size="sm" label="立即啟動" color="#34c759" checked={startNow} onChange={setStartNow} />
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5">
+                  <Switch size="sm" label="開機自動啟動" color="#0A84FF" checked={autostart} onChange={setAutostart} />
+                  <Switch size="sm" label="建立後立即啟動" color="#34c759" checked={startNow} onChange={setStartNow} />
                 </div>
               ) : null}
 
               {error ? (
-                <div className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3.5 py-2 text-xs text-rose-200">
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-500/35 bg-rose-500/15 px-3.5 py-2.5 text-xs leading-relaxed text-rose-200"
+                >
                   {error}
                 </div>
               ) : null}
             </div>
 
-            <GlassDialogFooter>
+            <GlassDialogFooter className="shrink-0">
               <GlassDialogClose>取消</GlassDialogClose>
-              <GlassButton
-                type="submit"
-                size="lg"
-                material="tinted"
-                disabled={submitting}
-                className="bg-[#0A84FF] text-white"
-              >
-                {submitting ? '建立中' : '建立'}
-              </GlassButton>
+              <GlassDialogClose type="submit" variant="solid" disabled={submitting}>
+                {submitting ? '建立中...' : '建立通道'}
+              </GlassDialogClose>
             </GlassDialogFooter>
           </form>
         )}
