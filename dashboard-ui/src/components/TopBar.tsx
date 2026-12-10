@@ -11,7 +11,6 @@ import {
 } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 import {
-  GlassBadge,
   GlassButtonGroup,
   GlassButtonGroupItem,
   GlassButtonGroupSeparator,
@@ -61,9 +60,12 @@ export function TopBar({
   };
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-black/25 px-4">
-      <div className="flex items-center gap-3">
-        <span className="flex items-center gap-2 text-sm font-semibold tracking-tight text-white">
+    <header className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-black/25 px-5 py-2">
+      <div className="flex shrink-0 items-center gap-2.5">
+        <span
+          className="flex items-center gap-2 text-sm font-semibold tracking-tight text-white"
+          title={frozen ? '全域急停凍結中' : connected ? '已建立即時監控連線' : '重新同步中'}
+        >
           <span
             className={`size-2 rounded-full ${
               frozen ? 'bg-rose-500' : connected ? 'bg-emerald-400' : 'bg-amber-400'
@@ -71,7 +73,11 @@ export function TopBar({
           />
           Union MCP
         </span>
-        <GlassBadge>{frozen ? 'FROZEN' : connected ? 'LIVE' : 'SYNC'}</GlassBadge>
+        {frozen ? (
+          <span className="inline-flex items-center rounded-full border border-rose-400/40 bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-medium text-rose-200">
+            全域急停中
+          </span>
+        ) : null}
       </div>
 
       <GlassTabs
@@ -87,21 +93,22 @@ export function TopBar({
         ]}
       />
 
-      <div className="flex items-center gap-2">
-        <GlassSlideToConfirm
-          key={frozen ? 'unfreeze' : 'freeze'}
-          size="sm"
-          className="w-48"
-          icon={<HugeiconsIcon icon={Shield01Icon} />}
-          fillClassName={frozen ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}
-          pendingLabel={frozen ? '解除中' : '凍結中'}
-          successLabel={frozen ? '已恢復' : '已急停'}
-          errorLabel="失敗"
-          resetAfter={1600}
-          onConfirm={() => onToggleFreeze(!frozen)}
-        >
-          {frozen ? '滑動解除凍結' : '滑動全域急停'}
-        </GlassSlideToConfirm>
+      <div className="flex shrink-0 items-center gap-3">
+        <div className="w-48 shrink-0">
+          <GlassSlideToConfirm
+            key={frozen ? 'unfreeze' : 'freeze'}
+            size="sm"
+            icon={<HugeiconsIcon icon={Shield01Icon} />}
+            fillClassName={frozen ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}
+            pendingLabel={frozen ? '解除中' : '凍結中'}
+            successLabel={frozen ? '已恢復' : '已急停'}
+            errorLabel="失敗"
+            resetAfter={1600}
+            onConfirm={() => onToggleFreeze(!frozen)}
+          >
+            {frozen ? '滑動解除凍結' : '滑動全域急停'}
+          </GlassSlideToConfirm>
+        </div>
 
         <GlassButtonGroup aria-label="快速動作" size="md" material="clear">
           <GlassButtonGroupItem reveal="新增通道" onClick={onOpenAddChannel}>
