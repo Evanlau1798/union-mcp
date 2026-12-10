@@ -1,4 +1,7 @@
-param([Parameter(Mandatory = $true)][string]$ConfigPath)
+param(
+    [Parameter(Mandatory = $true)][string]$ConfigPath,
+    [string]$ServiceName = ''
+)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
@@ -131,6 +134,11 @@ public static class UnionStartupArguments {
             if (-not [IO.File]::Exists($service.dpapi_token_file)) { throw 'Protected token file is missing.' }
             $protected[$service.dpapi_token_file] = $true
         }
+        if ($service.PSObject.Properties['dpapi_env_var'] -and $null -ne $service.dpapi_env_var -and $service.dpapi_env_var -ne '') {
+            if ($service.dpapi_env_var -notin @('TUNNEL_TOKEN', 'CONTROL_PLANE_API_KEY')) {
+                throw 'dpapi_env_var must be TUNNEL_TOKEN or CONTROL_PLANE_API_KEY.'
+            }
+        }
     }
     $outputs = @{}
     $fileIds = @{}
@@ -166,10 +174,15 @@ public static class UnionStartupArguments {
     try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) { '{"status":"already_starting"}'; exit 0 }
 
+    $selectedServices = @($config.services)
+    if ($ServiceName) {
+        $selectedServices = @($config.services | Where-Object { $_.name -eq $ServiceName })
+        if ($selectedServices.Count -ne 1) { throw "Service not found in startup configuration: $ServiceName" }
+    }
     $daemonResult = $null
-    if ($daemon) { $daemonResult = & $daemonStarter -HomePath $daemon.home -Executable $daemon.executable | ConvertFrom-Json }
+    if ($daemon -and -not $ServiceName) { $daemonResult = & $daemonStarter -HomePath $daemon.home -Executable $daemon.executable | ConvertFrom-Json }
     $results = @()
-    foreach ($service in $config.services) {
+    foreach ($service in $selectedServices) {
         $processes = @(Get-CimInstance Win32_Process)
         $matches = @($processes | Where-Object {
             $_.ExecutablePath -and [StringComparer]::OrdinalIgnoreCase.Equals($_.ExecutablePath, $service.executable) -and
@@ -185,7 +198,8 @@ public static class UnionStartupArguments {
         $state = 'already_running'
         if ($matches.Count -eq 0) {
             if ($listeners.Count) { throw "Port is already occupied for service $($service.name)." }
-            $previous = [Environment]::GetEnvironmentVariable('TUNNEL_TOKEN', 'Process')
+            $dpapiVar = if ($service.PSObject.Properties['dpapi_env_var'] -and $service.dpapi_env_var) { [string]$service.dpapi_env_var } else { 'TUNNEL_TOKEN' }
+            $previous = [Environment]::GetEnvironmentVariable($dpapiVar, 'Process')
             $secure = $null
             $pointer = [IntPtr]::Zero
             try {
@@ -193,12 +207,12 @@ public static class UnionStartupArguments {
                     Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
                     $secure = ConvertTo-SecureString -String ([IO.File]::ReadAllText($service.dpapi_token_file))
                     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-                    [Environment]::SetEnvironmentVariable('TUNNEL_TOKEN', [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer), 'Process')
+                    [Environment]::SetEnvironmentVariable($dpapiVar, [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer), 'Process')
                 }
                 $arguments = ($service.arguments | ForEach-Object { Quote-Argument $_ }) -join ' '
                 $worker = Start-Process -FilePath $service.executable -ArgumentList $arguments -WorkingDirectory $service.working_directory -WindowStyle Hidden -PassThru -RedirectStandardOutput $service.stdout -RedirectStandardError $service.stderr
             } finally {
-                [Environment]::SetEnvironmentVariable('TUNNEL_TOKEN', $previous, 'Process')
+                [Environment]::SetEnvironmentVariable($dpapiVar, $previous, 'Process')
                 if ($pointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
                 if ($secure) { $secure.Dispose() }
             }

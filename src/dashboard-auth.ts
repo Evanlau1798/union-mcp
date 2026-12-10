@@ -1,0 +1,284 @@
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { type IncomingMessage } from 'node:http';
+import path from 'node:path';
+import * as z from 'zod/v4';
+import { UnionError } from './errors.js';
+
+export const SESSION_COOKIE_NAME = 'union_dash_session';
+export const CSRF_HEADER_NAME = 'x-union-csrf';
+
+const USERNAME_PATTERN = /^[A-Za-z0-9._-]{2,64}$/;
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1, keylen: 64 } as const;
+const MAX_SESSIONS = 32;
+const IDLE_TTL_MS = 8 * 60 * 60 * 1000;
+const ABSOLUTE_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_MS = 5 * 60 * 1000;
+
+const authFileSchema = z.object({
+  version: z.literal(1),
+  username: z.string().regex(USERNAME_PATTERN),
+  salt_hex: z.string().regex(/^[0-9a-f]{64}$/),
+  hash_hex: z.string().regex(/^[0-9a-f]{128}$/),
+  scrypt: z.object({
+    N: z.number().int().min(16384),
+    r: z.number().int().min(8),
+    p: z.number().int().min(1),
+    keylen: z.literal(64),
+  }).strict(),
+  updated_at: z.number().int().nonnegative(),
+}).strict();
+
+export type AuthFileRecord = z.infer<typeof authFileSchema>;
+
+export type DashboardSession = {
+  sessionId: string;
+  username: string;
+  csrfToken: string;
+  createdAt: number;
+  lastSeenAt: number;
+};
+
+export function validateCredentialsFormat(username: string, password: string): void {
+  if (!USERNAME_PATTERN.test(username)) {
+    throw new UnionError('INVALID_ARGUMENT', 'Username must be 2-64 characters of letters, digits, ., _, or -.');
+  }
+  if (typeof password !== 'string' || password.length < 8 || password.length > 256) {
+    throw new UnionError('INVALID_ARGUMENT', 'Password must be between 8 and 256 characters.');
+  }
+}
+
+export function createAuthRecord(username: string, password: string, now = Date.now()): AuthFileRecord {
+  validateCredentialsFormat(username, password);
+  const salt = randomBytes(32);
+  const derived = scryptSync(password, salt, SCRYPT_PARAMS.keylen, {
+    N: SCRYPT_PARAMS.N,
+    r: SCRYPT_PARAMS.r,
+    p: SCRYPT_PARAMS.p,
+  });
+  return {
+    version: 1,
+    username,
+    salt_hex: salt.toString('hex'),
+    hash_hex: derived.toString('hex'),
+    scrypt: { ...SCRYPT_PARAMS },
+    updated_at: now,
+  };
+}
+
+export function writeAuthFile(authPath: string, username: string, password: string, now = Date.now()): AuthFileRecord {
+  const record = createAuthRecord(username, password, now);
+  mkdirSync(path.dirname(authPath), { recursive: true });
+  const temp = `${authPath}.${randomBytes(8).toString('hex')}.tmp`;
+  try {
+    writeFileSync(temp, JSON.stringify(record, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flush: true });
+    renameSync(temp, authPath);
+  } finally {
+    try { unlinkSync(temp); } catch { /* Consumed by rename. */ }
+  }
+  return record;
+}
+
+export function readAuthFile(authPath: string): AuthFileRecord | null {
+  if (!existsSync(authPath)) return null;
+  const raw = readFileSync(authPath, 'utf8');
+  return authFileSchema.parse(JSON.parse(raw));
+}
+
+export function verifyPassword(username: string, password: string, record: AuthFileRecord): boolean {
+  const userBuf = Buffer.from(username, 'utf8');
+  const expectedUserBuf = Buffer.from(record.username, 'utf8');
+  const userMatches = userBuf.length === expectedUserBuf.length && timingSafeEqual(userBuf, expectedUserBuf);
+  const salt = Buffer.from(record.salt_hex, 'hex');
+  const expectedHash = Buffer.from(record.hash_hex, 'hex');
+  const actualHash = scryptSync(password, salt, record.scrypt.keylen, {
+    N: record.scrypt.N,
+    r: record.scrypt.r,
+    p: record.scrypt.p,
+  });
+  const hashMatches = actualHash.length === expectedHash.length && timingSafeEqual(actualHash, expectedHash);
+  return userMatches && hashMatches;
+}
+
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+export function isValidLocalHostHeader(host: string | undefined, port: number): boolean {
+  if (!host) return false;
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+}
+
+export function isValidLocalOrigin(origin: string | undefined, port: number): boolean {
+  if (origin === undefined) return true;
+  return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
+}
+
+export function verifyMutationHeaders(
+  req: IncomingMessage,
+  port: number,
+  session?: DashboardSession,
+): { ok: true } | { ok: false; status: number; code: string; message: string } {
+  if (!isValidLocalHostHeader(req.headers.host, port)) {
+    return { ok: false, status: 403, code: 'INVALID_HOST', message: 'Host header is not an allowed loopback address.' };
+  }
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  if (!isValidLocalOrigin(origin, port)) {
+    return { ok: false, status: 403, code: 'INVALID_ORIGIN', message: 'Cross-origin requests are refused.' };
+  }
+  const fetchSite = typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'] : undefined;
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+    return { ok: false, status: 403, code: 'CROSS_SITE_REFUSED', message: 'Cross-site requests are refused.' };
+  }
+  if (session) {
+    const token = typeof req.headers[CSRF_HEADER_NAME] === 'string' ? req.headers[CSRF_HEADER_NAME] : '';
+    const actual = Buffer.from(token, 'utf8');
+    const expected = Buffer.from(session.csrfToken, 'utf8');
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      return { ok: false, status: 403, code: 'INVALID_CSRF', message: 'Missing or invalid CSRF token.' };
+    }
+  }
+  return { ok: true };
+}
+
+export class DashboardAuthManager {
+  private readonly sessions = new Map<string, DashboardSession>();
+  private readonly now: () => number;
+  private failedAttempts = 0;
+  private lockedUntil = 0;
+
+  constructor(private readonly authPath: string, options: { now?: () => number } = {}) {
+    this.now = options.now ?? Date.now;
+  }
+
+  isConfigured(): boolean {
+    try {
+      return readAuthFile(this.authPath) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  getLockoutRemainingMs(): number {
+    const remaining = this.lockedUntil - this.now();
+    return remaining > 0 ? remaining : 0;
+  }
+
+  login(username: string, password: string):
+    | { ok: true; session: DashboardSession; setCookie: string }
+    | { ok: false; status: number; code: string; message: string; retryAfterMs?: number } {
+    const now = this.now();
+    if (now < this.lockedUntil) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'AUTH_LOCKED',
+        message: 'Too many failed login attempts; temporarily locked.',
+        retryAfterMs: this.lockedUntil - now,
+      };
+    }
+    let record: AuthFileRecord | null;
+    try {
+      record = readAuthFile(this.authPath);
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        code: 'AUTH_CORRUPTED',
+        message: 'Dashboard auth configuration is invalid; re-run init-auth in terminal.',
+      };
+    }
+    if (!record) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'AUTH_NOT_CONFIGURED',
+        message: 'Dashboard credentials are not configured; run "node dist/dashboard.js init-auth" first.',
+      };
+    }
+    if (typeof username !== 'string' || typeof password !== 'string' || !verifyPassword(username, password, record)) {
+      this.failedAttempts++;
+      if (this.failedAttempts >= MAX_FAILED_ATTEMPTS) {
+        this.lockedUntil = now + LOCKOUT_MS;
+        this.failedAttempts = 0;
+        return {
+          ok: false,
+          status: 429,
+          code: 'AUTH_LOCKED',
+          message: 'Too many failed login attempts; temporarily locked.',
+          retryAfterMs: LOCKOUT_MS,
+        };
+      }
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid username or password.',
+      };
+    }
+
+    this.failedAttempts = 0;
+    this.lockedUntil = 0;
+    this.sweepSessions();
+    while (this.sessions.size >= MAX_SESSIONS) {
+      const oldest = this.sessions.keys().next().value;
+      if (!oldest) break;
+      this.sessions.delete(oldest);
+    }
+    const session: DashboardSession = {
+      sessionId: randomBytes(32).toString('hex'),
+      username: record.username,
+      csrfToken: randomBytes(24).toString('hex'),
+      createdAt: now,
+      lastSeenAt: now,
+    };
+    this.sessions.set(session.sessionId, session);
+    return {
+      ok: true,
+      session,
+      setCookie: `${SESSION_COOKIE_NAME}=${session.sessionId}; HttpOnly; SameSite=Strict; Path=/`,
+    };
+  }
+
+  getSession(req: IncomingMessage): DashboardSession | null {
+    this.sweepSessions();
+    const cookies = parseCookies(req.headers.cookie);
+    const id = cookies[SESSION_COOKIE_NAME];
+    if (!id) return null;
+    const session = this.sessions.get(id);
+    if (!session) return null;
+    const now = this.now();
+    if (now - session.lastSeenAt > IDLE_TTL_MS || now - session.createdAt > ABSOLUTE_TTL_MS) {
+      this.sessions.delete(id);
+      return null;
+    }
+    session.lastSeenAt = now;
+    return session;
+  }
+
+  logout(req: IncomingMessage): string {
+    const cookies = parseCookies(req.headers.cookie);
+    const id = cookies[SESSION_COOKIE_NAME];
+    if (id) this.sessions.delete(id);
+    return `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
+  }
+
+  private sweepSessions(): void {
+    const now = this.now();
+    for (const [id, session] of this.sessions) {
+      if (now - session.lastSeenAt > IDLE_TTL_MS || now - session.createdAt > ABSOLUTE_TTL_MS) {
+        this.sessions.delete(id);
+      }
+    }
+  }
+}

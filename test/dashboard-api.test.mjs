@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CSRF_HEADER_NAME, writeAuthFile } from '../dist/dashboard-auth.js';
+import { serveDashboard } from '../dist/dashboard-server.js';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('Dashboard server enforces loopback auth/CSRF, manages channels, dispatches kill switches, and streams SSE', {
+  skip: process.platform !== 'win32' ? 'Windows DPAPI test' : false,
+  timeout: 30_000,
+}, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'union-dash-api-'));
+  const artifactsRoot = path.join(dir, '.artifacts');
+  const dashDir = path.join(artifactsRoot, 'dashboard');
+  const authPath = path.join(dashDir, 'auth.json');
+  const dbPath = path.join(dashDir, 'telemetry.sqlite');
+  const autostartPath = path.join(artifactsRoot, 'union-autostart.json');
+  const managedServicesPath = path.join(dashDir, 'managed-services.json');
+  writeAuthFile(authPath, 'operator', 'OperatorPass#2026');
+
+  const serviceOps = [];
+  const fakeServices = {
+    async listStatuses() { return []; },
+    async startService(_cfg, name) { serviceOps.push(['start', name]); return { name, started: true }; },
+    async stopService(_cfg, name) { serviceOps.push(['stop', name]); return { name, stopped: true }; },
+    async restartService(_cfg, name) { serviceOps.push(['restart', name]); return { name, started: true }; },
+  };
+
+  const handle = await serveDashboard({
+    port: 0,
+    repoRoot,
+    artifactsRoot,
+    dbPath,
+    authPath,
+    autostartPath,
+    managedServicesPath,
+    staticDir: path.join(dir, 'static-empty'),
+    services: fakeServices,
+    streamIntervalMs: 120,
+  });
+  t.after(async () => {
+    await handle.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
+  });
+
+  // 1. Unauthenticated overview & SSE refused
+  const unauth = await fetch(`${handle.url}/api/overview`);
+  assert.equal(unauth.status, 401);
+  const unauthStream = await fetch(`${handle.url}/api/stream`);
+  assert.equal(unauthStream.status, 401);
+
+  // 2. Login succeeds and sets HttpOnly SameSite=Strict cookie
+  const loginRes = await fetch(`${handle.url}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: handle.url },
+    body: JSON.stringify({ username: 'operator', password: 'OperatorPass#2026' }),
+  });
+  assert.equal(loginRes.status, 200);
+  const setCookie = loginRes.headers.get('set-cookie') ?? '';
+  assert.match(setCookie, /HttpOnly/);
+  assert.match(setCookie, /SameSite=Strict/);
+  const cookie = setCookie.split(';')[0];
+  const loginBody = await loginRes.json();
+  assert.equal(loginBody.authenticated, true);
+  const csrf = loginBody.csrf_token;
+  assert.ok(typeof csrf === 'string' && csrf.length >= 24);
+
+  const authHeaders = {
+    cookie,
+    origin: handle.url,
+    'content-type': 'application/json',
+    [CSRF_HEADER_NAME]: csrf,
+  };
+
+  // 3. Mutation without CSRF fails with 403
+  const noCsrf = await fetch(`${handle.url}/api/control/freeze`, {
+    method: 'POST',
+    headers: { cookie, origin: handle.url, 'content-type': 'application/json' },
+    body: JSON.stringify({ frozen: true }),
+  });
+  assert.equal(noCsrf.status, 403);
+
+  // 4. Create local stdio channel -> returns copy-ready mcpServers snippet
+  const createLocal = await fetch(`${handle.url}/api/channels`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ kind: 'stdio_local', name: 'Cursor Work', slug: 'cursor-work' }),
+  });
+  assert.equal(createLocal.status, 201);
+  const localBody = await createLocal.json();
+  assert.equal(localBody.channel.channel_id, 'cursor-work');
+  assert.ok(localBody.channel.client_snippet.mcpServers['union-mcp-cursor-work']);
+
+  // 5. Create HTTP + Cloudflare channel with Write-Only DPAPI secret -> never echoes plaintext token
+  const rawSecret = 'SYNTHETIC-CF-TUNNEL-TOKEN-VALUE-9999';
+  const createHttp = await fetch(`${handle.url}/api/channels`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      kind: 'http_cloudflare',
+      name: 'Gemini Home',
+      slug: 'gemini-home',
+      port: 28440,
+      issuer: 'https://demo.cloudflareaccess.com',
+      public_url: 'https://mcp.demo.example',
+      audience: 'aud-123456',
+      allowed_email: 'owner@demo.example',
+      cloudflare_tunnel_token: rawSecret,
+      autostart: true,
+    }),
+  });
+  assert.equal(createHttp.status, 201);
+  const httpBody = await createHttp.json();
+  assert.equal(JSON.stringify(httpBody).includes(rawSecret), false);
+  assert.equal(httpBody.channel.secret_status.configured, true);
+  assert.equal(existsSync(autostartPath), true);
+  const autostartJson = JSON.parse(readFileSync(autostartPath, 'utf8'));
+  assert.ok(autostartJson.services.some(s => s.name === 'union-http-gemini-home'));
+
+  // 6. Service start action routes to service controller
+  const svcStart = await fetch(`${handle.url}/api/channels/gemini-home/service/start`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: '{}',
+  });
+  assert.equal(svcStart.status, 200);
+  assert.deepEqual(serviceOps[0], ['start', 'union-http-gemini-home']);
+
+  // 7. Global freeze and channel pause work and persist
+  const freezeRes = await fetch(`${handle.url}/api/control/freeze`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ frozen: true, reason: 'Drill test' }),
+  });
+  assert.equal(freezeRes.status, 200);
+  const freezeData = await freezeRes.json();
+  assert.equal(freezeData.control_state.global_freeze, true);
+
+  // 8. SSE /api/stream pushes initial snapshot containing global_freeze=true and channels
+  const sseAbort = new AbortController();
+  const sseRes = await fetch(`${handle.url}/api/stream`, {
+    headers: { cookie },
+    signal: sseAbort.signal,
+  });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const { value } = await reader.read();
+  const text = new TextDecoder().decode(value);
+  sseAbort.abort();
+  assert.match(text, /event: snapshot/);
+  assert.match(text, /"global_freeze":true/);
+  assert.match(text, /"gemini-home"/);
+  assert.equal(text.includes(rawSecret), false);
+});

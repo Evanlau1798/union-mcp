@@ -31,7 +31,10 @@
     "build": "tsc && node scripts/stamp-build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "dashboard": "node dist/dashboard.js",
+    "dashboard:init-auth": "node dist/dashboard.js init-auth",
+    "dashboard:build": "npm --prefix dashboard-ui run build"
   },
   "files": [
     "dist",
