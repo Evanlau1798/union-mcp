@@ -67,11 +67,19 @@ function Find-MatchingProcesses($AllProcesses, $Service) {
     })
 }
 
-function Assert-Owner($Row, [string]$Sid) {
-    $owner = Invoke-CimMethod -InputObject $Row -MethodName GetOwnerSid
+function Assert-Owner($Row, [string]$Sid, [switch]$AllowExited) {
+    try {
+        $owner = Invoke-CimMethod -InputObject $Row -MethodName GetOwnerSid
+    } catch {
+        if ($AllowExited -and -not (Get-Process -Id ([int]$Row.ProcessId) -ErrorAction SilentlyContinue)) {
+            return $false
+        }
+        throw
+    }
     if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $Sid) {
         throw 'Managed process belongs to another user.'
     }
+    return $true
 }
 
 function Collect-Tree($AllProcesses, $Root) {
@@ -98,7 +106,7 @@ function Stop-OneService($Config, $Service, [string]$Sid, [int]$CallerPid) {
         return [pscustomobject]@{ name = $Service.name; stopped = $true; was_running = $false; previous_pid = $null }
     }
     $root = $found[0]
-    Assert-Owner $root $Sid
+    $null = Assert-Owner $root $Sid
     $members = Collect-Tree $all $root
     if ($members.Count -gt 512) { throw 'Process tree exceeds safe bound.' }
     if ($CallerPid -gt 0 -and $members.ContainsKey($CallerPid)) { throw 'Refusing to stop a process tree containing the dashboard caller.' }
@@ -110,10 +118,17 @@ function Stop-OneService($Config, $Service, [string]$Sid, [int]$CallerPid) {
         })
         if ($overlap.Count -gt 0) { throw "Managed tree overlaps another registered service: $($other.name)." }
     }
-    foreach ($row in $members.Values) { Assert-Owner $row $Sid }
+    $alivePids = @()
+    foreach ($row in $members.Values) {
+        $isRoot = ([int]$row.ProcessId -eq [int]$root.ProcessId)
+        if ($isRoot) { continue }
+        if (Assert-Owner $row $Sid -AllowExited) {
+            $alivePids += [int]$row.ProcessId
+        }
+    }
 
     # Stop children first, then root
-    $pids = @($members.Keys | Where-Object { $_ -ne [int]$root.ProcessId }) + @([int]$root.ProcessId)
+    $pids = @($alivePids) + @([int]$root.ProcessId)
     foreach ($targetPid in $pids) {
         Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue
     }
