@@ -11,7 +11,6 @@ import {
 } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 import {
-  GlassBadge,
   GlassButton,
   GlassButtonGroup,
   GlassButtonGroupItem,
@@ -130,7 +129,9 @@ export function ChannelsView({
                       }`}
                     />
                     <span className="truncate text-sm font-semibold text-white">{ch.name}</span>
-                    <GlassBadge>{badgeFor(ch)}</GlassBadge>
+                    <span className="inline-flex shrink-0 items-center rounded-full border border-white/12 bg-white/8 px-2 py-0.5 font-mono text-[10px] font-medium text-white/75">
+                      {badgeFor(ch)}
+                    </span>
                     {ch.secret_status ? (
                       <span className={`font-mono text-[11px] ${ch.secret_status.configured ? 'text-emerald-300/80' : 'text-white/35'}`}>
                         DPAPI {ch.secret_status.configured ? 'SET' : 'NONE'}

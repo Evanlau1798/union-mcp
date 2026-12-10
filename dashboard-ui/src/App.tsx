@@ -40,12 +40,15 @@ export function App() {
     }
   }, []);
 
-  const loadAuth = useCallback(async () => {
+  const loadAuth = useCallback(async (): Promise<AuthState> => {
     try {
       const state = await api.me();
       setAuth(state);
+      return state;
     } catch {
-      setAuth({ configured: false, authenticated: false, lockout_remaining_ms: 0 });
+      const fallback: AuthState = { configured: false, authenticated: false, lockout_remaining_ms: 0 };
+      setAuth(fallback);
+      return fallback;
     }
   }, []);
 
@@ -237,10 +240,11 @@ export function App() {
       <GlassToaster side="bottom" align="end" title="通知" labels={{ less: '收合', clear: '清除' }} />
 
       {!auth ? (
-        <div className="grid h-dvh place-items-center font-mono text-xs text-white/45">...</div>
+        <div className="grid h-dvh place-items-center text-xs text-white/55">正在檢查驗證狀態...</div>
       ) : !auth.authenticated ? (
         <LoginView
           auth={auth}
+          onRecheck={loadAuth}
           onAuthenticated={username => {
             setAuth(prev => (prev ? { ...prev, authenticated: true, username } : { configured: true, authenticated: true, lockout_remaining_ms: 0, username }));
           }}
@@ -260,7 +264,7 @@ export function App() {
 
           <main className="flex min-h-0 flex-col overflow-hidden">
             {!snapshot ? (
-              <div className="grid flex-1 place-items-center font-mono text-xs text-white/45">SYNC</div>
+              <div className="grid flex-1 place-items-center text-xs text-white/55">正在同步即時監控資料...</div>
             ) : tab === 'overview' ? (
               <OverviewView
                 snapshot={snapshot}

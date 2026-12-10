@@ -2,7 +2,7 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, Search01Icon, Shield01Icon } from '@hugeicons/core-free-icons';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/api';
-import { GlassBadge, GlassButton } from '@/components/liquid-glass';
+import { GlassButton } from '@/components/liquid-glass';
 import { Checkbox } from '@/components/liquid-glass/controls/Checkbox';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
 import { GlassSelect } from '@/components/liquid-glass/glass-select';
@@ -189,7 +189,10 @@ export function TrafficView({
                   {selected.tool}
                   {selected.action ? `.${selected.action}` : ''}
                 </span>
-                <GlassBadge>{statusLabel(selected.status).badge}</GlassBadge>
+                <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/12 bg-white/8 px-2.5 py-0.5 font-mono text-[10px] font-medium text-white/85">
+                  <span className={`size-1.5 rounded-full ${statusLabel(selected.status).dot}`} />
+                  {statusLabel(selected.status).badge}
+                </span>
               </div>
 
               <div className="grid gap-1.5 rounded-xl border border-white/10 bg-black/25 p-3 text-xs">

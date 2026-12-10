@@ -11,7 +11,6 @@ import {
   StopIcon,
 } from '@hugeicons/core-free-icons';
 import {
-  GlassBadge,
   GlassButtonGroup,
   GlassButtonGroupItem,
   GlassCard,
@@ -107,7 +106,9 @@ export function OverviewView({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="truncate text-sm font-semibold text-white">{ch.name}</span>
-              <GlassBadge>{kindBadge(ch.kind, ch.managed)}</GlassBadge>
+              <span className="inline-flex shrink-0 items-center rounded-full border border-white/12 bg-white/8 px-2 py-0.5 font-mono text-[10px] font-medium text-white/75">
+                {kindBadge(ch.kind, ch.managed)}
+              </span>
             </div>
             <div className="mt-0.5 flex items-center gap-3 font-mono text-[11px] text-white/45 tabular-nums">
               <span>{ch.channel_id}</span>
