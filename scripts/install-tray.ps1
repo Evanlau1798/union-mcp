@@ -158,12 +158,54 @@ if (-not $SkipShortcut) {
     $createdShortcut = $ShortcutPath
 }
 
+function Invoke-DetachedStarter([string]$PowerShellExe, [string]$StarterScript, [string]$ConfigFile, [string]$SvcName) {
+    $tmpOut = Join-Path ([IO.Path]::GetTempPath()) ("union-tray-start-" + [Guid]::NewGuid().ToString('N') + ".out.log")
+    $tmpErr = Join-Path ([IO.Path]::GetTempPath()) ("union-tray-start-" + [Guid]::NewGuid().ToString('N') + ".err.log")
+    $quoteArg = {
+        param([string]$v)
+        '"' + [regex]::Replace($v, '(\\*)("|$)', {
+            param($m)
+            $slashes = $m.Groups[1].Value
+            if ($m.Groups[2].Value -eq '"') { return $slashes + $slashes + '\"' }
+            return $slashes + $slashes
+        }) + '"'
+    }
+    $argLine = @(
+        '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
+        '-File', (& $quoteArg $StarterScript),
+        '-ConfigPath', (& $quoteArg $ConfigFile),
+        '-ServiceName', (& $quoteArg $SvcName)
+    ) -join ' '
+    try {
+        $proc = Start-Process -FilePath $PowerShellExe -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $tmpOut -RedirectStandardError $tmpErr
+        $readShared = {
+            param([string]$p)
+            if (-not [IO.File]::Exists($p)) { return '' }
+            $fs = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            try {
+                $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
+                try { return $sr.ReadToEnd() } finally { $sr.Dispose() }
+            } finally { $fs.Dispose() }
+        }
+        $outText = & $readShared $tmpOut
+        $errText = & $readShared $tmpErr
+        if ($proc.ExitCode -ne 0) {
+            $detail = if ($errText.Trim()) { $errText.Trim() } else { "exit code $($proc.ExitCode)" }
+            throw "Failed to start ${SvcName}: $detail"
+        }
+        return $outText
+    } finally {
+        foreach ($tmp in @($tmpOut, $tmpErr)) {
+            if ([IO.File]::Exists($tmp)) { try { [IO.File]::Delete($tmp) } catch { } }
+        }
+    }
+}
+
 $started = @()
 if (-not $NoStart) {
     $starter = Join-Path $PSScriptRoot 'start-services.ps1'
     foreach ($svcName in @('union-dashboard', 'union-tray')) {
-        $raw = & $powershell -NoProfile -NonInteractive -File $starter -ConfigPath $managedPath -ServiceName $svcName
-        if ($LASTEXITCODE -ne 0) { throw "Failed to start $svcName." }
+        $raw = Invoke-DetachedStarter -PowerShellExe $powershell -StarterScript $starter -ConfigFile $managedPath -SvcName $svcName
         $started += ($raw | ConvertFrom-Json)
     }
 }

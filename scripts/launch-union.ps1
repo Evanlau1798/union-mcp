@@ -26,11 +26,25 @@ $starter = Join-Path $PSScriptRoot 'start-services.ps1'
 if ($svcConfig -and [IO.File]::Exists($starter)) {
     $cfgObj = [IO.File]::ReadAllText($svcConfig) | ConvertFrom-Json
     $names = @($cfgObj.services | ForEach-Object { $_.name })
+    $powershell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+    $quoteArg = {
+        param([string]$v)
+        '"' + [regex]::Replace($v, '(\\*)("|$)', {
+            param($m)
+            $slashes = $m.Groups[1].Value
+            if ($m.Groups[2].Value -eq '"') { return $slashes + $slashes + '\"' }
+            return $slashes + $slashes
+        }) + '"'
+    }
     foreach ($svcName in @('union-dashboard', 'union-tray')) {
         if ($names -contains $svcName) {
-            & 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' `
-                -NoProfile -NonInteractive -WindowStyle Hidden `
-                -File $starter -ConfigPath $svcConfig -ServiceName $svcName | Out-Null
+            $argLine = @(
+                '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
+                '-File', (& $quoteArg $starter),
+                '-ConfigPath', (& $quoteArg $svcConfig),
+                '-ServiceName', (& $quoteArg $svcName)
+            ) -join ' '
+            $null = Start-Process -FilePath $powershell -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru
         }
     }
 }
