@@ -127,13 +127,52 @@ test('explicit local commits update without publishing and retain automatic roll
   assert.equal((await f.run(120000,'--bad-revision')).result.status,'failed');
 });
 
-test('unsupported durable state envelopes refuse updates before any service switch', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
-  const f = await fixture(t);await f.publish('new');
-  for (const state of [{ version: 2, jobs: {}, operations: {} }, { version: 1, jobs: [], operations: {} }, { version: 1, jobs: {}, operations: [] }]) {
-    await writeFile(path.join(f.state, 'state.json'), JSON.stringify(state));
-    const result = await f.run();assert.equal(result.result.status, 'failed');assert.equal(result.result.stage, 'preflight');
+test('preflight, controller, cleanliness, and busy-job guards refuse updates without switching services', { skip: process.platform !== 'win32', timeout: 240000 }, async t => {
+  const f = await fixture(t);
+
+  await t.test('controller refuses self-stop and trees containing another registered service', async () => {
+    await assert.rejects(exec(ps, ['-NoProfile', '-File', controller, '-Mode', 'Stop', '-ConfigPath', f.config, '-UpdaterPid', String(f.initial.pid)], options));
+    assert.equal((await f.current()).pid, f.initial.pid);
+    const original = await readFile(f.startup), startup = JSON.parse(original);
+    startup.services.push({ ...startup.services[0], name: 'separate-service', executable: process.execPath, arguments: [f.oldEntry], identity_arguments: [f.oldEntry] });
+    await writeFile(f.startup, JSON.stringify(startup));
+    try { await assert.rejects(exec(ps, ['-NoProfile', '-File', controller, '-Mode', 'Verify', '-ConfigPath', f.config, '-ExpectedEntry', f.oldEntry], options)); }
+    finally { await writeFile(f.startup, original); }
+    assert.equal((await f.current()).pid, f.initial.pid);
+  });
+
+  await t.test('unsupported durable state envelopes refuse updates before any service switch', async () => {
+    await f.publish('new');
+    const originalState = await readFile(path.join(f.state, 'state.json'));
+    try {
+      for (const state of [{ version: 2, jobs: {}, operations: {} }, { version: 1, jobs: [], operations: {} }, { version: 1, jobs: {}, operations: [] }]) {
+        await writeFile(path.join(f.state, 'state.json'), JSON.stringify(state));
+        const result = await f.run();assert.equal(result.result.status, 'failed');assert.equal(result.result.stage, 'preflight');
+        assert.equal((await f.current()).pid, f.initial.pid);assert.deepEqual(await readFile(f.launcher), f.launcherBytes);
+      }
+    } finally {
+      await writeFile(path.join(f.state, 'state.json'), originalState);
+    }
+  });
+
+  await t.test('unknown installed or candidate cleanliness cannot switch services', async () => {
+    await f.publish('unstamped');
+    const file = path.join(path.dirname(f.oldEntry), 'build-info.json'), original = await readFile(file);
+    const info = JSON.parse(original);delete info.dirty;await writeFile(file, JSON.stringify(info));
+    const installed = await f.run();assert.equal(installed.result.status, 'failed');assert.equal(installed.result.stage, 'preflight');
+    await writeFile(file, original);
+    const candidate = await f.run();assert.equal(candidate.result.status, 'failed');assert.equal(candidate.result.stage, 'prepare');
     assert.equal((await f.current()).pid, f.initial.pid);assert.deepEqual(await readFile(f.launcher), f.launcherBytes);
-  }
+  });
+
+  await t.test('preparation errors and active jobs leave the original runtime and launcher untouched', async () => {
+    await f.publish('new', true);
+    const failed = await f.run();assert.notEqual(failed.code, 0);assert.equal(failed.result.status, 'failed');
+    assert.equal((await f.current()).pid, f.initial.pid);assert.deepEqual(await readFile(f.launcher), f.launcherBytes);
+    await writeFile(path.join(f.state, 'state.json'), JSON.stringify({ version: 1, jobs: { live: { status: 'running' } }, operations: {} }));
+    const busy = await f.run();assert.notEqual(busy.code, 0);assert.equal(busy.result.status, 'failed');
+    assert.equal((await f.current()).pid, f.initial.pid);assert.deepEqual(await readFile(f.launcher), f.launcherBytes);
+  });
 });
 
 test('updates fetch the pinned official source even when checkout origin points elsewhere', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
@@ -141,28 +180,6 @@ test('updates fetch the pinned official source even when checkout origin points 
   const unrelated = path.join(f.dir, 'unrelated.git');await exec(git, ['init', '--bare', unrelated], options);
   await exec(git, ['-C', f.repo, 'remote', 'set-url', 'origin', unrelated], options);
   const result = await f.run();assert.equal(result.result.status, 'updated');assert.equal(result.result.commit, latest);
-});
-
-test('unknown installed or candidate cleanliness cannot switch services', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
-  const f = await fixture(t);await f.publish('unstamped');
-  const file = path.join(path.dirname(f.oldEntry), 'build-info.json'), original = await readFile(file);
-  const info = JSON.parse(original);delete info.dirty;await writeFile(file, JSON.stringify(info));
-  const installed = await f.run();assert.equal(installed.result.status, 'failed');assert.equal(installed.result.stage, 'preflight');
-  await writeFile(file, original);
-  const candidate = await f.run();assert.equal(candidate.result.status, 'failed');assert.equal(candidate.result.stage, 'prepare');
-  assert.equal((await f.current()).pid, f.initial.pid);assert.deepEqual(await readFile(f.launcher), f.launcherBytes);
-});
-
-test('the controller refuses self-stop and trees containing another registered service', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
-  const f = await fixture(t);
-  await assert.rejects(exec(ps, ['-NoProfile', '-File', controller, '-Mode', 'Stop', '-ConfigPath', f.config, '-UpdaterPid', String(f.initial.pid)], options));
-  assert.equal((await f.current()).pid, f.initial.pid);
-  const original = await readFile(f.startup), startup = JSON.parse(original);
-  startup.services.push({ ...startup.services[0], name: 'separate-service', executable: process.execPath, arguments: [f.oldEntry], identity_arguments: [f.oldEntry] });
-  await writeFile(f.startup, JSON.stringify(startup));
-  try { await assert.rejects(exec(ps, ['-NoProfile', '-File', controller, '-Mode', 'Verify', '-ConfigPath', f.config, '-ExpectedEntry', f.oldEntry], options)); }
-  finally { await writeFile(f.startup, original); }
-  assert.equal((await f.current()).pid, f.initial.pid);
 });
 
 test('recovery preserves an externally changed launcher and reports unconfirmed rollback', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
@@ -178,15 +195,6 @@ test('Windows updater rolls back exact launcher bytes and the original runtime a
   assert.deepEqual(await readFile(f.launcher), f.launcherBytes);assert.equal((await f.current()).version, 'old');
   assert.equal((await f.work()).blocked, undefined, 'admission reopens after verified recovery');
   assert.equal(existsSync(excluded), false, 'recovery must not start an unselected stopped service');
-});
-
-test('preparation errors and active jobs leave the original runtime and launcher untouched', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
-  const f = await fixture(t);await f.publish('new', true);
-  const failed = await f.run();assert.notEqual(failed.code, 0);assert.equal(failed.result.status, 'failed');
-  assert.equal((await f.current()).pid, f.initial.pid);assert.deepEqual(await readFile(f.launcher), f.launcherBytes);
-  await writeFile(path.join(f.state, 'state.json'), JSON.stringify({ version: 1, jobs: { live: { status: 'running' } }, operations: {} }));
-  const busy = await f.run();assert.notEqual(busy.code, 0);assert.equal(busy.result.status, 'failed');
-  assert.equal((await f.current()).pid, f.initial.pid);assert.deepEqual(await readFile(f.launcher), f.launcherBytes);
 });
 
 test('failed updates restore three sequential slow-start services without truncating rollback', { skip: process.platform !== 'win32', timeout: 360000 }, async t => {

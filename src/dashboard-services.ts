@@ -114,6 +114,9 @@ export class WindowsServiceController implements ServiceController {
     assertServiceName(serviceName);
     const resolved = absolutePath(autostartConfigPath);
     const result = await runPowerShellJson(STARTER_SCRIPT, ['-ConfigPath', resolved, '-ServiceName', serviceName]);
+    if (result.status === 'already_starting') {
+      throw new UnionError('SERVICE_BUSY', 'Another service startup is currently in progress; retry shortly.');
+    }
     return { name: serviceName, started: true, result };
   }
 

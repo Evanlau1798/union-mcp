@@ -30,7 +30,9 @@
   "scripts": {
     "build": "tsc && node scripts/stamp-build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test",
+    "test": "node scripts/run-tests.mjs fast",
+    "test:ops": "node scripts/run-tests.mjs ops",
+    "test:all": "node scripts/run-tests.mjs all",
     "start": "node dist/server.js",
     "dashboard": "node dist/dashboard.js",
     "dashboard:init-auth": "node dist/dashboard.js init-auth",

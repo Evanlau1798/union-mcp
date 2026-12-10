@@ -171,7 +171,8 @@ public static class UnionStartupArguments {
     }
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $mutex = New-Object Threading.Mutex($false, "Global\UnionMcp.Autostart.$sid")
-    try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
+    $waitMs = if ($ServiceName) { 20000 } else { 0 }
+    try { $held = $mutex.WaitOne($waitMs) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) { '{"status":"already_starting"}'; exit 0 }
 
     $selectedServices = @($config.services)

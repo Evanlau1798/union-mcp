@@ -26,10 +26,12 @@ test('Write-Only DPAPI writes encrypted file and WindowsServiceController starts
   const recordB = path.join(dir, 'svc-b.json');
   const configPath = path.join(dir, 'managed-services.json');
   const controller = new WindowsServiceController();
+  const running = new Set();
 
   t.after(async () => {
-    try { await controller.stopService(configPath, 'svc-a'); } catch { /* Already stopped. */ }
-    try { await controller.stopService(configPath, 'svc-b'); } catch { /* Already stopped. */ }
+    for (const name of running) {
+      try { await controller.stopService(configPath, name); } catch { /* Already stopped. */ }
+    }
     await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
   });
 
@@ -95,7 +97,9 @@ setInterval(() => {}, 1000);
   }, null, 2));
 
   const startResA = await controller.startService(configPath, 'svc-a');
+  running.add('svc-a');
   const startResB = await controller.startService(configPath, 'svc-b');
+  running.add('svc-b');
 
   const statusBoth = await controller.listStatuses(configPath);
   const statusA = statusBoth.find(s => s.name === 'svc-a');
@@ -108,6 +112,7 @@ setInterval(() => {}, 1000);
 
   // Stop only svc-a -> svc-b must stay running untouched!
   const stopA = await controller.stopService(configPath, 'svc-a');
+  running.delete('svc-a');
   assert.equal(stopA.stopped, true);
   assert.equal(stopA.was_running, true);
 

@@ -1,0 +1,51 @@
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const testDir = path.join(root, 'test');
+
+// Heavy Windows OS service/mutex/updater suites that share Global\UnionMcp.Autostart.<SID>
+// and must run serialized rather than racing each other under high parallel concurrency.
+const OPS_SUITES = [
+  'autostart.test.mjs',
+  'daemon-startup.test.mjs',
+  'dashboard-dpapi.test.mjs',
+  'updater.test.mjs',
+];
+const OPS_SET = new Set(OPS_SUITES);
+
+function discoverTestFiles() {
+  return readdirSync(testDir, { withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith('.test.mjs'))
+    .map(entry => entry.name)
+    .sort();
+}
+
+function runNodeTest(files, concurrency) {
+  if (files.length === 0) return 0;
+  const args = ['--test', `--test-concurrency=${concurrency}`, ...files.map(file => path.join('test', file))];
+  const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
+  return result.status ?? 1;
+}
+
+const mode = process.argv[2] ?? 'fast';
+const allFiles = discoverTestFiles();
+const fastFiles = allFiles.filter(file => !OPS_SET.has(file));
+const opsFiles = OPS_SUITES.filter(file => allFiles.includes(file));
+
+if (mode === 'fast') {
+  process.exit(runNodeTest(fastFiles, 4));
+}
+if (mode === 'ops') {
+  process.exit(runNodeTest(opsFiles, 1));
+}
+if (mode === 'all') {
+  const fastStatus = runNodeTest(fastFiles, 4);
+  if (fastStatus !== 0) process.exit(fastStatus);
+  process.exit(runNodeTest(opsFiles, 1));
+}
+
+console.error(`Unknown test mode "${mode}". Use "fast", "ops", or "all".`);
+process.exit(2);
