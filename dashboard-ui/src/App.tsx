@@ -1,6 +1,6 @@
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { api, ApiError } from './api';
 import { AddChannelDialog } from './components/AddChannelDialog';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
@@ -278,6 +278,7 @@ export function App() {
   };
 
   const frozen = Boolean(snapshot?.control_state.global_freeze);
+  const navVars = { '--nav-offset': frozen ? '132px' : '76px' } as CSSProperties;
 
   return (
     <>
@@ -287,12 +288,14 @@ export function App() {
       {shutdownDone ? (
         <div className="grid h-dvh place-items-center p-6">
           <GlassCard className="flex w-full max-w-md flex-col items-center gap-4 p-7 text-center">
-            <div className="flex size-11 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-50 text-emerald-600 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-              <HugeiconsIcon icon={ShutDownIcon} className="size-6" />
+            <div className="flex size-11 items-center justify-center rounded-2xl bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]">
+              <HugeiconsIcon icon={ShutDownIcon} className="size-5" />
             </div>
             <div>
-              <h1 className="text-base font-semibold text-neutral-900 dark:text-white">Dashboard 與工作列圖示已安全停機</h1>
-              <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-white/70">
+              <h1 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                Dashboard 與工作列圖示已安全停機
+              </h1>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
                 所有運作中的 MCP 通道未受影響。您現在可以關閉此瀏覽器分頁；日後若需重新開啟，請點選 Windows 開始功能表的「Union MCP」。
               </p>
             </div>
@@ -304,22 +307,32 @@ export function App() {
       ) : connectionError && !auth ? (
         <div className="grid h-dvh place-items-center p-6">
           <GlassCard className="flex w-full max-w-md flex-col items-center gap-4 p-7 text-center">
-            <div className="flex size-11 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-50 text-amber-600 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300">
-              <HugeiconsIcon icon={WifiDisconnected01Icon} className="size-6" />
+            <div className="flex size-11 items-center justify-center rounded-2xl bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]">
+              <HugeiconsIcon icon={WifiDisconnected01Icon} className="size-5" />
             </div>
             <div>
-              <h1 className="text-base font-semibold text-neutral-900 dark:text-white">無法連線至本機 Dashboard 服務</h1>
-              <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-white/70">
+              <h1 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                無法連線至本機 Dashboard 服務
+              </h1>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
                 {connectionError} 若已執行維護停機，可透過 Windows 開始功能表「Union MCP」重新啟動。
               </p>
             </div>
-            <GlassButton size="md" material="tinted" className="bg-[#0A84FF] text-white" icon={<HugeiconsIcon icon={RefreshIcon} />} onClick={() => void loadAuth()}>
+            <GlassButton
+              size="md"
+              material="tinted"
+              className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
+              icon={<HugeiconsIcon icon={RefreshIcon} />}
+              onClick={() => void loadAuth()}
+            >
               重新連線
             </GlassButton>
           </GlassCard>
         </div>
       ) : !auth ? (
-        <div className="grid h-dvh place-items-center text-xs text-neutral-600 dark:text-white/65">正在檢查本機驗證狀態...</div>
+        <div className="grid h-dvh place-items-center text-xs text-[#6E6E73] dark:text-[#98989D]">
+          正在檢查本機驗證狀態...
+        </div>
       ) : !auth.authenticated ? (
         <LoginView
           auth={auth}
@@ -331,7 +344,7 @@ export function App() {
           }}
         />
       ) : (
-        <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
+        <div className="relative h-dvh w-full overflow-hidden" style={navVars}>
           <TopBar
             tab={tab}
             onTabChange={handleTabChange}
@@ -346,11 +359,11 @@ export function App() {
             onLogout={handleLogout}
           />
 
-          <main className="flex min-h-0 flex-col overflow-hidden">
+          <main className="h-full w-full overflow-hidden">
             {!snapshot ? (
-              <div className="grid flex-1 place-items-center p-6">
+              <div className="grid h-full place-items-center p-6 pt-[var(--nav-offset)]">
                 <div className="flex flex-col items-center gap-3 text-center">
-                  <span className="text-xs text-neutral-600 dark:text-white/70">
+                  <span className="text-xs text-[#6E6E73] dark:text-[#98989D]">
                     {streamError ? '無法取得即時監控串流，請檢查本機服務狀態。' : '正在同步即時監控資料...'}
                   </span>
                   {streamError ? (

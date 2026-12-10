@@ -16,18 +16,19 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
-  font-family: "Segoe UI Variable Text", "Segoe UI", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Noto Sans TC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 code,
 pre,
 .font-mono {
-  font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  font-family: "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
+  scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
 }
 
 .dark * {

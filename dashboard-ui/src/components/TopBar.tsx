@@ -10,10 +10,15 @@ import {
   ServerStack01Icon,
   Settings02Icon,
   Sun03Icon,
-  User02Icon,
 } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
-import { GlassButton, GlassTabs } from '@/components/liquid-glass';
+import {
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
+  GlassTabs,
+} from '@/components/liquid-glass';
 import {
   createConfirm,
   GlassDialog,
@@ -71,113 +76,111 @@ export function TopBar({
   };
 
   return (
-    <div className="flex shrink-0 flex-col">
-      <header className="flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-neutral-200 bg-white px-5 py-2 dark:border-white/10 dark:bg-[#11161f]">
-        <div className="flex shrink-0 items-center gap-2.5">
-          <span
-            className="flex items-center gap-2 text-sm font-semibold tracking-tight text-neutral-900 dark:text-white"
-            title={frozen ? '全域急停凍結中' : connected ? '已建立即時監控連線' : '即時串流重新連線中'}
+    <>
+      {/* Floating Apple Liquid Glass Navigation Layer */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 pt-3.5 pb-2 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          {/* Left floating brand capsule */}
+          <div
+            className="pointer-events-auto flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
+            title={
+              frozen
+                ? '全域急停凍結中'
+                : connected
+                  ? `已連線${username ? ` · ${username}` : ''}`
+                  : '即時串流重新連線中'
+            }
           >
             <span
               className={`size-2 shrink-0 rounded-full ${
-                frozen ? 'bg-rose-500' : connected ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400'
+                frozen ? 'bg-[#FF3B30] dark:bg-[#FF453A]' : connected ? 'bg-[#34C759]' : 'bg-[#FF9500]'
               }`}
             />
-            Union MCP
-          </span>
-          {!connected && !frozen ? (
-            <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
-              重新連線中
-            </span>
-          ) : null}
-        </div>
-
-        <GlassTabs
-          aria-label="主導覽"
-          size="md"
-          value={tab}
-          onValueChange={val => onTabChange(val as TabKey)}
-          options={[
-            { value: 'overview', label: '總覽', icon: <HugeiconsIcon icon={DashboardSquare01Icon} /> },
-            { value: 'traffic', label: '流量', icon: <HugeiconsIcon icon={Activity01Icon} /> },
-            { value: 'sessions', label: '連線', icon: <HugeiconsIcon icon={Layers01Icon} /> },
-            { value: 'channels', label: '通道', icon: <HugeiconsIcon icon={ServerStack01Icon} /> },
-            { value: 'settings', label: '設定', icon: <HugeiconsIcon icon={Settings02Icon} /> },
-          ]}
-        />
-
-        <div className="flex shrink-0 items-center gap-2">
-          {username ? (
-            <span
-              className="hidden items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-100 px-3 py-1.5 text-xs text-neutral-700 xl:inline-flex dark:border-white/10 dark:bg-[#192130] dark:text-white/80"
-              title={`目前已登入帳號：${username}`}
-            >
-              <HugeiconsIcon icon={User02Icon} className="size-3.5 text-neutral-500 dark:text-white/55" />
-              <span className="max-w-28 truncate">{username}</span>
-            </span>
-          ) : null}
-
-          <GlassButton
-            size="sm"
-            material="clear"
-            aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
-            title={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
-            className="w-9 px-0!"
-            icon={
-              <HugeiconsIcon
-                icon={theme === 'dark' ? Sun03Icon : Moon02Icon}
-                className={theme === 'dark' ? 'text-amber-300' : 'text-neutral-700'}
-              />
-            }
-            onClick={onToggleTheme}
-          />
-
-          <GlassButton
-            size="sm"
-            material="clear"
-            icon={<HugeiconsIcon icon={Add01Icon} />}
-            onClick={onOpenAddChannel}
-            title="新增 MCP 通道"
-          >
-            新增通道
-          </GlassButton>
-
-          <GlassButton
-            size="sm"
-            material="clear"
-            aria-label="登出"
-            title="登出控制台"
-            className="w-9 px-0!"
-            icon={<HugeiconsIcon icon={Logout01Icon} />}
-            onClick={() => void onLogout()}
-          />
-        </div>
-      </header>
-
-      {frozen ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-300 bg-rose-50 px-5 py-2.5 text-xs text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/85 dark:text-rose-100"
-        >
-          <div className="flex items-center gap-2.5">
-            <HugeiconsIcon icon={Alert02Icon} className="size-4 shrink-0 text-rose-600 dark:text-rose-400" />
-            <span>
-              <strong className="font-semibold text-rose-950 dark:text-white">全域急停已啟動</strong>
-              {' — '}所有 MCP 通道目前均已阻擋新工具呼叫
-              {freezeReason ? `（原因：${freezeReason}）` : ''}。
-            </span>
+            <span>Union MCP</span>
+            {!connected && !frozen ? (
+              <span className="text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">連線中</span>
+            ) : null}
           </div>
-          <GlassButton
-            size="sm"
-            material="tinted"
-            disabled={unfreezing}
-            className="bg-emerald-600 text-white"
-            onClick={() => void handleUnfreezeClick()}
-          >
-            {unfreezing ? '解除中...' : '解除全域急停'}
-          </GlassButton>
+
+          {/* Center floating Liquid Glass segmented navigation */}
+          <div className="pointer-events-auto">
+            <GlassTabs
+              aria-label="主導覽"
+              size="md"
+              value={tab}
+              onValueChange={val => onTabChange(val as TabKey)}
+              options={[
+                { value: 'overview', label: '總覽', icon: <HugeiconsIcon icon={DashboardSquare01Icon} /> },
+                { value: 'traffic', label: '流量', icon: <HugeiconsIcon icon={Activity01Icon} /> },
+                { value: 'sessions', label: '連線', icon: <HugeiconsIcon icon={Layers01Icon} /> },
+                { value: 'channels', label: '通道', icon: <HugeiconsIcon icon={ServerStack01Icon} /> },
+                { value: 'settings', label: '設定', icon: <HugeiconsIcon icon={Settings02Icon} /> },
+              ]}
+            />
+          </div>
+
+          {/* Right floating unified Liquid Glass toolbar pill */}
+          <div className="pointer-events-auto shrink-0">
+            <GlassButtonGroup aria-label="控制台動作" size="md" material="clear">
+              <GlassButtonGroupItem
+                aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
+                title={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
+                className="w-8 px-0!"
+                onClick={onToggleTheme}
+              >
+                <HugeiconsIcon icon={theme === 'dark' ? Sun03Icon : Moon02Icon} />
+              </GlassButtonGroupItem>
+              <GlassButtonGroupSeparator />
+              <GlassButtonGroupItem
+                aria-label="新增通道"
+                title="新增 MCP 通道"
+                className="w-8 px-0!"
+                onClick={onOpenAddChannel}
+              >
+                <HugeiconsIcon icon={Add01Icon} />
+              </GlassButtonGroupItem>
+              <GlassButtonGroupItem
+                aria-label="登出"
+                title={username ? `登出（${username}）` : '登出控制台'}
+                className="w-8 px-0!"
+                onClick={() => void onLogout()}
+              >
+                <HugeiconsIcon icon={Logout01Icon} />
+              </GlassButtonGroupItem>
+            </GlassButtonGroup>
+          </div>
         </div>
-      ) : null}
+
+        {/* Floating emergency notice ONLY when global freeze is active */}
+        {frozen ? (
+          <div className="mx-auto mt-2.5 max-w-6xl">
+            <div
+              role="alert"
+              className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/95 px-4 py-2.5 text-xs text-[#1D1D1F] shadow-[0_4px_20px_rgba(0,0,0,0.08)] ring-1 ring-[#FF3B30]/30 backdrop-blur-xl dark:bg-[#1C1C1E]/95 dark:text-[#F5F5F7] dark:ring-[#FF453A]/35"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="size-2 shrink-0 rounded-full bg-[#FF3B30] dark:bg-[#FF453A]" />
+                <span>
+                  <strong className="font-semibold">全域急停已啟動</strong>
+                  <span className="text-[#6E6E73] dark:text-[#98989D]">
+                    {' · '}所有 MCP 通道目前均已阻擋新工具呼叫
+                    {freezeReason ? `（${freezeReason}）` : ''}
+                  </span>
+                </span>
+              </div>
+              <GlassButton
+                size="sm"
+                material="tinted"
+                disabled={unfreezing}
+                className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
+                onClick={() => void handleUnfreezeClick()}
+              >
+                {unfreezing ? '解除中...' : '解除全域急停'}
+              </GlassButton>
+            </div>
+          </div>
+        ) : null}
+      </header>
 
       <GlassDialog alert controller={confirmUnfreeze.controller}>
         <GlassDialogContent>
@@ -194,6 +197,6 @@ export function TopBar({
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
-    </div>
+    </>
   );
 }

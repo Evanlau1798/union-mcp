@@ -19,7 +19,7 @@ import { toast } from '@/components/liquid-glass/glass-toast';
 import type { ThemeMode } from '@/theme';
 import type { AuthState } from '@/types';
 
-const BLUE_SWEEP = ['#0b3fb8', '#0a6cff', '#5aa9ff', '#d6e9ff'];
+const BLUE_SWEEP = ['#0055cc', '#007AFF', '#5aa9ff', '#e0efff'];
 const FALLBACK_INIT_COMMAND = 'node dist/dashboard.js init-auth';
 
 type Props = {
@@ -106,96 +106,83 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
 
   return (
     <div className="relative h-dvh overflow-y-auto">
-      <div className="fixed top-4 right-4 z-10">
+      <div className="fixed top-4 right-5 z-10">
         <GlassButton
           size="sm"
           material="clear"
           aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
           title={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
-          icon={
-            <HugeiconsIcon
-              icon={theme === 'dark' ? Sun03Icon : Moon02Icon}
-              className={theme === 'dark' ? 'text-amber-300' : 'text-neutral-700'}
-            />
-          }
+          icon={<HugeiconsIcon icon={theme === 'dark' ? Sun03Icon : Moon02Icon} />}
           onClick={onToggleTheme}
         >
-          {theme === 'dark' ? '淺色模式' : '深色模式'}
+          {theme === 'dark' ? '淺色' : '深色'}
         </GlassButton>
       </div>
 
       <div className="flex min-h-full items-center justify-center p-6 pt-16">
-        <GlassCard className="flex w-full max-w-md flex-col gap-5 p-7">
+        <GlassCard className="flex w-full max-w-md flex-col gap-6 p-7">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl border border-sky-500/25 bg-sky-500/12 text-[#0A84FF]">
+              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]">
                 <HugeiconsIcon icon={Shield01Icon} className="size-5" />
               </div>
               <div>
-                <h1 className="text-lg font-semibold tracking-tight text-neutral-900 dark:text-white">
-                  Union MCP Dashboard
+                <h1 className="text-lg font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  Union MCP
                 </h1>
-                <p className="mt-0.5 text-xs text-neutral-600 dark:text-white/65">
-                  本機 MCP 監控、即時流量與通道控制中心
+                <p className="mt-0.5 text-xs text-[#6E6E73] dark:text-[#98989D]">
+                  本機監控、即時流量與通道控制中心
                 </p>
               </div>
             </div>
-            <span
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-                auth.configured
-                  ? 'border-emerald-600/25 bg-emerald-500/12 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200'
-                  : 'border-amber-600/30 bg-amber-500/12 text-amber-800 dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-200'
-              }`}
-            >
-              <span
-                className={`size-1.5 rounded-full ${auth.configured ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400'}`}
-              />
+            <span className="inline-flex shrink-0 items-center gap-1.5 pt-1 text-xs text-[#6E6E73] dark:text-[#98989D]">
+              <span className={`size-2 rounded-full ${auth.configured ? 'bg-[#34C759]' : 'bg-[#FF9500]'}`} />
               {auth.configured ? '本機驗證' : '尚未初始化'}
             </span>
           </div>
 
           {!auth.configured ? (
-            <div className="flex flex-col gap-4">
-              <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4 dark:border-white/10 dark:bg-[#192130]">
-                <div className="text-sm font-medium text-neutral-900 dark:text-white">
+            <div className="flex flex-col gap-5">
+              <div className="rounded-2xl bg-[#F2F2F7] p-4 dark:bg-[#2C2C2E]">
+                <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                   首次使用前，請先在本機設定登入帳密
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-white/70">
-                  為保護本機 MCP 工具與金鑰安全，控制台僅監聽 <code className="font-mono text-neutral-900 dark:text-white/90">127.0.0.1</code> 且不提供預設密碼。
-                  請先透過本機終端機建立一組管理員帳號與密碼，完成後即可進入監控與控制介面。
+                <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
+                  控制台僅監聽 <code className="font-mono text-[#1D1D1F] dark:text-[#F5F5F7]">127.0.0.1</code> 且不提供預設密碼。
+                  請於終端機建立管理員帳號與密碼，完成後即可登入。
                 </p>
               </div>
 
-              <ol className="flex flex-col gap-3 text-xs text-neutral-700 dark:text-white/80">
+              <ol className="flex flex-col gap-3.5 text-xs text-[#1D1D1F] dark:text-[#F5F5F7]">
                 <li className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2 font-medium text-neutral-900 dark:text-white/90">
-                    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#0A84FF]/15 font-mono text-[11px] text-[#0A6CFF] dark:bg-[#0A84FF]/25 dark:text-sky-200">1</span>
-                    <span>開啟任意 PowerShell 或命令提示字元（無須切換目錄），貼上並執行：</span>
+                  <div className="flex items-center gap-2 font-medium">
+                    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#F2F2F7] font-mono text-[11px] text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#98989D]">1</span>
+                    <span>開啟任意終端機（無須切換目錄），貼上並執行：</span>
                   </div>
-                  <div className="flex items-start justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 font-mono text-xs text-slate-800 dark:border-white/12 dark:bg-[#0d121b] dark:text-sky-200">
+                  <div className="flex items-start justify-between gap-2 rounded-2xl bg-[#F2F2F7] px-3.5 py-2.5 font-mono text-xs text-[#1D1D1F] dark:bg-[#161618] dark:text-[#F5F5F7]">
                     <div className="flex min-w-0 items-start gap-2 pt-0.5">
-                      <HugeiconsIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-4 shrink-0 text-slate-500 dark:text-white/55" />
+                      <HugeiconsIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-4 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
                       <code className="select-all break-all leading-relaxed">{initCommand}</code>
                     </div>
-                    <GlassButton
-                      size="sm"
-                      material="clear"
+                    <button
+                      type="button"
                       aria-label="複製初始化指令"
                       title="複製初始化指令"
-                      className="w-8 shrink-0 px-0!"
-                      icon={<HugeiconsIcon icon={Copy01Icon} />}
                       onClick={() => void copyCommand(initCommand)}
-                    />
+                      className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#6E6E73] transition hover:bg-black/[0.06] hover:text-[#1D1D1F] dark:text-[#98989D] dark:hover:bg-white/[0.08] dark:hover:text-[#F5F5F7]"
+                    >
+                      <HugeiconsIcon icon={Copy01Icon} className="size-4" />
+                    </button>
                   </div>
-                  <p className="pl-7 text-[11px] leading-relaxed text-neutral-500 dark:text-white/60">
-                    或於 PowerShell 執行：<code className="select-all break-all font-mono text-neutral-700 dark:text-white/75">{cdNpmCommand}</code>
+                  <p className="pl-7 text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
+                    或於 PowerShell 執行：<code className="select-all break-all font-mono text-[#1D1D1F] dark:text-[#F5F5F7]">{cdNpmCommand}</code>
                   </p>
                 </li>
 
                 <li className="flex items-start gap-2">
-                  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#0A84FF]/15 font-mono text-[11px] text-[#0A6CFF] dark:bg-[#0A84FF]/25 dark:text-sky-200">2</span>
-                  <span className="leading-relaxed">
-                    設定完成後會立即生效（無須重啟背景服務），點擊下方按鈕即可進入登入畫面。
+                  <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#F2F2F7] font-mono text-[11px] text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#98989D]">2</span>
+                  <span className="leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
+                    設定完成後立即生效（無須重啟背景服務），按下「重新檢查狀態」即可登入。
                   </span>
                 </li>
               </ol>
@@ -205,7 +192,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                 material="tinted"
                 disabled={checking}
                 icon={<HugeiconsIcon icon={RefreshIcon} />}
-                className="w-full bg-[#0A84FF] text-white"
+                className="w-full bg-[#007AFF] text-white dark:bg-[#0A84FF]"
                 onClick={() => void handleRecheck()}
               >
                 {checking ? '檢查中...' : '我已完成設定，重新檢查狀態'}
@@ -220,12 +207,8 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                 submitBtn?.click();
               }}
             >
-              <p className="text-xs leading-relaxed text-neutral-600 dark:text-white/70">
-                請輸入本機管理員帳號與密碼以進入監控與控制介面。
-              </p>
-
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="dash-username" className="text-xs font-medium text-neutral-700 dark:text-white/80">
+                <label htmlFor="dash-username" className="px-1 text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
                   管理員帳號
                 </label>
                 <GlassInput
@@ -246,7 +229,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="dash-password" className="text-xs font-medium text-neutral-700 dark:text-white/80">
+                <label htmlFor="dash-password" className="px-1 text-xs font-medium text-[#6E6E73] dark:text-[#98989D]">
                   管理員密碼
                 </label>
                 <GlassInput
@@ -273,7 +256,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                         event.stopPropagation();
                         setShowPassword(prev => !prev);
                       }}
-                      className="cursor-pointer rounded-full p-1 text-neutral-600 transition hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-[#3291FF] dark:text-white/75 dark:hover:text-white"
+                      className="cursor-pointer rounded-full p-1 text-[#6E6E73] transition hover:text-[#1D1D1F] focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#98989D] dark:hover:text-[#F5F5F7]"
                     >
                       <HugeiconsIcon icon={showPassword ? ViewOffSlashIcon : ViewIcon} className="size-4" />
                     </button>
@@ -285,18 +268,20 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
               {lockoutSeconds > 0 ? (
                 <div
                   role="alert"
-                  className="rounded-xl border border-amber-500/35 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800 tabular-nums dark:bg-amber-500/15 dark:text-amber-200"
+                  className="flex items-center gap-2 rounded-xl bg-[#F2F2F7] px-3.5 py-2.5 text-xs text-[#1D1D1F] tabular-nums dark:bg-[#2C2C2E] dark:text-[#F5F5F7]"
                 >
-                  登入失敗次數過多，請於 {lockoutSeconds} 秒後再試。
+                  <span className="size-2 shrink-0 rounded-full bg-[#FF9500]" />
+                  <span>登入失敗次數過多，請於 {lockoutSeconds} 秒後再試。</span>
                 </div>
               ) : null}
 
               {error ? (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-500/35 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 dark:bg-rose-500/15 dark:text-rose-200"
+                  className="flex items-center gap-2 rounded-xl bg-[#F2F2F7] px-3.5 py-2.5 text-xs text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]"
                 >
-                  {error}
+                  <span className="size-2 shrink-0 rounded-full bg-[#FF3B30] dark:bg-[#FF453A]" />
+                  <span>{error}</span>
                 </div>
               ) : null}
 
@@ -309,7 +294,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                   resetKey={resetKey}
                   size="lg"
                   material="tinted"
-                  className="bg-[#0A84FF] text-white"
+                  className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
                   pendingLabel="驗證中"
                   successLabel="已登入"
                   errorLabel="重試"
@@ -327,15 +312,15 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                 </GlassActionButton>
               </div>
 
-              <div className="flex flex-col items-center gap-1.5 border-t border-neutral-200 pt-3 text-center text-[11px] text-neutral-500 dark:border-white/10 dark:text-white/60">
-                <span>忘記帳密？點擊下方指令複製後於終端機執行重設：</span>
+              <div className="flex flex-col items-center gap-1.5 border-t border-black/[0.07] pt-3.5 text-center text-[11px] text-[#6E6E73] dark:border-white/[0.08] dark:text-[#98989D]">
+                <span>忘記帳密？點擊下方指令複製後於終端機執行重設</span>
                 <button
                   type="button"
-                  className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 font-mono text-slate-700 transition hover:border-sky-400/50 hover:text-sky-700 focus-visible:outline-2 focus-visible:outline-[#3291FF] dark:border-white/10 dark:bg-[#0d121b] dark:text-white/75 dark:hover:text-sky-200"
+                  className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg bg-[#F2F2F7] px-2.5 py-1.5 font-mono text-[#1D1D1F] transition hover:bg-black/[0.08] focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:bg-[#2C2C2E] dark:text-[#F5F5F7] dark:hover:bg-white/[0.12]"
                   onClick={() => void copyCommand(initCommand)}
                   title="點擊複製重設指令"
                 >
-                  <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-sky-600 dark:text-sky-300" />
+                  <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
                   <span className="break-all text-left">{initCommand}</span>
                 </button>
               </div>
