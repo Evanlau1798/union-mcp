@@ -1,7 +1,10 @@
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { type AddressInfo } from 'node:net';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import * as z from 'zod/v4';
 import {
   DashboardAuthManager,
@@ -23,6 +26,9 @@ export type DashboardServerOptions = {
   autostartPath: string;
   managedServicesPath: string;
   staticDir: string;
+  trayStatusPath?: string;
+  trayShutdownEventName?: string;
+  onSystemShutdown?: () => void;
   nodeExecutable?: string;
   services?: ServiceController;
   now?: () => number;
@@ -37,7 +43,38 @@ export type DashboardServerHandle = {
   close(): Promise<void>;
 };
 
+const execFileAsync = promisify(execFile);
+const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const MAX_BODY_BYTES = 256 * 1024;
+
+function writeAtomicJson(filePath: string, payload: unknown): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  const temp = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    writeFileSync(temp, JSON.stringify(payload), { encoding: 'utf8', flush: true });
+    renameSync(temp, filePath);
+  } finally {
+    try { unlinkSync(temp); } catch { /* Consumed by rename. */ }
+  }
+}
+
+export async function signalTrayShutdown(customEventName?: string): Promise<boolean> {
+  if (process.platform !== 'win32') return false;
+  const eventExpr = customEventName
+    ? `'${customEventName.replaceAll("'", "''")}'`
+    : "'Local\\UnionMcp.Tray.Shutdown.' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value";
+  const command = `$name = ${eventExpr}; try { $ev = [Threading.EventWaitHandle]::OpenExisting($name); [void]$ev.Set(); $ev.Dispose(); 'signaled' } catch { 'not_running' }`;
+  try {
+    const { stdout } = await execFileAsync(
+      POWERSHELL,
+      ['-NoProfile', '-NonInteractive', '-Command', command],
+      { windowsHide: true, timeout: 8000 },
+    );
+    return stdout.trim() === 'signaled';
+  } catch {
+    return false;
+  }
+}
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -141,9 +178,62 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   });
 
   const staticDir = path.resolve(options.staticDir);
+  const trayStatusPath = path.resolve(options.trayStatusPath ?? path.join(path.dirname(options.dbPath), 'tray-status.json'));
   const sseClients = new Set<ServerResponse>();
   let boundPort = options.port;
   let closing: Promise<void> | undefined;
+  let lastTrayDigest = '';
+
+  const writeTrayStatus = (force = false) => {
+    if (closing) return;
+    try {
+      const control = store.getControlState();
+      const instances = store.listInstances(false);
+      const channelsById = new Map(store.listChannels().map(ch => [ch.channel_id, ch.name]));
+      const contexts = store.listActiveContexts().filter(ctx => ctx.state === 'active');
+      const jobs = store.listActiveJobs().filter(job => job.status === 'running' || job.status === 'queued');
+      const jobsByContext = new Map<string, number>();
+      for (const job of jobs) {
+        jobsByContext.set(job.context_id, (jobsByContext.get(job.context_id) ?? 0) + 1);
+      }
+      const onlineChannelIds = new Set(instances.map(item => item.channel_id));
+      const inFlightTools = instances.reduce((sum, item) => sum + item.metrics.in_flight_tools, 0);
+      const activeSessions = contexts.slice(0, 16).map(ctx => ({
+        context_id: ctx.context_id,
+        channel_name: channelsById.get(ctx.channel_id) ?? ctx.channel_id,
+        task: ctx.task.slice(0, 80),
+        docs_complete: ctx.docs_complete,
+        docs_required: ctx.docs_required,
+        running_jobs: jobsByContext.get(ctx.context_id) ?? 0,
+      }));
+      const digest = JSON.stringify([
+        control.global_freeze,
+        onlineChannelIds.size,
+        inFlightTools,
+        jobs.length,
+        activeSessions,
+      ]);
+      const ts = now();
+      if (!force && digest === lastTrayDigest) {
+        // Still refresh heartbeat timestamp roughly every ~6s if unchanged
+        try {
+          const st = statSync(trayStatusPath);
+          if (ts - st.mtimeMs < 6000) return;
+        } catch { /* File missing; write now. */ }
+      }
+      lastTrayDigest = digest;
+      writeAtomicJson(trayStatusPath, {
+        updated_at: ts,
+        dashboard_pid: process.pid,
+        dashboard_url: `http://127.0.0.1:${boundPort}`,
+        global_freeze: control.global_freeze,
+        online_channels: onlineChannelIds.size,
+        in_flight_tools: inFlightTools,
+        running_jobs: jobs.length,
+        active_sessions: activeSessions,
+      });
+    } catch { /* Best-effort tray status export. */ }
+  };
 
   const buildOverview = async (includeServiceStatus = true) => {
     const controlState = store.getControlState();
@@ -388,6 +478,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
         }
       }
       sendJson(res, 200, { control_state: state, dispatched_commands: dispatched });
+      writeTrayStatus(true);
       void broadcastSnapshot(true);
       return;
     }
@@ -407,6 +498,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
         }
       }
       sendJson(res, 200, { channel, dispatched_commands: dispatched });
+      writeTrayStatus(true);
       void broadcastSnapshot(true);
       return;
     }
@@ -451,6 +543,17 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       const cmd = store.enqueueCommand(backendInstance, 'shutdown_instance', {});
       sendJson(res, 202, { command: cmd });
       void broadcastSnapshot(true);
+      return;
+    }
+
+    if (pathname === '/api/system/shutdown' && method === 'POST') {
+      const traySignaled = await signalTrayShutdown(options.trayShutdownEventName);
+      sendJson(res, 200, { shutting_down: true, tray_signaled: traySignaled });
+      const timer = setTimeout(() => {
+        if (options.onSystemShutdown) options.onSystemShutdown();
+        else void handleClose();
+      }, 200);
+      timer.unref?.();
       return;
     }
 
@@ -557,14 +660,16 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   });
   boundPort = (server.address() as AddressInfo).port;
 
-  // Initial prune and background timers
+  // Initial prune, tray status export, and background timers
   try { store.prune(); } catch { /* Best-effort startup prune. */ }
+  writeTrayStatus(true);
   const pruneTimer = setInterval(() => {
     try { store.prune(); } catch { /* Best-effort prune. */ }
   }, options.pruneIntervalMs ?? 5 * 60 * 1000);
   pruneTimer.unref?.();
 
   const streamTimer = setInterval(() => {
+    writeTrayStatus(false);
     void broadcastSnapshot(false);
   }, options.streamIntervalMs ?? 900);
   streamTimer.unref?.();
@@ -577,26 +682,29 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   }, 15_000);
   pingTimer.unref?.();
 
+  const handleClose = (): Promise<void> => {
+    closing ??= (async () => {
+      clearInterval(pruneTimer);
+      clearInterval(streamTimer);
+      clearInterval(pingTimer);
+      try { unlinkSync(trayStatusPath); } catch { /* Best-effort tray status cleanup. */ }
+      for (const client of sseClients) {
+        try { client.end(); } catch { /* Ignore close errors. */ }
+      }
+      sseClients.clear();
+      await new Promise<void>((resolve, reject) => {
+        server.close(err => err ? reject(err) : resolve());
+        server.closeAllConnections();
+      });
+      store.close();
+    })();
+    return closing;
+  };
+
   return {
     port: boundPort,
     url: `http://127.0.0.1:${boundPort}`,
     store,
-    close: () => {
-      closing ??= (async () => {
-        clearInterval(pruneTimer);
-        clearInterval(streamTimer);
-        clearInterval(pingTimer);
-        for (const client of sseClients) {
-          try { client.end(); } catch { /* Ignore close errors. */ }
-        }
-        sseClients.clear();
-        await new Promise<void>((resolve, reject) => {
-          server.close(err => err ? reject(err) : resolve());
-          server.closeAllConnections();
-        });
-        store.close();
-      })();
-      return closing;
-    },
+    close: handleClose,
   };
 }

@@ -287,24 +287,24 @@ export class DashboardChannelManager {
     const skipped: string[] = [];
 
     for (const service of config.services) {
-      if (service.name === 'union-dashboard') {
+      if (service.name === 'union-dashboard' || service.name === 'union-tray') {
         skipped.push(service.name);
         continue;
       }
       managedByName.set(service.name, service);
       const lower = service.name.toLowerCase();
-      if (lower.startsWith('cloudflare-tunnel')) {
+      if (lower === 'cloudflare' || lower.startsWith('cloudflare-tunnel')) {
         skipped.push(service.name);
         continue;
       }
       let kind: ChannelKind = 'stdio_local';
       const serviceNames = [service.name];
-      if (lower.includes('http')) {
+      if (lower === 'http' || lower.includes('http')) {
         kind = 'http_cloudflare';
-        const suffix = service.name.replace(/^union-http/i, '');
+        const suffix = service.name.replace(/^(?:union-)?http/i, '');
         const pairName = `cloudflare-tunnel${suffix}`;
         const pair = config.services.find(item => item.name === pairName)
-          ?? (suffix === '' ? config.services.find(item => item.name === 'cloudflare-tunnel') : undefined);
+          ?? (suffix === '' ? config.services.find(item => item.name === 'cloudflare-tunnel' || item.name === 'cloudflare') : undefined);
         if (pair) serviceNames.push(pair.name);
       } else if (lower.includes('openai')) {
         kind = 'stdio_openai_tunnel';

@@ -42,7 +42,7 @@ GitHub commit 更新提示與具備啟動失敗回退的外部更新腳本，請
 - **固定 22 工具介面**：公開 9 個唯讀工具與 13 個寫入／動作工具，涵蓋檔案、原生程序、Skills、下游 MCP 伺服器（stdio 與限定 loopback 的 Streamable HTTP，含多專案 Unity 綁定）、Codex 既有會話、Ego Browser、Desktop 操作以及 Antigravity 唯讀歷史查詢。
 - **本機 stdio 與受認證遠端 HTTP**：預設透過 `stdio` 供本機 MCP Client 與 OpenAI Secure MCP Tunnel 使用；設定 `UNION_MCP_HTTP_CONFIG` 後則啟動僅監聽 `127.0.0.1` 的 stateless Streamable HTTP 伺服器（`POST /mcp`），驗證 Cloudflare Access RS256 JWT，供 Gemini 網頁端安全連線。
 - **防重複 Windows 登入自動啟動**：內附原生 PowerShell 工作排程器腳本，以跨 session 使用者 mutex、可執行檔＋參數識別、程序樹 port 檢查與 Windows DPAPI 憑證解密，僅補啟缺少的服務元件。
-- **本機監控與緊急控制 Dashboard**：獨立綁定 `127.0.0.1` 的本機認證控制面板（`node dist/dashboard.js`），透過共享 SQLite WAL 聚合所有獨立 HTTP 與 `stdio` 實例的即時連線、活躍 `context`、背景工作與脫敏請求流，並具備持久化全域急停、單通道熔斷、Write-Only DPAPI 憑證寫入與平行兄弟服務通道管理。詳見 [docs/dashboard.md](docs/dashboard.md)。
+- **本機監控、緊急控制 Dashboard 與 Windows 工作列常駐圖示**：獨立綁定 `127.0.0.1` 的本機認證控制面板（`node dist/dashboard.js`）搭配原生編譯極輕量工作列圖示（`dist/union-tray.exe`，零額外依賴），支援 `npm.cmd run tray:install` 一鍵完成帳密初始化、開機常駐與開始功能表回復捷徑；透過共享 SQLite WAL 即時聚合所有獨立 HTTP 與 `stdio` 實例的活躍 `context`、背景工作與脫敏請求流，並具備持久化全域急停、單通道熔斷、Write-Only DPAPI 憑證寫入與平行兄弟服務通道管理。詳見 [docs/dashboard.md](docs/dashboard.md)。
 
 ---
 

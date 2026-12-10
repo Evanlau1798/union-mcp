@@ -7,14 +7,27 @@ import {
   Logout01Icon,
   ServerStack01Icon,
   Shield01Icon,
+  ShutDownIcon,
 } from '@hugeicons/core-free-icons';
+import { useState } from 'react';
 import {
   GlassBadge,
   GlassButtonGroup,
   GlassButtonGroupItem,
+  GlassButtonGroupSeparator,
   GlassSlideToConfirm,
   GlassTabs,
 } from '@/components/liquid-glass';
+import {
+  createConfirm,
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogIcon,
+  GlassDialogTitle,
+} from '@/components/liquid-glass/glass-dialog';
 
 export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels';
 
@@ -25,6 +38,7 @@ type Props = {
   connected: boolean;
   onToggleFreeze: (freeze: boolean) => Promise<void>;
   onOpenAddChannel: () => void;
+  onSystemShutdown: () => Promise<void>;
   onLogout: () => Promise<void>;
 };
 
@@ -35,8 +49,17 @@ export function TopBar({
   connected,
   onToggleFreeze,
   onOpenAddChannel,
+  onSystemShutdown,
   onLogout,
 }: Props) {
+  const [confirmShutdown] = useState(() => createConfirm());
+
+  const handleShutdownClick = async () => {
+    if (await confirmShutdown()) {
+      await onSystemShutdown();
+    }
+  };
+
   return (
     <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-black/25 px-4">
       <div className="flex items-center gap-3">
@@ -84,11 +107,31 @@ export function TopBar({
           <GlassButtonGroupItem reveal="新增通道" onClick={onOpenAddChannel}>
             <HugeiconsIcon icon={Add01Icon} />
           </GlassButtonGroupItem>
+          <GlassButtonGroupSeparator />
+          <GlassButtonGroupItem reveal="維護停機" className="text-rose-300" onClick={() => void handleShutdownClick()}>
+            <HugeiconsIcon icon={ShutDownIcon} />
+          </GlassButtonGroupItem>
           <GlassButtonGroupItem reveal="登出" onClick={() => void onLogout()}>
             <HugeiconsIcon icon={Logout01Icon} />
           </GlassButtonGroupItem>
         </GlassButtonGroup>
       </div>
+
+      <GlassDialog alert controller={confirmShutdown.controller}>
+        <GlassDialogContent>
+          <GlassDialogIcon>
+            <HugeiconsIcon icon={ShutDownIcon} />
+          </GlassDialogIcon>
+          <GlassDialogTitle>關閉工作列圖示與 Dashboard？</GlassDialogTitle>
+          <GlassDialogDescription>
+            運作中的 MCP 通道不受影響；之後可點擊開始功能表「Union MCP」一鍵重開。
+          </GlassDialogDescription>
+          <GlassDialogFooter>
+            <GlassDialogClose>取消</GlassDialogClose>
+            <GlassDialogClose variant="destructive" value="confirm">確認停機</GlassDialogClose>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
     </header>
   );
 }

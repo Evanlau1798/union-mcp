@@ -28,7 +28,7 @@
     "node": "^22.13.0 || >=23.4.0"
   },
   "scripts": {
-    "build": "tsc && node scripts/stamp-build.mjs",
+    "build": "tsc && node scripts/build-tray.mjs && node scripts/stamp-build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs fast",
     "test:ops": "node scripts/run-tests.mjs ops",
@@ -36,7 +36,10 @@
     "start": "node dist/server.js",
     "dashboard": "node dist/dashboard.js",
     "dashboard:init-auth": "node dist/dashboard.js init-auth",
-    "dashboard:build": "npm --prefix dashboard-ui run build"
+    "dashboard:build": "npm --prefix dashboard-ui run build",
+    "tray:build": "node scripts/build-tray.mjs",
+    "tray:install": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-tray.ps1",
+    "tray:launch": "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File scripts/launch-union.ps1"
   },
   "files": [
     "dist",

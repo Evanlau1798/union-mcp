@@ -154,4 +154,8 @@ export const api = {
       body: '{}',
     });
   },
+
+  systemShutdown(): Promise<{ shutting_down: boolean; tray_signaled: boolean }> {
+    return request('/api/system/shutdown', { method: 'POST', body: '{}' });
+  },
 };

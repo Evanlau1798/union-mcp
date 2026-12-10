@@ -12,7 +12,7 @@ Union MCP includes a standalone, loopback-only monitoring and control dashboard 
 
 ## Quick Start (Windows PowerShell)
 
-### 1. Build Backend and Liquid Glass UI
+### 1. Build Backend, Tray Icon, and Liquid Glass UI
 
 ```powershell
 npm.cmd run build
@@ -20,21 +20,34 @@ npm.cmd --prefix dashboard-ui ci --no-audit --no-fund
 npm.cmd run dashboard:build
 ```
 
-### 2. Initialize Local Credentials
+### 2. One-Step Install (Auth + System Tray + Logon Autostart + Start Menu Shortcut)
+
+```powershell
+npm.cmd run tray:install
+```
+
+This single command:
+1. Prompts to initialize local credentials (`init-auth`) if `.artifacts/dashboard/auth.json` does not exist yet.
+2. Registers `union-dashboard` and `union-tray` (`dist/union-tray.exe`) as independent sibling services in `.artifacts/dashboard/managed-services.json` and `.artifacts/union-autostart.json` without disturbing existing services.
+3. Registers the Windows logon Scheduled Task and creates a Start Menu shortcut (**Union MCP**) for one-click recovery.
+4. Starts both `union-dashboard` and `union-tray` immediately.
+
+### Manual Launch (Optional)
+
+If you prefer manual terminal control instead of the one-step tray installer:
 
 ```powershell
 npm.cmd run dashboard:init-auth
-```
-
-Enter a username (`2-64` characters of letters, digits, `.`, `_`, `-`) and a password (`>= 8` characters). Re-running the same command resets credentials cleanly.
-
-### 3. Start the Dashboard
-
-```powershell
 npm.cmd run dashboard
 ```
 
 Open `http://127.0.0.1:28330` in your local browser and sign in.
+
+## Windows System Tray (`dist/union-tray.exe`)
+
+- Compiled natively during `npm.cmd run build` using Windows' built-in `.NET Framework 4.x` `csc.exe` (zero npm packages, zero external SDK, ~15-22 MB RAM, `/target:winexe` with no console flash).
+- **Dynamic icon and live sessions menu**: Displays real-time color state (green = online, blue = active sessions/tools, crimson = global freeze, gray = dashboard offline) with an active session count badge; clicking opens a native menu listing up to 10 live sessions (clicking any session opens `http://127.0.0.1:28330/#sessions`), **Open Dashboard** (auto-starts Dashboard if offline), and **Restart Dashboard** (never interrupts running MCP channels).
+- **No Exit button in the tray**: To prevent accidental unrecoverable exits, the tray intentionally omits an Exit option. Maintenance shutdown of the tray and Dashboard is performed exclusively inside the authenticated Web UI (behind a confirmation dialog, triggering a clean Named Event `NotifyIcon.Dispose()` with zero ghost icons), and can be restored anytime from the **Union MCP** Start Menu shortcut or `npm.cmd run tray:launch`.
 
 ## Adding Dashboard to Windows Logon Autostart
 

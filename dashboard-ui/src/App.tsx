@@ -11,13 +11,34 @@ import { TrafficView } from './components/TrafficView';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
 import type { AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
 
+const VALID_TABS = new Set<TabKey>(['overview', 'traffic', 'sessions', 'channels']);
+
+function readHashTab(): TabKey {
+  const raw = window.location.hash.replace(/^#\/?/, '') as TabKey;
+  return VALID_TABS.has(raw) ? raw : 'overview';
+}
+
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
   const [connected, setConnected] = useState(false);
-  const [tab, setTab] = useState<TabKey>('overview');
+  const [tab, setTab] = useState<TabKey>(() => readHashTab());
   const [selectedRequest, setSelectedRequest] = useState<RequestView | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+
+  useEffect(() => {
+    const onHashChange = () => setTab(readHashTab());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const handleTabChange = useCallback((next: TabKey) => {
+    setTab(next);
+    const targetHash = `#${next}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, []);
 
   const loadAuth = useCallback(async () => {
     try {
@@ -191,6 +212,15 @@ export function App() {
     }
   };
 
+  const handleSystemShutdown = async () => {
+    try {
+      await api.systemShutdown();
+      toast.warning('已啟動維護停機');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : '維護停機失敗');
+    }
+  };
+
   const handleLogout = async () => {
     try { await api.logout(); } finally {
       setSnapshot(null);
@@ -219,11 +249,12 @@ export function App() {
         <div className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
           <TopBar
             tab={tab}
-            onTabChange={setTab}
+            onTabChange={handleTabChange}
             frozen={frozen}
             connected={connected}
             onToggleFreeze={handleToggleFreeze}
             onOpenAddChannel={() => setAddOpen(true)}
+            onSystemShutdown={handleSystemShutdown}
             onLogout={handleLogout}
           />
 

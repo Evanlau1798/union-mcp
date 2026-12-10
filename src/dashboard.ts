@@ -122,6 +122,12 @@ async function main(): Promise<void> {
     return;
   }
   const cfg = loadConfig();
+  let closing: Promise<void> | undefined;
+  let handleRef: Awaited<ReturnType<typeof serveDashboard>> | undefined;
+  const shutdown = () => {
+    if (!handleRef) { process.exit(0); return; }
+    closing ??= handleRef.close().finally(() => process.exit(0));
+  };
   const handle = await serveDashboard({
     port: cfg.port,
     repoRoot,
@@ -131,12 +137,10 @@ async function main(): Promise<void> {
     autostartPath: cfg.autostartPath,
     managedServicesPath: cfg.managedServicesPath,
     staticDir: cfg.staticDir,
+    onSystemShutdown: shutdown,
   });
+  handleRef = handle;
   console.log(`union-mcp dashboard listening on ${handle.url}`);
-  let closing: Promise<void> | undefined;
-  const shutdown = () => {
-    closing ??= handle.close().finally(() => process.exit(0));
-  };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 }

@@ -94,10 +94,27 @@ export type CallToken = {
 const CHANNEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CHANNEL_KINDS = new Set<ChannelKind>(['http_cloudflare', 'stdio_openai_tunnel', 'stdio_local']);
 
-export function defaultDashboardDbPath(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function resolveDefaultDashboardDbPath(moduleFileUrl: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (env.UNION_MCP_TELEMETRY === 'off') return undefined;
   if (env.UNION_MCP_DASHBOARD_DB) return absolutePath(env.UNION_MCP_DASHBOARD_DB);
-  return path.resolve(fileURLToPath(new URL('../.artifacts/dashboard/telemetry.sqlite', import.meta.url)));
+  const repoDir = path.resolve(path.dirname(fileURLToPath(moduleFileUrl)), '..');
+  // When running from an isolated updater release worktree (<artifacts>/updates/<id>/source),
+  // resolve back to the shared <artifacts>/dashboard/telemetry.sqlite so Dashboard still observes it.
+  const parent = path.dirname(repoDir);
+  const grandParent = path.dirname(parent);
+  const artifactsCandidate = path.dirname(grandParent);
+  if (
+    path.basename(repoDir).toLowerCase() === 'source'
+    && path.basename(grandParent).toLowerCase() === 'updates'
+    && path.basename(artifactsCandidate).toLowerCase() === '.artifacts'
+  ) {
+    return path.join(artifactsCandidate, 'dashboard', 'telemetry.sqlite');
+  }
+  return path.join(repoDir, '.artifacts', 'dashboard', 'telemetry.sqlite');
+}
+
+export function defaultDashboardDbPath(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return resolveDefaultDashboardDbPath(import.meta.url, env);
 }
 
 export function resolveChannelIdentity(params: {
