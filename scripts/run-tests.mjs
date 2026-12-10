@@ -26,7 +26,8 @@ function discoverTestFiles() {
 function runNodeTest(files, concurrency) {
   if (files.length === 0) return 0;
   const args = ['--test', `--test-concurrency=${concurrency}`, ...files.map(file => path.join('test', file))];
-  const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
+  const env = { UNION_MCP_TELEMETRY: 'off', ...process.env };
+  const result = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', env });
   return result.status ?? 1;
 }
 

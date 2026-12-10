@@ -53,6 +53,7 @@ test('End-to-end: Dashboard serves built Liquid Glass bundle and observes/freeze
     cwd: repoRoot,
     env: {
       ...process.env,
+      UNION_MCP_TELEMETRY: 'on',
       UNION_MCP_UPDATE_CHECK: 'off',
       UNION_MCP_STATE_DIR: stateDir,
       UNION_MCP_DASHBOARD_DB: dbPath,
