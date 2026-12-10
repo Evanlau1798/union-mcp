@@ -25,6 +25,13 @@ All paths must be **native absolute paths** (for example `C:\path\to\file` or `\
 | `UNION_AGENT_DESKTOP_SHA256` | Desktop (primary) | `UNION_AGENT_DESKTOP_EXECUTABLE` | Expected 64-character hex SHA-256 digest of `agent-desktop.exe`. |
 | `UNION_CUA_DRIVER_EXECUTABLE` | Desktop (supplemental) | `UNION_CUA_DRIVER_SHA256` | Absolute path to pinned `cua-driver.exe` (version `0.70.7`). |
 | `UNION_CUA_DRIVER_SHA256` | Desktop (supplemental) | `UNION_CUA_DRIVER_EXECUTABLE` | Expected 64-character hex SHA-256 digest of `cua-driver.exe`. |
+| `UNION_MCP_CHANNEL_ID` | Dashboard telemetry | None | Optional managed channel slug (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) for grouping instance traffic and persistent pause state. |
+| `UNION_MCP_CHANNEL_NAME` | Dashboard telemetry | None | Optional human-readable channel label displayed in the local dashboard. |
+| `UNION_MCP_CHANNEL_KIND` | Dashboard telemetry | None | Optional channel kind (`http_cloudflare`, `stdio_openai_tunnel`, or `stdio_local`). |
+| `UNION_MCP_DASHBOARD_DB` | Dashboard telemetry | None | Custom absolute path to the shared SQLite WAL `telemetry.sqlite` database. Defaults to `<repo>/.artifacts/dashboard/telemetry.sqlite`. |
+| `UNION_MCP_TELEMETRY` | Dashboard telemetry | None | Set to `off` to disable telemetry reporting for a host process (used automatically by updater smoke checks). |
+| `UNION_MCP_DASHBOARD_CONFIG` | Dashboard server | None | Custom absolute path to `.artifacts/dashboard/config.json` (see [examples/dashboard-config.example.json](../examples/dashboard-config.example.json)). |
+| `UNION_MCP_DASHBOARD_PORT` | Dashboard server | None | Loopback port override for `dist/dashboard.js` (default `28330`). |
 
 ---
 

@@ -183,6 +183,7 @@ Both remote backends can be started automatically at Windows user logon using [d
 | [docs/configuration.md](docs/configuration.md) | Complete environment variable reference, local MCP client setup, Skills, and optional providers |
 | [docs/web-mcp-setup.md](docs/web-mcp-setup.md) | From-scratch setup for ChatGPT Web (OpenAI Tunnel) and Gemini Web (Cloudflare Tunnel + Access), verification prompts, and known platform limits |
 | [docs/autostart.md](docs/autostart.md) | Windows Task Scheduler logon autostart, duplicate-safe service startup, and DPAPI token protection |
+| [docs/dashboard.md](docs/dashboard.md) | Local loopback monitoring and control dashboard setup, authentication, emergency kill switch, and channel management |
 | [docs/tools-and-architecture.md](docs/tools-and-architecture.md) | Detailed 22-tool reference, document-first gate lifecycle, durable receipts, output spool, and capacity limits |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Error code reference, remote connection debugging, schema sync, and provider troubleshooting |
 | [examples/](examples/) | Sanitized configuration templates for MCP clients, HTTP mode, Skill sources, launchers, and Windows autostart |
@@ -194,9 +195,12 @@ Both remote backends can be started automatically at Windows user logon using [d
 ## Development
 
 ```powershell
-npm.cmd run typecheck   # Strict TypeScript type checking
-npm.cmd run build       # Compile TypeScript to dist/
-npm.cmd test            # Run full test suite (node:test)
+npm.cmd run typecheck        # Strict TypeScript type checking
+npm.cmd run build            # Compile TypeScript to dist/
+npm.cmd run dashboard:build  # Build Liquid Glass dashboard UI into dist/dashboard-public/
+npm.cmd test                 # Fast core test suite (34 files, bounded parallelism)
+npm.cmd run test:ops         # Serialized Windows autostart, DPAPI, and updater ops suites
+npm.cmd run test:all         # Run fast suite followed by Windows ops suites
 ```
 
 ---

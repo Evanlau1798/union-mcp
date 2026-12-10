@@ -42,6 +42,7 @@ GitHub commit 更新提示與具備啟動失敗回退的外部更新腳本，請
 - **固定 22 工具介面**：公開 9 個唯讀工具與 13 個寫入／動作工具，涵蓋檔案、原生程序、Skills、下游 MCP 伺服器（stdio 與限定 loopback 的 Streamable HTTP，含多專案 Unity 綁定）、Codex 既有會話、Ego Browser、Desktop 操作以及 Antigravity 唯讀歷史查詢。
 - **本機 stdio 與受認證遠端 HTTP**：預設透過 `stdio` 供本機 MCP Client 與 OpenAI Secure MCP Tunnel 使用；設定 `UNION_MCP_HTTP_CONFIG` 後則啟動僅監聽 `127.0.0.1` 的 stateless Streamable HTTP 伺服器（`POST /mcp`），驗證 Cloudflare Access RS256 JWT，供 Gemini 網頁端安全連線。
 - **防重複 Windows 登入自動啟動**：內附原生 PowerShell 工作排程器腳本，以跨 session 使用者 mutex、可執行檔＋參數識別、程序樹 port 檢查與 Windows DPAPI 憑證解密，僅補啟缺少的服務元件。
+- **本機監控與緊急控制 Dashboard**：獨立綁定 `127.0.0.1` 的本機認證控制面板（`node dist/dashboard.js`），透過共享 SQLite WAL 聚合所有獨立 HTTP 與 `stdio` 實例的即時連線、活躍 `context`、背景工作與脫敏請求流，並具備持久化全域急停、單通道熔斷、Write-Only DPAPI 憑證寫入與平行兄弟服務通道管理。詳見 [docs/dashboard.md](docs/dashboard.md)。
 
 ---
 
@@ -185,6 +186,7 @@ Union MCP 同時支援兩大網頁端 AI 平台，採各自對應的私有安全
 | [docs/configuration.md](docs/configuration.md) | 完整環境變數參考、本機 MCP 客戶端設定、Skills 與所有可選 Provider 設定 |
 | [docs/web-mcp-setup.md](docs/web-mcp-setup.md) | ChatGPT（OpenAI Tunnel）與 Gemini（Cloudflare Tunnel＋Access）從零開始完整教學、驗證提示詞與已知平台限制 |
 | [docs/autostart.md](docs/autostart.md) | Windows 工作排程器登入自動啟動、防重複啟動腳本與 DPAPI 憑證加密教學 |
+| [docs/dashboard.md](docs/dashboard.md) | 本機監控與控制 Dashboard 安裝、認證初始化、急停熔斷與通道管理指南 |
 | [docs/tools-and-architecture.md](docs/tools-and-architecture.md) | 22 工具詳細契約、文件優先門檻流程、持久回執、輸出 spool 與容量／安全上限 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 常見錯誤碼、遠端連線、Schema 同步與各 Provider 排錯對照表 |
 | [examples/](examples/) | 去識別化設定範本（MCP Client、HTTP、Skill 來源、啟動腳本、Windows 自啟動） |
@@ -196,9 +198,12 @@ Union MCP 同時支援兩大網頁端 AI 平台，採各自對應的私有安全
 ## 開發與測試
 
 ```powershell
-npm.cmd run typecheck   # 嚴格 TypeScript 型別檢查
-npm.cmd run build       # 編譯 TypeScript 至 dist/
-npm.cmd test            # 執行完整測試套件（node:test）
+npm.cmd run typecheck        # 嚴格 TypeScript 型別檢查
+npm.cmd run build            # 編譯 TypeScript 至 dist/
+npm.cmd run dashboard:build  # 編譯 Liquid Glass Dashboard 前端至 dist/dashboard-public/
+npm.cmd test                 # 快速核心測試套件（34 支檔案，平行執行）
+npm.cmd run test:ops         # Windows 自啟動／DPAPI／更新器實機測試（序列化防 mutex 競態）
+npm.cmd run test:all         # 完整執行快速套件與 Windows 實機維運套件
 ```
 
 ---

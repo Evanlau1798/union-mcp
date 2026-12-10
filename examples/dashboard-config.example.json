@@ -1,0 +1,8 @@
+{
+  "port": 28330,
+  "db_path": "C:\\path\\to\\union-mcp\\.artifacts\\dashboard\\telemetry.sqlite",
+  "auth_path": "C:\\path\\to\\union-mcp\\.artifacts\\dashboard\\auth.json",
+  "autostart_path": "C:\\path\\to\\union-mcp\\.artifacts\\union-autostart.json",
+  "managed_services_path": "C:\\path\\to\\union-mcp\\.artifacts\\dashboard\\managed-services.json",
+  "artifacts_root": "C:\\path\\to\\union-mcp\\.artifacts"
+}
