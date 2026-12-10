@@ -94,8 +94,8 @@ export function TopBar({
   return (
     <>
       {/* Floating Apple Liquid Glass Navigation Layer */}
-      <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 hidden px-4 pt-3.5 pb-2 sm:px-6 md:block">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 md:flex-nowrap">
+      <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 sm:px-6 md:pt-3.5 md:pb-2">
+        <div className="mx-auto hidden max-w-6xl flex-wrap items-center justify-between gap-3 md:flex md:flex-nowrap">
           {/* Left floating brand capsule */}
           <div
             className="pointer-events-auto order-1 flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
