@@ -369,4 +369,10 @@ export class HostBrowser {
     const results = await Promise.all([...this.pending].filter(([, item]) => item.contextId === contextId).map(([id]) => this.cancelQueued(id)));
     return results.filter((result): result is Record<string, unknown> => Boolean(result));
   }
+
+  async cancelAllQueued(): Promise<number> {
+    const ids = [...this.pending.keys()];
+    await Promise.all(ids.map(id => this.cancelQueued(id)));
+    return ids.length;
+  }
 }

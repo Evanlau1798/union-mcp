@@ -15,12 +15,13 @@ import { HostMcp } from './host-mcp.js';
 import { HostRun } from './host-run.js';
 import { HostState, type UnionHostOptions } from './host-state.js';
 import { type McpRequestOptions } from './mcp-client.js';
+import { type HostObserver, type ObservableHost, type RuntimeSnapshot } from './host-observer.js';
 import { type UpdateSource } from './updates.js';
 import { maintenanceLease } from './maintenance.js';
 
 export type { UnionHostOptions } from './host-state.js';
 
-export class UnionHost {
+export class UnionHost implements ObservableHost {
   private readonly antigravity: AntigravityReader;
   private readonly state: HostState;
   private readonly files: HostFiles;
@@ -31,9 +32,20 @@ export class UnionHost {
   private readonly browser: HostBrowser;
   private readonly desktop: HostDesktop;
   private readonly updates?: UpdateSource;
+  private readonly providers: Record<string, boolean>;
+  private lastUpdateStatus: Record<string, unknown> | null = null;
+  private observer?: HostObserver;
 
   constructor(options: UnionHostOptions) {
     this.updates = options.updateChecker;
+    this.providers = {
+      antigravity: true,
+      codex_desktop: Boolean(options.codexDesktop),
+      codex_daemon: Boolean(options.codexDaemon),
+      ego_browser: Boolean(options.egoBrowser),
+      agent_desktop: Boolean(options.desktopProvider),
+      cua_driver: Boolean(options.cuaDesktopProvider),
+    };
     this.antigravity = new AntigravityReader(options.antigravityRoot);
     this.state = new HostState(options);
     this.files = new HostFiles(this.state);
@@ -48,7 +60,15 @@ export class UnionHost {
   get backendInstance() { return this.state.backendInstance; }
   get stats() { return this.state.stats; }
 
-  async checkForUpdates() { return this.updates?.check(); }
+  setObserver(observer?: HostObserver): void {
+    this.observer = observer;
+  }
+
+  async checkForUpdates() {
+    const result = await this.updates?.check();
+    if (result) this.lastUpdateStatus = result as unknown as Record<string, unknown>;
+    return result;
+  }
 
   private async withUpdate(result: Record<string, unknown>): Promise<Record<string, unknown>> {
     const update = await this.checkForUpdates();
@@ -58,12 +78,144 @@ export class UnionHost {
   async shutdown(): Promise<void> {
     this.codex.watches.shutdown();
     await Promise.all([this.mcp.shutdown(), this.desktop.shutdown()]);
+    this.observer?.close();
+  }
+
+  inspectRuntimeSnapshot(): RuntimeSnapshot {
+    this.state.sweep();
+    const contexts = [...this.state.contexts.values()].map(ctx => {
+      let complete = 0;
+      for (const doc of ctx.documents.values()) if (doc.complete) complete++;
+      return {
+        context_id: ctx.id,
+        task: ctx.task,
+        cwd: ctx.cwd,
+        state: ctx.state,
+        docs_required: ctx.documents.size,
+        docs_complete: complete,
+        expires_at: ctx.expiresAt,
+      };
+    });
+    const jobs = this.state.store.listActiveJobs(this.state.owner).map(job => {
+      const op = this.state.store.getOperation(this.state.owner, job.operation_id);
+      return {
+        job_id: job.job_id,
+        context_id: job.context_id,
+        operation_id: job.operation_id,
+        tool: op?.tool ?? 'run',
+        executable: job.executable,
+        cwd: job.cwd,
+        lifetime: job.lifetime,
+        status: job.status,
+        pid: job.pid,
+        stdout_bytes: job.stream_bytes.stdout,
+        stderr_bytes: job.stream_bytes.stderr,
+        started_at: job.created_at,
+        updated_at: job.updated_at,
+      };
+    });
+    const downstream = this.mcp.listConnections().map(conn => ({
+      connection_id: conn.connection_id,
+      server_id: conn.server_id,
+      instance_id: conn.instance_id,
+      project_root: conn.project_root,
+      protocol_version: conn.protocol_version,
+      tool_count: conn.tools.length,
+      connected_at: conn.connected_at,
+    }));
+    return {
+      backendInstance: this.state.backendInstance,
+      owner: this.state.owner,
+      stateDirectory: this.state.store.stateDirectory,
+      maxConcurrentRuns: this.state.maxConcurrentRuns,
+      activeRunSlots: this.runs.activeRunSlotCount,
+      queuedJobs: this.runs.queuedJobCount,
+      codexWatches: this.codex.watches.liveCount,
+      retainedBytes: this.state.retainedBytes(),
+      providers: { ...this.providers },
+      updateStatus: this.lastUpdateStatus,
+      contexts,
+      jobs,
+      downstream,
+    };
+  }
+
+  async adminCancelJob(jobId: string): Promise<Record<string, unknown>> {
+    if (jobId.startsWith('watch:')) {
+      return this.codex.watches.job({ action: 'cancel', job_id: jobId });
+    }
+    const cancelledBrowser = await this.browser.cancelQueued(jobId);
+    if (cancelledBrowser) return cancelledBrowser;
+    return this.jobs.job({ action: 'cancel', job_id: jobId });
+  }
+
+  async adminCloseContext(contextId: string, cancelOwnedJobs = true): Promise<Record<string, unknown>> {
+    const owned_jobs = cancelOwnedJobs ? 'cancel' : 'retain';
+    const [result, observations] = await Promise.all([
+      this.jobs.close({ context_id: contextId, owned_jobs }),
+      this.codex.watches.closeContext(contextId, cancelOwnedJobs),
+      cancelOwnedJobs ? this.browser.cancelContextQueue(contextId) : Promise.resolve([]),
+      this.desktop.closeContext(contextId),
+    ]);
+    return { ...result, observations };
+  }
+
+  async adminDisconnectMcp(serverId: string, instanceId: string): Promise<boolean> {
+    return this.mcp.adminDisconnect(serverId, instanceId);
+  }
+
+  async emergencyFreeze(): Promise<Record<string, unknown>> {
+    const activeJobIds = new Set<string>([
+      ...this.runs.listQueuedJobIds(),
+      ...this.runs.liveProcesses.keys(),
+      ...this.state.store.listActiveJobs(this.state.owner).map(job => job.job_id),
+    ]);
+    const cancelledBrowserQueue = await this.browser.cancelAllQueued();
+    let cancelledJobs = 0;
+    for (const jobId of activeJobIds) {
+      try {
+        await this.jobs.job({ action: 'cancel', job_id: jobId });
+        cancelledJobs++;
+      } catch { /* Best-effort cancellation during emergency freeze. */ }
+    }
+    this.codex.watches.shutdown();
+    let closedContexts = 0;
+    for (const context of this.state.contexts.values()) {
+      if (context.state === 'active') {
+        this.state.release(context);
+        context.state = 'closed';
+        context.expiresAt = this.state.now() + this.state.ttlMs;
+        closedContexts++;
+      }
+    }
+    const [disconnectedMcp] = await Promise.all([
+      this.mcp.disconnectAll(),
+      this.desktop.closeAllContexts(),
+    ]);
+    return {
+      cancelled_jobs: cancelledJobs,
+      cancelled_browser_queue: cancelledBrowserQueue,
+      closed_contexts: closedContexts,
+      disconnected_mcp: disconnectedMcp,
+    };
   }
 
   async call(name: ToolName, args: unknown, requestOptions: McpRequestOptions = {}): Promise<Record<string, unknown>> {
+    this.observer?.assertAllowed(name, args);
     const lease = maintenanceLease(this.state.store.stateDirectory);
-    try { return await this.dispatch(name, args, requestOptions); }
-    finally { lease.close(); }
+    const callToken = this.observer?.beginCall(name, args);
+    try {
+      const data = await this.dispatch(name, args, requestOptions);
+      if (callToken) this.observer?.endCall(callToken, { ok: true, data });
+      return data;
+    } catch (error) {
+      if (callToken) {
+        this.observer?.endCall(callToken, { ok: false, error, aborted: requestOptions.signal?.aborted });
+      }
+      throw error;
+    } finally {
+      lease.close();
+    }
   }
 
   private async dispatch(name: ToolName, args: unknown, requestOptions: McpRequestOptions): Promise<Record<string, unknown>> {

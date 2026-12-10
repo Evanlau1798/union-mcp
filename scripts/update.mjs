@@ -34,7 +34,7 @@ async function plain(value, file = false, writable = false) {
 }
 
 async function smoke(node, entry, state) {
-  const env = { ...process.env, UNION_MCP_UPDATE_CHECK: 'off', UNION_MCP_STATE_DIR: state };
+  const env = { ...process.env, UNION_MCP_UPDATE_CHECK: 'off', UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: state };
   delete env.UNION_MCP_HTTP_CONFIG;
   const client = new Client({ name: 'union-update-readiness', version: '1' }, { versionNegotiation: { mode: 'legacy' } });
   let context;

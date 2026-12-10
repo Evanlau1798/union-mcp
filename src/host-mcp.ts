@@ -40,6 +40,30 @@ export class HostMcp {
     this.outputBytes = 0;
   }
 
+  listConnections(): ManagedConnection[] {
+    return this.manager.listAllConnections();
+  }
+
+  async adminDisconnect(serverId: string, instanceId: string): Promise<boolean> {
+    const conn = this.manager.getConnection(serverId, instanceId);
+    const closed = await this.manager.close(serverId, instanceId);
+    if (conn?.instructions_doc_id) {
+      for (const item of this.state.contexts.values()) item.dynamicDocs.delete(conn.instructions_doc_id);
+    }
+    return closed;
+  }
+
+  async disconnectAll(): Promise<number> {
+    const connections = this.manager.listAllConnections();
+    for (const conn of connections) {
+      if (conn.instructions_doc_id) {
+        for (const item of this.state.contexts.values()) item.dynamicDocs.delete(conn.instructions_doc_id);
+      }
+    }
+    await this.manager.closeAll();
+    return connections.length;
+  }
+
   private registerInstructions(context: ContextState, conn: ManagedConnection): void {
     if (conn.instructions_doc_id && conn.instructions) {
       context.dynamicDocs.set(conn.instructions_doc_id, {

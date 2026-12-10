@@ -4,9 +4,10 @@ import { pipeline } from 'node:stream/promises';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { accessKeys, authorized, type HttpConfig } from './http-access.js';
 import { type UnionHost } from './host.js';
+import { type HostObserver } from './host-observer.js';
 import { createServer } from './server-runtime.js';
 
-export async function serveHttp(host: UnionHost, config: HttpConfig) {
+export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: HostObserver) {
   const loadKeys = accessKeys(config);
   const active = new Map<AbortController, WebStandardStreamableHTTPServerTransport | undefined>();
   let closing: Promise<void> | undefined;
@@ -15,6 +16,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig) {
     let connection: WebStandardStreamableHTTPServerTransport | undefined;
     const abort = new AbortController();
     active.set(abort, undefined);
+    observer?.setHttpInFlight(active.size);
     outgoing.once('close', () => { if (!outgoing.writableFinished) abort.abort(); });
     try {
       if (incoming.url !== '/mcp') { outgoing.writeHead(404).end(); return; }
@@ -22,6 +24,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig) {
       const origin = incoming.headers.origin;
       if (!validHost || (origin !== undefined && origin !== config.public_url) ||
         !await authorized(incoming.headers['cf-access-jwt-assertion'], config, loadKeys)) {
+        observer?.recordHttpAuthFailure();
         outgoing.writeHead(403).end(); return;
       }
       if (incoming.method !== 'POST') { outgoing.writeHead(405, { Allow: 'POST' }).end(); return; }
@@ -61,7 +64,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig) {
     } catch {
       if (!outgoing.headersSent) outgoing.writeHead(500);
       outgoing.end();
-    } finally { active.delete(abort); await connection?.close(); }
+    } finally { active.delete(abort); observer?.setHttpInFlight(active.size); await connection?.close(); }
   });
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(config.port, '127.0.0.1', resolve));
   return { close: () => {

@@ -166,6 +166,8 @@ export class CodexWatchJobs {
     return summaries;
   }
 
+  get liveCount(): number { return this.live.size; }
+
   shutdown(): void {
     for (const job of this.live.values()) job.finish();
   }

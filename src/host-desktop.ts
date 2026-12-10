@@ -463,6 +463,11 @@ export class HostDesktop {
     await Promise.all(closing);
   }
 
+  async closeAllContexts(): Promise<void> {
+    const contexts = new Set([...this.bindings.keys(), ...this.connections.keys()].map(key => key.split('\0')[0]!));
+    await Promise.all([...contexts].map(id => this.closeContext(id)));
+  }
+
   shutdown(): Promise<void> {
     this.stopping.abort();
     this.closing ??= (this.running ?? Promise.resolve()).then(async () => {

@@ -86,6 +86,10 @@ export class HostRun {
   private activeRunSlots = 0;
   private readonly runQueueWaiters: Array<() => void> = [];
 
+  get activeRunSlotCount(): number { return this.activeRunSlots; }
+  get queuedJobCount(): number { return this.pending.size; }
+  listQueuedJobIds(): string[] { return [...this.pending.keys()]; }
+
   private async acquireRunSlot(signal: AbortSignal): Promise<void> {
     while (this.activeRunSlots >= this.state.maxConcurrentRuns) {
       signal.throwIfAborted();

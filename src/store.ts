@@ -376,6 +376,12 @@ export class DurableStore {
     return [...this.jobs.values()].filter(job => job.owner === owner && job.context_id === contextId);
   }
 
+  listActiveJobs(owner: string): JobRecord[] {
+    return [...this.jobs.values()].filter(
+      job => job.owner === owner && (job.status === 'running' || job.status === 'queued'),
+    );
+  }
+
   appendOutput(jobId: string, stream: 'stdout' | 'stderr', chunk: Buffer): void {
     const job = this.jobs.get(jobId);
     if (!job || chunk.length === 0) return;
