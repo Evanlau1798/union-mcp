@@ -18,13 +18,20 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     await mount();
     for (let i = 0; i < 2; i++) {
       const sample = await page.evaluate(async () => {
-        document.getElementById('theme-toggle').click();
-        await new Promise(requestAnimationFrame);
+        const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        await new Promise(resolve => {
+          const observer = new MutationObserver(() => {
+            if (document.documentElement.dataset.theme !== next) return;
+            observer.disconnect(); requestAnimationFrame(resolve);
+          });
+          observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+          document.getElementById('theme-toggle').click();
+        });
         return { theme: document.documentElement.dataset.theme,
           transitions: document.getAnimations().filter(a => a instanceof CSSTransition && a.playState === 'running').length };
       });
       expect(sample.transitions === 0, `${sample.theme}: ${sample.transitions} theme transitions still running`);
-      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-theme-switching'));
+      await page.waitForFunction(() => !document.querySelector('[data-theme-switching], [data-sweep], [data-glass-gather]') && !document.getElementById('theme-toggle').inert, undefined, { timeout: 8000 });
     }
     expect(await page.evaluate(() => getComputedStyle(document.getElementById('theme-toggle')).transitionDuration !== '0s'), 'hover transitions must remain enabled');
   });

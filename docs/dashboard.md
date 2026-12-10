@@ -68,6 +68,7 @@ The dashboard runs as an independent sibling service alongside `union-http`, `cl
 
 ## Capabilities
 
+- **Animated theme changes**: The theme controls use the existing [Liquid Glass theme Sweep](https://liquidglass.onemorethink.dev/docs/sweep) to reveal the new theme behind a soft light band. Theme colors and glass are committed together; typed input is preserved. Initial loading, reduced motion and browsers without the required rendering APIs apply the theme directly.
 - **Global Emergency Freeze (`GlassSlideToConfirm`)**: Immediately sets `global_freeze=1` in `telemetry.sqlite` and dispatches `cancel_all_jobs` to all online instances. Active `run` process trees are terminated, active `context` sessions are closed, downstream MCP servers are disconnected, and every subsequent MCP call is rejected with `HOST_FROZEN` until unfrozen.
 - **Per-Channel Persistent Circuit Breaker**: Pausing a channel persists across external process restarts (including `openai-tunnel-client` or IDE stdio respawns) and rejects calls with `CHANNEL_PAUSED`.
 - **Real-Time Traffic and Sessions**: Live SSE stream (`/api/stream`) displays all HTTP and stdio instances (including unmanaged ad-hoc local stdio clients), active `context` sessions with document-first gate progress, live jobs, downstream MCP connections, and per-request redacted previews.

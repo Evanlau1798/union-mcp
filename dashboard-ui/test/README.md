@@ -17,6 +17,11 @@ For responsive coverage, call `runResponsiveDashboardRegression(page)` from the
 same module after the main regression function. It checks 390/768/1024 px layouts,
 wrapped freeze notices and layout cleanup, then restores the viewport.
 
+`runThemeMotionRegressions(page)` from `test/dashboard-theme-motion.browser.mjs`
+checks actual Liquid Glass sweeps in both directions, preserved form state,
+rapid theme requests, reduced-motion/API fallbacks and delayed callbacks after
+unmount. It navigates to the same isolated fixture and restores media emulation.
+
 Coverage includes both theme directions, long channel labels, live stream updates,
 filtered polling, stale results/errors, slow requests, retries, authentication
 expiry and recovery from stalled HTTP requests. The fixture HTML is a Vite-only
