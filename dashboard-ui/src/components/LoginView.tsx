@@ -112,7 +112,12 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
           material="clear"
           aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
           title={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
-          icon={<HugeiconsIcon icon={theme === 'dark' ? Sun03Icon : Moon02Icon} />}
+          icon={
+            <HugeiconsIcon
+              icon={theme === 'dark' ? Sun03Icon : Moon02Icon}
+              className={theme === 'dark' ? 'text-amber-300' : 'text-neutral-700'}
+            />
+          }
           onClick={onToggleTheme}
         >
           {theme === 'dark' ? '淺色模式' : '深色模式'}
