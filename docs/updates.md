@@ -51,6 +51,8 @@ For an explicitly authorized local-only deployment, append `--commit FULL_40_CHA
 
 ## Publish a Release manually
 
+Release notes must always be written in English. Describe user-facing changes and installation or upgrade requirements; omit test results, verification records and internal review details. Replace automatically generated commit lists with curated notes when preparing a Release.
+
 1. Bump the root `package.json` version and its lockfile, and push the reviewed changes to `main`.
 2. Open **Actions → Publish release → Run workflow**, select `main`, and enter the matching stable tag, for example `v0.7.0`. This uses GitHub's [manual workflow trigger](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 3. The reusable Windows CI builds/typechecks the backend and dashboard, then runs core tests and serialized native operation tests. Only after success can the publication job atomically create a tag at that exact verified commit. An active **Union MCP release tags** tag ruleset must prohibit updates/deletions of `refs/tags/v*`, with no bypass actors or excluded tags. The publisher verifies this protection, rejects a raced tag on a different SHA, creates a draft, rechecks protection/identity, and only then publishes it as stable/latest. A same-SHA rerun safely resumes a draft or recognizes a published Release without duplication. Missing protection fails before mutations. Source archives are supplied by GitHub; this workflow does not publish npm packages or change local services.
