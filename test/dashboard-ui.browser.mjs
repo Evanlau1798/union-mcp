@@ -67,6 +67,17 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     assert.ok(await page.evaluate(() => !document.querySelector('main').textContent.includes('previous')), 'stale inspector');
   });
 
+  await check('opening details keeps the inspected request during live refresh', async () => {
+    await page.evaluate(() => window.dashboardTest.mount(['old-request']));
+    await visible('old-request');
+    await page.click('text="顯示詳細資訊"');
+    await page.waitForSelector('[role=dialog]');
+    await page.evaluate(() => window.dashboardTest.feed(['new-request', 'old-request']));
+    await visible('new-request');
+    assert.ok(await page.evaluate(() => document.querySelector('[role=dialog]')?.textContent.includes('old-request')), 'lost open details');
+    await page.keyboard.press('Escape');
+  });
+
   await check('Escape dismisses mobile details one layer at a time', async () => {
     try {
       await page.cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: false });

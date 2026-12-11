@@ -28,10 +28,10 @@ function clean(value:unknown,depth=0):unknown{
  if(depth>=8)return '[MAX_DEPTH]';
  if(typeof value==='string'){
   if(value.length>65536)return '[OMITTED_OVERSIZED_PREVIEW]';
-  if(/^\[REDACTED(?:_[A-Z]+)*\]$/.test(value))return value;
+  if(/^\[(?:REDACTED(?:_[A-Z]+)*|INCOMPLETE_PREVIEW|TRUNCATED|OMITTED_OVERSIZED_PREVIEW|MAX_DEPTH)\]$/.test(value))return value;
   const trimmed=value.trim();
   if(/^[{["]/.test(trimmed)){
-   try{return JSON.stringify(clean(JSON.parse(trimmed),depth+1));}catch{if(/^[{[]/.test(trimmed))return '[INCOMPLETE_PREVIEW]';}
+   try{return JSON.stringify(clean(JSON.parse(trimmed),depth+1));}catch{if(/^[{[]/.test(trimmed))return trimmed.endsWith(' ...[TRUNCATED]')?'[TRUNCATED]':'[INCOMPLETE_PREVIEW]';}
   }
   // Mixed prose/JSON cannot be parsed safely; omit it when any (also escaped) key is sensitive.
   const keys=value.replace(/\\+u([0-9a-f]{4})/gi,(_match,hex:string)=>String.fromCharCode(parseInt(hex,16)));

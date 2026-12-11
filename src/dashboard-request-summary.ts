@@ -9,12 +9,13 @@ function fields(raw:string|null):SummaryField[]{
   const seen=new Set<string>();
   const add=(label:string,value:unknown)=>{const text=String(value).slice(0,1200),key=label+'\0'+text;if(out.length<24&&!seen.has(key)){seen.add(key);out.push({label,value:text});}};
   const walk=(value:unknown,key:string,depth:number)=>{
-    if(identifier.test(key)||out.length>=24||value===null||value===undefined)return;
+    if(key==='__truncated__'||identifier.test(key)||out.length>=24||value===null||value===undefined)return;
     const label=labels[key]??key.replaceAll('_',' ');
     if(typeof value==='string'){
       const trimmed=value.trim();
+      if(/^\[(?:INCOMPLETE_PREVIEW|TRUNCATED|REDACTED(?:_[A-Z]+)*|OMITTED_[^\]]+|MAX_DEPTH|BUFFER:[^\]]+|CIRCULAR|UNSERIALIZABLE)\]$/.test(trimmed))return;
       if(/^[{[]/.test(trimmed)){
-        try{walk(JSON.parse(trimmed),key,depth+1);return;}catch{add(label,'預覽資料不完整，請展開詳細資訊。');return;}
+        try{walk(JSON.parse(trimmed),key,depth+1);return;}catch{return;}
       }
       add(label,value);return;
     }
@@ -38,8 +39,19 @@ export function summarizeRequest(argumentsPreview:string|null,resultPreview:stri
   return {parameters:fields(redactStoredPreview(argumentsPreview)),results:fields(redactStoredPreview(resultPreview))};
 }
 
-export type RequestDescriptionInput={tool:string;action:string|null;args_preview:string;result_preview:string|null;target_summary:string|null;status:string;error_code?:string|null};
+export type RequestDescriptionInput={tool:string;action:string|null;args_preview:string;result_preview:string|null;target_summary:string|null;status:string;error_code?:string|null;response_bytes?:number};
 const actionNames:Record<string,string>={task_close:'結束工作階段',context:'建立工作階段',read:'讀取檔案',search:'搜尋',write:'寫入檔案',edit:'編輯檔案',discover:'查詢工具與文件',codex_list:'列出 Codex 對話',codex_status:'查詢 Codex 狀態'};
+export function previewNote(value: string | null) {
+  if (!value) return '';
+  if (value === '[TRUNCATED]' || value === '[OMITTED_OVERSIZED_PREVIEW]') return '預覽已截短';
+  if (value === '[INCOMPLETE_PREVIEW]') return '無法解析預覽';
+  if (/^\[REDACTED(?:_[A-Z]+)*\]$/.test(value)) return '敏感內容已隱藏';
+  if (value.includes('"__truncated__"')) {
+    try { if (JSON.parse(value)?.__truncated__ === true) return '預覽已截短'; } catch {}
+  }
+  return '';
+}
+
 export function describeRequest(request:RequestDescriptionInput):{command:string;response:string}{
   request=sanitizeRequestPreviews(request);
   const summary=summarizeRequest(request.args_preview,request.result_preview);
@@ -86,5 +98,12 @@ export function describeRequest(request:RequestDescriptionInput):{command:string
   if(!response&&request.tool==='task_close'&&summary.results.some(f=>f.label==='已關閉'&&f.value==='true'))response='工作階段已結束';
   if(!response){const useful=summary.results.filter(f=>!['tool','方式','狀態','工具錯誤','action'].includes(f.label));response=useful.slice(0,4).map(f=>`${f.label}：${f.value}`).join(' · ');}
   if(!response)response=request.status==='running'?'執行中':request.status==='completed'?'已完成':request.error_code||'尚無回傳';
+  const note=previewNote(request.result_preview);
+  if(note){
+    const bytes=request.response_bytes ?? 0;
+    const size=bytes>=1024 ? Number((bytes/1024).toFixed(1))+' KiB' : bytes+' B';
+    const suffix = bytes > 0 ? ` · 回傳 ${size} · ${note}` : ` · ${note}`;
+    response = response.slice(0, 2400 - suffix.length) + suffix;
+  }
   return {command:command.slice(0,1200),response:response.slice(0,2400)};
 }

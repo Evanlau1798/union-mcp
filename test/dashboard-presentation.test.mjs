@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {summarizeRequest,describeRequest} from '../dist/dashboard-request-summary.js';
 import {sanitizeRequestPreviews} from '../dist/telemetry-display-redact.js';
-import {extractRequestSummary} from '../dist/telemetry-redact.js';
+import {extractRequestSummary,redactPreview} from '../dist/telemetry-redact.js';
 
 test('provider actions retain their readable target and leave machine IDs in details',()=>{
  for(const [tool,args,command] of [
@@ -78,4 +78,28 @@ test('legacy escaped JSON keys and non-string argv elements do not bypass displa
 test('unparseable prefixed argument vectors are not exposed as legacy display text',()=>{
  const request={tool:'run',action:null,status:'completed',target_summary:'tool output: {"args":["--password","PrefixedArgSecret#2026"]}',args_preview:'{}',result_preview:null};
  assert.doesNotMatch(JSON.stringify(sanitizeRequestPreviews(request)),/PrefixedArgSecret#2026/);
+});
+
+test('incomplete receipts use size and outcome without exposing partial text or promising a full copy', () => {
+ const item={tool:'read',action:null,status:'completed',target_summary:null,args_preview:'{}',response_bytes:8192,
+   result_preview:'{"context_id":"hidden-id","text":"partial secret ...[TRUNCATED]'};
+ const safe=sanitizeRequestPreviews(item);
+ assert.doesNotMatch(JSON.stringify(safe),/hidden-id|partial secret/);
+ assert.equal(describeRequest(safe).response,'已完成 · 回傳 8 KiB · 預覽已截短');
+ assert.match(describeRequest({...item,status:'error',error_code:'NOT_FOUND'}).response,/NOT_FOUND/);
+ assert.equal(describeRequest({...item,result_preview:JSON.stringify({message:'已讀取',text:'[INCOMPLETE_PREVIEW]'})}).response,'已讀取');
+ assert.doesNotMatch(describeRequest({...item,result_preview:'[REDACTED]'}).response,/不完整|展開|REDACTED/);
+});
+
+test('bounded MCP text keeps nested JSON usable and leaves room for the truncation notice', () => {
+ const item={tool:'mcp',action:'call',status:'completed',target_summary:null,args_preview:'{}'};
+ const long='line '.repeat(2000);
+ for(const data of [{content:[{type:'text',text:JSON.stringify({message:'ok '+long,password:'secret-value'})}]},
+                    {stdout:'ok '+long,stderr:'err '+long}]){
+  const result_preview=redactPreview(data).preview;
+  const {response}=describeRequest({...item,result_preview});
+  assert.ok(response.startsWith('ok '));
+  assert.ok(response.length<=2400 && response.endsWith('預覽已截短'));
+  assert.doesNotMatch(result_preview,/secret-value/);
+ }
 });

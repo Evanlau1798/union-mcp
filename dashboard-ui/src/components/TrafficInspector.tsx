@@ -1,7 +1,8 @@
 import { formatTime, requestStatus } from '@/request-display';
-import { useState, useEffect } from 'react';
+import { useSlide } from '../motion';
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { RequestView } from '@/types';
-import { describeRequest } from '../../../src/dashboard-request-summary';
+import { describeRequest, previewNote } from '../../../src/dashboard-request-summary';
 import { sanitizeRequestPreviews } from '../../../src/telemetry-display-redact';
 import { api } from '@/api';
 import { GlassButton, GlassTabs } from './liquid-glass';
@@ -15,6 +16,7 @@ import {
   GlassDialogClose,
 } from './liquid-glass/glass-dialog';
 const json = (value: string | null) => {
+  if (value?.startsWith('[') && previewNote(value)) return previewNote(value);
   try {
     return JSON.stringify(JSON.parse(value ?? ''), null, 2);
   } catch {
@@ -144,13 +146,37 @@ function Picture({
   );
 }
 
+const sections = ['摘要', '請求', '回應', '圖片', '技術資訊'];
+
+function DetailBody({ section, children }: { section: string; children: ReactNode }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const body = useSlide(sections.indexOf(section), 'section');
+  useLayoutEffect(() => {
+    const frame = viewport.current!, inner = body.current!;
+    const sync = () => { frame.style.height = `min(55dvh, ${inner.offsetHeight}px)`; };
+    sync();
+    // Image dimensions may arrive after the user has switched sections.
+    const observer = new ResizeObserver(sync);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [body]);
+  useLayoutEffect(() => { viewport.current!.scrollTop = 0; }, [section]);
+  return (
+    <div ref={viewport} className="detail-body min-h-0 overflow-x-hidden overflow-y-auto text-xs">
+      <div ref={body} className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
 export function TrafficInspector({
   request,
   observedOnly = false,
   onTraffic,
+  onOpenDetails,
 }: {
   request: RequestView | null;
   observedOnly?: boolean;
+  onOpenDetails?: () => void;
   onTraffic?: (req: RequestView) => void;
 }) {
   const [index, select] = useState(0),
@@ -219,6 +245,7 @@ export function TrafficInspector({
             material="tinted"
             className="bg-blue-600 text-white"
             onClick={() => {
+              onOpenDetails?.();
               tab(r.has_images ? '圖片' : '摘要');
               setOpen(true);
               setCopyState('');
@@ -258,15 +285,15 @@ export function TrafficInspector({
             className="detail-tabs"
             aria-label="請求詳細資訊"
             value={section}
-            options={['摘要', r.args_preview && '請求', r.result_preview && '回應', r.has_images && '圖片', '技術資訊']
-              .filter((t): t is string => !!t)
+            options={sections
+              .filter(name => name === '圖片' ? r.has_images : name === '請求' ? !!r.args_preview : name === '回應' ? !!r.result_preview : true)
               .map((value) => ({ value, label: value }))}
             onValueChange={(value) => {
               tab(value);
               setCopyState('');
             }}
           />
-          <div className="max-h-[55dvh] min-h-0 overflow-auto text-xs">
+          <DetailBody section={section}>
             {section === '摘要' ? (
               content
             ) : section === '圖片' ? (
@@ -283,7 +310,7 @@ export function TrafficInspector({
             ) : (
               <pre className="whitespace-pre-wrap break-all rounded-xl bg-black/5 p-3 dark:bg-white/5">{text}</pre>
             )}
-          </div>
+          </DetailBody>
           {copyState && (
             <span role="status" className="text-xs">
               {copyState}

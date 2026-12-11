@@ -1,3 +1,4 @@
+import { GlassAppearance } from './components/liquid-glass/appearance';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
 import { useCallback, useEffect, useState } from 'react';
@@ -12,14 +13,15 @@ import { TopBar, type TabKey } from './components/TopBar';
 import { TrafficView } from './components/TrafficView';
 import { GlassButton, GlassCard } from './components/liquid-glass';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
+import { useSlide } from './motion';
 import { useTheme } from './theme';
 import type { AuthState, OverviewSnapshot, RequestView } from './types';
 
-const VALID_TABS = new Set<TabKey>(['overview', 'traffic', 'sessions', 'channels', 'settings']);
+const TABS: TabKey[] = ['overview', 'traffic', 'sessions', 'channels', 'settings'];
 
 function readHashTab(): TabKey {
   const raw = window.location.hash.replace(/^#\/?/, '') as TabKey;
-  return VALID_TABS.has(raw) ? raw : 'overview';
+  return TABS.includes(raw) ? raw : 'overview';
 }
 
 export function App() {
@@ -31,6 +33,7 @@ export function App() {
   const [streamError, setStreamError] = useState(false);
   const [connected, setConnected] = useState(false);
   const [tab, setTab] = useState<TabKey>(() => readHashTab());
+  const page = useSlide(TABS.indexOf(tab));
   const [selectedRequest, setSelectedRequest] = useState<RequestView | null>(null);
   const [target,setTarget]=useState<{channel?:string;tool?:string}>({});
   const [addOpen, setAddOpen] = useState(false);
@@ -260,7 +263,7 @@ export function App() {
   const frozen = Boolean(snapshot?.control_state.global_freeze);
 
   return (
-    <>
+    <GlassAppearance value={theme}>
       <GlassToaster side="bottom" align="end" title="通知" labels={{ less: '收合', clear: '清除' }} />
 
       {shutdownDone ? (
@@ -338,6 +341,7 @@ export function App() {
           />
 
           <main className="h-full w-full overflow-hidden pb-[var(--bottom-nav-offset)]">
+            <div ref={page} className="h-full w-full">
             {!snapshot ? (
               <div className="grid h-full place-items-center p-6">
                 <div className="flex flex-col items-center gap-3 text-center">
@@ -402,6 +406,7 @@ export function App() {
                 onSystemShutdown={handleSystemShutdown}
               />
             )}
+            </div>
           </main>
 
           <AddChannelDialog
@@ -413,6 +418,6 @@ export function App() {
           />
         </div>
       )}
-    </>
+    </GlassAppearance>
   );
 }

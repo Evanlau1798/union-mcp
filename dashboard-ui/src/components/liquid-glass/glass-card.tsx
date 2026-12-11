@@ -1,5 +1,7 @@
 'use client'
 
+import { useGlassAppearance } from './appearance'
+
 // GlassCard — a card made of liquid glass. Your content sits on it; its face frosts and
 // tints whatever lies behind the card, so the text stays readable, and its rim pulls it
 // towards the centre.
@@ -79,6 +81,7 @@ const fallback: Record<GlassMaterial, string> = {
 }
 
 export function GlassCard({ children, material = 'clear', tint, blur = BLUR, live = false, optics, className = '', style, ...rest }: GlassCardProps) {
+  const appearance = useGlassAppearance()
   // Rounded unless you bring your own corners: any `rounded-*` class replaces the default
   // (the stylesheet's order, not the class order, would otherwise decide which one wins).
   const corners = /(^|\s)!?rounded-/.test(className) ? '' : 'rounded-[28px]'
@@ -108,7 +111,7 @@ export function GlassCard({ children, material = 'clear', tint, blur = BLUR, liv
   return (
     <div data-glass-host="" className={`${corners} ${fallback[material]} ${className}`} style={{ ...look, ...style }} {...rest}>
       {/* The glass layer must be the host's first child. */}
-      <GlassLayer material={material} tint={tint ?? TINT} blur={blur} live={live} swell={false} optics={glass} />
+      <GlassLayer key={appearance} material={material} tint={tint ?? TINT} blur={blur} live={live} swell={false} optics={glass} />
       {/* The drop shadow, under the glass: an outer box-shadow never paints inside its own box. */}
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit]" style={{ zIndex: -2, boxShadow: SHADOW }} />
       {children}

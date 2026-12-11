@@ -191,3 +191,12 @@ button:disabled {opacity:.55}
  [role=radiogroup] canvas {visibility:hidden}
  [role=radiogroup] [data-glass-highlight]{opacity:1!important}
 }
+
+.reset-command[data-glass-host] {
+  height:auto; min-height:44px; padding:10px 14px; overflow:clip;
+  background:var(--wash); color:var(--dashboard-control-text); font-size:11px; line-height:1.6;
+  white-space:normal; border-radius:16px;
+}
+.detail-body {
+  transition:height 240ms cubic-bezier(.2,.72,.2,1);
+}

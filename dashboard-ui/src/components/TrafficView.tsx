@@ -394,7 +394,7 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
             <GlassButton size="sm" pull={false} material="tinted" className="chip link mb-3 self-start lg:hidden" ref={back} onClick={close}>
               ‹ 返回清單
             </GlassButton>
-            <TrafficInspector key={panel?.request_id} request={panel} />
+            <TrafficInspector key={panel?.request_id} request={panel} onOpenDetails={() => { pinned.current = true; }} />
           </aside>
         </div>
       </div>

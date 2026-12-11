@@ -1,6 +1,5 @@
 import type {ImageBlock} from './dashboard-media.js';
 import { Buffer } from 'node:buffer';
-import { pageEnd } from './documents.js';
 import {redactCliArgs,redactStoredPreview} from './telemetry-display-redact.js';
 
 export const DEFAULT_PREVIEW_MAX_BYTES = 4096;
@@ -105,20 +104,31 @@ function sanitizeValue(
   }
 }
 
-export function truncateUtf8(text: string, maxBytes: number): { text: string; truncated: boolean; byteLength: number } {
-  const buf = Buffer.from(text, 'utf8');
-  if (buf.length <= maxBytes) {
-    return { text, truncated: false, byteLength: buf.length };
-  }
-  const suffix = ' ...[TRUNCATED]';
-  const suffixBytes = Buffer.byteLength(suffix, 'utf8');
-  const budget = Math.max(0, maxBytes - suffixBytes);
-  const end = pageEnd(buf, 0, buf.length, budget);
-  return {
-    text: buf.toString('utf8', 0, end) + suffix,
-    truncated: true,
-    byteLength: buf.length,
+// Shorten the already redacted tree, never a prefix of the serialized JSON.
+function compactPreview(value: unknown, maxBytes: number): string {
+  const shorten = (item: unknown, limit: number, depth: number): unknown => {
+    if (typeof item === 'string' && item.length > limit) {
+      if (depth && /^[{[]/.test(item)) {
+        try { return JSON.stringify(shorten(JSON.parse(item), limit, depth - 1)); }
+        catch { return '[INCOMPLETE_PREVIEW]'; }
+      }
+      const end = /[\uD800-\uDBFF]/.test(item[limit - 1]!) ? limit - 1 : limit;
+      return item.slice(0, end) + '…';
+    }
+    if (!item || typeof item !== 'object') return item;
+    if (!depth) return '[MAX_DEPTH]';
+    if (Array.isArray(item)) return item.slice(0, 4).map(v => shorten(v, limit, depth - 1));
+    return Object.fromEntries(Object.entries(item).map(([k, v]) => [k, shorten(v, limit, depth - 1)]));
   };
+  const record = value && typeof value === 'object' && !Array.isArray(value) ? value : { content: value };
+  for (const [limit, depth] of [[1200, 5], [300, 4], [80, 3], [32, 1]] as const) {
+    const summary = shorten(record, limit, depth) as Record<string, unknown>;
+    delete summary.__truncated__;
+    const json = JSON.stringify({ __truncated__: true, ...summary });
+    if (Buffer.byteLength(json) <= maxBytes) return json;
+  }
+  const marker = '{"__truncated__":true}';
+  return maxBytes >= marker.length ? marker : maxBytes >= 2 ? '{}' : '';
 }
 
 export function redactPreview(value: unknown, maxBytes = DEFAULT_PREVIEW_MAX_BYTES,images?:ImageBlock[]): RedactedPreview {
@@ -130,12 +140,13 @@ export function redactPreview(value: unknown, maxBytes = DEFAULT_PREVIEW_MAX_BYT
   } catch {
     serialized = '"[UNSERIALIZABLE]"';
   }
-  const truncated = truncateUtf8(serialized, maxBytes);
+  const originalBytes = Buffer.byteLength(serialized);
+  const truncated = originalBytes > maxBytes;
   return {
-    preview: truncated.text,
-    originalBytes: truncated.byteLength,
+    preview: truncated ? compactPreview(sanitized, maxBytes) : serialized,
+    originalBytes,
     hasImages: state.hasImages,
-    truncated: truncated.truncated,
+    truncated,
   };
 }
 

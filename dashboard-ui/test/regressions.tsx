@@ -1,3 +1,5 @@
+import { GlassAppearance } from '../src/components/liquid-glass/appearance';
+import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { api, ApiError } from '../src/api';
@@ -26,20 +28,19 @@ const row = (id: string): RequestView => ({
   finished_at: 2, duration_ms: 1, target_summary: id, response_bytes: 0, context_id: null, operation_id: null,
   args_preview: '{}', result_preview: null, error_code: null, has_images: false,
 });
-function ThemeControls() {
+function ThemeControls({children}:{children:ReactNode}) {
   const { theme, setTheme, toggleTheme } = useTheme();
   Object.assign(window, { themeTest: { set: setTheme, theme } });
-  return <button id="theme-toggle" className="transition-colors bg-white dark:bg-black" onClick={toggleTheme}>{theme}</button>;
+  return <GlassAppearance value={theme}><button id="theme-toggle" className="transition-colors bg-white dark:bg-black" onClick={toggleTheme}>{theme}</button>{children}</GlassAppearance>;
 }
-const render = () => flushSync(() => root.render(<>
+const render = () => flushSync(() => root.render(<ThemeControls>
   {withHeader && <TopBar tab="traffic" onTabChange={() => {}} theme="dark" onToggleTheme={() => {}}
     connected frozen={freezeReason !== null} freezeReason={freezeReason} onUnfreeze={async () => {}} onOpenAddChannel={() => {}} onLogout={async () => {}} />}
-  <ThemeControls />
   <main style={{ height: '800px', '--nav-offset': withHeader ? undefined : '0px' } as React.CSSProperties}>
     <TrafficView target={{}} channels={channels} liveRequests={live} initialSelected={null}
       onConsumeInitialSelected={() => {}} onUnauthorized={onUnauthorized} />
   </main>
-</>));
+</ThemeControls>));
 
 Object.assign(window, { dashboardTest: {
   mount(ids = ['live-one'], header = false) {

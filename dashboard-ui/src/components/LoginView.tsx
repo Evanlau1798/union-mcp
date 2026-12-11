@@ -105,7 +105,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
   };
 
   return (
-    <div className="relative h-dvh overflow-y-auto">
+    <div className="relative h-dvh overflow-x-hidden overflow-y-auto">
       <div className="fixed top-4 right-5 z-10 hidden md:block">
         <GlassButton
           size="sm"
@@ -120,7 +120,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
       </div>
 
       <div className="flex min-h-full items-center justify-center p-6 pt-16">
-        <GlassCard className="flex w-full max-w-md flex-col gap-6 p-7">
+        <GlassCard className="flex w-full min-w-0 max-w-md flex-col gap-6 p-5 sm:p-7">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-2xl bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]">
@@ -317,12 +317,12 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                 <span>忘記帳密？點擊下方指令複製後於終端機執行重設</span>
                 <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
-                  className="chip h-auto! max-w-full rounded-xl font-mono text-[11px]!"
+                  className="reset-command w-full min-w-0 rounded-2xl font-mono"
                   onClick={() => void copyCommand(initCommand)}
                   title="點擊複製重設指令"
                 >
                   <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
-                  <span className="min-w-0 text-left whitespace-normal break-all">{initCommand}</span>
+                  <code className="min-w-0 flex-1 text-left whitespace-pre-wrap wrap-anywhere">{initCommand}</code>
                 </GlassButton>
               </div>
             </form>

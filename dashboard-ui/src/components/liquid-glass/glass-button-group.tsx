@@ -1,5 +1,7 @@
 'use client'
 
+import { useGlassAppearance } from './appearance'
+
 // GlassButtonGroup — related actions in one body of liquid glass. The buttons share a single
 // lens: point at any of them and the whole body swells, press one and it grows.
 //
@@ -167,6 +169,7 @@ export function GlassButtonGroup({
   className = '',
   ...rest
 }: GlassButtonGroupProps) {
+  const appearance = useGlassAppearance()
   const vertical = orientation === 'vertical'
   // Under a GlassDropdownMenu the group is the menu's anchor: the list swells out of its body.
   const popup = useContext(GlassPopupContext)
@@ -194,7 +197,7 @@ export function GlassButtonGroup({
       {...rest}
     >
       {/* The glass layer must be the host's first child. */}
-      {popup ? <GlassPopupAnchor popup={popup} /> : <GlassLayer material={material} tint={tint} optics={vertical ? STACKED : undefined} />}
+      {popup ? <GlassPopupAnchor key={appearance} popup={popup} /> : <GlassLayer key={appearance} material={material} tint={tint} optics={vertical ? STACKED : undefined} />}
       <GroupContext.Provider value={{ size, vertical }}>{children}</GroupContext.Provider>
     </Frame>
   )

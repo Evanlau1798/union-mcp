@@ -16,6 +16,24 @@ export async function runThemeMotionRegressions(page, origin = 'http://127.0.0.1
     await page.fill('input[aria-label="搜尋流量"]', 'keep this input');
     for (let i = 0; i < 2; i++) {
       const next = await page.evaluate(() => document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        window.firstThemeFrame = new Promise(resolve => {
+          const observer = new MutationObserver(() => {
+            observer.disconnect();
+            let frames = 0;
+            const sample = () => {
+              const picker = document.querySelector('[role=combobox]').dataset.glassTone;
+              const canvas = document.querySelector('main button[aria-pressed=true] canvas');
+              const pixel = canvas?.width && canvas.getContext('2d').getImageData(canvas.width/2, canvas.height/2, 1, 1).data;
+              if ((!picker || !pixel?.[3]) && ++frames < 5) return requestAnimationFrame(sample);
+              resolve({ picker, button: pixel?.[3] && (pixel[0] > 128 ? 'light' : 'dark') });
+            };
+            sample();
+          });
+          observer.observe(root, { attributeFilter: ['data-theme'] });
+        });
+      });
       await page.click('#theme-toggle');
       await page.waitForFunction(() => Boolean(document.querySelector('[data-glass-gather], [data-sweep-band], [data-sweep]')), undefined, { timeout: 1600 });
       await page.waitForFunction(next => document.documentElement.dataset.theme === next && window.themeTest.theme === next, next, { timeout: 6000 });
@@ -31,6 +49,7 @@ export async function runThemeMotionRegressions(page, origin = 'http://127.0.0.1
         return { value: input.value, tone: surface.dataset.glassTone, brightness: (r + g + b) / 3, alpha,
           theme: document.documentElement.dataset.theme, saved: localStorage.getItem('union-mcp-theme') };
       });
+      assert.deepEqual(await page.evaluate(() => window.firstThemeFrame), {picker: next, button: next});
       assert.equal(state.value, 'keep this input');
       assert.equal(state.tone, next, 'search glass did not follow the page theme');
       assert.equal(state.alpha, 255);

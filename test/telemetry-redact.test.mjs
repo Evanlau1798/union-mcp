@@ -69,7 +69,10 @@ test('redactPreview truncates multibyte UTF-8 cleanly within 4096 bytes', () => 
   const result = redactPreview(payload, 4096);
   assert.equal(result.truncated, true);
   assert.ok(Buffer.byteLength(result.preview, 'utf8') <= 4096);
-  assert.ok(result.preview.endsWith(' ...[TRUNCATED]'));
+  const compact=JSON.parse(result.preview);
+  assert.ok(compact.text.startsWith('繁體中文測試內容'));
+  assert.equal(compact.__truncated__,true);
+  assert.equal(result.originalBytes,Buffer.byteLength(JSON.stringify(payload)));
   assert.equal(result.preview.includes('\uFFFD'), false);
 });
 
@@ -108,4 +111,16 @@ test('extractRequestSummary extracts safe action, context, operation, and target
     pattern: 'UnionHost',
   });
   assert.equal(searchSummary.targetSummary, 'C:\\repo\\src /UnionHost/');
+});
+
+test('bounded receipts keep useful fields after long output and redact before shortening',()=>{
+ const input={text:'結果 '.repeat(4000),password:'private-value',byte_start:10,byte_end:12010};
+ const result=redactPreview(input);
+ assert.doesNotMatch(result.preview,/private-value/);
+ const parsed=JSON.parse(result.preview);
+ assert.equal(parsed.byte_end,12010);
+ assert.match(parsed.text,/結果/);
+ const many=redactPreview({results:Array.from({length:60},()=>({message:"🪐".repeat(300)}))},512);
+ assert.ok(Buffer.byteLength(many.preview)<=512);
+ assert.ok(JSON.parse(many.preview).__truncated__);
 });
