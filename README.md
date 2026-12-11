@@ -199,7 +199,7 @@ npm.cmd run typecheck        # Strict TypeScript type checking
 npm.cmd run build            # Compile TypeScript to dist/
 npm.cmd run dashboard:build  # Build Liquid Glass dashboard UI into dist/dashboard-public/
 npm.cmd test                 # Fast core test suite (34 files, bounded parallelism)
-npm.cmd run test:ops         # Serialized Windows autostart, DPAPI, and updater ops suites
+npm.cmd run test:ops         # Serialized Windows autostart, DPAPI, native UIA/GUI, and updater suites
 npm.cmd run test:all         # Run fast suite followed by Windows ops suites
 ```
 

@@ -114,8 +114,8 @@ test('Dashboard server enforces loopback auth/CSRF, manages channels, dispatches
       autostart: true,
     }),
   });
-  assert.equal(createHttp.status, 201);
   const httpBody = await createHttp.json();
+  assert.equal(createHttp.status, 201, JSON.stringify(httpBody));
   assert.equal(JSON.stringify(httpBody).includes(rawSecret), false);
   assert.equal(httpBody.channel.secret_status.configured, true);
   assert.equal(existsSync(autostartPath), true);

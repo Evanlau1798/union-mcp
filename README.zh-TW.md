@@ -202,7 +202,7 @@ npm.cmd run typecheck        # 嚴格 TypeScript 型別檢查
 npm.cmd run build            # 編譯 TypeScript 至 dist/
 npm.cmd run dashboard:build  # 編譯 Liquid Glass Dashboard 前端至 dist/dashboard-public/
 npm.cmd test                 # 快速核心測試套件（34 支檔案，平行執行）
-npm.cmd run test:ops         # Windows 自啟動／DPAPI／更新器實機測試（序列化防 mutex 競態）
+npm.cmd run test:ops         # Windows 自啟動／DPAPI／原生 UIA／GUI／更新器實機測試（序列化）
 npm.cmd run test:all         # 完整執行快速套件與 Windows 實機維運套件
 ```
 
