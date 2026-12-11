@@ -43,7 +43,7 @@ test('after dashboard reconnect, an in-progress update is reconciled only from i
 
 test('native updater progress on stderr cannot corrupt the final JSON receipt',async t=>{
  const f=await fixture(t);await mkdir(path.join(f.root,'scripts'));
- await writeFile(path.join(f.root,'scripts','update.mjs'),`console.error('union-mcp update: preparing isolated candidate');console.log(JSON.stringify({status:'updated'}));`);
+ await writeFile(path.join(f.root,'scripts','update.mjs'),`import assert from 'node:assert/strict';assert.equal(process.argv[3],'--release-commit');assert.equal(process.argv[4],${JSON.stringify(b)});console.error('union-mcp update: preparing isolated candidate');console.log(JSON.stringify({status:'updated'}));`);
  await f.service.install();
  const deadline=Date.now()+5000;
  while(f.service.read().job.status==='running'&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));

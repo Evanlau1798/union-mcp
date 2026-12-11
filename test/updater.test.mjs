@@ -6,7 +6,7 @@ import { existsSync, openSync, closeSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath,pathToFileURL } from 'node:url';
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -64,13 +64,18 @@ else{const s=new McpServer({name:'update-fixture',version:'1'});for(const name o
     if (existsSync(controller)) await exec(ps, ['-NoProfile', '-File', controller, '-Mode', 'Stop', '-ConfigPath', config], options).catch(() => {});
     for(const pid of [initial.pid, rootPid])await exec(ps,['-NoProfile','-Command',`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}';if($p -and ($p.CommandLine.Contains(${quote(oldEntry)}) -or $p.CommandLine.EndsWith(${quote('"'+launcher+'"')}))){Stop-Process -Id ${pid} -Force}`],options).catch(()=>{});
   });
-  const publish = async (version, failBuild = false, push = true) => {
+  const metadataFile=path.join(dir,'release.json'),preload=path.join(dir,'release-fetch.mjs');
+  await writeFile(preload,`import{readFileSync}from'node:fs';globalThis.fetch=async url=>{const r=JSON.parse(readFileSync(${JSON.stringify(metadataFile)},'utf8'));if(String(url)==='https://api.github.com/repos/Evanlau1798/union-mcp/releases/latest')return Response.json({tag_name:r.tag,draft:false,prerelease:false});if(String(url)==='https://api.github.com/repos/Evanlau1798/union-mcp/git/ref/tags/'+r.tag)return Response.json({object:{type:'commit',sha:r.commit}});throw Error('Unexpected release URL');};`);
+  let releaseNumber=0;
+  const publish = async (version, failBuild = false, push = true, released = true) => {
     await writeFile(path.join(repo, 'version.txt'), version);
     if (failBuild) await writeFile(path.join(repo, 'build.mjs'), 'throw new Error("fixture build failure");');
     await runGit('add', '.');await runGit('commit', '-m', 'fixture: candidate');if(push)await runGit('push', 'origin', 'main');
-    return (await runGit('rev-parse', 'HEAD')).stdout.trim();
+    const commit=(await runGit('rev-parse', 'HEAD')).stdout.trim();
+    if(push&&released){const tag=`v0.0.${++releaseNumber}`;await runGit('tag',tag,commit);await runGit('push','origin',tag);await writeFile(metadataFile,JSON.stringify({tag,commit}));}
+    return commit;
   };
-  const run = async (timeout = 120000, commit) => {try { const r = await exec(process.execPath, [updater, config, ...(commit?['--commit',commit]:[])], { ...options, timeout });return { code: 0, result: JSON.parse(r.stdout.trim()) }; } catch(e) { return { code: e.code, result: JSON.parse(e.stdout.trim()) }; }};
+  const run = async (timeout = 120000, commit, releaseCommit) => {try { const r = await exec(process.execPath, ['--import',pathToFileURL(preload).href,updater, config, ...(commit?['--commit',commit]:releaseCommit?['--release-commit',releaseCommit]:[])], { ...options, timeout });return { code: 0, result: JSON.parse(r.stdout.trim()) }; } catch(e) { assert.ok(e.stdout?.trim(),e.stderr??e.message);return { code: e.code, result: JSON.parse(e.stdout.trim()) }; }};
   const work = async () => (await fetch(`http://127.0.0.1:${port}/work`)).json();
   return { dir, repo, config, startup, launcher, launcherBytes, oldEntry, old, initial, state, publish, current, run, work };
 }
@@ -91,6 +96,7 @@ async function unselectedService(t, f) {
 
 test('Windows updater builds the fetched commit in isolation and restarts only its managed service', { skip: process.platform !== 'win32', timeout: 180000 }, async t => {
   const f = await fixture(t);const latest = await f.publish('new');
+  await f.publish('unreleased-main',false,true,false);
   const excluded = await unselectedService(t, f);
   let probing = true, blocked = false;
   const probes = (async () => { while (probing) { try { blocked ||= (await f.work()).blocked === true; } catch {} await new Promise(resolve => setTimeout(resolve, 200)); } })();
@@ -108,6 +114,7 @@ test('Windows updater builds the fetched commit in isolation and restarts only i
   const newPid = (await f.current()).pid;assert.equal((await f.run()).result.status, 'current');assert.equal((await f.current()).pid, newPid);
   assert.equal((await f.work()).blocked, undefined, 'admission reopens after success');
   assert.equal(existsSync(excluded), false, 'updates must not start an unselected stopped service');
+  const mismatch=await f.run(120000,undefined,'f'.repeat(40));assert.equal(mismatch.result.status,'failed');assert.equal(mismatch.result.stage,'release');assert.equal((await f.current()).pid,newPid);
 });
 
 test('read-only installations without state receipts can update', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {

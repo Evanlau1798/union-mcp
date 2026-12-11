@@ -22,7 +22,7 @@
 
 ## 交由 AI Agent 自動安裝與設定
 
-GitHub commit 更新提示與具備啟動失敗回退的外部更新腳本，請參閱 [docs/updates.md](docs/updates.md)（英文）。
+GitHub 正式 Release 更新提示、手動發佈 workflow 與具備啟動失敗回退的更新腳本，請參閱 [docs/updates.md](docs/updates.md)（英文）。
 
 如果您使用程式碼 Agent（Claude Code、Codex、Cursor、Antigravity 等），可直接複製以下提示詞，讓 Agent 依精簡設定手冊自動完成下載、建置、測試與本機設定：
 

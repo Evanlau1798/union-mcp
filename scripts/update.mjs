@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { maintenanceLease } from '../dist/maintenance.js';
+import {latestPublishedRelease} from '../dist/github-release.js';
 
 const exec = promisify(execFile);
 const ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -54,11 +55,12 @@ async function smoke(node, entry, state) {
   } finally { clearTimeout(timer); await client.close(); }
 }
 
-export async function updateInstallation(configFile, localCommit) {
+export async function updateInstallation(configFile, localCommit, expectedReleaseCommit) {
   let stage = 'configuration', release, lock, lockPath, changed = false, configuration, previous, candidate;
   let nativeCounter = 0;
   const originals = [];
   const leases = [];
+  let published;
   let runDirectory, startupConfig;
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', PSModulePath: path.join(path.dirname(ps), 'Modules') };
   const command = (file, args, cwd) => exec(file, args, { cwd, env, windowsHide: true, timeout: 180000, maxBuffer: 8 * 1024 * 1024 });
@@ -129,6 +131,7 @@ export async function updateInstallation(configFile, localCommit) {
   try {
     if (process.platform !== 'win32') throw new Error('Windows is required.');
     if (localCommit !== undefined && (typeof localCommit !== 'string' || !commitPattern.test(localCommit))) throw new Error('A full local commit SHA is required.');
+    if(expectedReleaseCommit!==undefined&&(!commitPattern.test(expectedReleaseCommit)||localCommit!==undefined))throw Error('Invalid release commit selection.');
     configFile = await plain(configFile, true);
     configuration = JSON.parse(await readFile(configFile, 'utf8'));
     for (const field of ['repository', 'node_executable', 'git_executable', 'startup_config']) configuration[field] = await plain(configuration[field], field !== 'repository');
@@ -162,12 +165,19 @@ export async function updateInstallation(configFile, localCommit) {
     await git('diff', '--quiet', 'HEAD', '--');
     const info = JSON.parse(await readFile(path.join(path.dirname(previous), 'build-info.json'), 'utf8'));
     if (info.repository !== canonicalRepo || !commitPattern.test(info.commit) || info.dirty !== false || info.maintenance_protocol !== 1) throw new Error('Installed revision must be stamped, clean and support maintenance.');
-    stage = localCommit ? 'local_commit' : 'fetch';
-    if (!localCommit) await git('fetch', canonicalRepo, 'refs/heads/main:refs/union-mcp/update-main');
-    const latest = (await git('rev-parse', localCommit ? `${localCommit}^{commit}` : 'refs/union-mcp/update-main')).stdout.trim();
+    stage = localCommit ? 'local_commit' : 'release';
+    const updateRef='refs/union-mcp/update-'+path.basename(release);
+    if(!localCommit){
+      published=await latestPublishedRelease();
+      if(expectedReleaseCommit&&published.commit!==expectedReleaseCommit)throw Error('Release changed; check again before installing.');
+      await git('check-ref-format','refs/tags/'+published.tag);
+      await git('fetch','--no-tags',canonicalRepo,`refs/tags/${published.tag}:${updateRef}`);
+    }
+    const latest = (await git('rev-parse', localCommit ? `${localCommit}^{commit}` : `${updateRef}^{commit}`)).stdout.trim();
     if (localCommit && latest !== localCommit) throw new Error('Local commit resolution mismatch.');
     if (!commitPattern.test(latest)) throw new Error('Invalid remote revision.');
-    if (latest === info.commit) return report({ status: 'current', commit: latest });
+    if(published&&latest!==published.commit)throw Error('Fetched release tag identity changed.');
+    if (latest === info.commit) return report({ status: 'current', commit: latest, release_tag:published?.tag });
     await git('merge-base', '--is-ancestor', info.commit, latest);
     stage = 'prepare';console.error('union-mcp update: preparing isolated candidate');
     const source = path.join(release, 'source');await git('worktree', 'add', '--detach', source, latest);
@@ -188,7 +198,7 @@ export async function updateInstallation(configFile, localCommit) {
       if (!(await readFile(original.path)).equals(original.bytes)) throw new Error('Launcher changed during preparation.');
       await writeFile(path.join(release, `launcher-${index}.before`), original.bytes, { flag: 'wx', mode: 0o600 });
     }
-    await writeFile(path.join(release, 'transaction.json'), JSON.stringify({ previous, candidate, commit: latest, launchers: originals.map(o => o.path) }, null, 2));
+    await writeFile(path.join(release, 'transaction.json'), JSON.stringify({ previous, candidate, commit: latest, release_tag:published?.tag, launchers: originals.map(o => o.path) }, null, 2));
     changed = true;
     for (const original of originals) {
       if (!(await readFile(original.path)).equals(original.bytes)) throw new Error('Launcher changed before replacement.');
@@ -196,7 +206,7 @@ export async function updateInstallation(configFile, localCommit) {
     }
     stage = 'startup';console.error('union-mcp update: switching managed services');
     await control('Stop');await start();const services = await healthy(candidate);
-    return report({ status: 'updated', commit: latest, previous_commit: info.commit, entry: candidate, services });
+    return report({ status: 'updated', commit: latest, release_tag:published?.tag, previous_commit: info.commit, entry: candidate, services });
   } catch {
     if (!changed) return report({ status: 'failed', stage, message: 'This invocation stopped before switching services.' });
     try {
@@ -222,9 +232,9 @@ export async function updateInstallation(configFile, localCommit) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
-  const valid = args.length === 1 || (args.length === 3 && args[1] === '--commit');
-  const result = valid ? await updateInstallation(args[0], args[2])
-    : { status: 'failed', stage: 'configuration', message: 'Use update.mjs config.json [--commit FULL_LOCAL_SHA].' };
+  const valid = args.length === 1 || (args.length === 3 && ['--commit','--release-commit'].includes(args[1]));
+  const result = valid ? await updateInstallation(args[0],args[1]==='--commit'?args[2]:undefined,args[1]==='--release-commit'?args[2]:undefined)
+    : { status: 'failed', stage: 'configuration', message: 'Use update.mjs config.json [--commit FULL_LOCAL_SHA | --release-commit EXPECTED_RELEASE_SHA].' };
   console.log(JSON.stringify(result));
   if (!['updated', 'current'].includes(result.status)) process.exitCode = 1;
 }

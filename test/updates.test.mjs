@@ -10,6 +10,8 @@ import { createServer } from '../dist/server-runtime.js';
 import { UpdateChecker, installedCommit } from '../dist/updates.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const releaseMetadata={tag_name:'v0.7.0',draft:false,prerelease:false};
+const githubResponse=(url,commit='b'.repeat(40))=>Response.json(String(url).endsWith('/releases/latest')?releaseMetadata:{object:{sha:commit,type:'commit'}});
 const available = {
   status: 'available', installed_commit: 'a'.repeat(40), latest_commit: 'b'.repeat(40), commits_ahead: 2,
   repository: 'https://github.com/Evanlau1798/union-mcp',
@@ -88,21 +90,20 @@ test('GitHub checks are bounded, coalesced, cached and require a verified newer 
   const urls = [];
   const checker = new UpdateChecker({ commit: 'a'.repeat(40), now: () => now, fetch: async url => {
     calls++; urls.push(String(url));
-    return Response.json(String(url).includes('/compare/') ? { status: 'ahead', ahead_by: 2, behind_by: 0 } : { object: { sha: calls > 2 ? 'a'.repeat(40) : 'b'.repeat(40), type: 'commit' } });
+    return String(url).includes('/compare/') ? Response.json({ status: 'ahead', ahead_by: 2, behind_by: 0 }) : githubResponse(url,calls>3?'a'.repeat(40):'b'.repeat(40));
   } });
   const results = await Promise.all([checker.check(), checker.check(), checker.check()]);
   assert.ok(results.every(r => r.status === 'available' && r.commits_ahead === 2));
-  assert.equal(calls, 2);
-  assert.ok(urls[1].endsWith('?per_page=1&page=2'), 'omit file patches from the comparison');
-  await checker.check(); assert.equal(calls, 2);
+  assert.equal(calls, 3);
+  assert.ok(urls[2].endsWith('?per_page=1&page=2'), 'omit file patches from the comparison');
+  await checker.check(); assert.equal(calls, 3);
   now += 60 * 60 * 1000 + 1;
-  assert.equal((await checker.check()).status, 'current'); assert.equal(calls, 3);
+  assert.equal((await checker.check()).status, 'current'); assert.equal(calls, 5);
 });
 
 test('local-only and diverged commits are not advertised as installable updates', async () => {
   for (const [native, expected] of [['behind', 'local_ahead'], ['diverged', 'diverged']]) {
-    const checker = new UpdateChecker({ commit: 'a'.repeat(40), fetch: async url => Response.json(
-      String(url).includes('/compare/') ? { status: native, ahead_by: 1, behind_by: 2 } : { object: { sha: 'b'.repeat(40), type: 'commit' } }) });
+    const checker = new UpdateChecker({ commit: 'a'.repeat(40), fetch: async url => String(url).includes('/compare/') ? Response.json({ status: native, ahead_by: 1, behind_by: 2 }) : githubResponse(url) });
     const result = await checker.check(); assert.equal(result.status, expected); assert.equal(result.reminder, undefined);
   }
 });
@@ -128,17 +129,35 @@ test('failed refreshes clear stale availability and release error response bodie
   let now = 1000, fail = false, cancelled = false;
   const checker = new UpdateChecker({ commit: 'a'.repeat(40), now: () => now, fetch: async url => {
     if (fail) return new Response(new ReadableStream({ cancel() { cancelled = true; } }), { status: 403 });
-    return Response.json(String(url).includes('/compare/') ? { status: 'ahead', ahead_by: 1, behind_by: 0 } : { object: { sha: 'b'.repeat(40), type: 'commit' } });
+    return String(url).includes('/compare/') ? Response.json({ status: 'ahead', ahead_by: 1, behind_by: 0 }) : githubResponse(url);
   } });
   assert.equal((await checker.check()).status, 'available');now += 3600001;fail = true;
   const result = await checker.check();assert.equal(result.status, 'unavailable');
   assert.equal(result.latest_commit, undefined);assert.equal(result.commits_ahead, undefined);assert.equal(cancelled, true);
 });
 
-test('latest revision lookup uses ref metadata without downloading commit file patches', async () => {
+test('latest release resolves its tag, never the moving main target_commitish or commit file patches', async () => {
+  const urls=[];
   const checker = new UpdateChecker({ commit: 'a'.repeat(40), fetch: async url => {
-    assert.equal(String(url), 'https://api.github.com/repos/Evanlau1798/union-mcp/git/ref/heads/main');
-    return Response.json({ object: { sha: 'a'.repeat(40), type: 'commit' } });
+    urls.push(String(url));return githubResponse(url,'a'.repeat(40));
   } });
-  assert.equal((await checker.check()).status, 'current');
+  const result=await checker.check();assert.equal(result.status,'current');assert.equal(result.latest_release,'v0.7.0');
+  assert.deepEqual(urls,['https://api.github.com/repos/Evanlau1798/union-mcp/releases/latest','https://api.github.com/repos/Evanlau1798/union-mcp/git/ref/tags/v0.7.0']);
+});
+
+test('annotated release tags peel to an exact commit and unrelated main progress is ignored',async()=>{
+ const checker=new UpdateChecker({commit:'a'.repeat(40),fetch:async url=>{
+  url=String(url);if(url.endsWith('/releases/latest'))return Response.json({...releaseMetadata,target_commitish:'main'});
+  if(url.includes('/git/ref/tags/'))return Response.json({object:{type:'tag',sha:'c'.repeat(40)}});
+  if(url.includes('/git/tags/'))return Response.json({object:{type:'commit',sha:'a'.repeat(40)}});
+  assert.fail('main or compare must not be consulted for an already installed release');
+ }});assert.equal((await checker.check()).status,'current');
+});
+
+test('absent, draft, prerelease, unsafe and cyclic release tags cannot advertise an update',async()=>{
+ for(const metadata of [null,{...releaseMetadata,draft:true},{...releaseMetadata,prerelease:true},{...releaseMetadata,tag_name:'../heads/main'},releaseMetadata]){
+  let calls=0;const checker=new UpdateChecker({commit:'a'.repeat(40),fetch:async url=>{
+   assert.ok(++calls<=7);return String(url).endsWith('/releases/latest')?(metadata?Response.json(metadata):new Response('',{status:404})):Response.json({object:{type:'tag',sha:'c'.repeat(40)}});
+  }});const result=await checker.check();assert.equal(result.status,'unavailable');assert.equal(result.reminder,undefined);assert.equal(result.latest_commit,undefined);if(metadata===null)assert.equal(result.reason,'no_published_release');
+ }
 });

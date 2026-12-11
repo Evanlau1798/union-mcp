@@ -1,6 +1,6 @@
-# Commit Updates and Recovery
+# Release Updates and Recovery
 
-Union MCP checks the public GitHub `main` branch when its runtime starts. Context initialization and `task_close` receipts include `update_check`; an available update also includes `agent_notice`, instructing the web agent to mention it in its final response. This is a reminder, not permission to install. No MCP tool is added, and the registered instructions and schemas stay fixed between checks.
+Union MCP checks the latest published stable GitHub Release when its runtime starts. Context initialization and `task_close` receipts include `update_check`; an available release also includes `agent_notice`, instructing the web agent to mention it in its final response. This is a reminder, not permission to install. No MCP tool is added, and the registered instructions and schemas stay fixed between checks. Unreleased `main` commits, drafts and prereleases do not generate update notices.
 
 `npm run build` stamps `dist/build-info.json` with the source checkout commit. Runtime checks use that installed artifact, never the agent's working directory. Only an explicit boolean `dirty: false` is accepted. Untracked source counts as dirty; Git inspection failures, archives without their own Git checkout, and older unstamped packages report an unknown revision. Build from a clean commit before deploying a version that should receive update notices.
 
@@ -8,16 +8,16 @@ Checks use unauthenticated requests to the public GitHub API, with a two-second 
 
 | `update_check.status` | Meaning |
 |---|---|
-| `available` | GitHub has a verified newer descendant; remind the user at task end. |
-| `current` | Installed and GitHub commits match. |
+| `available` | The latest stable Release points to a verified newer descendant; remind the user at task end. |
+| `current` | Installed and latest Release commits match. |
 | `local_ahead` / `diverged` | A different remote commit is not a verified upgrade. |
-| `unavailable` | The bounded check failed; freshness is unknown. |
+| `unavailable` | The bounded check failed, or `reason: no_published_release` means no stable Release exists. No update is advertised. |
 | `unknown_revision` | No clean installed commit could be established. |
 | `disabled` | Network checking was disabled explicitly. |
 
 ## Configure the Windows updater
 
-Copy [union-update.example.json](../examples/union-update.example.json) to your ignored `.artifacts/union-update.json`. Use native absolute paths throughout. The `repository` must be your trusted local Git checkout. The updater fetches `main` from the fixed official `https://github.com/Evanlau1798/union-mcp` URL into `refs/union-mcp/update-main`; it does not select a source from `origin`, modify your source branch, or alter untracked files. Local Git configuration and build scripts remain trusted inputs.
+Copy [union-update.example.json](../examples/union-update.example.json) to your ignored `.artifacts/union-update.json`. Use native absolute paths throughout. The `repository` must be your trusted local Git checkout. The updater resolves the latest published Release tag, fetches that tag from the fixed official `https://github.com/Evanlau1798/union-mcp` URL into a unique private Git ref, and verifies its peeled commit against GitHub's tag metadata. It never follows `target_commitish: main`, falls back to a branch, selects a source from `origin`, modifies your source branch, or alters untracked files. Annotated tags are resolved with a bounded chain; tag movement between lookup and fetch refuses installation. Local Git configuration and build scripts remain trusted inputs.
 
 `startup_config` selects the existing [duplicate-safe startup configuration](autostart.md). Each target identifies one service in that file, its launcher and its exact durable state directory. Select only Union runtime services; leave shared Cloudflare and unrelated applications out of `targets`. The service must be running and healthy before an update starts. Its launcher must contain exactly one explicit line in this format:
 
@@ -42,12 +42,22 @@ Run as the same Windows user that owns the services. Use a PowerShell terminal o
 The updater:
 
 1. Checks paths, exact process identities, ownership, installed revision, tracked source cleanliness and absence of queued/running jobs or reserved/dispatched operations. As with the runtime, a missing receipt file means an empty store; unsupported versions, array maps and malformed state refuse switching.
-2. Fetches official `main`, refuses non-descendant revisions, and builds a detached Git worktree under `.artifacts/updates/`. Dependencies are installed with `npm ci --ignore-scripts`; the trusted repository's build script then runs.
+2. Fetches the official latest stable Release tag, refuses non-descendant revisions, and builds a detached Git worktree under `.artifacts/updates/`. Dependencies are installed with `npm ci --ignore-scripts`; the trusted repository's build script then runs.
 3. Checks the candidate's stamped commit and performs a real stdio MCP initialize/list/context/close smoke test before stopping any service.
 4. Acquires exclusive maintenance leases in each exact state directory, waiting up to 30 seconds for admitted requests to finish, and rechecks idle state. New tool calls receive `UPDATE_IN_PROGRESS` throughout switching, readiness and recovery. It saves original launcher bytes in a private release directory, replaces launchers, and restarts only the configured service trees through `start-services.ps1` using a private startup configuration containing only `targets`. Stopped services outside `targets` stay stopped during both update and recovery. It confirms expected runtime identity and stable readiness before releasing the leases.
 5. On startup failure, stops the candidate, restores original launcher bytes and restarts/verifies the previous runtime. Old runtime directories are retained throughout.
 
-For an explicitly authorized local-only deployment, append `--commit FULL_40_CHARACTER_LOCAL_SHA` to the same command. This selects that exact existing local commit instead of fetching GitHub; it does not publish it or move the source branch. The installed commit must still be its ancestor, and clean isolated building, smoke checks, maintenance draining, target isolation and rollback are unchanged. Without `--commit`, updates continue to use official GitHub main. Uncommitted source is never a deployment candidate. A local-only commit may report `unavailable` in the GitHub freshness check until GitHub knows the revision; inspect the installed commit rather than treating that as an update failure.
+For an explicitly authorized local-only deployment, append `--commit FULL_40_CHARACTER_LOCAL_SHA` to the same command. This selects that exact existing local commit instead of fetching GitHub; it does not publish it or move the source branch. The installed commit must still be its ancestor, and clean isolated building, smoke checks, maintenance draining, target isolation and rollback are unchanged. Without `--commit`, updates only use the official latest stable Release. The dashboard uses `--release-commit EXPECTED_SHA` to revalidate that its checked Release is still current before installing; a changed release requires another check. Uncommitted source is never a deployment candidate. A local-only commit can be ahead of the latest Release and should not be downgraded.
+
+## Publish a Release manually
+
+1. Bump the root `package.json` version and its lockfile, and push the reviewed changes to `main`.
+2. Open **Actions → Publish release → Run workflow**, select `main`, and enter the matching stable tag, for example `v0.7.0`. This uses GitHub's [manual workflow trigger](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+3. The reusable Windows CI builds/typechecks the backend and dashboard, then runs core tests and serialized native operation tests. Only after success can the publication job atomically create a tag at that exact verified commit. An active **Union MCP release tags** tag ruleset must prohibit updates/deletions of `refs/tags/v*`, with no bypass actors or excluded tags. The publisher verifies this protection, rejects a raced tag on a different SHA, creates a draft, rechecks protection/identity, and only then publishes it as stable/latest. A same-SHA rerun safely resumes a draft or recognizes a published Release without duplication. Missing protection fails before mutations. Source archives are supplied by GitHub; this workflow does not publish npm packages or change local services.
+
+Repository administrators can install the small ruleset exported as `releaseTagRuleset` from `scripts/publish-release.mjs` through GitHub Settings → Rules → Rulesets, or the repository rulesets REST API. This protects version tags only; new tags can still be created and `main` is unaffected. An administrator verifies the empty bypass list and records the ruleset ID, exact public `updated_at` revision and empty bypass list in `.github/release-policy.json`. GitHub hides bypass actors from tokens without ruleset write access, so the contents-only publication job requires the same admin-attested revision; any later ruleset edit fails closed until an administrator verifies and commits a new policy revision. This avoids giving Actions administration privileges or storing another secret. Keep protection active throughout publication. Deliberately changing it requires administration access and is outside the normal writer/concurrent-publication threat boundary.
+
+The read-only CI also runs on `main` pushes and pull requests. Only the manual publication job receives `contents: write`; PR checks receive no publishing credentials. Merely pushing does not create a Release. After publication, new checks report `latest_release`, `latest_release_url` and its exact `latest_commit`; the existing hourly cache/deadline still applies. No published Release means no installable update, even when `main` has newer commits.
 
 | Result | Exit code | Interpretation |
 |---|---|---|

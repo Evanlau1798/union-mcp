@@ -22,7 +22,7 @@ A lightweight, native local Model Context Protocol (MCP) host that delivers mand
 
 ## Setup with an AI Agent
 
-Installed commit checks and the external updater with startup rollback are documented in [docs/updates.md](docs/updates.md).
+Stable GitHub Release checks, manual release workflows, and the external updater with startup rollback are documented in [docs/updates.md](docs/updates.md).
 
 If you use a coding agent (Claude Code, Codex, Cursor, Antigravity, etc.), paste this prompt to install, build, test, and configure Union MCP automatically using the concise agent runbook:
 

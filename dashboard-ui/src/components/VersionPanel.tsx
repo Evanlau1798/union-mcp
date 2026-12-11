@@ -21,7 +21,7 @@ export function VersionPanel({instances}:{instances:InstanceView[]}){
    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Union MCP <span className="font-mono text-sm">{version?.version??'讀取中…'}</span></h3>
     <p className="mt-1 text-xs text-[#86868B]">控制台建置：{version?.commit?.slice(0,12)??'未知'}{version?.dirty?' · 含本機修改':''}</p></div>
     <GlassButton size="sm" material="tinted" disabled={busy} onClick={()=>void check()}>{busy?'處理中…':'檢查更新'}</GlassButton></div>
-   <p className="text-xs text-[#86868B]">{version?.check.checked_at?checks[version.check.status]:'尚未檢查 GitHub 更新'}{version?.check.latest_commit?` · 遠端 ${version.check.latest_commit.slice(0,12)}`:''}</p>
+   <p className="text-xs text-[#86868B]">{version?.check.checked_at?(version.check.reason==='no_published_release'?'尚無正式 Release':checks[version.check.status]):'尚未檢查 GitHub Release'}{version?.check.latest_release?` · Release ${version.check.latest_release}`:''}{version?.check.latest_commit?` (${version.check.latest_commit.slice(0,12)})`:''}</p>
    {instances.filter(i=>i.status!=='offline').map(instance=><p key={instance.backend_instance} className="truncate text-xs"><span className="text-[#86868B]">{instance.channel_name}：</span><code>{typeof instance.update_status?.installed_commit==='string'?instance.update_status.installed_commit.slice(0,12):'版本未回報'}</code></p>)}
    {version?.can_install&&<GlassButton size="sm" onClick={()=>{setError('');setOpen(true);}}>安裝 MCP 服務更新</GlassButton>}
    {version?.job&&<p role="status" className="text-xs">{jobs[version.job.status]??version.job.status}</p>}
