@@ -78,3 +78,13 @@ This guide covers common startup failures, document-gate rejections, remote web 
 | `Port is already occupied for service <name>.` | Another process is listening on `ready_port`. | Inspect the listener with `Get-NetTCPConnection -LocalPort <port> -State Listen` and either stop the conflicting process or assign a free port in both `union-http.json` and `union-autostart.json`. |
 | `Log path overlaps a protected input or another log.` / `Reparse points are not allowed in log paths.` | Two services share a log file, a log overlaps a config/executable, or a parent directory is a symlink/junction. | Point each service's `stdout` and `stderr` to unique plain file paths inside a real non-reparse directory (for example `.artifacts\logs\`). |
 | DPAPI decryption fails when starting `cloudflare-tunnel` | The `.dpapi` file was encrypted under a different Windows user or on a different machine. | Regenerate the `.dpapi` file interactively while signed in as the target Windows user on the same machine (see [autostart.md](autostart.md#step-1-store-the-cloudflare-tunnel-token-with-windows-dpapi)). |
+
+## Dashboard LAN access
+
+| Symptom | Check |
+| --- | --- |
+| No adapter appears | On the PC, confirm the connected adapter has a private IPv4 address and a Windows Private profile. Only mark networks you actually trust as Private. Use the retry button. |
+| Phone times out | Use the current HTTPS URL from Settings. Check that the phone is on the same subnet and that guest Wi-Fi, client isolation or a VPN is not blocking peer traffic. If needed, follow the [scoped firewall procedure](dashboard.md#if-windows-firewall-blocks-the-connection). |
+| Certificate warning | Compare the SHA-256 fingerprint with the PC before entering a password. If verification is unavailable or fails, stop and use the local dashboard. |
+| Session stopped | Check the switch on the PC. A restart, an eight-hour timeout or a change in the selected network can end LAN access. Re-enable locally and verify the new certificate before signing in again. |
+| Unable to enable HTTPS | Check that the selected IP and port are free and that Windows PowerShell can access the networking cmdlets and .NET certificate APIs. The dashboard keeps its loopback listener. |

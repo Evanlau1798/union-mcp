@@ -31,7 +31,7 @@ All paths must be **native absolute paths** (for example `C:\path\to\file` or `\
 | `UNION_MCP_DASHBOARD_DB` | Dashboard telemetry | None | Custom absolute path to the shared SQLite WAL `telemetry.sqlite` database. Defaults to `<repo>/.artifacts/dashboard/telemetry.sqlite`. |
 | `UNION_MCP_TELEMETRY` | Dashboard telemetry | None | Set to `off` to disable telemetry reporting for a host process (used automatically by updater smoke checks). |
 | `UNION_MCP_DASHBOARD_CONFIG` | Dashboard server | None | Custom absolute path to `.artifacts/dashboard/config.json` (see [examples/dashboard-config.example.json](../examples/dashboard-config.example.json)). |
-| `UNION_MCP_DASHBOARD_PORT` | Dashboard server | None | Loopback port override for `dist/dashboard.js` (default `28330`). |
+| `UNION_MCP_DASHBOARD_PORT` | Dashboard server | None | Dashboard port (default `28330`). The optional [private LAN HTTPS listener](dashboard.md#connect-a-phone) uses the same port on one selected address. |
 
 ---
 
