@@ -9,6 +9,7 @@ import {
   GlassDialogClose,
   GlassDialogContent,
   GlassDialogDescription,
+  GlassDialogAction,
   GlassDialogFooter,
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
@@ -178,15 +179,10 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
               {createdSnippet}
             </pre>
             <GlassDialogFooter className="shrink-0">
-              <button
-                type="button"
-                data-glass-pick=""
-                onClick={() => void copySnippet()}
-                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-black/[0.06] px-5 text-[15px] font-semibold text-[#1D1D1F] outline-none transition hover:bg-black/[0.1] focus-visible:ring-2 focus-visible:ring-[#007AFF] dark:bg-white/[0.1] dark:text-[#F5F5F7] dark:hover:bg-white/[0.15]"
-              >
+              <GlassDialogAction onClick={() => void copySnippet()}>
                 <HugeiconsIcon icon={Copy01Icon} className="size-4" />
                 複製設定 JSON
-              </button>
+              </GlassDialogAction>
               <GlassDialogClose variant="solid">完成</GlassDialogClose>
             </GlassDialogFooter>
           </div>

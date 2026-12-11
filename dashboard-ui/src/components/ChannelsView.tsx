@@ -37,9 +37,6 @@ function badgeFor(ch: ChannelView): string {
   return '本機 Stdio';
 }
 
-const ROW_ICON_BTN =
-  'flex size-10 cursor-pointer items-center justify-center rounded-lg text-[#6E6E73] transition hover:bg-black/[0.06] hover:text-[#1D1D1F] disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#98989D] dark:hover:bg-white/[0.08] dark:hover:text-[#F5F5F7]';
-
 export function ChannelsView({
   channels,
   instances,
@@ -54,8 +51,9 @@ export function ChannelsView({
 }: Props) {
   const [confirmDelete] = useState(() => createConfirm());
   const [deleteTarget, setDeleteTarget] = useState<ChannelView | null>(null);
-  const [confirmStop] = useState(() => createConfirm());
-  const [stopTarget, setStopTarget] = useState<ChannelView | null>(null);
+  const [confirmInterruption] = useState(() => createConfirm());
+  const [interruption, setInterruption] = useState<{ name: string; action: 'stop' | 'pause' }>();
+  const pausing = interruption?.action === 'pause';
   const [editTarget, setEditTarget] = useState<ChannelView | null>(null);
   const [busyChannel, setBusyChannel] = useState<string | null>(null);
 
@@ -76,8 +74,8 @@ export function ChannelsView({
   const handleServiceClick = async (ch: ChannelView, action: 'start' | 'stop' | 'restart') => {
     if (busyChannel) return;
     if (action === 'stop') {
-      setStopTarget(ch);
-      if (!(await confirmStop())) return;
+      setInterruption({ name: ch.name, action: 'stop' });
+      if (!(await confirmInterruption())) return;
     }
     setBusyChannel(ch.channel_id);
     try {
@@ -106,15 +104,18 @@ export function ChannelsView({
             <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">{channels.length} 個</span>
           </div>
           <div className="flex items-center gap-2.5">
-            <button
+            <GlassButton
+              size="sm"
+              pull={false}
+              material="tinted"
               type="button"
               title="從既有的 .artifacts/union-autostart.json 匯入尚未納管的服務"
               onClick={() => void onImportAutostart()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium text-[#1D1D1F] transition hover:bg-black/[0.06] focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#F5F5F7] dark:hover:bg-white/[0.08]"
+              className="chip"
             >
               <HugeiconsIcon icon={Download01Icon} className="size-3.5 text-[#6E6E73] dark:text-[#98989D]" />
               匯入自啟動
-            </button>
+            </GlassButton>
             <GlassButton
               size="sm"
               material="tinted"
@@ -169,31 +170,54 @@ export function ChannelsView({
                         {metaParts.join(' · ')}
                       </span>
                       {ch.paused ? (
-                        <button
+                        <GlassButton
+                          size="sm"
+                          pull={false}
+                          material="tinted"
                           type="button"
                           onClick={onOpenSettings}
-                          className="cursor-pointer text-xs font-medium text-[#007AFF] hover:opacity-75 dark:text-[#0A84FF]"
+                          className="chip link"
                           title="前往設定頁解除熔斷"
                         >
                           已熔斷（前往解除）
-                        </button>
+                        </GlassButton>
                       ) : null}
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 sm:gap-4">
-                    <button className="link" onClick={() => onNavigate(ch.channel_id, 'traffic')}>
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                    <GlassButton
+                      size="sm"
+                      pull={false}
+                      material="tinted"
+                      className="chip link"
+                      onClick={() => onNavigate(ch.channel_id, 'traffic')}
+                    >
                       查看流量
-                    </button>
-                    <button className="link" onClick={() => onNavigate(ch.channel_id, 'sessions')}>
+                    </GlassButton>
+                    <GlassButton
+                      size="sm"
+                      pull={false}
+                      material="tinted"
+                      className="chip link"
+                      onClick={() => onNavigate(ch.channel_id, 'sessions')}
+                    >
                       查看連線
-                    </button>
+                    </GlassButton>
                     {ch.config.requires_restart === true && <span className="text-xs text-amber-600 dark:text-amber-400">待重啟</span>}
 
                     <div role="group" aria-label={`${ch.name} 操作`} className="flex items-center gap-0.5">
-                      <button className={ROW_ICON_BTN} title="通道設定" aria-label={'通道設定 ' + ch.name} onClick={() => setEditTarget(ch)}>
+                      <GlassButton
+                        size="sm"
+                        pull={false}
+                        material="tinted"
+                        className="chip icon-control"
+                        title="通道設定"
+                        aria-label={'通道設定 ' + ch.name}
+                        onClick={() => setEditTarget(ch)}
+                      >
                         <HugeiconsIcon icon={Settings02Icon} className="size-5" />
-                      </button>
+                      </GlassButton>
                     </div>
                     {editTarget?.channel_id === ch.channel_id && (
                       <ChannelEditor
@@ -241,29 +265,45 @@ export function ChannelsView({
                                 </div>
                               ))}
                             {ch.client_snippet && (
-                              <button type="button" className="link col-span-2 justify-self-start" onClick={() => copySnippet(ch)}>
+                              <GlassButton
+                                size="sm"
+                                pull={false}
+                                material="tinted"
+                                type="button"
+                                className="chip link col-span-2 justify-self-start"
+                                onClick={() => copySnippet(ch)}
+                              >
                                 複製客戶端設定
-                              </button>
+                              </GlassButton>
                             )}
                           </dl>
                         }
                         actions={(done) => (
                           <div className="mt-3 flex flex-wrap gap-3">
-                            <button
+                            <GlassButton
+                              size="sm"
+                              pull={false}
+                              material="tinted"
                               type="button"
                               className="chip"
                               onClick={() =>
-                                done(() => {
-                                  if (ch.paused || confirm('暫停後，新的請求將被阻擋。確定暫停？'))
-                                    void onPause(ch.channel_id, !ch.paused).catch(() => {});
+                                done(async () => {
+                                  if (!ch.paused) {
+                                    setInterruption({ name: ch.name, action: 'pause' });
+                                    if (!(await confirmInterruption())) return;
+                                  }
+                                  await onPause(ch.channel_id, !ch.paused).catch(() => {});
                                 })
                               }
                             >
                               {ch.paused ? '恢復通道' : '暫停通道'}
-                            </button>
+                            </GlassButton>
                             {hasServices &&
                               (['start', 'restart', 'stop'] as const).map((action) => (
-                                <button
+                                <GlassButton
+                                  size="sm"
+                                  pull={false}
+                                  material="tinted"
                                   key={action}
                                   type="button"
                                   className="chip"
@@ -271,16 +311,19 @@ export function ChannelsView({
                                   onClick={() => done(() => void handleServiceClick(ch, action))}
                                 >
                                   {{ start: '啟動服務', restart: '重啟服務', stop: '停止服務' }[action]}
-                                </button>
+                                </GlassButton>
                               ))}
-                            <button
+                            <GlassButton
+                              size="sm"
+                              pull={false}
+                              material="tinted"
                               type="button"
                               disabled={isBusy}
-                              className="chip text-red-500"
+                              className="chip danger"
                               onClick={() => done(() => void handleDeleteClick(ch))}
                             >
                               移除通道
-                            </button>
+                            </GlassButton>
                           </div>
                         )}
                       />
@@ -311,17 +354,21 @@ export function ChannelsView({
         </GlassDialogContent>
       </GlassDialog>
 
-      <GlassDialog alert controller={confirmStop.controller}>
+      <GlassDialog alert controller={confirmInterruption.controller}>
         <GlassDialogContent>
           <GlassDialogIcon>
             <HugeiconsIcon icon={StopIcon} />
           </GlassDialogIcon>
-          <GlassDialogTitle>停止「{stopTarget?.name ?? ''}」背景服務？</GlassDialogTitle>
-          <GlassDialogDescription>停止後，連接此通道的 AI 客戶端將中斷連線，直到您重新啟動服務。</GlassDialogDescription>
+          <GlassDialogTitle>
+            {pausing ? '暫停' : '停止'}「{interruption?.name}」{pausing ? '通道' : '背景服務'}？
+          </GlassDialogTitle>
+          <GlassDialogDescription>
+            {pausing ? '暫停後，這個通道會阻擋新的請求，直到恢復通道。' : '停止後，連接此通道的 AI 客戶端將中斷連線，直到您重新啟動服務。'}
+          </GlassDialogDescription>
           <GlassDialogFooter>
             <GlassDialogClose>取消</GlassDialogClose>
             <GlassDialogClose variant="destructive" value="confirm">
-              確認停止
+              {pausing ? '確認暫停' : '確認停止'}
             </GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>

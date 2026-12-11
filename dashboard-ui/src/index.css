@@ -135,17 +135,20 @@ nav[aria-label="行動版主導覽"] {background:linear-gradient(to top,light-da
 .glass-tools{border-radius:20px;padding:10px}
 .page-head {display:flex;align-items:center;gap:12px;padding-inline:4px;flex-wrap:wrap}
 .page-head h1 {font-size:24px;font-weight:650;letter-spacing:-.025em;margin-right:auto}
-.field,.chip {font-size:13px;border-radius:14px;min-height:34px;padding:6px 12px;transition:background .14s,color .14s}
-.field {background:color-mix(in srgb,var(--dashboard-control-bg) 75%,transparent);border:1px solid var(--edge)}
-select.field {cursor:pointer;text-overflow:ellipsis}
-option {background:var(--panel);color:var(--dashboard-control-text)}
-.chip {display:inline-flex;align-items:center;gap:6px;justify-content:center;font-weight:500;border-radius:999px;color:var(--muted)}
+.channel-picker {width:16rem;max-width:100%}
+.traffic-search .channel-picker {width:min(33%,14rem)}
+.traffic-search input::-webkit-search-cancel-button {display:none}
+.chip {font-size:13px;min-height:34px;padding:6px 12px;gap:6px;font-weight:500;border-radius:999px;color:var(--muted);transition:background .14s,color .14s}
 .chip:hover,.data-row:hover {background:var(--wash)}
-.chip[aria-pressed=true],.data-row[aria-pressed=true]{background:light-dark(#dcebff,#193654)}
-.chip[aria-pressed=true]{color:var(--accent);box-shadow:inset 0 0 0 1px #4792ff26}
-.chip.primary {color:white;background:#0967df;padding-inline:18px}
-.link {font-size:13px;font-weight:500;color:var(--accent);min-height:32px}
-.link:enabled:hover {text-decoration:underline}
+.data-row[aria-pressed=true]{background:light-dark(#dcebff,#193654)}
+.chip[data-glass-host] {background:var(--wash);color:var(--dashboard-control-text)}
+.chip[data-glass-host]:hover {background:light-dark(#e1e5ee,#41434e)}
+.chip[data-glass-host][aria-pressed=true] {background:light-dark(#dcebff,#193e6e);color:var(--accent)}
+.chip[data-glass-host].primary {background:#0967df;color:white}
+.chip[data-glass-host].link {color:var(--accent)}
+.icon-control.chip {width:36px;padding:0}
+.detail-tabs {min-width:0;align-self:flex-start}
+.detail-tabs [role=radio] {flex:1 0 auto}
 button:disabled {opacity:.55}
 .data-row {padding-block:13px;border-top:1px solid var(--edge);transition:background .12s}
 .data-row[aria-pressed=true]{box-shadow:inset 3px 0 #2989ff}
@@ -153,12 +156,14 @@ button:disabled {opacity:.55}
 .slow {color:light-dark(#a15400,#ffc368)}
 .settings-group>:is(label,div){display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;padding:10px 18px;font-size:14px}
 .settings-group>:is(label,div)+* {border-top:1px solid var(--edge)}
-.settings-group .field{min-width:0;max-width:48%}
+.settings-group>div:has([role=combobox]) {flex-direction:row}
+.settings-group [role=combobox] {width:8.25rem;max-width:52%}
+.settings-group>div:has([role=switch]) {overflow:clip}
+.settings-group>div:has([role=combobox]) {padding-block:7px}
+.settings-group>div:has([role=switch]) label {flex:1;justify-content:center;min-height:30px}
+.settings-group .number-field {overflow:clip;min-width:0;max-width:48%;background:var(--dashboard-control-bg);color:var(--dashboard-control-text)}
+.chip[data-glass-host].danger {background:light-dark(#ffefef,#492228);color:light-dark(#b92230,#ff8a86)}
 .settings-group input[type=range] {max-width:48%;accent-color:#007aff}
-.switch{appearance:none;width:40px;height:24px;flex-shrink:0;border-radius:99px;background:#888a924d;cursor:pointer;padding:2px;transition:background .18s}
-.switch:checked {background:#2484f7}
-.switch:before{content:"";display:block;background:white;box-shadow:0 1px 4px #0003;border-radius:50%;width:20px;height:20px;transition:transform .18s}
-.switch:checked:before{transform:translateX(16px)}
 [role=dialog] summary {font-size:14px;cursor:pointer;padding:6px 0}
 [role=dialog] .settings-group{border-radius:16px;background:var(--wash)}
 .time-track{height:56px;position:relative;border-radius:10px;background:repeating-linear-gradient(to right,var(--edge) 0 1px,transparent 1px 25%),var(--wash)}
@@ -168,7 +173,9 @@ button:disabled {opacity:.55}
 @media(max-width:639px){
  .page-head{gap:7px}.page-head h1{font-size:22px}
  .chip{padding-inline:8px;font-size:12px;min-height:36px}
- .field {font-size:13px;padding-inline:8px}
+ .detail-tabs [role=radio] {padding-inline:5px;min-height:34px}
+ .detail-tabs {gap:1px;width:100%;max-width:100%}
+ .traffic-search .advanced-filter {padding:0;width:36px}
  .glass-tools{padding:8px;border-radius:16px}
  .settings-group>:is(label,div){padding-inline:14px}
 }

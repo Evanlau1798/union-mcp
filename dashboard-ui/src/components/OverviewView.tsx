@@ -1,3 +1,4 @@
+import { GlassButton } from './liquid-glass';
 import { channelColor,failed,isSlow,toolLabel,formatTime, requestStatus } from '@/request-display';
 import { describeRequest } from '../../../src/dashboard-request-summary';
 import {GlassCard} from './liquid-glass';
@@ -215,14 +216,14 @@ export function OverviewView({
             <section className="flex min-w-0 flex-col gap-2">
               <div className="flex items-baseline justify-between px-1">
                 <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">通道狀態</h2>
-                <button
+                <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
                   onClick={onOpenChannels}
-                  className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-[#007AFF] transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF]"
+                  className="chip link"
                 >
                   管理通道
                   <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
-                </button>
+                </GlassButton>
               </div>
 
               <div className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
@@ -254,14 +255,14 @@ export function OverviewView({
                   最近 {recent.length} 筆
                 </span>
               </div>
-              <button
+              <GlassButton size="sm" pull={false} material="tinted"
                 type="button"
                 onClick={onOpenTraffic}
-                className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-[#007AFF] transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF]"
+                className="chip link"
               >
                 查看流量
                 <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
-              </button>
+              </GlassButton>
             </div>
 
             <div className="max-h-[min(70dvh,720px)] panel divide-y divide-black/5 overflow-y-auto dark:divide-white/10">

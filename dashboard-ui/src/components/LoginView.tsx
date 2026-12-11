@@ -164,15 +164,15 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                       <HugeiconsIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-4 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
                       <code className="select-all break-all leading-relaxed">{initCommand}</code>
                     </div>
-                    <button
+                    <GlassButton size="sm" pull={false} material="tinted"
                       type="button"
                       aria-label="複製初始化指令"
                       title="複製初始化指令"
                       onClick={() => void copyCommand(initCommand)}
-                      className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#6E6E73] transition hover:bg-black/[0.06] hover:text-[#1D1D1F] dark:text-[#98989D] dark:hover:bg-white/[0.08] dark:hover:text-[#F5F5F7]"
+                      className="chip icon-control"
                     >
                       <HugeiconsIcon icon={Copy01Icon} className="size-4" />
-                    </button>
+                    </GlassButton>
                   </div>
                   <p className="pl-7 text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
                     或於 PowerShell 執行：<code className="select-all break-all font-mono text-[#1D1D1F] dark:text-[#F5F5F7]">{cdNpmCommand}</code>
@@ -315,15 +315,15 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
 
               <div className="flex flex-col items-center gap-1.5 border-t border-black/[0.07] pt-3.5 text-center text-[11px] text-[#6E6E73] dark:border-white/[0.08] dark:text-[#98989D]">
                 <span>忘記帳密？點擊下方指令複製後於終端機執行重設</span>
-                <button
+                <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
-                  className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg bg-[#F2F2F7] px-2.5 py-1.5 font-mono text-[#1D1D1F] transition hover:bg-black/[0.08] focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:bg-[#2C2C2E] dark:text-[#F5F5F7] dark:hover:bg-white/[0.12]"
+                  className="chip h-auto! max-w-full rounded-xl font-mono text-[11px]!"
                   onClick={() => void copyCommand(initCommand)}
                   title="點擊複製重設指令"
                 >
                   <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
-                  <span className="break-all text-left">{initCommand}</span>
-                </button>
+                  <span className="min-w-0 text-left whitespace-normal break-all">{initCommand}</span>
+                </GlassButton>
               </div>
             </form>
           )}

@@ -262,6 +262,11 @@ export function GlassDialogFooter({ className = '', stack, children, ...rest }: 
   )
 }
 
+/** Secondary actions such as copying a snippet leave the dialog open. */
+export function GlassDialogAction({ className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button data-glass-pick="" type="button" className={`${ACTION} ${LOOK.quiet} ${className}`} {...props} />
+}
+
 /**
  * A button that closes the dialog; `onClick` runs as it does. Its `value` is reported as the
  * `returnValue` of `onOpenChange`, and an `action` that returns a Promise keeps the dialog open until it settles.

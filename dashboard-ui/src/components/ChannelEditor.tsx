@@ -2,8 +2,9 @@ import { channelColor } from '@/request-display';
 import { useEffect, useState } from 'react';
 import { api } from '@/api';
 import type { ChannelView } from '@/types';
-import { GlassInput } from './liquid-glass/glass-input';
+import { GlassInput, Switch } from './liquid-glass';
 import {
+  createConfirm,
   GlassDialog,
   GlassDialogContent,
   GlassDialogTitle,
@@ -65,8 +66,9 @@ export function ChannelEditor({
     ...channel.config.monitoring,
   }));
   const [dirty, mark] = useState(false);
-  const dismiss = (fn?: () => void) => {
-    if (!saving && (!dirty || confirm('捨棄尚未儲存的通道設定？'))) {
+  const [discard] = useState(() => createConfirm());
+  const dismiss = async (fn?: () => void) => {
+    if (!saving && (!dirty || (await discard()))) {
       onClose();
       fn?.();
     }
@@ -136,137 +138,161 @@ export function ChannelEditor({
     </label>
   );
   return (
-    <GlassDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) dismiss();
-      }}
-    >
-      <GlassDialogContent className="w-[calc(100vw_-_2rem)]! max-w-xl!">
-        <GlassDialogTitle>通道設定</GlassDialogTitle>
-        <GlassDialogDescription>{channel.name}</GlassDialogDescription>
-        <form
-          onChange={(e) => {
-            if (e.target.getAttribute('aria-label') !== '確認修改密碼') mark(true);
-          }}
-          className="flex min-h-0 min-w-0 flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <div className="max-h-[55dvh] min-w-0 space-y-4 overflow-x-hidden overflow-y-auto px-1 pb-2">
-            {input('name', '通道名稱', name, setName)}
-            <div className="settings-group">
-              <label>
-                識別色
-                <input type="color" value={monitor.color} onChange={(e) => setMonitor({ ...monitor, color: e.target.value })} />
-              </label>
-              <label>
-                置頂通道
-                <input
-                  className="switch"
-                  type="checkbox"
+    <>
+      <GlassDialog
+        open
+        onOpenChange={(open) => {
+          if (!open) dismiss();
+        }}
+      >
+        <GlassDialogContent className="w-[calc(100vw_-_2rem)]! max-w-xl!">
+          <GlassDialogTitle>通道設定</GlassDialogTitle>
+          <GlassDialogDescription>{channel.name}</GlassDialogDescription>
+          <form
+            onChange={(e) => {
+              if (e.target.getAttribute('aria-label') !== '確認修改密碼') mark(true);
+            }}
+            className="flex min-h-0 min-w-0 flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <div className="max-h-[55dvh] min-w-0 space-y-4 overflow-x-hidden overflow-y-auto px-1 pb-2">
+              {input('name', '通道名稱', name, setName)}
+              <div className="settings-group">
+                <label>
+                  識別色
+                  <input type="color" value={monitor.color} onChange={(e) => setMonitor({ ...monitor, color: e.target.value })} />
+                </label>
+                <Switch
+                  size="sm"
+                  label="置頂通道"
+                  labelSide="left"
                   checked={monitor.pinned}
-                  onChange={(e) => setMonitor({ ...monitor, pinned: e.target.checked })}
+                  onChange={(checked) => {
+                    mark(true);
+                    setMonitor({ ...monitor, pinned: checked });
+                  }}
                 />
-              </label>
-              <label>
-                收集圖片
-                <input
-                  className="switch"
-                  type="checkbox"
+                <Switch
+                  size="sm"
+                  label="收集圖片"
+                  labelSide="left"
                   checked={monitor.images}
-                  onChange={(e) => setMonitor({ ...monitor, images: e.target.checked })}
+                  onChange={(checked) => {
+                    mark(true);
+                    setMonitor({ ...monitor, images: checked });
+                  }}
                 />
-              </label>
-              <label>
-                慢請求門檻（ms）
-                <input
-                  type="number"
-                  className="field w-32"
-                  min={1}
-                  max={3600000}
-                  placeholder="全域設定"
-                  value={monitor.slow_ms ?? ''}
-                  onChange={(e) => setMonitor({ ...monitor, slow_ms: e.target.value ? +e.target.value : null })}
-                />
-              </label>
-            </div>
-            <details>
-              <summary>連線資訊</summary>
-              {info}
-            </details>
-            {channel.managed && (
-              <details className="space-y-3">
-                <summary>服務設定</summary>
-                {channel.managed &&
-                  (channel.kind === 'http_cloudflare' ? httpFields : channel.kind === 'stdio_openai_tunnel' ? openaiFields : [])
-                    .filter(([key]) => key !== 'cloudflared_executable' || channel.service_names.some((name) => name.includes('cloudflare')))
-                    .map(([key, label]) =>
-                      input(
-                        key,
-                        label,
-                        fields[key] ?? '',
-                        (value) => setFields((prev) => ({ ...prev, [key]: value })),
-                        key === 'port' ? 'number' : 'text',
-                      ),
-                    )}
-                {canEditProviders ? (
-                  <details>
-                    <summary className="cursor-pointer text-xs">工具提供者設定</summary>
-                    <div className="mt-3 space-y-3">
-                      {providerFields.map(([key, label]) =>
-                        input(key, label, providers[key] ?? '', (value) => setProviders((prev) => ({ ...prev, [key]: value }))),
-                      )}
-                    </div>
-                  </details>
-                ) : (
-                  channel.managed && <p className="text-xs text-[#86868B]">工具提供者設定由原啟動檔管理。</p>
-                )}
-                {channel.managed &&
-                  channel.kind !== 'stdio_local' &&
-                  input('secret', '新憑證（留白表示保留，僅寫入加密檔案）', secret, setSecret, 'password')}
-                {channel.service_names.length > 0 && (
-                  <label className="flex items-center gap-2 text-xs">
-                    <input type="checkbox" checked={autostart} onChange={(event) => setAutostart(event.target.checked)} />
-                    開機自動啟動
-                  </label>
-                )}
+                <label>
+                  慢請求門檻（ms）
+                  <GlassInput
+                    size="sm"
+                    material="tinted"
+                    clearable={false}
+                    type="number"
+                    className="number-field w-32"
+                    min={1}
+                    max={3600000}
+                    placeholder="全域設定"
+                    value={String(monitor.slow_ms ?? '')}
+                    onValueChange={(value) => setMonitor({ ...monitor, slow_ms: value ? +value : null })}
+                  />
+                </label>
+              </div>
+              <details>
+                <summary>連線資訊</summary>
+                {info}
               </details>
-            )}
-            <details>
-              <summary>進階操作</summary>
-              {actions((fn) => dismiss(fn))}
-            </details>
-            <label className="block min-w-0 space-y-1.5 text-xs">
-              <span>再次輸入控制台密碼以確認修改</span>
-              <GlassInput
-                aria-label="確認修改密碼"
-                type="password"
-                material="tinted"
-                autoComplete="current-password"
-                value={password}
-                onValueChange={setPassword}
-                clearable={false}
-                required
-                className="w-full min-w-0 max-w-full"
-              />
-            </label>
-            {error && (
-              <p role="alert" className="text-xs text-red-500">
-                {error}
-              </p>
-            )}
-          </div>
-          <GlassDialogFooter className="mx-0!">
-            <GlassDialogClose disabled={saving}>取消</GlassDialogClose>
-            <button className="chip primary" type="submit" disabled={saving || !initial || !password}>
-              {saving ? '儲存中…' : '確認儲存'}
-            </button>
+              {channel.managed && (
+                <details className="space-y-3">
+                  <summary>服務設定</summary>
+                  {channel.managed &&
+                    (channel.kind === 'http_cloudflare' ? httpFields : channel.kind === 'stdio_openai_tunnel' ? openaiFields : [])
+                      .filter(([key]) => key !== 'cloudflared_executable' || channel.service_names.some((name) => name.includes('cloudflare')))
+                      .map(([key, label]) =>
+                        input(
+                          key,
+                          label,
+                          fields[key] ?? '',
+                          (value) => setFields((prev) => ({ ...prev, [key]: value })),
+                          key === 'port' ? 'number' : 'text',
+                        ),
+                      )}
+                  {canEditProviders ? (
+                    <details>
+                      <summary className="cursor-pointer text-xs">工具提供者設定</summary>
+                      <div className="mt-3 space-y-3">
+                        {providerFields.map(([key, label]) =>
+                          input(key, label, providers[key] ?? '', (value) => setProviders((prev) => ({ ...prev, [key]: value }))),
+                        )}
+                      </div>
+                    </details>
+                  ) : (
+                    channel.managed && <p className="text-xs text-[#86868B]">工具提供者設定由原啟動檔管理。</p>
+                  )}
+                  {channel.managed &&
+                    channel.kind !== 'stdio_local' &&
+                    input('secret', '新憑證（留白表示保留，僅寫入加密檔案）', secret, setSecret, 'password')}
+                  {channel.service_names.length > 0 && (
+                    <Switch
+                      label="開機自動啟動"
+                      size="sm"
+                      checked={autostart}
+                      onChange={(checked) => {
+                        mark(true);
+                        setAutostart(checked);
+                      }}
+                    />
+                  )}
+                </details>
+              )}
+              <details>
+                <summary>進階操作</summary>
+                {actions((fn) => dismiss(fn))}
+              </details>
+              <label className="block min-w-0 space-y-1.5 text-xs">
+                <span>再次輸入控制台密碼以確認修改</span>
+                <GlassInput
+                  aria-label="確認修改密碼"
+                  type="password"
+                  material="tinted"
+                  autoComplete="current-password"
+                  value={password}
+                  onValueChange={setPassword}
+                  clearable={false}
+                  required
+                  className="w-full min-w-0 max-w-full"
+                />
+              </label>
+              {error && (
+                <p role="alert" className="text-xs text-red-500">
+                  {error}
+                </p>
+              )}
+            </div>
+            <GlassDialogFooter className="mx-0!">
+              <GlassDialogClose disabled={saving}>取消</GlassDialogClose>
+              <GlassDialogClose variant="solid" type="submit" disabled={saving || !initial || !password}>
+                {saving ? '儲存中…' : '確認儲存'}
+              </GlassDialogClose>
+            </GlassDialogFooter>
+          </form>
+        </GlassDialogContent>
+      </GlassDialog>
+      <GlassDialog alert controller={discard.controller}>
+        <GlassDialogContent>
+          <GlassDialogTitle>捨棄尚未儲存的變更？</GlassDialogTitle>
+          <GlassDialogDescription>「{channel.name}」會保留原本的設定。</GlassDialogDescription>
+          <GlassDialogFooter>
+            <GlassDialogClose>繼續編輯</GlassDialogClose>
+            <GlassDialogClose variant="destructive" value="confirm">
+              捨棄變更
+            </GlassDialogClose>
           </GlassDialogFooter>
-        </form>
-      </GlassDialogContent>
-    </GlassDialog>
+        </GlassDialogContent>
+      </GlassDialog>
+    </>
   );
 }

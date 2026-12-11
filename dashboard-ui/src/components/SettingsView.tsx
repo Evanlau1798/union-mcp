@@ -3,7 +3,7 @@ import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Copy01Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
-import { GlassTabs } from '@/components/liquid-glass';
+import { GlassButton, GlassTabs } from '@/components/liquid-glass';
 import {VersionPanel} from './VersionPanel';
 import {
   createConfirm,
@@ -57,11 +57,8 @@ function commandStatusInfo(status: string): { label: string; dot: string } {
   return { label: '待執行', dot: 'bg-[#FF9500]' };
 }
 
-const DANGER_BTN =
-  'shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium text-[#FF3B30] transition hover:bg-[#FF3B30]/10 disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#FF453A] dark:hover:bg-[#FF453A]/14';
-
-const SAFE_BTN =
-  'shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium text-[#007AFF] transition hover:bg-[#007AFF]/10 disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF] dark:hover:bg-[#0A84FF]/14';
+const DANGER_BTN = 'chip danger';
+const SAFE_BTN = 'chip link';
 
 const GROUP_CARD = 'panel divide-y divide-black/[0.07] overflow-hidden dark:divide-white/[0.08]';
 
@@ -167,7 +164,7 @@ export function SettingsView({
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
               <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">帳號</span>
               <span className="min-w-0 truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
-              <button type="button" className="text-xs text-[#007AFF]" onClick={()=>void onLogout()}>登出</button>
+              <GlassButton size="sm" pull={false} material="tinted" type="button" className="chip link" onClick={()=>void onLogout()}>登出</GlassButton>
             </div>
 
           </div>
@@ -221,15 +218,15 @@ export function SettingsView({
                 <code className="break-all font-mono text-xs text-[#6E6E73] dark:text-[#98989D]" title={initCommand}>
                   {initCommand}
                 </code>
-                <button
+                <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
                   aria-label="複製重設指令"
                   title="複製重設指令"
                   onClick={() => void copyInitCommand()}
-                  className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#6E6E73] transition hover:bg-black/[0.06] hover:text-[#1D1D1F] dark:text-[#98989D] dark:hover:bg-white/[0.08] dark:hover:text-[#F5F5F7]"
+                  className="chip icon-control"
                 >
                   <HugeiconsIcon icon={Copy01Icon} className="size-3.5" />
-                </button>
+                </GlassButton>
               </div>
             </div>
           </div>
@@ -243,7 +240,7 @@ export function SettingsView({
                   <span className={`size-2 shrink-0 rounded-full ${frozen ? 'bg-[#FF3B30] dark:bg-[#FF453A]' : 'bg-[#34C759]'}`} />
                   <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">全域急停</span>
                 </div>
-                <button
+                <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
                   disabled={busyKey !== null}
                   className={frozen ? SAFE_BTN : DANGER_BTN}
@@ -268,12 +265,12 @@ export function SettingsView({
                   }
                 >
                   {busyKey === 'global-freeze' ? '處理中...' : frozen ? '解除急停' : '啟動急停'}
-                </button>
+                </GlassButton>
               </div>
 
               <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                 <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">維護停機</span>
-                <button
+                <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
                   disabled={busyKey !== null}
                   className={DANGER_BTN}
@@ -291,7 +288,7 @@ export function SettingsView({
                   }
                 >
                   {busyKey === 'system-shutdown' ? '停機中...' : '關閉控制台'}
-                </button>
+                </GlassButton>
               </div>
             </div>
           </section>
@@ -317,16 +314,16 @@ export function SettingsView({
                       </div>
 
                       {ch.paused ? (
-                        <button
+                        <GlassButton size="sm" pull={false} material="tinted"
                           type="button"
                           disabled={busyKey !== null}
                           className={SAFE_BTN}
                           onClick={() => void runDirect(key, () => onToggleChannelPause(ch.channel_id, false))}
                         >
                           {busyKey === key ? '恢復中...' : '恢復'}
-                        </button>
+                        </GlassButton>
                       ) : (
-                        <button
+                        <GlassButton size="sm" pull={false} material="tinted"
                           type="button"
                           disabled={busyKey !== null}
                           className={DANGER_BTN}
@@ -344,7 +341,7 @@ export function SettingsView({
                           }
                         >
                           {busyKey === key ? '熔斷中...' : '熔斷'}
-                        </button>
+                        </GlassButton>
                       )}
                     </div>
                   );
@@ -368,7 +365,7 @@ export function SettingsView({
                           <span className="size-2 shrink-0 rounded-full bg-[#34C759]" />
                           <span className="truncate text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{ctx.task}</span>
                         </div>
-                        <button
+                        <GlassButton size="sm" pull={false} material="tinted"
                           type="button"
                           disabled={busyKey !== null}
                           className={DANGER_BTN}
@@ -386,7 +383,7 @@ export function SettingsView({
                           }
                         >
                           {busyKey === key ? '處理中...' : '關閉 Session'}
-                        </button>
+                        </GlassButton>
                       </div>
                     );
                   })}
@@ -401,7 +398,7 @@ export function SettingsView({
                             {job.executable}
                           </span>
                         </div>
-                        <button
+                        <GlassButton size="sm" pull={false} material="tinted"
                           type="button"
                           disabled={busyKey !== null}
                           className={DANGER_BTN}
@@ -419,7 +416,7 @@ export function SettingsView({
                           }
                         >
                           {busyKey === key ? '處理中...' : '取消工作'}
-                        </button>
+                        </GlassButton>
                       </div>
                     );
                   })}
@@ -434,7 +431,7 @@ export function SettingsView({
                             {conn.server_id} / {conn.instance_id}
                           </span>
                         </div>
-                        <button
+                        <GlassButton size="sm" pull={false} material="tinted"
                           type="button"
                           disabled={busyKey !== null}
                           className={DANGER_BTN}
@@ -452,7 +449,7 @@ export function SettingsView({
                           }
                         >
                           {busyKey === key ? '處理中...' : '斷開連線'}
-                        </button>
+                        </GlassButton>
                       </div>
                     );
                   })}

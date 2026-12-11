@@ -22,13 +22,19 @@ export async function runThemeMotionRegressions(page, origin = 'http://127.0.0.1
       await settled();
       const state = await page.evaluate(() => {
         const input = document.querySelector('input[aria-label="搜尋流量"]');
-        const fill = getComputedStyle(input.closest('label')).backgroundColor;
-        return { value: input.value, fill, color: getComputedStyle(input).color,
+        const surface = input.closest('[data-glass-host]');
+        // Normalize CSS Color 4 values without depending on the browser's serialization.
+        const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+        ctx.fillStyle = getComputedStyle(input).color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+        return { value: input.value, tone: surface.dataset.glassTone, brightness: (r + g + b) / 3, alpha,
           theme: document.documentElement.dataset.theme, saved: localStorage.getItem('union-mcp-theme') };
       });
       assert.equal(state.value, 'keep this input');
-      assert.ok(state.fill !== 'rgba(0, 0, 0, 0)' && state.fill !== state.color, 'search needs a distinct visible surface');
-      assert.equal(state.color, next === 'dark' ? 'rgb(245, 245, 247)' : 'rgb(29, 29, 31)');
+      assert.equal(state.tone, next, 'search glass did not follow the page theme');
+      assert.equal(state.alpha, 255);
+      assert.ok(next === 'dark' ? state.brightness > 200 : state.brightness < 55, 'search text needs contrast with the glass');
       assert.equal(state.theme, next); assert.equal(state.saved, next);
     }
   });

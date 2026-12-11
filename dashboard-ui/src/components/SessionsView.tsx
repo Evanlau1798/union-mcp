@@ -4,7 +4,8 @@ import { api } from '@/api';
 import type { Activity, OverviewSnapshot, RequestView, ChannelView } from '@/types';
 import { channelColor, failed, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
 import { TrafficInspector } from './TrafficInspector';
-import { GlassButton } from './liquid-glass';
+import { ChannelPicker } from './ChannelPicker';
+import { GlassButton, GlassSelect } from './liquid-glass';
 import { readPreferences } from '@/preferences';
 
 function Lane({
@@ -194,44 +195,39 @@ export function SessionsView({
       <div className="mx-auto max-w-[1760px] space-y-4">
         <div className="page-head">
           <h1>連線</h1>
-          <select
-            aria-label="時間軸範圍"
-            className="field"
+          <GlassSelect
+            label="時間軸範圍"
+            hideLabel
+            tempo="quick"
+            className="w-32"
             disabled={!!frozen}
-            value={minutes}
-            onChange={(e) => {
-              reset();
-              range(Number(e.target.value));
+            value={String(minutes)}
+            options={[1, 5, 15, 60].map((m) => ({ value: String(m), label: '近 ' + m + ' 分鐘' }))}
+            onValueChange={(v) => {
+              if (v) {
+                reset();
+                range(Number(v));
+              }
             }}
-          >
-            {[1, 5, 15, 60].map((m) => (
-              <option key={m} value={m}>
-                近 {m} 分鐘
-              </option>
-            ))}
-          </select>
+          />
           <GlassButton size="sm" onClick={() => freeze(frozen ? null : snapshot)}>
             {frozen ? '恢復即時' : '暫停更新'}
           </GlassButton>
         </div>
         <section className="glass-tools flex flex-wrap items-center gap-2">
-          <select
-            aria-label="連線通道"
-            className="field max-w-full"
+          <ChannelPicker
+            label="連線通道"
+            channels={live.channels}
             value={channel}
-            onChange={(e) => {
+            onChange={(id) => {
               reset();
-              filter(e.target.value);
+              filter(id);
             }}
-          >
-            <option value="">全部通道</option>
-            {live.channels.map((c) => (
-              <option value={c.channel_id} key={c.channel_id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <button
+          />
+          <GlassButton
+            size="sm"
+            pull={false}
+            material="tinted"
             className="chip"
             aria-pressed={errors}
             onClick={() => {
@@ -240,8 +236,11 @@ export function SessionsView({
             }}
           >
             只看異常
-          </button>
-          <button
+          </GlassButton>
+          <GlassButton
+            size="sm"
+            pull={false}
+            material="tinted"
             className="chip"
             aria-pressed={slow}
             onClick={() => {
@@ -250,8 +249,11 @@ export function SessionsView({
             }}
           >
             慢請求
-          </button>
-          <button
+          </GlassButton>
+          <GlassButton
+            size="sm"
+            pull={false}
+            material="tinted"
             className="chip"
             aria-pressed={polls}
             onClick={() => {
@@ -260,7 +262,7 @@ export function SessionsView({
             }}
           >
             輪詢 {hidden}
-          </button>
+          </GlassButton>
           <span className="muted ml-auto text-xs">
             {frozen ? '已暫停 · ' : ''}
             {formatTime(now)}
@@ -344,9 +346,9 @@ export function SessionsView({
             <div className="flex items-center justify-between gap-2 p-4">
               <h2>最近活動</h2>
               {cluster ? (
-                <button className="link" onClick={() => group(null)}>
+                <GlassButton size="sm" pull={false} material="tinted" className="chip link" onClick={() => group(null)}>
                   顯示全部
-                </button>
+                </GlassButton>
               ) : (
                 <span className="muted text-xs">
                   {visible.length} 筆{total > 2000 ? ' · 僅最近 2,000 筆' : ''}
@@ -389,9 +391,9 @@ export function SessionsView({
             <div className="mb-3 flex justify-between">
               <h2>指令詳細資訊</h2>
               {detail && (
-                <button aria-label="關閉指令狀態" className="link" onClick={reset}>
+                <GlassButton size="sm" pull={false} material="tinted" aria-label="關閉指令狀態" className="chip link" onClick={reset}>
                   關閉
-                </button>
+                </GlassButton>
               )}
             </div>
             <TrafficInspector

@@ -35,14 +35,24 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     assert.ok(await page.evaluate(() => getComputedStyle(document.getElementById('theme-toggle')).transitionDuration !== '0s'), 'hover transitions must remain enabled');
   });
 
-  await check('long channel names stay contained with their full accessible label', async () => {
+  await check('channel picker exposes full labels and supports keyboard selection and reset', async () => {
     await mount();
-    const state=await page.evaluate(()=>{
-      const select=document.querySelector('select[aria-label="篩選通道"]');
-      select.value='long';select.dispatchEvent(new Event('change',{bubbles:true}));
-      return [select.selectedOptions[0].textContent,select.getBoundingClientRect().right<=innerWidth];
-    });
-    assert.deepEqual(state,['Local stdio (union-production-openai-state)',true]);
+    const picker = 'role:combobox[name="篩選通道"]';
+    await page.click(picker);
+    await page.waitForSelector('[role="option"]', {timeout: 1500});
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await queryCount(1);
+    assert.equal(await page.evaluate(() => window.dashboardTest.requests()[0].channelId), 'long');
+    assert.ok(await page.evaluate(() => {
+      const selected = document.querySelector('[role="combobox"]');
+      return selected.textContent.includes('Local stdio (union-production-openai-state)') && selected.getBoundingClientRect().right <= innerWidth;
+    }));
+    await page.click(picker);
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await visible('live-one');
+    assert.ok(await page.evaluate(() => document.querySelector('[role="combobox"]').textContent.includes('全部通道')));
   });
 
   await check('clearing a search restores the updated live list and selection', async () => {
@@ -52,7 +62,7 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     await page.evaluate(() => window.dashboardTest.resolve(0, ['previous']));
     await visible('previous');
     await page.evaluate(() => window.dashboardTest.feed(['new-live-progress']));
-    await page.fill('input[aria-label="搜尋流量"]', '');
+    await page.click('role:button[name="清除搜尋"]', {timeout: 1500});
     await visible('new-live-progress');
     assert.ok(await page.evaluate(() => !document.querySelector('main').textContent.includes('previous')), 'stale inspector');
   });
@@ -143,16 +153,18 @@ export async function runResponsiveDashboardRegression(page) {
   const results = [];
   try {
     await page.evaluate(() => window.dashboardTest.mount(['mobile-live'], true));
-    for (const width of [390, 768, 1024]) {
+    for (const width of [360, 390, 768, 1024]) {
       await page.cdp('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const state = await page.evaluate(() => ({
         offscreen: [...document.querySelectorAll('header button,header [role=radio]')].filter(el => {
           const box = el.getBoundingClientRect(); return box.left < 0 || box.right > innerWidth;
         }).map(el => el.getAttribute('aria-label') ?? el.textContent),
+        backVisible: [...document.querySelectorAll('main button')].some(b => b.offsetWidth && b.textContent.includes('返回清單')),
         contentTop: document.querySelector('h1').getBoundingClientRect().top,
         headerBottom: document.querySelector('header').getBoundingClientRect().bottom,
       }));
+      assert.equal(state.backVisible, false, 'return to list is only for mobile details');
       assert.deepEqual(state.offscreen, [], `offscreen controls at ${width}px`);
       assert.ok(state.contentTop >= state.headerBottom, `header overlaps content at ${width}px`);
       results.push({ width, passed: true });

@@ -4,12 +4,13 @@ import type { RequestView } from '@/types';
 import { describeRequest } from '../../../src/dashboard-request-summary';
 import { sanitizeRequestPreviews } from '../../../src/telemetry-display-redact';
 import { api } from '@/api';
-import { GlassButton } from './liquid-glass';
+import { GlassButton, GlassTabs } from './liquid-glass';
 import {
   GlassDialog,
   GlassDialogContent,
   GlassDialogTitle,
   GlassDialogDescription,
+  GlassDialogAction,
   GlassDialogFooter,
   GlassDialogClose,
 } from './liquid-glass/glass-dialog';
@@ -78,9 +79,12 @@ function Picture({
             [-1, '上一張'],
             [1, '下一張'],
           ].map(([dir, text]) => (
-            <button
+            <GlassButton
+              size="sm"
+              pull={false}
+              material="tinted"
               key={text}
-              className="link"
+              className="chip link"
               onClick={() => {
                 select((index + Number(dir) + images.length) % images.length);
                 scale(0);
@@ -89,7 +93,7 @@ function Picture({
               }}
             >
               {text}
-            </button>
+            </GlassButton>
           ))}
       </div>
       {failed ? (
@@ -123,11 +127,14 @@ function Picture({
       )}
       {full && (
         <div className="flex flex-wrap items-center gap-1">
-          {[0, 0.5, 1, 2, 4].map((z) => (
-            <button key={z} className="chip" aria-pressed={zoom === z} onClick={() => scale(z)}>
-              {z ? z * 100 + '%' : '符合視窗'}
-            </button>
-          ))}
+          <GlassTabs
+            size="sm"
+            className="detail-tabs"
+            aria-label="圖片縮放"
+            value={String(zoom)}
+            options={[0, 0.5, 1, 2, 4].map((z) => ({ value: String(z), label: z ? z * 100 + '%' : '符合視窗' }))}
+            onValueChange={(v) => scale(Number(v))}
+          />
           <span className="muted ml-auto text-xs">
             {pic.mime} · {pic.bytes.toLocaleString()} B
           </span>
@@ -219,13 +226,19 @@ export function TrafficInspector({
           >
             顯示詳細資訊
           </GlassButton>
-          <button className="link" onClick={() => copy(summary.command + '\n' + summary.response)}>
+          <GlassButton
+            size="sm"
+            pull={false}
+            material="tinted"
+            className="chip link"
+            onClick={() => copy(summary.command + '\n' + summary.response)}
+          >
             複製
-          </button>
+          </GlassButton>
           {onTraffic && r.seq > 0 && (
-            <button className="link" onClick={() => onTraffic(r)}>
+            <GlassButton size="sm" pull={false} material="tinted" className="chip link" onClick={() => onTraffic(r)}>
               查看流量紀錄
-            </button>
+            </GlassButton>
           )}
         </div>
         {!open && copyState && (
@@ -240,21 +253,19 @@ export function TrafficInspector({
           <GlassDialogDescription>
             {r.tool} · {formatTime(r.started_at)} · {r.channel_name}
           </GlassDialogDescription>
-          <div className="flex flex-wrap gap-1">
-            {['摘要', r.args_preview && '請求', r.result_preview && '回應', r.has_images && '圖片', '技術資訊'].filter(Boolean).map((t) => (
-              <button
-                key={String(t)}
-                className="chip"
-                aria-pressed={section === t}
-                onClick={() => {
-                  tab(String(t));
-                  setCopyState('');
-                }}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
+          <GlassTabs
+            size="sm"
+            className="detail-tabs"
+            aria-label="請求詳細資訊"
+            value={section}
+            options={['摘要', r.args_preview && '請求', r.result_preview && '回應', r.has_images && '圖片', '技術資訊']
+              .filter((t): t is string => !!t)
+              .map((value) => ({ value, label: value }))}
+            onValueChange={(value) => {
+              tab(value);
+              setCopyState('');
+            }}
+          />
           <div className="max-h-[55dvh] min-h-0 overflow-auto text-xs">
             {section === '摘要' ? (
               content
@@ -273,17 +284,13 @@ export function TrafficInspector({
               <pre className="whitespace-pre-wrap break-all rounded-xl bg-black/5 p-3 dark:bg-white/5">{text}</pre>
             )}
           </div>
+          {copyState && (
+            <span role="status" className="text-xs">
+              {copyState}
+            </span>
+          )}
           <GlassDialogFooter>
-            {copyState && (
-              <span role="status" className="text-xs">
-                {copyState}
-              </span>
-            )}
-            {section !== '圖片' && (
-              <button className="link" onClick={() => copy(text)}>
-                複製{section}
-              </button>
-            )}
+            {section !== '圖片' && <GlassDialogAction onClick={() => copy(text)}>複製{section}</GlassDialogAction>}
             <GlassDialogClose>關閉</GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>

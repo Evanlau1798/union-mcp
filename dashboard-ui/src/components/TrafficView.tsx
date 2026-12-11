@@ -6,7 +6,8 @@ import { TrafficInspector } from './TrafficInspector';
 import { channelColor, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
 import { describeRequest } from '../../../src/dashboard-request-summary';
 import type { ChannelView, RequestView } from '@/types';
-import { GlassButton } from './liquid-glass';
+import { ChannelPicker } from './ChannelPicker';
+import { GlassButton, GlassSelect, GlassInput } from './liquid-glass';
 
 type Props = {
   channels: ChannelView[];
@@ -17,6 +18,7 @@ type Props = {
   onConsumeInitialSelected: () => void;
   onUnauthorized: () => void;
 };
+const searchOptics = { shadow: 0.25 };
 const statuses = [
   ['', '全部'],
   ['running', '執行中'],
@@ -143,34 +145,24 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
           </GlassButton>
         </div>
         <div className={'glass-tools space-y-2 ' + (inspecting ? 'hidden lg:block' : '')}>
-          <div className="flex min-w-0 gap-2">
-            <select
-              aria-label="篩選通道"
-              title={names.get(channelId)?.name ?? '全部通道'}
-              className="field max-w-[33%] sm:w-56"
-              value={channelId}
-              onChange={(e) => change(() => channel(e.target.value))}
-            >
-              <option value="">全部通道</option>
-              {channels.map((ch) => (
-                <option value={ch.channel_id} key={ch.channel_id}>
-                  {ch.name}
-                </option>
-              ))}
-            </select>
-            <label className="field flex min-w-0 flex-1 items-center gap-2 focus-within:outline-2 focus-within:outline-blue-500">
-              <HugeiconsIcon icon={Search01Icon} className="muted size-4 shrink-0" />
-              <input
-                type="search"
-                aria-label="搜尋流量"
-                className="min-w-0 flex-1 outline-none"
-                value={search}
-                placeholder="搜尋工具、指令、內容…"
-                onChange={(e) => change(() => query(e.target.value))}
-              />
-            </label>
-            <button
-              className="chip"
+          <div className="traffic-search flex min-w-0 items-center gap-2">
+            <ChannelPicker label="篩選通道" channels={channels} value={channelId} onChange={(id) => change(() => channel(id))} />
+            <GlassInput
+              type="search"
+              aria-label="搜尋流量"
+              className="w-0 min-w-0 flex-1"
+              clearLabel="清除搜尋"
+              optics={searchOptics}
+              start={<HugeiconsIcon icon={Search01Icon} className="size-4" />}
+              value={search}
+              placeholder="搜尋工具、指令、內容…"
+              onValueChange={(v) => change(() => query(v))}
+            />
+            <GlassButton
+              size="sm"
+              pull={false}
+              material="tinted"
+              className="chip advanced-filter"
               aria-label="進階篩選"
               aria-expanded={more}
               aria-pressed={Boolean(tool || minutes || more)}
@@ -178,25 +170,36 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
             >
               <HugeiconsIcon icon={FilterIcon} className="size-4" />
               <span className="hidden sm:inline">篩選</span>
-            </button>
+            </GlassButton>
           </div>
           {more && (
             <div className="flex flex-wrap gap-2">
-              <select className="field max-w-full" aria-label="工具" value={tool} onChange={(e) => change(() => setTool(e.target.value))}>
-                <option value="">所有工具</option>
-                {tools.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-              <select className="field" aria-label="時間範圍" value={minutes} onChange={(e) => change(() => setMinutes(+e.target.value))}>
-                {['不限時間', '近 5 分鐘', '近 15 分鐘', '近 1 小時', '近 24 小時'].map((text, i) => (
-                  <option key={text} value={[0, 5, 15, 60, 1440][i]}>
-                    {text}
-                  </option>
-                ))}
-              </select>
-              <button
-                className="link"
+              <GlassSelect
+                label="工具"
+                hideLabel
+                tempo="quick"
+                className="w-48 max-w-full"
+                value={tool}
+                options={[{ value: '', label: '所有工具' }, ...tools.map((t) => ({ value: t, label: t }))]}
+                onValueChange={(v) => change(() => setTool(v ?? ''))}
+              />
+              <GlassSelect
+                label="時間範圍"
+                hideLabel
+                tempo="quick"
+                className="w-36"
+                value={String(minutes)}
+                options={['不限時間', '近 5 分鐘', '近 15 分鐘', '近 1 小時', '近 24 小時'].map((label, i) => ({
+                  label,
+                  value: String([0, 5, 15, 60, 1440][i]),
+                }))}
+                onValueChange={(v) => change(() => setMinutes(Number(v)))}
+              />
+              <GlassButton
+                size="sm"
+                pull={false}
+                material="tinted"
+                className="chip link"
                 onClick={() =>
                   change(() => {
                     query('');
@@ -210,12 +213,15 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
                 }
               >
                 清除篩選
-              </button>
+              </GlassButton>
             </div>
           )}
           <div className="flex flex-wrap gap-1">
             {statuses.map(([value, label]) => (
-              <button
+              <GlassButton
+                size="sm"
+                pull={false}
+                material="tinted"
                 key={value}
                 className="chip"
                 aria-pressed={status === value && (value !== '' || (!slow && !images))}
@@ -230,14 +236,28 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
                 }
               >
                 {label}
-              </button>
+              </GlassButton>
             ))}
-            <button className="chip" aria-pressed={slow} onClick={() => change(() => setSlow(!slow))}>
+            <GlassButton
+              size="sm"
+              pull={false}
+              material="tinted"
+              className="chip"
+              aria-pressed={slow}
+              onClick={() => change(() => setSlow(!slow))}
+            >
               慢請求
-            </button>
-            <button className="chip" aria-pressed={images} onClick={() => change(() => setImages(!images))}>
+            </GlassButton>
+            <GlassButton
+              size="sm"
+              pull={false}
+              material="tinted"
+              className="chip"
+              aria-pressed={images}
+              onClick={() => change(() => setImages(!images))}
+            >
               包含圖片
-            </button>
+            </GlassButton>
           </div>
         </div>
         <div ref={grid} className="traffic-grid grid min-h-0 flex-1" style={{ '--inspector': width + '%' } as CSSProperties}>
@@ -318,17 +338,27 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
             </div>
             {(before || items.length === 100) && (
               <div className="flex items-center justify-between border-t border-[var(--edge)] px-4 py-2 text-xs">
-                <button className="link" disabled={!before} onClick={() => page(pages.slice(0, -1))}>
+                <GlassButton
+                  size="sm"
+                  pull={false}
+                  material="tinted"
+                  className="chip link"
+                  disabled={!before}
+                  onClick={() => page(pages.slice(0, -1))}
+                >
                   上一頁
-                </button>
+                </GlassButton>
                 第 {pages.length + 1} 頁
-                <button
-                  className="link"
+                <GlassButton
+                  size="sm"
+                  pull={false}
+                  material="tinted"
+                  className="chip link"
                   disabled={items.length < 100 || (pages.length + 1) * 100 >= total}
                   onClick={() => page([...pages, items.at(-1)!.seq])}
                 >
                   下一頁
-                </button>
+                </GlassButton>
               </div>
             )}
           </section>
@@ -361,9 +391,9 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
               if (e.key === 'Escape' && !(e.target as Element).closest('[role="dialog"]')) close();
             }}
           >
-            <button className="link mb-3 self-start lg:hidden" ref={back} onClick={close}>
+            <GlassButton size="sm" pull={false} material="tinted" className="chip link mb-3 self-start lg:hidden" ref={back} onClick={close}>
               ‹ 返回清單
-            </button>
+            </GlassButton>
             <TrafficInspector key={panel?.request_id} request={panel} />
           </aside>
         </div>

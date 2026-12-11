@@ -200,9 +200,9 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             )}
             <GlassDialogFooter>
               <GlassDialogClose disabled={busy}>取消</GlassDialogClose>
-              <GlassButton type="submit" size="md" disabled={busy || !password}>
+              <GlassDialogClose type="submit" variant="solid" disabled={busy || !password}>
                 {busy ? '啟動中…' : '確認更新'}
-              </GlassButton>
+              </GlassDialogClose>
             </GlassDialogFooter>
           </form>
         </GlassDialogContent>
