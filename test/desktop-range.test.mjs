@@ -45,10 +45,11 @@ $timer.Add_Tick({if([IO.File]::Exists($config.freeze)){[IO.File]::WriteAllText($
 $timer.Start();[void]$window.ShowDialog()
 `;
   const child=spawn(path.join(process.env.SystemRoot??'C:\\Windows','System32/WindowsPowerShell/v1.0/powershell.exe'),
-    ['-NoProfile','-NonInteractive','-STA','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,stdio:'ignore'});
+    ['-NoProfile','-NonInteractive','-STA','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+  let diagnostics='';child.stderr.setEncoding('utf8');child.stderr.on('data',chunk=>{diagnostics=(diagnostics+chunk).slice(-4096);});
   const closed=once(child,'close').catch(()=>{});
   t.after(async()=>{try{child.kill();await closed;}finally{await rm(root,{recursive:true,force:true,maxRetries:5});}});
-  async function ready(file){for(let i=0;i<100;i++){try{return await readFile(file,'utf8');}catch{}await delay(50);}throw Error('Native range fixture did not reach its phase');}
+  async function ready(file){const deadline=Date.now()+15000;while(Date.now()<deadline){try{return await readFile(file,'utf8');}catch{}if(child.exitCode!==null||child.signalCode!==null)break;await delay(50);}throw Error('Native range fixture did not reach its phase: '+diagnostics);}
   const info=JSON.parse(await ready(state));assert.equal(info.pid,child.pid);
   const window={id:'w-'+info.hwnd,pid:info.pid};
   const element={element:1,ref_id:'native-fixture',role:'Slider',name:'Native range',bounds:info.bounds};

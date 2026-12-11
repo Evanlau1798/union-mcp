@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile,realpath,symlink} from 'node:fs/promises';
 import path from 'node:path';
 import {Client,InMemoryTransport} from '@modelcontextprotocol/client';
 import {createServer} from '../dist/server-runtime.js';
@@ -88,11 +88,19 @@ test('list coverage names declared roots, candidate window and unqueried backend
   const f=await queryFixture(t,(_args,cwd,tool)=>tool==='list_threads'?{threads:[view(ids[0],cwd).thread,view(ids[1],path.dirname(cwd)).thread],pinnedThreads:[]}:null);
   const listed=await f.host.call('codex_list',{context_id:f.context_id});
   assert.equal(listed.coverage.full_machine_scan,false);
-  assert.equal(listed.coverage.scopes[0].path,f.cwd);
+  assert.equal(listed.coverage.scopes[0].path,await realpath(f.cwd));
   assert.equal(listed.coverage.scopes[0].returned,1);
   assert.equal(listed.coverage.candidate_window.recent_limit,50);
   assert.equal(listed.coverage.backends.find(b=>b.execution_backend==='daemon').state,'not_queried');
   assert.equal(listed.threads.length,1);
+});
+
+test('list canonicalizes an authorized directory alias before reporting scope counts',async t=>{
+  let reported;
+  const f=await queryFixture(t,(_args,cwd,tool)=>tool==='list_threads'?{threads:[view(ids[0],reported??cwd).thread],pinnedThreads:[]}:null);
+  reported=path.join(f.root,'project-alias');await symlink(f.cwd,reported,'junction');
+  const result=await f.host.call('codex_list',{context_id:f.context_id});
+  assert.equal(result.threads[0].cwd,await realpath(f.cwd));assert.equal(result.coverage.scopes[0].candidate_count,1);assert.equal(result.coverage.scopes[0].returned,1);
 });
 
 test('batch schema is closed and bounded through the real MCP entry point, preserving scalar calls',async t=>{
@@ -167,7 +175,7 @@ test('scope coverage describes the whole bounded window even when its candidates
   const other=path.join(f.root,'other');await mkdir(other);
   const refresh=await f.host.call('context',{action:'refresh',context_id:f.context_id,targets:[other]});await readDocs(f.host,f.context_id,refresh.required_documents.map(d=>d.doc_id));
   const r=await f.host.call('codex_list',{context_id:f.context_id,limit:1});
-  const scope=r.coverage.scopes.find(s=>s.path===other);assert.equal(scope.state,'visible_candidates');assert.equal(scope.candidate_count,1);assert.equal(scope.returned,0);
+  const canonical=await realpath(other);const scope=r.coverage.scopes.find(s=>s.path===canonical);assert.equal(scope.state,'visible_candidates');assert.equal(scope.candidate_count,1);assert.equal(scope.returned,0);
 });
 
 test('last older-item page reports end of pagination without claiming complete turn coverage',async t=>{

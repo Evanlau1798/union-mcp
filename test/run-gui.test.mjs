@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import childProcess,{execFile} from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
 import {promisify} from 'node:util';
-import {mkdtemp,mkdir,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,rm,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -26,7 +26,8 @@ class Fixture:Form{
  const script="$ProgressPreference='SilentlyContinue';$ErrorActionPreference='Stop';$c=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"+config+"'))|ConvertFrom-Json;Add-Type -TypeDefinition $c.source -ReferencedAssemblies System.Windows.Forms,System.Drawing -OutputAssembly $c.exe -OutputType WindowsApplication";
  await promisify(execFile)(path.join(process.env.SystemRoot??'C:\\Windows','System32/WindowsPowerShell/v1.0/powershell.exe'),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,timeout:15000});
  host=new UnionHost({harnessDirectory:fileURLToPath(new URL('../harness/',import.meta.url)),stateDirectory:path.join(root,'state')});
- const spawn=childProcess.spawn,options=[];childProcess.spawn=(...args)=>{if(args[0]===exe)options.push(args[2]);return spawn(...args);};syncBuiltinESMExports();
+ const canonicalExe=await realpath(exe);
+ const spawn=childProcess.spawn,options=[];childProcess.spawn=(...args)=>{if(args[0]===canonicalExe)options.push(args[2]);return spawn(...args);};syncBuiltinESMExports();
  t.after(()=>{childProcess.spawn=spawn;syncBuiltinESMExports();});
  const opened=await host.call('context',{action:'open',cwd,task:'Explicit owned GUI visibility'});context_id=opened.context_id;
  for(const doc_id of new Set([...opened.required_documents.map(d=>d.doc_id),'guide:native-exec'])){let cursor;do{const page=await host.call('read',{context_id,source:{kind:'document',doc_id},...(cursor?{cursor}:{})});cursor=page.next_cursor;}while(cursor);}

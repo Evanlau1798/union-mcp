@@ -122,9 +122,12 @@ export class HostCodex {
   }
 
   private scopedRows(context: ContextState, candidates: unknown[]) {
-    return visibleRows(candidates).filter(thread => {
-      try { return typeof thread.cwd === 'string' && this.state.isInScope(context, directoryPath(thread.cwd)); }
-      catch { return false; }
+    return visibleRows(candidates).flatMap(thread => {
+      try {
+        if(typeof thread.cwd!=='string')return [];
+        const cwd=directoryPath(thread.cwd);
+        return this.state.isInScope(context,cwd)?[{...thread,cwd}]:[];
+      } catch { return []; }
     });
   }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -376,7 +376,7 @@ test('an upload outside the context scope never reaches the bound Page', { skip:
   const result=await host.call('browser_use',{...base,operation_id:'upload-allowed',target:{kind:'existing',space_id:created.space_id},
     source:`await task.page("p1").setInputFiles("#upload",[${JSON.stringify(inside)}]);`});
   assert.equal(result.round_state,'completed');
-  assert.deepEqual(JSON.parse(await readFile(spaces,'utf8'))[0].uploads,[inside]);
+  assert.deepEqual(JSON.parse(await readFile(spaces,'utf8'))[0].uploads,[await realpath(inside)]);
 });
 
 test('handoff cannot race a pending call and completed rounds drain their bound Page work', { skip: process.platform !== 'win32' }, async t => {
