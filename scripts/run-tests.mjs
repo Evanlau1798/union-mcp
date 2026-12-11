@@ -7,7 +7,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const testDir = path.join(root, 'test');
 
 // Heavy Windows OS service/mutex/updater suites that share Global\UnionMcp.Autostart.<SID>
-// plus real DPAPI/UIA fixtures must run serialized instead of competing for cold native startup.
+// plus real PowerShell, DPAPI/UIA fixtures must run serialized instead of competing for cold native startup.
 const OPS_SUITES = [
   'autostart.test.mjs',
   'daemon-startup.test.mjs',
@@ -15,6 +15,9 @@ const OPS_SUITES = [
   'dashboard-api.test.mjs',
   'desktop-range.test.mjs',
   'run-gui.test.mjs',
+  'gate2.test.mjs',
+  'gate4-daemon.test.mjs',
+  'tray.test.mjs',
   'updater.test.mjs',
 ];
 const OPS_SET = new Set(OPS_SUITES);

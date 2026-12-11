@@ -25,6 +25,16 @@ test('Native Windows union-tray.exe enforces single-instance mutex, reads tray-s
   assert.equal(existsSync(trayExe), true, 'dist/union-tray.exe must be compiled by npm run build');
 
   const dir = await mkdtemp(path.join(tmpdir(), 'union-tray-test-'));
+  let dash, primary;
+  t.after(async () => {
+    if (primary && primary.exitCode === null) {
+      const stopped = new Promise(resolve => primary.once('close', resolve));
+      primary.kill();
+      await stopped;
+    }
+    await dash?.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 80 });
+  });
   const artifactsRoot = path.join(dir, '.artifacts');
   const dashDir = path.join(artifactsRoot, 'dashboard');
   const dbPath = path.join(dashDir, 'telemetry.sqlite');
@@ -38,7 +48,7 @@ test('Native Windows union-tray.exe enforces single-instance mutex, reads tray-s
   const mutexName = `Local\\UnionMcp.Tray.TestMutex.${suffix}`;
   let shutdownCalled = false;
 
-  const dash = await serveDashboard({
+  dash = await serveDashboard({
     port: 0,
     repoRoot,
     artifactsRoot,
@@ -102,9 +112,10 @@ test('Native Windows union-tray.exe enforces single-instance mutex, reads tray-s
     },
   );
 
-  // Wait briefly for tray-status.json export
+  // Observe export readiness rather than assuming a cold native query finishes within two seconds.
   let trayStatus = null;
-  for (let i = 0; i < 20; i++) {
+  const exportDeadline = performance.now() + 10_000;
+  while (performance.now() < exportDeadline) {
     if (existsSync(statusPath)) {
       const parsed = JSON.parse(await readFile(statusPath, 'utf8'));
       if (parsed.active_sessions?.length === 1) {
@@ -126,18 +137,10 @@ test('Native Windows union-tray.exe enforces single-instance mutex, reads tray-s
     '--mutex-name', mutexName,
     '--no-browser-on-duplicate',
   ];
-  const primary = spawn(trayExe, trayArgs, { windowsHide: true, stdio: 'ignore' });
+  primary = spawn(trayExe, trayArgs, { windowsHide: true, stdio: 'ignore' });
   const primaryExit = new Promise((resolve, reject) => {
     primary.once('error', reject);
     primary.once('exit', code => resolve(code));
-  });
-
-  t.after(async () => {
-    if (primary.exitCode === null) {
-      try { primary.kill(); } catch { /* Already exited. */ }
-    }
-    await dash.close();
-    await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 80 });
   });
 
   // Give WinForms loop a moment to acquire mutex and create NotifyIcon
