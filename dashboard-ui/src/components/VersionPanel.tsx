@@ -1,39 +1,212 @@
-import {useCallback,useEffect,useState} from 'react';
-import {api,ApiError} from '@/api';
-import type {DashboardVersion} from '../../../src/dashboard-updates';
-import type {InstanceView} from '@/types';
-import {GlassButton,GlassCard} from './liquid-glass';
-import {GlassInput} from './liquid-glass/glass-input';
-import {GlassDialog,GlassDialogContent,GlassDialogTitle,GlassDialogDescription,GlassDialogFooter,GlassDialogClose} from './liquid-glass/glass-dialog';
+import { useCallback, useEffect, useState } from 'react';
+import { api, ApiError } from '@/api';
+import type { DashboardVersion } from '../../../src/dashboard-updates';
+import type { InstanceView } from '@/types';
+import { GlassButton, GlassCard } from './liquid-glass';
+import { GlassInput } from './liquid-glass/glass-input';
+import {
+  GlassDialog,
+  GlassDialogContent,
+  GlassDialogTitle,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogClose,
+} from './liquid-glass/glass-dialog';
 
-const checks:Record<string,string>={available:'有更新可安裝',current:'已是最新版本',local_ahead:'本機版本較新',diverged:'本機與遠端版本已分歧',unavailable:'目前無法確認更新',unknown_revision:'本機工作版本，尚無可驗證的更新識別',disabled:'更新檢查已停用'};
-const jobs:Record<string,string>={running:'更新進行中，正在建置與驗證服務',updated:'MCP 服務更新完成',current:'MCP 服務已是指定版本',rolled_back:'新版啟動失敗，已回復原版本',rollback_failed:'回復未完成，請檢查本機更新紀錄',failed:'更新未完成，請檢查本機更新紀錄',unknown:'更新結果尚未確認，請先核對本機紀錄'};
-export function VersionPanel({instances}:{instances:InstanceView[]}){
- const [version,setVersion]=useState<DashboardVersion|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const [open,setOpen]=useState(false),[password,setPassword]=useState('');
- const refresh=useCallback(async()=>{try{setVersion(await api.version());}catch(err){setError(err instanceof ApiError?err.message:'無法讀取版本資訊');}},[]);
- useEffect(()=>{void refresh();},[refresh]);
- useEffect(()=>{if(version?.job?.status!=='running')return;const timer=setInterval(()=>void refresh(),2000);return()=>clearInterval(timer);},[version?.job?.status,refresh]);
- const check=async()=>{if(busy)return;setBusy(true);setError('');try{setVersion(await api.checkVersion());}catch(err){setError(err instanceof Error?err.message:'檢查失敗');}finally{setBusy(false);}};
- const install=async()=>{if(busy)return;setBusy(true);setError('');try{await api.installVersion(password);setOpen(false);await refresh();}catch(err){setError(err instanceof Error?err.message:'無法開始更新');}finally{setPassword('');setBusy(false);}};
- return <section className="min-w-0 space-y-2"><h2 className="px-1 text-xs font-semibold text-[#86868B]">版本與更新</h2>
-  <GlassCard material="tinted" className="panel relative space-y-4 rounded-2xl p-5">
-   <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Union MCP <span className="font-mono text-sm">{version?.version??'讀取中…'}</span></h3>
-    <p className="mt-1 text-xs text-[#86868B]">控制台建置：{version?.commit?.slice(0,12)??'未知'}{version?.dirty?' · 含本機修改':''}</p></div>
-    <GlassButton size="sm" material="tinted" disabled={busy} onClick={()=>void check()}>{busy?'處理中…':'檢查更新'}</GlassButton></div>
-   <p className="text-xs text-[#86868B]">{version?.check.checked_at?(version.check.reason==='no_published_release'?'尚無正式 Release':checks[version.check.status]):'尚未檢查 GitHub Release'}{version?.check.latest_release?` · Release ${version.check.latest_release}`:''}{version?.check.latest_commit?` (${version.check.latest_commit.slice(0,12)})`:''}</p>
-   {instances.filter(i=>i.status!=='offline').map(instance=><p key={instance.backend_instance} className="flex flex-wrap justify-between gap-2 break-all border-t border-black/5 pt-3 text-xs dark:border-white/10"><span className="text-[#86868B]">{instance.channel_name}</span><code>{typeof instance.update_status?.installed_commit==='string'?instance.update_status.installed_commit.slice(0,12):'版本未回報'}</code></p>)}
-   {version?.can_install&&<GlassButton size="sm" onClick={()=>{setError('');setOpen(true);}}>安裝 MCP 服務更新</GlassButton>}
-   {version?.job&&<p role="status" className="text-xs font-medium" data-update={version.job.status}>{jobs[version.job.status]??version.job.status}</p>}
-   {error&&!open&&<p role="alert" className="text-xs text-red-500">{error}</p>}
-  </GlassCard>
-  <GlassDialog open={open} onOpenChange={next=>{setOpen(next);if(!next)setPassword('');}}><GlassDialogContent>
-   <GlassDialogTitle>安裝 MCP 服務更新？</GlassDialogTitle><GlassDialogDescription>工具連線會短暫中斷。更新器會檢查工作狀態，並在新版啟動失敗時回復。控制台本身會繼續顯示進度。</GlassDialogDescription>
-   <form onSubmit={event=>{event.preventDefault();void install();}} className="space-y-4">
-    <label className="block text-xs">再次輸入控制台密碼<GlassInput className="mt-2 w-full" type="password" autoComplete="current-password" value={password} onValueChange={setPassword} clearable={false} required/></label>
-    {error&&<p role="alert" className="text-xs text-red-500">{error}</p>}
-    <GlassDialogFooter><GlassDialogClose disabled={busy}>取消</GlassDialogClose><GlassButton type="submit" size="md" disabled={busy||!password}>{busy?'啟動中…':'確認更新'}</GlassButton></GlassDialogFooter>
-   </form>
-  </GlassDialogContent></GlassDialog>
- </section>;
+const checks: Record<string, string> = {
+  available: '有更新可安裝',
+  current: '已是最新版本',
+  local_ahead: '本機版本較新',
+  diverged: '本機與遠端版本已分歧',
+  unavailable: '目前無法確認更新',
+  unknown_revision: '本機工作版本，尚無可驗證的更新識別',
+  disabled: '更新檢查已停用',
+};
+const stages: Record<string, string> = {
+  configuration: '核對設定',
+  preflight: '檢查服務與工作',
+  release: '驗證正式版本',
+  prepare: '建置隔離版本',
+  drain: '等待工作完成',
+  switch: '切換啟動入口',
+  startup: '啟動服務',
+  health: '健康檢查',
+  rollback: '回復服務',
+};
+const reasons: Record<string, string> = {
+  active_work: '仍有工作在執行，請稍後再試',
+  invalid_state: '無法確認工作狀態，請檢查服務紀錄',
+  invalid_build: '無法驗證目前服務建置',
+  release_changed: '正式版本已變更，請重新檢查更新',
+  update_locked: '其他更新正在執行',
+};
+const jobs: Record<string, string> = {
+  running: '更新進行中',
+  updated: 'MCP 服務更新完成',
+  current: 'MCP 服務已是指定版本',
+  rolled_back: '新版啟動失敗，已回復原版本',
+  rollback_failed: '回復未完成，請檢查本機更新紀錄',
+  failed: '更新未完成，請檢查本機更新紀錄',
+  unknown: '更新結果尚未確認，請先核對本機紀錄',
+};
+export function VersionPanel({ instances }: { instances: InstanceView[] }) {
+  const [version, setVersion] = useState<DashboardVersion | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const [open, setOpen] = useState(false),
+    [password, setPassword] = useState('');
+  const refresh = useCallback(async () => {
+    try {
+      setVersion(await api.version());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '無法讀取版本資訊');
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  useEffect(() => {
+    if (!['running', 'unknown'].includes(version?.job?.status ?? '')) return;
+    const timer = setInterval(() => void refresh(), 2000);
+    return () => clearInterval(timer);
+  }, [version?.job?.status, refresh]);
+  const check = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      setVersion(await api.checkVersion());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '檢查失敗');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const install = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.installVersion(password);
+      setOpen(false);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '無法開始更新');
+    } finally {
+      setPassword('');
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="min-w-0 space-y-2">
+      <h2 className="px-1 text-xs font-semibold text-[#86868B]">版本與更新</h2>
+      <GlassCard material="tinted" className="panel relative space-y-4 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-semibold">
+              Union MCP <span className="font-mono text-sm">{version?.version ?? '讀取中…'}</span>
+            </h3>
+            <p className="mt-1 text-xs text-[#86868B]">
+              控制台建置：{version?.commit?.slice(0, 12) ?? '未知'}
+              {version?.dirty ? ' · 含本機修改' : ''}
+            </p>
+          </div>
+          <GlassButton size="sm" material="tinted" disabled={busy} onClick={() => void check()}>
+            {busy ? '處理中…' : '檢查更新'}
+          </GlassButton>
+        </div>
+        <p className="text-xs text-[#86868B]">
+          {version?.check.checked_at
+            ? version.check.reason === 'no_published_release'
+              ? '尚無正式 Release'
+              : checks[version.check.status]
+            : '尚未檢查 GitHub Release'}
+          {version?.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
+          {version?.check.latest_commit ? ` (${version.check.latest_commit.slice(0, 12)})` : ''}
+        </p>
+        {instances
+          .filter((i) => i.status !== 'offline')
+          .map((instance) => (
+            <p
+              key={instance.backend_instance}
+              className="flex flex-wrap justify-between gap-2 break-all border-t border-black/5 pt-3 text-xs dark:border-white/10"
+            >
+              <span className="muted min-w-0 flex-1 break-all">{instance.channel_name}</span>
+              <code>
+                {typeof instance.update_status?.installed_commit === 'string'
+                  ? instance.update_status.installed_commit.slice(0, 12)
+                  : '版本未回報'}
+              </code>
+            </p>
+          ))}
+        {version?.can_install && (
+          <GlassButton
+            size="sm"
+            onClick={() => {
+              setError('');
+              setOpen(true);
+            }}
+          >
+            安裝 MCP 服務更新
+          </GlassButton>
+        )}
+        {version?.job && (
+          <p role="status" className="text-xs font-medium" data-update={version.job.status}>
+            {reasons[version.job.reason ?? ''] ?? jobs[version.job.status] ?? version.job.status}
+            {version.job.stage && stages[version.job.stage] ? ' · ' + stages[version.job.stage] : ''}
+          </p>
+        )}
+        {error && !open && (
+          <p role="alert" className="text-xs text-red-500">
+            {error}
+          </p>
+        )}
+      </GlassCard>
+      <GlassDialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setPassword('');
+        }}
+      >
+        <GlassDialogContent>
+          <GlassDialogTitle>安裝 MCP 服務更新？</GlassDialogTitle>
+          <GlassDialogDescription>
+            工具連線會短暫中斷。更新器會檢查工作狀態，並在新版啟動失敗時回復。控制台本身會繼續顯示進度。
+          </GlassDialogDescription>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void install();
+            }}
+            className="space-y-4"
+          >
+            <label className="block text-xs">
+              再次輸入控制台密碼
+              <GlassInput
+                className="mt-2 w-full"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onValueChange={setPassword}
+                clearable={false}
+                required
+              />
+            </label>
+            {error && (
+              <p role="alert" className="text-xs text-red-500">
+                {error}
+              </p>
+            )}
+            <GlassDialogFooter>
+              <GlassDialogClose disabled={busy}>取消</GlassDialogClose>
+              <GlassButton type="submit" size="md" disabled={busy || !password}>
+                {busy ? '啟動中…' : '確認更新'}
+              </GlassButton>
+            </GlassDialogFooter>
+          </form>
+        </GlassDialogContent>
+      </GlassDialog>
+    </section>
+  );
 }

@@ -50,3 +50,27 @@ test('native updater progress on stderr cannot corrupt the final JSON receipt',a
  assert.equal(f.service.read().job.status,'updated');
  assert.equal(new DashboardUpdateService(f.options).read().job.status,'updated');
 });
+test('service revision follows the configured launcher and failed receipts retain only safe diagnostics',async t=>{
+ const f=await fixture(t);
+ const target=path.join(f.root,'runtime','dist');
+ await mkdir(target,{recursive:true});
+ await writeFile(path.join(target,'build-info.json'),JSON.stringify({repository:f.options.checker.snapshot.repository,commit:b,dirty:false}));
+ const launcher=path.join(f.root,'launch.ps1');
+ await writeFile(launcher,"& 'node' '"+path.join(target,'server.js')+"'");
+ await writeFile(path.join(f.artifactsRoot,'union-update.json'),JSON.stringify({targets:[{launcher}]}));
+ const prod=new DashboardUpdateService({...f.options,checker:undefined});
+ assert.equal(prod.read().check.installed_commit,b);
+ await mkdir(path.join(f.root,'scripts'));
+ await writeFile(path.join(f.root,'scripts','update.mjs'),"console.log(JSON.stringify({status:'failed',stage:'preflight',reason:'active_work',message:'secret'}));process.exitCode=1");
+ await f.service.install();
+ for(let i=0;i<100&&f.service.read().job.status==='running';i++)await new Promise(r=>setTimeout(r,50));
+ const job=new DashboardUpdateService(f.options).read().job;
+ assert.equal(job.stage,'preflight');assert.equal(job.reason,'active_work');assert.ok(!JSON.stringify(job).includes('secret'));
+});
+test('a failed rollback blocks another service switch across a dashboard restart',async t=>{
+ const f=await fixture(t,async()=> 'rollback_failed');
+ await f.service.install();await tick();
+ const restored=new DashboardUpdateService(f.options);
+ assert.equal(restored.read().can_install,false);
+ await assert.rejects(restored.install(),error=>error.code==='UPDATE_BUSY');
+});

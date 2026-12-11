@@ -195,6 +195,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     const inFlightTools = onlineInstances.reduce((sum, item) => sum + item.metrics.in_flight_tools, 0);
     return {
       timestamp: now(),
+      monitoring:store.media.policy(),
       control_state: controlState,
       summary: {
         total_channels: channelData.channels.length,
@@ -231,11 +232,11 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       const recentRequests = store.listRequests({ limit: 80 }).map(sanitizeRequestPreviews);
       const payload = { ...overview, recent_requests: recentRequests };
       const digest = JSON.stringify([
-        overview.control_state.revision,
+        overview.control_state.revision,overview.monitoring,
         overview.summary,
         overview.active_requests.map(r => [r.request_id, r.status]),
         overview.instances.map(i => [i.backend_instance, i.status, i.last_heartbeat_at, i.metrics.in_flight_tools, i.http_in_flight]),
-        overview.channels.map(c => [c.channel_id, c.paused, c.autostart, c.name, c.service_statuses.map(s => [s.running, s.pid, s.ambiguous, s.ready_port])]),
+        overview.channels.map(c => [c.channel_id, c.paused, c.autostart, c.name,c.config.monitoring, c.service_statuses.map(s => [s.running, s.pid, s.ambiguous, s.ready_port])]),
         recentRequests[0]?.seq ?? 0,
         recentRequests[0]?.status ?? '',
       ]);

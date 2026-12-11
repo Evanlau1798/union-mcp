@@ -32,7 +32,7 @@ export type ChannelView = {
   paused: boolean;
   service_name: string | null;
   state_directory: string | null;
-  config: Record<string, unknown>;
+  config: Record<string, unknown> & {monitoring?: {color?:string;pinned?:boolean;slow_ms?:number|null;images?:boolean}};
   created_at: number;
   updated_at: number;
   service_names: string[];
@@ -147,7 +147,10 @@ export type CommandView = {
   completed_at: number | null;
 };
 
+export type Policy={enabled:boolean;hours:number;capacity_mb:number;slow_ms:number};
+export type Activity=Omit<RequestView,'args_preview'|'result_preview'|'target_summary'|'context_id'>;
 export type OverviewSnapshot = {
+  monitoring?:Policy;
   timestamp: number;
   control_state: ControlState;
   summary: {

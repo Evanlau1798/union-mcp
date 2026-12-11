@@ -23,7 +23,7 @@ function readHashTab(): TabKey {
 }
 
 export function App() {
-  const { theme, setTheme, toggleTheme } = useTheme();
+  const { theme, preference, setTheme, toggleTheme } = useTheme();
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [shutdownDone, setShutdownDone] = useState(false);
@@ -32,6 +32,7 @@ export function App() {
   const [connected, setConnected] = useState(false);
   const [tab, setTab] = useState<TabKey>(() => readHashTab());
   const [selectedRequest, setSelectedRequest] = useState<RequestView | null>(null);
+  const [target,setTarget]=useState<{channel?:string;tool?:string}>({});
   const [addOpen, setAddOpen] = useState(false);
 
   useEffect(() => {
@@ -41,7 +42,7 @@ export function App() {
   }, []);
 
   const handleTabChange = useCallback((next: TabKey) => {
-    setTab(next);
+    setTarget({});setTab(next);
     const targetHash = `#${next}`;
     if (window.location.hash !== targetHash) {
       window.history.replaceState(null, '', targetHash);
@@ -358,23 +359,27 @@ export function App() {
                   handleTabChange('traffic');
                 }}
                 onOpenTraffic={() => handleTabChange('traffic')}
+                onTool={tool=>{handleTabChange('traffic');setTarget({tool});}}
                 onOpenChannels={() => handleTabChange('channels')}
                 onOpenSessions={() => handleTabChange('sessions')}
               />
             ) : tab === 'traffic' ? (
               <TrafficView
                 channels={snapshot.channels}
+                target={target} threshold={snapshot.monitoring?.slow_ms}
                 liveRequests={snapshot.recent_requests ?? []}
                 initialSelected={selectedRequest}
                 onConsumeInitialSelected={() => setSelectedRequest(null)}
                 onUnauthorized={markUnauthorized}
               />
             ) : tab === 'sessions' ? (
-              <SessionsView snapshot={snapshot}/>
+              <SessionsView snapshot={snapshot} initialChannel={target.channel} onSelect={req=>{setSelectedRequest(req);handleTabChange("traffic");}}/>
             ) : tab === 'channels' ? (
               <ChannelsView
                 channels={snapshot.channels}
                 instances={snapshot.instances}
+                onNavigate={(channel,tab)=>{handleTabChange(tab);setTarget({channel});}}
+                onPause={handleTogglePause}
                 onOpenAdd={() => setAddOpen(true)}
                 onImportAutostart={handleImportAutostart}
                 onEditChannel={handleEditChannel}
@@ -386,7 +391,7 @@ export function App() {
               <SettingsView
                 auth={auth}
                 onLogout={handleLogout}
-                theme={theme}
+                theme={preference}
                 onThemeChange={setTheme}
                 snapshot={snapshot}
                 onToggleFreeze={handleToggleFreeze}

@@ -1,4 +1,4 @@
-import { formatTime, requestStatus } from '@/request-display';
+import { channelColor,failed,isSlow,toolLabel,formatTime, requestStatus } from '@/request-display';
 import { describeRequest } from '../../../src/dashboard-request-summary';
 import {GlassCard} from './liquid-glass';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -16,6 +16,7 @@ import type { ChannelKind, ChannelView, OverviewSnapshot, RequestView } from '@/
 type Props = {
   snapshot: OverviewSnapshot;
   onSelectRequest: (req: RequestView) => void;
+  onTool:(name:string)=>void;
   onOpenTraffic: () => void;
   onOpenChannels: () => void;
   onOpenSessions: () => void;
@@ -31,12 +32,12 @@ function kindLabel(kind: ChannelKind, managed: boolean): string {
 export function OverviewView({
   snapshot,
   onSelectRequest,
-  onOpenTraffic,
+  onOpenTraffic,onTool,
   onOpenChannels,
   onOpenSessions,
 }: Props) {
   const { summary, channels, instances, active_contexts, active_jobs } = snapshot;
-  const recent = (snapshot.recent_requests ?? []).slice(0, 40);
+  const recent = (snapshot.recent_requests ?? []).slice(0, 40).map(r=>({...r,channel_name:channels.find(c=>c.channel_id===r.channel_id)?.name??r.channel_name}));
 
   const instancesByChannel = new Map<string, typeof instances>();
   for (const inst of instances) {
@@ -133,7 +134,7 @@ export function OverviewView({
             className="size-4 shrink-0 text-[#6E6E73] dark:text-[#98989D]"
           />
           <div className="min-w-0 flex-1">
-            <div className="[overflow-wrap:anywhere] text-sm font-medium">{ch.name}</div>
+            <div className="[overflow-wrap:anywhere] text-sm font-medium border-l-[3px] pl-2" style={{borderColor:channelColor(ch)}}>{ch.name}</div>
             <div className="muted mt-1 text-xs">
               {kindLabel(ch.kind, ch.managed)} · {ch.paused ? '已熔斷' : isOnline ? '在線' : '離線'}
             </div>
@@ -203,7 +204,7 @@ export function OverviewView({
                     return <button type="button" key={req.request_id} tabIndex={req === recent[0] ? 0 : -1}
                       title={label} aria-label={label} onClick={() => onSelectRequest(req)}
                       className="flex h-full min-w-0 flex-1 cursor-pointer items-end rounded-sm hover:bg-blue-500/10">
-                      <span className={`w-full rounded-t-sm ${req.status === 'completed' ? 'bg-blue-500/80' : st.dot}`}
+                      <span className={`w-full rounded-t-sm ${req.status === 'completed' ? isSlow(req,channels.find(c=>c.channel_id===req.channel_id),snapshot.monitoring?.slow_ms)?'bg-amber-500':'bg-blue-500/80' : st.dot}`}
                         style={{height: `${Math.max(5,(req.duration_ms ?? 0)/peak*100)}%`}}/>
                     </button>;
                   })}
@@ -235,13 +236,14 @@ export function OverviewView({
 
             {tools.size > 0 && <section className="panel space-y-3 p-4 sm:p-5">
               <div className="flex justify-between"><h2>常用工具</h2><span className="muted text-xs">最近 {recent.length} 筆</span></div>
-              {[...tools].sort((a,b) => b[1]-a[1]).slice(0,4).map(([tool,count]) => (
-                <div key={tool} className="grid grid-cols-[minmax(0,1fr)_1fr_2rem] items-center gap-3 text-xs">
-                  <span className="truncate font-mono" title={tool}>{tool}</span>
-                  <span className="h-1.5 rounded-full bg-black/5 dark:bg-white/10"><span className="block h-full rounded-full bg-blue-500" style={{width:`${count/recent.length*100}%`}}/></span>
-                  <span className="text-right tabular-nums">{count}</span>
-                </div>
-              ))}
+              {[...tools].sort((a,b) => b[1]-a[1]).slice(0,4).map(([tool,count])=>{
+                const rows=recent.filter(r=>toolLabel(r)===tool),done=rows.filter(r=>r.duration_ms!==null);
+                return <button key={tool} onClick={()=>onTool(tool)} className="flex w-full items-center gap-3 rounded-lg p-1 text-xs hover:bg-[var(--wash)]">
+                  <strong className="min-w-0 flex-1 truncate text-left font-mono">{tool}</strong><span>{count} 次</span>
+                  <span className="muted w-16 text-right tabular-nums">{done.length?Math.round(done.reduce((n,r)=>n+r.duration_ms!,0)/done.length)+' ms':'—'}</span>
+                  <span className={rows.some(failed)?'text-red-500':'muted'}>異常 {rows.filter(failed).length}</span>
+                </button>;
+              })}
             </section>}
           </div>
           <section className="flex min-w-0 flex-col gap-2">

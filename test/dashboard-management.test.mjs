@@ -136,3 +136,40 @@ test('channel rename and listing return without waiting for native status inspec
   assert.ok(list,'channel metadata listing must also remain available during inspection');assert.equal(list.status,200);
  }finally{release();await pending;}
 });
+test('external monitoring preferences, filtered totals and timeline stay independent of launcher settings',async t=>{
+ const {handle,req}=await fixture(t),store=handle.store,password='SyntheticPassword#2026';
+ store.upsertChannel({channel_id:'z',name:'Z',kind:'stdio_local',managed:false,config:{}});
+ const monitoring={color:'#007AFF',pinned:true,slow_ms:50,images:false};
+ assert.equal((await req('/api/channels/z','PATCH',{password,monitoring})).status,200);
+ assert.equal((await req('/api/overview').then(r=>r.json())).channels[0].channel_id,'z');
+ assert.equal((await req('/api/channels/z','PATCH',{password,monitoring,port:28123})).ok,false);
+ for(const [id,duration] of [['x',60],['y',70],['z',30]]){
+ const now=Date.now();
+ store.recordRequestStart({request_id:id,channel_id:'z',channel_name:'Z',backend_instance:'b',transport:'stdio',tool:'job',action:'status',started_at:now-duration,args_preview:'{}',has_images:true,context_id:null,operation_id:null,target_summary:null});
+ store.recordRequestFinish({request_id:id,status:'completed',finished_at:now,duration_ms:duration,result_preview:'{"data":"needle"}',error_code:null,response_bytes:20,has_images:false});
+ }
+ const result=await req('/api/requests?slow=1&images=1&limit=1&search=needle').then(r=>r.json());
+ assert.equal(result.total,2);assert.equal(result.requests.length,1);
+ const timeline=await req('/api/requests?timeline=5&search=job.status').then(r=>r.json());
+ assert.equal(timeline.requests.length,3);assert.ok(!('args_preview' in timeline.requests[0]));
+});
+test('image policy, authenticated retrieval, channel opt-out and explicit purge',async t=>{
+ const {handle,req}=await fixture(t),store=handle.store,password='SyntheticPassword#2026';
+ const url='/api/requests/photo/images';
+ assert.equal((await fetch(handle.url+url+'/0')).status,401);
+ const policy=await req('/api/monitoring').then(r=>r.json());
+ assert.equal(policy.hours,24);assert.equal(policy.capacity_mb,512);
+ const image={type:'image',mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='};
+ store.recordRequestStart({request_id:'photo',channel_id:'editable',channel_name:'Before',backend_instance:'b',transport:'stdio',tool:'read',started_at:Date.now(),args_preview:'{}',action:null,context_id:null,operation_id:null,target_summary:null});
+ await store.media.save('photo','input',[image,{...image,data:'bm90LWFuLWltYWdl'}]);
+ await store.media.save('photo','output',[image]);
+ assert.equal((await req(url).then(r=>r.json())).images.length,2);
+ const res=await req(url+'/0');assert.equal(res.headers.get('cache-control'),'no-store');
+ assert.deepEqual(Buffer.from(await res.arrayBuffer()),Buffer.from(image.data,'base64'));
+ assert.equal((await req('/api/requests/wrong/images/0')).status,404);
+ assert.equal((await req('/api/monitoring/clear','POST',{})).status,403);
+ assert.equal((await req('/api/monitoring/clear','POST',{password})).status,200);
+ await req('/api/channels/editable','PATCH',{password,monitoring:{images:false}});
+ await store.media.save('photo','output',[image]);
+ assert.equal((await req(url+'/0')).status,404);
+});

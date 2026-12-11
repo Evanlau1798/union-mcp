@@ -186,7 +186,9 @@ test('updates fetch the pinned official source even when checkout origin points 
   const f = await fixture(t);const latest = await f.publish('new');
   const unrelated = path.join(f.dir, 'unrelated.git');await exec(git, ['init', '--bare', unrelated], options);
   await exec(git, ['-C', f.repo, 'remote', 'set-url', 'origin', unrelated], options);
+  await writeFile(path.join(f.repo,'version.txt'),'uncommitted');
   const result = await f.run();assert.equal(result.result.status, 'updated');assert.equal(result.result.commit, latest);
+  assert.equal(await readFile(path.join(f.repo,'version.txt'),'utf8'),'uncommitted');
 });
 
 test('recovery preserves an externally changed launcher and reports unconfirmed rollback', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {

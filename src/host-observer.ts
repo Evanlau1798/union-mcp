@@ -1,3 +1,4 @@
+import type {ImageBlock} from './dashboard-media.js';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -18,79 +19,8 @@ import {
   type TransportKind,
 } from './telemetry-store.js';
 
-export type RuntimeSnapshot = {
-  backendInstance: string;
-  owner: string;
-  stateDirectory: string;
-  maxConcurrentRuns: number;
-  activeRunSlots: number;
-  queuedJobs: number;
-  codexWatches: number;
-  retainedBytes: number;
-  providers: Record<string, boolean>;
-  updateStatus: Record<string, unknown> | null;
-  contexts: Array<{
-    context_id: string;
-    task: string;
-    cwd: string;
-    state: 'active' | 'closed' | 'expired';
-    docs_required: number;
-    docs_complete: number;
-    expires_at: number;
-  }>;
-  jobs: Array<{
-    job_id: string;
-    context_id: string;
-    operation_id: string;
-    tool: string;
-    executable: string;
-    cwd: string;
-    lifetime: string;
-    status: string;
-    pid: number | null;
-    stdout_bytes: number;
-    stderr_bytes: number;
-    started_at: number;
-    updated_at: number;
-  }>;
-  downstream: Array<{
-    connection_id: string;
-    server_id: string;
-    instance_id: string;
-    project_root: string;
-    protocol_version: string;
-    tool_count: number;
-    connected_at: number;
-  }>;
-};
-
-export type ObservableHost = {
-  inspectRuntimeSnapshot(): RuntimeSnapshot;
-  adminCancelJob(jobId: string): Promise<Record<string, unknown>>;
-  adminCloseContext(contextId: string, cancelOwnedJobs?: boolean): Promise<Record<string, unknown>>;
-  adminDisconnectMcp(serverId: string, instanceId: string): Promise<boolean>;
-  emergencyFreeze(): Promise<Record<string, unknown>>;
-};
-
-export type HostObserverOptions = {
-  dbPath: string;
-  transport: TransportKind;
-  channelId?: string;
-  channelName?: string;
-  channelKind?: ChannelKind;
-  managed?: boolean;
-  httpPort?: number;
-  pollIntervalMs?: number;
-  heartbeatEveryTicks?: number;
-  now?: () => number;
-};
-
-export type CallToken = {
-  requestId: string;
-  startedAt: number;
-  tool: string;
-};
-
+import type {RuntimeSnapshot,ObservableHost,HostObserverOptions,CallToken} from './telemetry-types.js';
+export type {RuntimeSnapshot,ObservableHost,HostObserverOptions,CallToken} from './telemetry-types.js';
 const CHANNEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CHANNEL_KINDS = new Set<ChannelKind>(['http_cloudflare', 'stdio_openai_tunnel', 'stdio_local']);
 
@@ -290,7 +220,7 @@ export class HostObserver {
           args_preview: argsRedacted.preview,
           result_preview: JSON.stringify({ code: errorCode, message, reason: freezeReason }),
           response_bytes: 0,
-          has_images: false,
+          has_images: argsRedacted.hasImages,
         });
       });
     }
@@ -307,7 +237,8 @@ export class HostObserver {
     const snap = this.host?.inspectRuntimeSnapshot();
     if (snap) {
       const summary = extractRequestSummary(tool, args);
-      const argsRedacted = redactPreview(args);
+      const images:ImageBlock[]=[];
+      const argsRedacted = redactPreview(args,undefined,images);
       this.safe(() => {
         this.store.recordRequestStart({
           request_id: requestId,
@@ -323,7 +254,9 @@ export class HostObserver {
           status: 'running',
           started_at: startedAt,
           args_preview: argsRedacted.preview,
+          has_images: argsRedacted.hasImages,
         });
+        void this.store.media.save(requestId,'input',images).catch(()=>{});
       });
       this.syncSnapshot();
     }
@@ -374,7 +307,8 @@ export class HostObserver {
         : { code: errorCode, message: err instanceof Error ? err.message : 'Internal error' };
     }
 
-    const resultRedacted = redactPreview(payloadToRedact);
+    const images:ImageBlock[]=[];
+    const resultRedacted = redactPreview(payloadToRedact,undefined,images);
     this.safe(() => {
       this.store.recordRequestFinish({
         request_id: token.requestId,
@@ -386,6 +320,7 @@ export class HostObserver {
         response_bytes: resultRedacted.originalBytes,
         has_images: resultRedacted.hasImages,
       });
+      void this.store.media.save(token.requestId,'output',images).catch(()=>{});
     });
     this.syncSnapshot();
   }

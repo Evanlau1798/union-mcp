@@ -1,42 +1,293 @@
 import { formatTime, requestStatus } from '@/request-display';
-import {useState} from 'react';
-import type {RequestView} from '@/types';
-import {describeRequest} from '../../../src/dashboard-request-summary';
-import {sanitizeRequestPreviews} from '../../../src/telemetry-display-redact';
-import {GlassButton} from './liquid-glass';
-import {GlassDialog,GlassDialogContent,GlassDialogTitle,GlassDialogDescription,GlassDialogFooter,GlassDialogClose} from './liquid-glass/glass-dialog';
-const json=(value:string|null)=>{try{return JSON.stringify(JSON.parse(value??''),null,2);}catch{return value??'—';}};
-export function TrafficInspector({request,showDetails=true,observedOnly=false}:{request:RequestView|null;showDetails?:boolean;observedOnly?:boolean}){
- const [open,setOpen]=useState(false),[copyState,setCopyState]=useState('');
- if(!request)return <div className="grid flex-1 place-items-center text-xs text-[#86868B]">選擇一筆請求</div>;
- request=sanitizeRequestPreviews(request);
- const summary=describeRequest(request);
- return <>
-  <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">
-   <header className="space-y-2 border-b border-black/5 pb-4 dark:border-white/10">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-     <h3 className="break-all font-mono text-base font-semibold">{request.tool}{request.action ? `.${request.action}` : ''}</h3>
-     <span className="muted text-xs">{observedOnly ? '最近觀察' : requestStatus[request.status]?.label ?? request.status}</span>
+import { useState, useEffect } from 'react';
+import type { RequestView } from '@/types';
+import { describeRequest } from '../../../src/dashboard-request-summary';
+import { sanitizeRequestPreviews } from '../../../src/telemetry-display-redact';
+import { api } from '@/api';
+import { GlassButton } from './liquid-glass';
+import {
+  GlassDialog,
+  GlassDialogContent,
+  GlassDialogTitle,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogClose,
+} from './liquid-glass/glass-dialog';
+const json = (value: string | null) => {
+  try {
+    return JSON.stringify(JSON.parse(value ?? ''), null, 2);
+  } catch {
+    return value ?? '—';
+  }
+};
+function Picture({
+  id,
+  full = false,
+  version,
+  index,
+  select,
+}: {
+  id: string;
+  full?: boolean;
+  version: string;
+  index: number;
+  select: (i: number) => void;
+}) {
+  const [images, setImages] = useState<Awaited<ReturnType<typeof api.images>>['images']>([]);
+  const [zoom, scale] = useState(0),
+    [failed, fail] = useState(false),
+    [size, measure] = useState('');
+  const [loading, load] = useState(true);
+  useEffect(() => {
+    let closed = false,
+      timer: number;
+    async function refresh(attempt = 0) {
+      try {
+        const result = await api.images(id);
+        if (closed) return;
+        setImages(result.images);
+        if (attempt < 3 && (!result.images.length || attempt === 0)) timer = window.setTimeout(() => refresh(attempt + 1), 1200);
+        else load(false);
+      } catch {
+        if (!closed) load(false);
+      }
+    }
+    void refresh();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+    };
+  }, [id, version]);
+  useEffect(() => {
+    fail(false);
+    scale(0);
+  }, [index]);
+  const pic = images[index];
+  if (!pic)
+    return (
+      <p role="status" className="muted text-xs">
+        {loading ? '載入圖片…' : '圖片未保存或已過期'}
+      </p>
+    );
+  return (
+    <section className="min-w-0 space-y-2">
+      <div className="muted flex flex-wrap items-center gap-2 text-xs">
+        {pic.direction === 'input' ? '請求圖片' : '回應圖片'} · {index + 1}/{images.length} {size}
+        {images.length > 1 &&
+          [
+            [-1, '上一張'],
+            [1, '下一張'],
+          ].map(([dir, text]) => (
+            <button
+              key={text}
+              className="link"
+              onClick={() => {
+                select((index + Number(dir) + images.length) % images.length);
+                scale(0);
+                fail(false);
+                measure('');
+              }}
+            >
+              {text}
+            </button>
+          ))}
+      </div>
+      {failed ? (
+        <p className="muted text-xs">圖片已失效</p>
+      ) : (
+        <div
+          tabIndex={full ? 0 : undefined}
+          className="overflow-auto rounded-xl bg-black/5 dark:bg-white/5"
+          style={{ maxHeight: full ? '43dvh' : '240px' }}
+          onPointerDown={(e) => {
+            if (zoom) e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.scrollBy(-e.movementX, -e.movementY);
+          }}
+        >
+          <img
+            key={pic.ordinal}
+            src={'/api/requests/' + encodeURIComponent(id) + '/images/' + pic.ordinal}
+            alt={'圖片 ' + (index + 1)}
+            draggable={false}
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              measure(img.naturalWidth + ' × ' + img.naturalHeight);
+            }}
+            onError={() => fail(true)}
+            className="mx-auto object-contain"
+            style={zoom ? { maxWidth: 'none', width: parseInt(size) * zoom, cursor: 'grab' } : { maxHeight: full ? '43dvh' : '240px' }}
+          />
+        </div>
+      )}
+      {full && (
+        <div className="flex flex-wrap items-center gap-1">
+          {[0, 0.5, 1, 2, 4].map((z) => (
+            <button key={z} className="chip" aria-pressed={zoom === z} onClick={() => scale(z)}>
+              {z ? z * 100 + '%' : '符合視窗'}
+            </button>
+          ))}
+          <span className="muted ml-auto text-xs">
+            {pic.mime} · {pic.bytes.toLocaleString()} B
+          </span>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function TrafficInspector({
+  request,
+  observedOnly = false,
+  onTraffic,
+}: {
+  request: RequestView | null;
+  observedOnly?: boolean;
+  onTraffic?: (req: RequestView) => void;
+}) {
+  const [index, select] = useState(0),
+    [open, setOpen] = useState(false),
+    [copyState, setCopyState] = useState(''),
+    [section, tab] = useState('摘要');
+  if (!request) return <div className="muted grid flex-1 place-items-center text-sm">選擇一筆請求</div>;
+  const r = sanitizeRequestPreviews(request),
+    summary = describeRequest(r);
+  const copy = (value: string) =>
+    void navigator.clipboard.writeText(value).then(
+      () => setCopyState('已複製'),
+      () => setCopyState('無法使用剪貼簿，請手動複製。'),
+    );
+  const info = [
+    ['Context ID', r.context_id],
+    ['Operation ID', r.operation_id],
+    ['Request ID', r.request_id],
+    ['時間', new Date(r.started_at).toLocaleString()],
+    ['回傳大小', r.response_bytes + ' B'],
+  ].filter(([, value]) => value);
+  const text =
+    section === '請求'
+      ? json(r.args_preview)
+      : section === '回應'
+        ? json(r.result_preview)
+        : section === '技術資訊'
+          ? info.map((pair) => pair.join(' ')).join('\n')
+          : summary.command + '\n' + summary.response;
+  const content = (
+    <div className="space-y-4 text-sm leading-relaxed [overflow-wrap:anywhere]">
+      <section>
+        <h3 className="muted mb-1 text-xs">執行內容</h3>
+        <p className="whitespace-pre-wrap font-mono">{summary.command}</p>
+      </section>
+      <section className="border-t border-[var(--edge)] pt-4">
+        <h3 className="muted mb-1 text-xs">回傳</h3>
+        <p className="whitespace-pre-wrap">{observedOnly ? '已離開運行清單，結果未回報' : summary.response}</p>
+      </section>
+      {r.error_code && r.error_code !== summary.response && <p className="text-xs text-red-500">{r.error_code}</p>}
     </div>
-    <p className="muted break-words text-[13px]">{request.channel_name}</p>
-    <p className="muted text-xs tabular-nums">
-     {formatTime(request.started_at)}
-     {!observedOnly && ` · ${request.duration_ms ?? Math.max(0,Date.now()-request.started_at)} ms`}
-     {request.response_bytes > 0 && ` · ${request.response_bytes.toLocaleString()} B`}
-    </p>
-   </header>
-   <section className="min-w-0 space-y-2"><h3 className="text-xs font-semibold text-[#86868B]">執行內容</h3><p className="whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-sm leading-relaxed">{summary.command}</p></section>
-   <section className="min-w-0 space-y-2 border-t border-black/5 pt-4 dark:border-white/10"><h3 className="text-xs font-semibold text-[#86868B]">回傳</h3><p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed">{observedOnly?'此指令已不在運行清單。':summary.response}</p></section>
-   {request.error_code&&request.error_code!==summary.response&&<p role="status" className="text-xs text-red-500">{request.error_code}</p>}
-   {showDetails&&<div className="pt-1"><GlassButton size="sm" material="tinted" className="bg-blue-600 text-white" onClick={()=>setOpen(true)}>顯示詳細資訊</GlassButton></div>}
-  </div>
-  {showDetails&&<GlassDialog open={open} onOpenChange={setOpen}><GlassDialogContent tint={0.9} className="w-[calc(100vw_-_2rem)]! max-w-2xl!">
-   <GlassDialogTitle>請求詳細資訊</GlassDialogTitle><GlassDialogDescription>已遮蔽敏感資料，長內容可能截斷。</GlassDialogDescription>
-   <div className="min-h-0 max-h-[60dvh] space-y-4 overflow-auto text-xs"><dl className="space-y-2 break-all">
-    {[['Context ID',request.context_id],['Operation ID',request.operation_id],['Request ID',request.request_id],['時間',new Date(request.started_at).toLocaleString()],['回傳大小',`${request.response_bytes} B`]].filter(([,value])=>value).map(([label,value])=><div key={label}><dt className="text-[#86868B]">{label}</dt><dd className="font-mono">{value}</dd></div>)}
-   </dl><h3>原始請求</h3><pre className="whitespace-pre-wrap break-all rounded-xl bg-black/5 p-3 dark:bg-white/5">{json(request.args_preview)}</pre><h3>原始回傳</h3><pre className="whitespace-pre-wrap break-all rounded-xl bg-black/5 p-3 dark:bg-white/5">{json(request.result_preview)}</pre></div>
-   {copyState&&<p role="status" className="text-xs">{copyState}</p>}<div className="flex gap-2">{[['複製參數',request.args_preview],['複製回傳',request.result_preview]].map(([label,value])=><GlassButton key={label} size="sm" disabled={!value} onClick={()=>void navigator.clipboard.writeText(json(value)).then(()=>setCopyState('已複製'),()=>setCopyState('無法使用剪貼簿，請手動複製。'))}>{label}</GlassButton>)}</div>
-   <GlassDialogFooter><GlassDialogClose>關閉</GlassDialogClose></GlassDialogFooter>
-  </GlassDialogContent></GlassDialog>}
- </>;
+  );
+  return (
+    <>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+        <header className="space-y-2 border-b border-[var(--edge)] pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="break-all font-mono font-semibold">
+              {r.tool}
+              {r.action ? '.' + r.action : ''}
+            </h3>
+            <span className="muted text-xs">{observedOnly ? '最近觀察' : requestStatus[r.status].label}</span>
+          </div>
+          <p className="muted break-all text-[13px]">{r.channel_name}</p>
+          <p className="muted text-xs tabular-nums">
+            {formatTime(r.started_at)}
+            {!observedOnly && ' · ' + (r.duration_ms ?? Math.max(0, Date.now() - r.started_at)) + ' ms'}
+            {r.response_bytes > 0 && ' · ' + r.response_bytes.toLocaleString() + ' B'}
+          </p>
+        </header>
+        {r.has_images && <Picture id={r.request_id} version={r.status} index={index} select={select} />}
+        {content}
+        <div className="flex flex-wrap items-center gap-3">
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className="bg-blue-600 text-white"
+            onClick={() => {
+              tab(r.has_images ? '圖片' : '摘要');
+              setOpen(true);
+              setCopyState('');
+            }}
+          >
+            顯示詳細資訊
+          </GlassButton>
+          <button className="link" onClick={() => copy(summary.command + '\n' + summary.response)}>
+            複製
+          </button>
+          {onTraffic && r.seq > 0 && (
+            <button className="link" onClick={() => onTraffic(r)}>
+              查看流量紀錄
+            </button>
+          )}
+        </div>
+        {!open && copyState && (
+          <p role="status" className="muted text-xs">
+            {copyState}
+          </p>
+        )}
+      </div>
+      <GlassDialog open={open} onOpenChange={setOpen}>
+        <GlassDialogContent tint={0.92} className="w-[calc(100vw_-_2rem)]! max-w-3xl!">
+          <GlassDialogTitle>請求詳細資訊</GlassDialogTitle>
+          <GlassDialogDescription>
+            {r.tool} · {formatTime(r.started_at)} · {r.channel_name}
+          </GlassDialogDescription>
+          <div className="flex flex-wrap gap-1">
+            {['摘要', r.args_preview && '請求', r.result_preview && '回應', r.has_images && '圖片', '技術資訊'].filter(Boolean).map((t) => (
+              <button
+                key={String(t)}
+                className="chip"
+                aria-pressed={section === t}
+                onClick={() => {
+                  tab(String(t));
+                  setCopyState('');
+                }}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="max-h-[55dvh] min-h-0 overflow-auto text-xs">
+            {section === '摘要' ? (
+              content
+            ) : section === '圖片' ? (
+              <Picture full id={r.request_id} version={r.status} index={index} select={select} />
+            ) : section === '技術資訊' ? (
+              <dl className="space-y-3 break-all">
+                {info.map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="muted">{label}</dt>
+                    <dd className="font-mono">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <pre className="whitespace-pre-wrap break-all rounded-xl bg-black/5 p-3 dark:bg-white/5">{text}</pre>
+            )}
+          </div>
+          <GlassDialogFooter>
+            {copyState && (
+              <span role="status" className="text-xs">
+                {copyState}
+              </span>
+            )}
+            {section !== '圖片' && (
+              <button className="link" onClick={() => copy(text)}>
+                複製{section}
+              </button>
+            )}
+            <GlassDialogClose>關閉</GlassDialogClose>
+          </GlassDialogFooter>
+        </GlassDialogContent>
+      </GlassDialog>
+    </>
+  );
 }

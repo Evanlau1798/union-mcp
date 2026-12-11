@@ -1,3 +1,4 @@
+import type {ImageBlock} from './dashboard-media.js';
 import { Buffer } from 'node:buffer';
 import { pageEnd } from './documents.js';
 import {redactCliArgs,redactStoredPreview} from './telemetry-display-redact.js';
@@ -38,7 +39,7 @@ function sanitizeValue(
   value: unknown,
   seen: WeakSet<object>,
   depth: number,
-  state: { hasImages: boolean },
+  state: { hasImages: boolean; images?: ImageBlock[] },
 ): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return redactString(value);
@@ -74,6 +75,8 @@ function sanitizeValue(
     const record = value as Record<string, unknown>;
     if (record.type === 'image' && typeof record.data === 'string') {
       state.hasImages = true;
+      if(state.images&&state.images.length<16&&typeof record.mimeType==='string')
+        state.images.push({data:record.data,mimeType:record.mimeType});
       return {
         type: 'image',
         mimeType: typeof record.mimeType === 'string' ? record.mimeType : 'image/png',
@@ -118,8 +121,8 @@ export function truncateUtf8(text: string, maxBytes: number): { text: string; tr
   };
 }
 
-export function redactPreview(value: unknown, maxBytes = DEFAULT_PREVIEW_MAX_BYTES): RedactedPreview {
-  const state = { hasImages: false };
+export function redactPreview(value: unknown, maxBytes = DEFAULT_PREVIEW_MAX_BYTES,images?:ImageBlock[]): RedactedPreview {
+  const state = { hasImages: false,images };
   const sanitized = sanitizeValue(value, new WeakSet<object>(), 0, state);
   let serialized: string;
   try {

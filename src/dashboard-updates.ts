@@ -1,98 +1,235 @@
-import {spawn} from 'node:child_process';
-import {existsSync,readFileSync,openSync,closeSync,mkdirSync,writeFileSync,renameSync,statSync} from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, openSync, closeSync, mkdirSync, writeFileSync, renameSync, statSync } from 'node:fs';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {randomBytes} from 'node:crypto';
-import {UpdateChecker,installedCommit,type UpdateStatus} from './updates.js';
-import {UnionError} from './errors.js';
+import { pathToFileURL } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { UpdateChecker, installedCommit, type UpdateStatus } from './updates.js';
+import { UnionError } from './errors.js';
 
-export type DashboardUpdateJob={id:string;status:string;started_at:string;target_commit?:string;finished_at?:string;message?:string};
-export type DashboardVersion={version:string;commit:string|null;dirty:boolean;check:UpdateStatus;can_install:boolean;job:DashboardUpdateJob|null};
-export interface DashboardUpdates {read():DashboardVersion;check():Promise<DashboardVersion>;install():Promise<DashboardUpdateJob>}
-type Options={repoRoot:string;artifactsRoot:string;nodeExecutable?:string;checker?:UpdateChecker;
-  run?:(script:string,config:string,commit:string,log:string)=>Promise<string>};
+export type DashboardUpdateJob = {
+  id: string;
+  status: string;
+  started_at: string;
+  target_commit?: string;
+  finished_at?: string;
+  message?: string;
+  stage?: string;
+  reason?: string;
+};
+export type DashboardVersion = {
+  version: string;
+  commit: string | null;
+  dirty: boolean;
+  check: UpdateStatus;
+  can_install: boolean;
+  job: DashboardUpdateJob | null;
+};
+export interface DashboardUpdates {
+  read(): DashboardVersion;
+  check(): Promise<DashboardVersion>;
+  install(): Promise<DashboardUpdateJob>;
+}
+type Options = {
+  repoRoot: string;
+  artifactsRoot: string;
+  nodeExecutable?: string;
+  checker?: UpdateChecker;
+  run?: (script: string, config: string, commit: string, log: string) => Promise<string>;
+};
+
+const stages = ['configuration', 'preflight', 'release', 'local_commit', 'prepare', 'drain', 'switch', 'startup', 'health', 'rollback'];
+const reasons = ['active_work', 'invalid_state', 'release_changed', 'invalid_build', 'update_locked'];
+function diagnostics(value: DashboardUpdateJob) {
+  return {
+    stage: stages.includes(value.stage ?? '') ? value.stage : undefined,
+    reason: reasons.includes(value.reason ?? '') ? value.reason : undefined,
+  };
+}
+
+function serviceCommit(config: string) {
+  try {
+    const { targets } = JSON.parse(readFileSync(config, 'utf8'));
+    if (!Array.isArray(targets) || !targets.length || targets.length > 8) return null;
+    const revisions = new Set(
+      targets.map(({ launcher }) => {
+        const entries = [...readFileSync(launcher, 'utf8').matchAll(/^& '(?:[^']|'')+' '((?:[^']|'')+)'\r?$/gm)];
+        const entry = entries[0]?.[1].replaceAll("''", "'");
+        if (entries.length !== 1 || !entry || !path.isAbsolute(entry) || path.basename(entry) !== 'server.js') return null;
+        return installedCommit(pathToFileURL(path.join(path.dirname(entry), 'build-info.json')));
+      }),
+    );
+    return revisions.size === 1 ? [...revisions][0] : null;
+  } catch {
+    return null;
+  }
+}
 
 export class DashboardUpdateService implements DashboardUpdates {
-  private checker:UpdateChecker;
-  private job:DashboardUpdateJob|null=null;
-  private readonly jobFile:string;
-  private readonly config:string;
-  private readonly build:{version:string;commit:string|null;dirty:boolean};
-  private checkPending?:Promise<DashboardVersion>;
-  constructor(private readonly options:Options){
-    const stamp=path.join(options.repoRoot,'dist','build-info.json');
-    let info:Record<string,unknown>={},pkg:Record<string,unknown>={};
-    try{info=JSON.parse(readFileSync(stamp,'utf8'));}catch{}
-    try{pkg=JSON.parse(readFileSync(path.join(options.repoRoot,'package.json'),'utf8'));}catch{}
-    this.build={version:typeof pkg.version==='string'?pkg.version:'unknown',commit:typeof info.commit==='string'&&/^[a-f0-9]{40}$/.test(info.commit)?info.commit:null,dirty:info.dirty!==false};
-    this.checker=options.checker??new UpdateChecker({commit:installedCommit(pathToFileURL(stamp)),enabled:process.env.UNION_MCP_UPDATE_CHECK!=='off'});
-    this.config=path.join(options.artifactsRoot,'union-update.json');
-    this.jobFile=path.join(options.artifactsRoot,'dashboard','update-job.json');
-    try{
-      if(existsSync(this.jobFile)){
-        if(statSync(this.jobFile).size>4096)throw Error('Invalid journal');
-        const previous=JSON.parse(readFileSync(this.jobFile,'utf8'));
-        if(typeof previous.id!=='string'||!/^[a-f0-9]{24}$/.test(previous.id))throw Error('Invalid journal');
-        this.job={id:previous.id,status:previous.status==='running'?'unknown':previous.status,started_at:String(previous.started_at),finished_at:previous.finished_at,
-          target_commit:typeof previous.target_commit==='string'&&/^[a-f0-9]{40}$/.test(previous.target_commit)?previous.target_commit:undefined};
-        this.acceptVerifiedCommit();
+  private checker: UpdateChecker;
+  private job: DashboardUpdateJob | null = null;
+  private readonly jobFile: string;
+  private readonly config: string;
+  private readonly build: { version: string; commit: string | null; dirty: boolean };
+  private checkPending?: Promise<DashboardVersion>;
+  constructor(private readonly options: Options) {
+    const stamp = path.join(options.repoRoot, 'dist', 'build-info.json');
+    let info: Record<string, unknown> = {},
+      pkg: Record<string, unknown> = {};
+    try {
+      info = JSON.parse(readFileSync(stamp, 'utf8'));
+    } catch {}
+    try {
+      pkg = JSON.parse(readFileSync(path.join(options.repoRoot, 'package.json'), 'utf8'));
+    } catch {}
+    this.build = {
+      version: typeof pkg.version === 'string' ? pkg.version : 'unknown',
+      commit: typeof info.commit === 'string' && /^[a-f0-9]{40}$/.test(info.commit) ? info.commit : null,
+      dirty: info.dirty !== false,
+    };
+    this.config = path.join(options.artifactsRoot, 'union-update.json');
+    this.checker =
+      options.checker ?? new UpdateChecker({ commit: serviceCommit(this.config), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+    this.jobFile = path.join(options.artifactsRoot, 'dashboard', 'update-job.json');
+    try {
+      if (existsSync(this.jobFile)) {
+        if (statSync(this.jobFile).size > 4096) throw Error('Invalid journal');
+        const previous = JSON.parse(readFileSync(this.jobFile, 'utf8'));
+        if (typeof previous.id !== 'string' || !/^[a-f0-9]{24}$/.test(previous.id)) throw Error('Invalid journal');
+        this.job = {
+          ...diagnostics(previous),
+          id: previous.id,
+          status: ['updated', 'current', 'rolled_back', 'rollback_failed', 'failed'].includes(previous.status) ? previous.status : 'unknown',
+          started_at: String(previous.started_at),
+          finished_at: previous.finished_at,
+          target_commit:
+            typeof previous.target_commit === 'string' && /^[a-f0-9]{40}$/.test(previous.target_commit) ? previous.target_commit : undefined,
+        };
+        if (options.checker) this.acceptVerifiedCommit();
       }
-    }catch{this.job={id:'invalid',status:'unknown',started_at:'',message:'更新紀錄無法確認，請先核對本機紀錄。'};}
-  }
-  read():DashboardVersion{
-    if(this.job?.status==='unknown'&&/^[a-f0-9]{24}$/.test(this.job.id)){
-      try{const result=this.readReceipt(path.join(path.dirname(this.jobFile),`update-${this.job.id}.log`));this.finish(result);}catch{}
+    } catch {
+      this.job = { id: 'invalid', status: 'unknown', started_at: '', message: '更新紀錄無法確認，請先核對本機紀錄。' };
     }
-    return {...this.build,check:this.checker.snapshot,can_install:existsSync(this.config)&&this.checker.snapshot.status==='available'&&!['running','unknown'].includes(this.job?.status??''),job:this.job};
   }
-  async check():Promise<DashboardVersion>{
-    if(this.checkPending)return this.checkPending;
+  read(): DashboardVersion {
+    if (this.job?.status === 'unknown' && /^[a-f0-9]{24}$/.test(this.job.id)) {
+      try {
+        const result = this.readReceipt(path.join(path.dirname(this.jobFile), `update-${this.job.id}.log`));
+        this.finish(result);
+      } catch {}
+    }
+    if (this.job?.status === 'running' || this.job?.status === 'unknown') {
+      try {
+        const file = path.join(path.dirname(this.jobFile), 'update-' + this.job.id + '.log.stderr');
+        if (statSync(file).size < 65536) {
+          const stage = [...readFileSync(file, 'utf8').matchAll(/^stage=(\w+)$/gm)].at(-1)?.[1];
+          if (stage && stages.includes(stage)) this.job.stage = stage;
+        }
+      } catch {
+        /* No progress yet. */
+      }
+    }
+    return {
+      ...this.build,
+      check: this.checker.snapshot,
+      can_install:
+        existsSync(this.config) &&
+        this.checker.snapshot.status === 'available' &&
+        !['running', 'unknown', 'rollback_failed'].includes(this.job?.status ?? ''),
+      job: this.job,
+    };
+  }
+  async check(): Promise<DashboardVersion> {
+    if (this.checkPending) return this.checkPending;
     // A user check bypasses the hourly host cache; concurrent clicks share one bounded query.
-    if(!this.options.checker)this.checker=new UpdateChecker({commit:['updated','current'].includes(this.job?.status??'')?this.job?.target_commit??null:this.build.dirty?null:this.build.commit,enabled:process.env.UNION_MCP_UPDATE_CHECK!=='off'});
-    this.checkPending=this.checker.check().then(()=>this.read()).finally(()=>{this.checkPending=undefined;});
+    if (!this.options.checker)
+      this.checker = new UpdateChecker({ commit: serviceCommit(this.config), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+    this.checkPending = this.checker
+      .check()
+      .then(() => this.read())
+      .finally(() => {
+        this.checkPending = undefined;
+      });
     return this.checkPending;
   }
-  async install():Promise<DashboardUpdateJob>{
+  async install(): Promise<DashboardUpdateJob> {
     this.read();
-    if(['running','unknown'].includes(this.job?.status??''))throw new UnionError('UPDATE_BUSY','An update is already running or its outcome needs reconciliation.');
-    const commit=this.checker.snapshot.latest_commit;
-    if(!this.read().can_install||!commit||!/^[a-f0-9]{40}$/.test(commit))throw new UnionError('UPDATE_NOT_AVAILABLE','Check for an installable update first.');
-    const id=randomBytes(12).toString('hex');
-    const log=path.join(path.dirname(this.jobFile),`update-${id}.log`);
-    this.job={id,status:'running',target_commit:commit,started_at:new Date().toISOString()};this.persist();
-    const run=this.options.run??this.run.bind(this);
-    void Promise.resolve().then(()=>run(path.join(this.options.repoRoot,'scripts','update.mjs'),this.config,commit,log)).then(status=>this.finish(status),()=>this.finish('failed'));
-    return {...this.job};
+    if (['running', 'unknown', 'rollback_failed'].includes(this.job?.status ?? ''))
+      throw new UnionError('UPDATE_BUSY', 'An update is already running or its outcome needs reconciliation.');
+    const commit = this.checker.snapshot.latest_commit;
+    if (!this.read().can_install || !commit || !/^[a-f0-9]{40}$/.test(commit))
+      throw new UnionError('UPDATE_NOT_AVAILABLE', 'Check for an installable update first.');
+    const id = randomBytes(12).toString('hex');
+    const log = path.join(path.dirname(this.jobFile), `update-${id}.log`);
+    this.job = { id, stage: 'configuration', status: 'running', target_commit: commit, started_at: new Date().toISOString() };
+    this.persist();
+    const run = this.options.run ?? this.run.bind(this);
+    void Promise.resolve()
+      .then(() => run(path.join(this.options.repoRoot, 'scripts', 'update.mjs'), this.config, commit, log))
+      .then(
+        (status) => this.finish(status),
+        () => this.finish('failed'),
+      );
+    return { ...this.job };
   }
-  private persist(){
-    mkdirSync(path.dirname(this.jobFile),{recursive:true});const temporary=this.jobFile+'.tmp';
-    writeFileSync(temporary,JSON.stringify(this.job),'utf8');renameSync(temporary,this.jobFile);
+  private persist() {
+    mkdirSync(path.dirname(this.jobFile), { recursive: true });
+    const temporary = this.jobFile + '.tmp';
+    writeFileSync(temporary, JSON.stringify(this.job), 'utf8');
+    renameSync(temporary, this.jobFile);
   }
-  private acceptVerifiedCommit(){
-    const commit=this.job?.target_commit;
-    if(commit&&['updated','current'].includes(this.job?.status??''))this.checker.snapshot={...this.checker.snapshot,status:'current',installed_commit:commit,latest_commit:commit};
+  private acceptVerifiedCommit() {
+    const commit = this.job?.target_commit;
+    if (commit && ['updated', 'current'].includes(this.job?.status ?? ''))
+      this.checker.snapshot = { ...this.checker.snapshot, status: 'current', installed_commit: commit, latest_commit: commit };
   }
-  private finish(status:string){
-    this.job={...this.job!,status:['updated','current','rolled_back','rollback_failed','failed'].includes(status)?status:'failed',finished_at:new Date().toISOString()};
-    try{this.persist();this.acceptVerifiedCommit();}catch{this.job={...this.job,status:'unknown',message:'無法儲存更新結果，請核對本機紀錄。'};}
+  private finish(status: string) {
+    this.job = {
+      ...this.job!,
+      status: ['updated', 'current', 'rolled_back', 'rollback_failed', 'failed', 'unknown'].includes(status) ? status : 'unknown',
+      finished_at: new Date().toISOString(),
+    };
+    try {
+      this.persist();
+      this.acceptVerifiedCommit();
+    } catch {
+      this.job = { ...this.job, status: 'unknown', message: '無法儲存更新結果，請核對本機紀錄。' };
+    }
   }
-  private readReceipt(log:string):string{
-    if(statSync(log).size>65536)throw Error('Oversized receipt');
-    const status=JSON.parse(readFileSync(log,'utf8')).status;
-    if(!['updated','current','rolled_back','rollback_failed','failed'].includes(status))throw Error('Invalid receipt');
+  private readReceipt(log: string): string {
+    if (statSync(log).size > 65536) throw Error('Oversized receipt');
+    const receipt = JSON.parse(readFileSync(log, 'utf8'));
+    const status = receipt.status;
+    if (this.job) Object.assign(this.job, diagnostics(receipt));
+    if (!['updated', 'current', 'rolled_back', 'rollback_failed', 'failed'].includes(status)) throw Error('Invalid receipt');
     return status;
   }
-  private run(script:string,config:string,commit:string,log:string):Promise<string>{
-    return new Promise((resolve,reject)=>{
-      const fd=openSync(log,'wx');
-      let errorFd:number|undefined;
-      try{
-        errorFd=openSync(log+'.stderr','wx');
-        const child=spawn(this.options.nodeExecutable??process.execPath,[script,config,'--release-commit',commit],{cwd:this.options.repoRoot,windowsHide:true,detached:true,stdio:['ignore',fd,errorFd],env:{...process.env,UNION_MCP_TELEMETRY:'off'}});
-        child.unref();child.once('error',reject);child.once('exit',code=>{
-          try{const status=this.readReceipt(log);resolve(code!==0&&['updated','current'].includes(status)?'failed':status);}catch{reject(Error('Update receipt unavailable'));}
+  private run(script: string, config: string, commit: string, log: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const fd = openSync(log, 'wx');
+      let errorFd: number | undefined;
+      try {
+        errorFd = openSync(log + '.stderr', 'wx');
+        const child = spawn(this.options.nodeExecutable ?? process.execPath, [script, config, '--release-commit', commit], {
+          cwd: this.options.repoRoot,
+          windowsHide: true,
+          detached: true,
+          stdio: ['ignore', fd, errorFd],
+          env: { ...process.env, UNION_MCP_TELEMETRY: 'off' },
         });
-      }finally{closeSync(fd);if(errorFd!==undefined)closeSync(errorFd);}
+        child.unref();
+        child.once('error', reject);
+        child.once('exit', (code) => {
+          try {
+            const status = this.readReceipt(log);
+            resolve(code !== 0 && ['updated', 'current'].includes(status) ? 'failed' : status);
+          } catch {
+            resolve('unknown');
+          }
+        });
+      } finally {
+        closeSync(fd);
+        if (errorFd !== undefined) closeSync(errorFd);
+      }
     });
   }
 }

@@ -1,3 +1,4 @@
+import {policySchema} from './dashboard-media.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import path from 'node:path';
 import * as z from 'zod/v4';
@@ -45,7 +46,7 @@ export function createDashboardRoutes(deps:Dependencies){
  const {auth,store,channels,sseClients}=deps;
  let channelBusy=false;
  const mutateChannel=async<T>(work:()=>Promise<T>|T):Promise<T>=>{
-   if(channelBusy||['running','unknown'].includes(deps.updates.read().job?.status??''))throw new UnionError('CHANNEL_BUSY','通道設定或更新正在處理，請稍後重試。');
+   if(channelBusy||['running','unknown','rollback_failed'].includes(deps.updates.read().job?.status??''))throw new UnionError('CHANNEL_BUSY','通道設定或更新正在處理，請稍後重試。');
    channelBusy=true;try{return await work();}finally{channelBusy=false;}
  };
   return async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
@@ -153,13 +154,41 @@ export function createDashboardRoutes(deps:Dependencies){
       return;
     }
 
+    if(pathname==='/api/monitoring'&&['GET','PATCH'].includes(method)||pathname==='/api/monitoring/clear'&&method==='POST'){
+      if(method!=='GET'){
+        const body=await readJsonBody(req);
+        if(!confirmPassword(body))return;
+        if(method==='PATCH'){
+          const {password:_,...policy}=body as Record<string,unknown>;
+          store.media.update(policySchema.parse(policy));
+        }else if(!store.media.clear()){
+          sendJson(res,503,{code:'CHECKPOINT_BUSY',message:'已移除圖片，資料庫仍在使用中，稍後將自動重試清理。'});return;
+        }
+      }
+      sendJson(res,200,{...store.media.policy(),used:store.media.usage()});return;
+    }
+    const media=/^\/api\/requests\/([^/]+)\/images(?:\/(\d+))?$/.exec(pathname);
+    if(media&&method==='GET'){
+      const id=decodeURIComponent(media[1]!);
+      if(!media[2]){sendJson(res,200,{images:store.media.list(id)});return;}
+      const image=await store.media.get(id,Number(media[2])).catch(()=>null);
+      if(!image){sendJson(res,404,{code:'NOT_FOUND',message:'圖片未保存或已過期'});return;}
+      res.writeHead(200,{...baseSecurityHeaders(),'Content-Type':image.mime,'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'});
+      res.end(image.data);return;
+    }
     if (pathname === '/api/requests' && method === 'GET') {
       const statusParam = url.searchParams.get('status') ?? undefined;
       const validStatuses = new Set(['running', 'completed', 'error', 'blocked_paused', 'blocked_frozen', 'aborted', 'errors']);
       const limit = Number(url.searchParams.get('limit') ?? 100);
       const beforeSeqRaw = url.searchParams.get('before_seq');
       const afterSeqRaw = url.searchParams.get('after_seq');
-      const items = store.listRequests({
+      const timeline=Number(url.searchParams.get('timeline'));
+      const minutes=Number(url.searchParams.get('minutes'));
+      const filter={
+        slow:url.searchParams.get('slow')==='1',images:url.searchParams.get('images')==='1',
+        timeline:[1,5,15,60].includes(timeline),
+        since:[1,5,15,60].includes(timeline)?Date.now()-timeline*60000:
+          [5,15,60,1440].includes(minutes)?Date.now()-minutes*60000:undefined,
         channelId: url.searchParams.get('channel_id') || undefined,
         status: statusParam && validStatuses.has(statusParam) ? statusParam as RequestStatus | 'errors' : undefined,
         tool: url.searchParams.get('tool') || undefined,
@@ -167,8 +196,10 @@ export function createDashboardRoutes(deps:Dependencies){
         limit: Number.isFinite(limit) ? limit : 100,
         beforeSeq: beforeSeqRaw && /^\d+$/.test(beforeSeqRaw) ? Number(beforeSeqRaw) : undefined,
         afterSeq: afterSeqRaw && /^\d+$/.test(afterSeqRaw) ? Number(afterSeqRaw) : undefined,
-      });
-      sendJson(res, 200, { requests: items.map(sanitizeRequestPreviews), total: store.countRequests() });
+      };
+      const items=store.listRequests(filter);
+      const requests=filter.timeline?items.map(({args_preview,result_preview,target_summary,...event})=>event):items.map(sanitizeRequestPreviews);
+      sendJson(res,200,{requests,total:store.countRequests({...filter,beforeSeq:undefined,afterSeq:undefined})});
       return;
     }
 

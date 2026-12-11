@@ -1,4 +1,4 @@
-import type { AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
+import type { Policy, Activity, AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
 import type {DashboardVersion} from '../../src/dashboard-updates';
 
 let currentCsrf = '';
@@ -92,6 +92,10 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  monitoring:(policy?:Policy|'clear',password?:string)=>request<Policy&{used:number}>('/api/monitoring'+(policy==='clear'?'/clear':''),policy?{method:policy==='clear'?'POST':'PATCH',body:JSON.stringify({password,...(policy==='clear'?{}:policy)})}:{}),
+  images:(id:string)=>request<{images:{ordinal:number;direction:string;mime:string;bytes:number}[]}>('/api/requests/'+encodeURIComponent(id)+'/images'),
+  detail:(id:string)=>request<RequestView>('/api/requests/'+encodeURIComponent(id)),
+  timeline:(minutes:number,signal:AbortSignal)=>request<{requests:Activity[];total:number}>('/api/requests?timeline='+minutes+'&limit=2000',{signal}),
   version:()=>request<DashboardVersion>('/api/version'),
   checkVersion:()=>request<DashboardVersion>('/api/version/check',{method:'POST',body:'{}'}),
   installVersion:(password:string)=>request<{id:string;status:string}>('/api/version/install',{method:'POST',body:JSON.stringify({password})}),
@@ -120,8 +124,12 @@ export const api = {
     return request<OverviewSnapshot>('/api/overview');
   },
 
-  requests(params: { channelId?: string; status?: string; tool?: string; search?: string; limit?: number }, signal?: AbortSignal): Promise<{ requests: RequestView[]; total: number }> {
+  requests(params: { slow?:boolean;images?:boolean;minutes?:number;before?:number;channelId?: string; status?: string; tool?: string; search?: string; limit?: number }, signal?: AbortSignal): Promise<{ requests: RequestView[]; total: number }> {
     const qs = new URLSearchParams();
+    if(params.slow)qs.set('slow','1');
+    if(params.images)qs.set('images','1');
+    if(params.minutes)qs.set('minutes',String(params.minutes));
+    if(params.before)qs.set('before_seq',String(params.before));
     if (params.channelId) qs.set('channel_id', params.channelId);
     if (params.tool) qs.set('tool', params.tool);
     if (params.status) qs.set('status', params.status);

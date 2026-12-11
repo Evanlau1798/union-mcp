@@ -196,7 +196,7 @@ export function TopBar({
         ) : null}
       </header>
 
-      <nav aria-label="行動版主導覽" className="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-black/5 bg-[#F5F5F7]/95 px-2 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] backdrop-blur-xl md:hidden dark:border-white/10 dark:bg-[#111113]/95">
+      <nav aria-label="行動版主導覽" className="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-black/5 bg-[#F5F5F7]/95 px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] backdrop-blur-xl md:hidden dark:border-white/10 dark:bg-[#111113]/95">
         <GlassTabs aria-label="主導覽" size="md" value={tab} onValueChange={value=>onTabChange(value as TabKey)}
           className="max-w-full [&_[role=radio]]:px-2"
           options={tabs}/>

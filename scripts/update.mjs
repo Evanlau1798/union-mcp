@@ -124,6 +124,7 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     throw new Error('Runtime readiness failed.');
   }
   const start = () => powershell(starter, ['-ConfigPath', startupConfig], 45000 + configuration.targets.length * 25000);
+  const progress = value => { stage=value; console.error('stage='+value); };
   const report = async result => {
     if (release) await writeFile(path.join(release, 'result.json'), JSON.stringify({ ...result, at: new Date().toISOString() }, null, 2), { mode: 0o600 });
     return result;
@@ -161,11 +162,11 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     startupConfig = path.join(release, 'startup-targets.json');
     await writeFile(startupConfig, JSON.stringify({ ...startup, services: selectedServices }), { flag: 'wx', mode: 0o600 });
     const git = (...args) => command(configuration.git_executable, ['-C', configuration.repository, ...args]);
-    stage = 'preflight';await idle();await control('Verify', ['-ExpectedEntry', previous]);
-    await git('diff', '--quiet', 'HEAD', '--');
+    progress('preflight');await idle();await control('Verify', ['-ExpectedEntry', previous]);
+    // The candidate is built from a pinned, detached worktree. Never touch the developer checkout.
     const info = JSON.parse(await readFile(path.join(path.dirname(previous), 'build-info.json'), 'utf8'));
     if (info.repository !== canonicalRepo || !commitPattern.test(info.commit) || info.dirty !== false || info.maintenance_protocol !== 1) throw new Error('Installed revision must be stamped, clean and support maintenance.');
-    stage = localCommit ? 'local_commit' : 'release';
+    progress(localCommit ? 'local_commit' : 'release');
     const updateRef='refs/union-mcp/update-'+path.basename(release);
     if(!localCommit){
       published=await latestPublishedRelease();
@@ -179,7 +180,7 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     if(published&&latest!==published.commit)throw Error('Fetched release tag identity changed.');
     if (latest === info.commit) return report({ status: 'current', commit: latest, release_tag:published?.tag });
     await git('merge-base', '--is-ancestor', info.commit, latest);
-    stage = 'prepare';console.error('union-mcp update: preparing isolated candidate');
+    progress('prepare');console.error('union-mcp update: preparing isolated candidate');
     const source = path.join(release, 'source');await git('worktree', 'add', '--detach', source, latest);
     const npm = await plain(path.join(path.dirname(configuration.node_executable), 'node_modules', 'npm', 'bin', 'npm-cli.js'), true);
     await command(configuration.node_executable, [npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], source);
@@ -192,8 +193,8 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
       const text = original.text.replace(original.invocation, `& ${quote(configuration.node_executable)} ${quote(candidate)}`);
       original.next = Buffer.from(text.startsWith('\ufeff') ? text : '\ufeff' + text);
     }
-    stage = 'drain';await drain();await idle();
-    stage = 'switch';await control('Snapshot', ['-ExpectedEntry', previous]);
+    progress('drain');await drain();await idle();
+    progress('switch');await control('Snapshot', ['-ExpectedEntry', previous]);
     for (const [index, original] of originals.entries()) {
       if (!(await readFile(original.path)).equals(original.bytes)) throw new Error('Launcher changed during preparation.');
       await writeFile(path.join(release, `launcher-${index}.before`), original.bytes, { flag: 'wx', mode: 0o600 });
@@ -204,13 +205,18 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
       if (!(await readFile(original.path)).equals(original.bytes)) throw new Error('Launcher changed before replacement.');
       await replace(original.path, original.next);
     }
-    stage = 'startup';console.error('union-mcp update: switching managed services');
-    await control('Stop');await start();const services = await healthy(candidate);
+    progress('startup');console.error('union-mcp update: switching managed services');
+    await control('Stop');await start();progress('health');const services = await healthy(candidate);
     return report({ status: 'updated', commit: latest, release_tag:published?.tag, previous_commit: info.commit, entry: candidate, services });
-  } catch {
-    if (!changed) return report({ status: 'failed', stage, message: 'This invocation stopped before switching services.' });
+  } catch (error) {
+    const reason = error.message==='Active work prevents updates.'?'active_work':
+      error.message?.startsWith('Release changed')?'release_changed':
+      error.message?.startsWith('Installed revision')?'invalid_build':
+      error.message==='Invalid durable state.'?'invalid_state':
+      error.code==='EEXIST'&&error.path===lockPath?'update_locked':undefined;
+    if (!changed) return report({ status: 'failed', stage, reason, message: 'This invocation stopped before switching services.' });
     try {
-      console.error('union-mcp update: candidate failed; restoring original runtime');
+      console.error('stage=rollback');
       await idle();
       for (const original of originals) {
         const current = await readFile(original.path);

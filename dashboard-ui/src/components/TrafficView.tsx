@@ -1,177 +1,370 @@
-import { formatTime, requestStatus } from '@/request-display';
-import {TrafficInspector} from './TrafficInspector';
-import {describeRequest} from '../../../src/dashboard-request-summary';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Search01Icon } from '@hugeicons/core-free-icons';
-import { useEffect, useRef, useState } from 'react';
+import { Image01Icon, Search01Icon, FilterIcon } from '@hugeicons/core-free-icons';
 import { api, ApiError } from '@/api';
-import { Checkbox } from '@/components/liquid-glass/controls/Checkbox';
-import { GlassInput } from '@/components/liquid-glass/glass-input';
-import { GlassSelect } from '@/components/liquid-glass/glass-select';
-import { toast } from '@/components/liquid-glass/glass-toast';
+import { TrafficInspector } from './TrafficInspector';
+import { channelColor, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
+import { describeRequest } from '../../../src/dashboard-request-summary';
 import type { ChannelView, RequestView } from '@/types';
+import { GlassButton } from './liquid-glass';
 
 type Props = {
   channels: ChannelView[];
   liveRequests: RequestView[];
   initialSelected: RequestView | null;
+  target: { tool?: string; channel?: string };
+  threshold?: number;
   onConsumeInitialSelected: () => void;
   onUnauthorized: () => void;
 };
-
-export function TrafficView({
-  channels,
-  liveRequests,
-  initialSelected,
-  onConsumeInitialSelected,
-  onUnauthorized,
-}: Props) {
-  const [channelFilter, setChannelFilter] = useState<string>('all');
-  const [errorsOnly, setErrorsOnly] = useState(false);
-  const [search, setSearch] = useState('');
-  const [items, setItems] = useState<RequestView[]>(liveRequests);
-  const [selected, setSelected] = useState<RequestView | null>(initialSelected ?? liveRequests[0] ?? null);
-  const [loading, setLoading] = useState(false);
-
-  const [inspecting, setInspecting] = useState(() => Boolean(initialSelected) && window.matchMedia('(width < 64rem)').matches);
-  const back = useRef<HTMLButtonElement>(null);
-  const origin = useRef<HTMLButtonElement | null>(null);
-  const wasFiltered = useRef(false);
-  const isFiltered = channelFilter !== 'all' || errorsOnly || search.trim().length > 0;
-
+const statuses = [
+  ['', '全部'],
+  ['running', '執行中'],
+  ['errors', '異常'],
+];
+export function TrafficView({ channels, liveRequests, initialSelected, target, threshold, onConsumeInitialSelected, onUnauthorized }: Props) {
+  const [channelId, channel] = useState(target.channel ?? ''),
+    [search, query] = useState(target.tool ?? '');
+  const [status, setStatus] = useState(''),
+    [images, setImages] = useState(false),
+    [slow, setSlow] = useState(false);
+  const [minutes, setMinutes] = useState(0),
+    [tool, setTool] = useState(''),
+    [more, setMore] = useState(false);
+  const [paused, pause] = useState(false),
+    [refreshId, reload] = useState(0),
+    [pages, setPages] = useState<number[]>([]);
+  const [items, setItems] = useState<RequestView[]>([]),
+    [total, count] = useState(0);
+  const [selected, select] = useState(initialSelected),
+    [inspecting, inspect] = useState(Boolean(initialSelected));
+  const [error, report] = useState(''),
+    [loading, load] = useState(true),
+    [width, resize] = useState(34);
+  const list = useRef<HTMLDivElement>(null),
+    grid = useRef<HTMLDivElement>(null),
+    back = useRef<HTMLButtonElement>(null);
+  const origin = useRef<HTMLButtonElement | null>(null),
+    pinned = useRef(!!initialSelected);
+  const criteria = JSON.stringify({ channelId, status, search: search.trim(), tool, slow, images, minutes });
+  const before = pages.at(-1);
+  const names = new Map(channels.map((ch) => [ch.channel_id, ch]));
+  const tools = [
+    ...new Set(
+      [...liveRequests, ...items]
+        .map((r) => r.tool)
+        .concat(tool)
+        .filter(Boolean),
+    ),
+  ].sort();
   useEffect(() => {
-    if (initialSelected) {
-      setSelected(initialSelected);
-      onConsumeInitialSelected();
-    }
+    if (initialSelected) onConsumeInitialSelected();
   }, [initialSelected, onConsumeInitialSelected]);
-
   useEffect(() => {
-    if (isFiltered) return;
-    setItems(liveRequests);
-    if (wasFiltered.current) {
-      setSelected(liveRequests[0] ?? null);
-      wasFiltered.current = false;
-      return;
-    }
-    setSelected(prev => {
-      if (!prev) return liveRequests[0] ?? null;
-      return liveRequests.find(item => item.request_id === prev.request_id) ?? prev;
-    });
-  }, [isFiltered, liveRequests]);
-
-  useEffect(() => {
-    if (!isFiltered) { setLoading(false); return; }
-    wasFiltered.current = true;
+    let stopped = false,
+      timer: number;
     const controller = new AbortController();
-    let timer: number;
-    let stopped = false;
-    setItems([]);
-    setSelected(null);
-    setLoading(true);
     const refresh = async () => {
       try {
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
-        const query = {
-          channelId: channelFilter !== 'all' ? channelFilter : undefined,
-          status: errorsOnly ? 'errors' : undefined,
-          search: search.trim() || undefined,
-          limit: 200,
-        };
-        let { requests } = await api.requests(query, signal);
+        const data = await api.requests(
+          { ...JSON.parse(criteria), before, limit: 100 },
+          AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        );
         if (stopped) return;
-        // Preserve literal filename searches. The API stores tool and action separately.
-        const pair = query.search?.match(/^(\w+)\.(\w+)$/);
-        if (!requests.length && pair) {
-          const [, tool, action] = pair;
-          const fallback = await api.requests({ ...query, tool: tool.toLowerCase(), search: action }, signal);
-          if (stopped) return;
-          requests = fallback.requests.filter(item => item.action?.toLowerCase() === action.toLowerCase());
-        }
-        setItems(requests);
-        setSelected(prev => requests.find(item => item.request_id === prev?.request_id) ?? requests[0] ?? null);
-      } catch (err) {
-        if (stopped) return;
-        if (err instanceof ApiError && err.status === 401) {
-          stopped = true;
-          onUnauthorized();
+        if (list.current && list.current.scrollTop > 5 && !before) {
+          pause(true);
           return;
         }
-        toast.error(err instanceof ApiError ? err.message : '查詢流量紀錄失敗');
+        report('');
+        setItems(data.requests);
+        count(data.total);
+        select((prev) =>
+          prev && pinned.current ? (data.requests.find((r) => r.request_id === prev.request_id) ?? prev) : (data.requests[0] ?? null),
+        );
+      } catch (e) {
+        if (stopped) return;
+        if (e instanceof ApiError && e.status === 401) {
+          stopped = true;
+          onUnauthorized();
+        } else report('無法載入流量，請重試');
       } finally {
         if (!stopped) {
-          setLoading(false);
-          // Schedule after settlement so slow queries never overlap or get starved by SSE frames.
-          timer = window.setTimeout(() => void refresh(), 2000);
+          load(false);
+          if (!paused && !before) timer = window.setTimeout(refresh, 2500);
         }
       }
     };
-    timer = window.setTimeout(() => void refresh(), 220);
-    return () => { stopped = true; controller.abort(); window.clearTimeout(timer); };
-  }, [isFiltered, channelFilter, errorsOnly, search, onUnauthorized]);
-
+    if (!paused || loading) timer = window.setTimeout(refresh, 150);
+    return () => {
+      stopped = true;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [criteria, before, paused, onUnauthorized, refreshId]);
   useEffect(() => {
-    if (inspecting) back.current?.focus();
-    else origin.current?.focus({ preventScroll: true });
+    if (inspecting && innerWidth < 1024) back.current?.focus();
   }, [inspecting]);
-
-  const channelOptions=[{value:'all',label:'全部通道'},...channels.map(c=>({value:c.channel_id,label:c.name}))];
+  function change(action: () => void) {
+    pinned.current = false;
+    action();
+    reload((n) => n + 1);
+    load(true);
+    setItems([]);
+    select(null);
+    setPages([]);
+    list.current?.scrollTo(0, 0);
+  }
+  function page(next: number[]) {
+    change(() => {});
+    setPages(next);
+  }
+  function latest() {
+    page([]);
+    pause(false);
+  }
+  function close() {
+    inspect(false);
+    requestAnimationFrame(() => origin.current?.focus({ preventScroll: true }));
+  }
+  useEffect(() => {
+    if (!selected || paused || before || selected.status !== 'running') return;
+    const updated = liveRequests.find((r) => r.request_id === selected.request_id);
+    if (updated && updated.status !== 'running') select(updated);
+  }, [selected, liveRequests, paused, before]);
+  const panel = selected && { ...selected, channel_name: names.get(selected.channel_id)?.name ?? selected.channel_name };
   return (
-    <div className="h-full overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
-      <div className="mx-auto flex h-full min-h-80 max-w-[1760px] flex-col gap-4">
-        <div className="flex items-baseline justify-between gap-2 px-1">
-          <h1 className="text-2xl font-semibold tracking-tight">流量</h1>
-          <span className="muted text-xs tabular-nums">{loading ? '查詢中' : `${isFiltered ? '符合' : '最新'} ${items.length} 筆`}</span>
+    <div className="h-full px-4 pb-4 sm:px-6">
+      <div className="mx-auto flex h-full max-w-[1760px] flex-col gap-3">
+        <div className="page-head">
+          <h1>流量</h1>
+          <span className="muted text-xs">符合 {total.toLocaleString()} 筆</span>
+          <GlassButton size="sm" onClick={() => (paused || before ? latest() : pause(true))}>
+            {paused || before ? '回到最新' : '暫停更新'}
+          </GlassButton>
         </div>
-        <div className={`traffic-filters shrink-0 items-center gap-3 ${inspecting ? 'hidden' : 'grid'} lg:grid`}>
-          <GlassSelect label="篩選通道" hideLabel material="tinted" className="w-full! min-w-0 gap-0!" value={channelFilter}
-            onValueChange={v => setChannelFilter(v ?? 'all')} options={channelOptions}/>
-          <div className="col-span-2 row-start-2 min-w-0 sm:col-span-1 sm:row-auto">
-            <GlassInput size="md" material="tinted" optics={{shadow:0}} placeholder="搜尋工具、通道、目標或錯誤" aria-label="搜尋流量"
-              clearLabel="清除" value={search} onValueChange={setSearch} start={<HugeiconsIcon icon={Search01Icon}/>}
-              className="w-full bg-white text-[#1D1D1F] shadow-none dark:bg-[#2C2C2E] dark:text-[#F5F5F7]"/>
+        <div className={'glass-tools space-y-2 ' + (inspecting ? 'hidden lg:block' : '')}>
+          <div className="flex min-w-0 gap-2">
+            <select
+              aria-label="篩選通道"
+              title={names.get(channelId)?.name ?? '全部通道'}
+              className="field max-w-[33%] sm:w-56"
+              value={channelId}
+              onChange={(e) => change(() => channel(e.target.value))}
+            >
+              <option value="">全部通道</option>
+              {channels.map((ch) => (
+                <option value={ch.channel_id} key={ch.channel_id}>
+                  {ch.name}
+                </option>
+              ))}
+            </select>
+            <label className="field flex min-w-0 flex-1 items-center gap-2 focus-within:outline-2 focus-within:outline-blue-500">
+              <HugeiconsIcon icon={Search01Icon} className="muted size-4 shrink-0" />
+              <input
+                type="search"
+                aria-label="搜尋流量"
+                className="min-w-0 flex-1 outline-none"
+                value={search}
+                placeholder="搜尋工具、指令、內容…"
+                onChange={(e) => change(() => query(e.target.value))}
+              />
+            </label>
+            <button
+              className="chip"
+              aria-label="進階篩選"
+              aria-expanded={more}
+              aria-pressed={Boolean(tool || minutes || more)}
+              onClick={() => setMore(!more)}
+            >
+              <HugeiconsIcon icon={FilterIcon} className="size-4" />
+              <span className="hidden sm:inline">篩選</span>
+            </button>
           </div>
-          <Checkbox label="僅顯示異常" color="#007AFF" checked={errorsOnly} onChange={setErrorsOnly}/>
-        </div>
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 gap-4 lg:grid-cols-[minmax(0,1fr)_clamp(310px,28vw,440px)]">
-          <section aria-label="請求清單" className={`panel min-w-0 overflow-y-auto ${inspecting ? 'hidden' : ''} ${selected ? '' : 'lg:col-span-2'} lg:block`}>
-            <div className="traffic-row muted sticky top-0 z-10 hidden border-b border-black/5 bg-[#F5F5F7] py-3 text-xs sm:grid dark:border-white/10 dark:bg-[#252528]">
-              <span>工具與通道</span><span>執行內容</span><span>回傳</span><span className="text-right">耗時 / 時間</span>
+          {more && (
+            <div className="flex flex-wrap gap-2">
+              <select className="field max-w-full" aria-label="工具" value={tool} onChange={(e) => change(() => setTool(e.target.value))}>
+                <option value="">所有工具</option>
+                {tools.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+              <select className="field" aria-label="時間範圍" value={minutes} onChange={(e) => change(() => setMinutes(+e.target.value))}>
+                {['不限時間', '近 5 分鐘', '近 15 分鐘', '近 1 小時', '近 24 小時'].map((text, i) => (
+                  <option key={text} value={[0, 5, 15, 60, 1440][i]}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="link"
+                onClick={() =>
+                  change(() => {
+                    query('');
+                    channel('');
+                    setStatus('');
+                    setMinutes(0);
+                    setTool('');
+                    setSlow(false);
+                    setImages(false);
+                  })
+                }
+              >
+                清除篩選
+              </button>
             </div>
-            {!items.length ? <div className="muted grid h-40 place-items-center text-sm">{loading ? '正在查詢…' : isFiltered ? '沒有符合條件的請求' : '尚無請求'}</div>
-            : <div className="divide-y divide-black/5 dark:divide-white/5">{items.map(req => {
-              const summary = describeRequest(req);
-              const st = requestStatus[req.status] ?? requestStatus.error;
-              const active = selected?.request_id === req.request_id;
-              return (
-                <button key={req.request_id} type="button" aria-current={active ? 'true' : undefined}
-                  onClick={event => {
-                    origin.current = event.currentTarget;
-                    setSelected(req);
-                    if (window.matchMedia('(width < 64rem)').matches) setInspecting(true);
-                  }}
-                  className="traffic-row grid w-full cursor-pointer items-center gap-y-1 py-3 text-left text-[13px] hover:bg-black/4 focus-visible:outline-offset-[-3px] lg:aria-current:bg-blue-500/10 lg:aria-current:shadow-[inset_3px_0_#3285ff] dark:hover:bg-white/5">
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-2"><span title={st.label} className={`size-2 shrink-0 rounded-full ${st.dot}`}/>
-                      <strong className="truncate font-mono">{req.tool}{req.action ? `.${req.action}` : ''}</strong>
-                      <span className="sr-only">{st.label}</span>
+          )}
+          <div className="flex flex-wrap gap-1">
+            {statuses.map(([value, label]) => (
+              <button
+                key={value}
+                className="chip"
+                aria-pressed={status === value && (value !== '' || (!slow && !images))}
+                onClick={() =>
+                  change(() => {
+                    setStatus(value);
+                    if (!value) {
+                      setSlow(false);
+                      setImages(false);
+                    }
+                  })
+                }
+              >
+                {label}
+              </button>
+            ))}
+            <button className="chip" aria-pressed={slow} onClick={() => change(() => setSlow(!slow))}>
+              慢請求
+            </button>
+            <button className="chip" aria-pressed={images} onClick={() => change(() => setImages(!images))}>
+              包含圖片
+            </button>
+          </div>
+        </div>
+        <div ref={grid} className="traffic-grid grid min-h-0 flex-1" style={{ '--inspector': width + '%' } as CSSProperties}>
+          <section className={'panel min-h-0 min-w-0 flex-col overflow-hidden ' + (inspecting ? 'hidden lg:flex' : 'flex')}>
+            <div className="traffic-row muted hidden py-3 text-xs sm:grid">
+              <span>工具與通道</span>
+              <span>執行內容</span>
+              <span>回傳</span>
+              <span className="text-right">耗時 / 時間</span>
+            </div>
+            {error && (
+              <p role="alert" className="p-3 text-sm text-red-500">
+                {error}
+              </p>
+            )}
+            <div
+              className="min-h-0 flex-1 overflow-y-auto"
+              ref={list}
+              onScroll={(e) => {
+                if (e.currentTarget.scrollTop > 5 && !before) pause(true);
+              }}
+            >
+              {!items.length && (
+                <div className="muted grid h-full place-items-center text-sm">{loading ? '載入中…' : '沒有符合條件的請求'}</div>
+              )}
+              {items.map((req) => {
+                const st = requestStatus[req.status],
+                  ch = names.get(req.channel_id),
+                  desc = describeRequest(req);
+                return (
+                  <button
+                    key={req.request_id}
+                    aria-pressed={selected?.request_id === req.request_id}
+                    className="traffic-row data-row grid w-full items-center gap-y-1 text-left text-[13px]"
+                    onClick={(e) => {
+                      pinned.current = true;
+                      origin.current = e.currentTarget;
+                      select(req);
+                      inspect(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+                        e.preventDefault();
+                        const next = (
+                          e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling
+                        ) as HTMLButtonElement | null;
+                        next?.focus();
+                        if (innerWidth >= 1024) next?.click();
+                      }
+                    }}
+                  >
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2">
+                        <span title={st.label} className={'size-2 shrink-0 rounded-full ' + st.dot} />
+                        <strong className="truncate font-mono">{toolLabel(req)}</strong>
+                        {req.has_images && <HugeiconsIcon icon={Image01Icon} aria-label="含圖片" className="size-4 shrink-0 text-blue-500" />}
+                        <span className="sr-only">{st.label}</span>
+                      </span>
+                      <span className="muted mt-1 block truncate border-l-2 pl-2 text-xs" style={{ borderColor: channelColor(ch) }}>
+                        {ch?.name ?? req.channel_name}
+                      </span>
                     </span>
-                    <span className="muted mt-1 block truncate text-xs" title={req.channel_name}>{req.channel_name}</span>
-                  </span>
-                  <span className="col-span-2 truncate sm:col-span-1" title={summary.command}>{summary.command}</span>
-                  <span className="muted col-span-2 truncate sm:col-span-1" title={summary.response}>{summary.response}</span>
-                  <span className="muted col-start-2 row-start-1 text-right text-xs whitespace-nowrap tabular-nums sm:col-start-auto sm:row-auto">
-                    {req.duration_ms === null ? st.label : `${req.duration_ms} ms`}
-                    <span className="mt-1 block">{formatTime(req.started_at)}</span>
-                  </span>
+                    <span className="col-span-2 truncate sm:col-span-1" title={desc.command}>
+                      {desc.command}
+                    </span>
+                    <span className="muted col-span-2 truncate sm:col-span-1" title={desc.response}>
+                      {desc.response}
+                    </span>
+                    <span className="col-start-2 row-start-1 text-right text-xs tabular-nums sm:col-start-auto sm:row-auto">
+                      <span className={isSlow(req, ch, threshold) ? 'slow' : ''}>
+                        {req.duration_ms === null ? st.label : req.duration_ms + ' ms'}
+                      </span>
+                      <span className="muted mt-1 block">{formatTime(req.started_at)}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {(before || items.length === 100) && (
+              <div className="flex items-center justify-between border-t border-[var(--edge)] px-4 py-2 text-xs">
+                <button className="link" disabled={!before} onClick={() => page(pages.slice(0, -1))}>
+                  上一頁
                 </button>
-              );
-            })}</div>}
+                第 {pages.length + 1} 頁
+                <button
+                  className="link"
+                  disabled={items.length < 100 || (pages.length + 1) * 100 >= total}
+                  onClick={() => page([...pages, items.at(-1)!.seq])}
+                >
+                  下一頁
+                </button>
+              </div>
+            )}
           </section>
-          <aside aria-label="請求執行資訊" className={`panel min-h-0 min-w-0 flex-col overflow-hidden p-5 ${inspecting ? 'flex' : 'hidden'} ${selected ? 'lg:flex' : 'lg:hidden'}`}
-            onKeyDown={e => { if (e.key === 'Escape' && !(e.target as Element).closest('[role="dialog"]')) setInspecting(false); }}>
-            <button type="button" ref={back} onClick={() => setInspecting(false)} className="mb-3 self-start py-2 text-sm text-blue-600 lg:hidden dark:text-blue-400">‹ 返回清單</button>
-            <TrafficInspector key={selected?.request_id} request={selected}/>
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-label="調整預覽寬度"
+            aria-orientation="vertical"
+            aria-valuenow={width}
+            aria-valuemin={28}
+            aria-valuemax={48}
+            className="hidden cursor-col-resize touch-none items-center justify-center lg:flex"
+            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                const box = grid.current!.getBoundingClientRect();
+                resize(Math.min(48, Math.max(28, Math.round((100 * (box.right - e.clientX)) / box.width))));
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') resize(Math.min(48, Math.max(28, width + (e.key === 'ArrowLeft' ? 2 : -2))));
+            }}
+          >
+            <span className="h-10 w-1 rounded-full bg-[var(--edge)]" />
+          </div>
+          <aside
+            aria-label="請求執行資訊"
+            className={'panel min-h-0 min-w-0 flex-col overflow-hidden p-4 sm:p-5 ' + (inspecting ? 'flex' : 'hidden lg:flex')}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !(e.target as Element).closest('[role="dialog"]')) close();
+            }}
+          >
+            <button className="link mb-3 self-start lg:hidden" ref={back} onClick={close}>
+              ‹ 返回清單
+            </button>
+            <TrafficInspector key={panel?.request_id} request={panel} />
           </aside>
         </div>
       </div>

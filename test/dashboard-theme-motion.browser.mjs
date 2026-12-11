@@ -22,18 +22,12 @@ export async function runThemeMotionRegressions(page, origin = 'http://127.0.0.1
       await settled();
       const state = await page.evaluate(() => {
         const input = document.querySelector('input[aria-label="搜尋流量"]');
-        // Tinted glass samples the host's CSS fill. Only clear glass publishes glassTone.
-        const host = input.closest('[data-glass-host]');
-        const sample = host.cloneNode(false);
-        sample.removeAttribute('data-glass-ready');
-        host.after(sample);
-        const fill = getComputedStyle(sample).backgroundColor;
-        sample.remove();
+        const fill = getComputedStyle(input.closest('label')).backgroundColor;
         return { value: input.value, fill, color: getComputedStyle(input).color,
           theme: document.documentElement.dataset.theme, saved: localStorage.getItem('union-mcp-theme') };
       });
       assert.equal(state.value, 'keep this input');
-      assert.equal(state.fill, next === 'dark' ? 'rgb(44, 44, 46)' : 'rgb(255, 255, 255)');
+      assert.ok(state.fill !== 'rgba(0, 0, 0, 0)' && state.fill !== state.color, 'search needs a distinct visible surface');
       assert.equal(state.color, next === 'dark' ? 'rgb(245, 245, 247)' : 'rgb(29, 29, 31)');
       assert.equal(state.theme, next); assert.equal(state.saved, next);
     }

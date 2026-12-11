@@ -38,12 +38,14 @@ export function applyTheme(theme: ThemeMode): void {
   root.classList.toggle('dark', theme === 'dark');
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, theme);
-  } catch { /* Ignore storage restrictions. */ }
+
 }
 
+export type Preference=ThemeMode|'system';
 export function useTheme() {
+  const [preference,setPreference]=useState<Preference>(()=>{
+    try{return ['light','dark'].includes(localStorage.getItem(STORAGE_KEY)??'')?getInitialTheme():'system';}catch{return 'system';}
+  });
   const [theme, setThemeState] = useState<ThemeMode>(() => getInitialTheme());
   const requestedTheme = useRef(theme);
   const requestRevision = useRef(0);
@@ -54,14 +56,16 @@ export function useTheme() {
 
   useEffect(() => () => { requestRevision.current += 1; }, []);
 
-  const setTheme = useCallback((next: ThemeMode) => {
+  const setTheme = useCallback((choice: Preference) => {
+    const next=choice==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):choice;
     requestedTheme.current = next;
     const revision = ++requestRevision.current;
     const change = () => {
       if (revision !== requestRevision.current) return;
-      flushSync(() => { applyTheme(next); setThemeState(next); });
+      try{localStorage.setItem(STORAGE_KEY,choice);}catch{}
+      flushSync(() => { setPreference(choice);applyTheme(next); setThemeState(next); });
     };
-    if (document.documentElement.dataset.theme === next) { change(); return; }
+    if (document.documentElement.dataset.reduced==='true'||matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.theme === next) { change(); return; }
     // Both controls turn the whole page; a shared toolbar must never become a kept hole.
     if (!sweepPage({ at:{x:innerWidth/2,y:0},from:'top',under:null,tune:THEME_TURN,work:Promise.resolve(),change })) change();
   }, []);
@@ -70,5 +74,11 @@ export function useTheme() {
     setTheme(requestedTheme.current === 'dark' ? 'light' : 'dark');
   }, [setTheme]);
 
-  return { theme, setTheme, toggleTheme };
+  useEffect(()=>{
+    if(preference!=='system')return;
+    const media=matchMedia('(prefers-color-scheme: light)');
+    const onChange=()=>setTheme('system');
+    media.addEventListener('change',onChange);return()=>media.removeEventListener('change',onChange);
+  },[preference,setTheme]);
+  return { theme, preference, setTheme, toggleTheme };
 }

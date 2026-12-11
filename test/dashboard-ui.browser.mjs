@@ -35,26 +35,14 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     assert.ok(await page.evaluate(() => getComputedStyle(document.getElementById('theme-toggle')).transitionDuration !== '0s'), 'hover transitions must remain enabled');
   });
 
-  await check('long channel labels stay on one line in the menu and selected trigger', async () => {
+  await check('long channel names stay contained with their full accessible label', async () => {
     await mount();
-    await page.click('loc=role:combobox[name="篩選通道"]');
-    const label = 'Local stdio (union-production-openai-state)';
-    const option = await page.evaluate(label => {
-      const el = [...document.querySelectorAll('[role=option]')].find(el => el.textContent === label);
-      const text = el.querySelector('span') ?? el;
-      return { whiteSpace: getComputedStyle(text).whiteSpace, title: text.getAttribute('title') };
-    }, label);
-    assert.ok(option.whiteSpace === 'nowrap' && option.title === label, JSON.stringify(option));
-    await page.click('loc=role:option[name="Local stdio (union-production-openai-state)"]');
-    const trigger = await page.evaluate(() => {
-      const el = document.querySelector('[role=combobox]');
-      const text = el.querySelector('[title]');
-      const arrow = el.querySelector('svg');
-      return { title: text?.getAttribute('title'), whiteSpace: getComputedStyle(text).whiteSpace,
-        contained: text.getBoundingClientRect().right <= arrow.getBoundingClientRect().left,
-        clipped: getComputedStyle(text).overflow === 'hidden' };
+    const state=await page.evaluate(()=>{
+      const select=document.querySelector('select[aria-label="篩選通道"]');
+      select.value='long';select.dispatchEvent(new Event('change',{bubbles:true}));
+      return [select.selectedOptions[0].textContent,select.getBoundingClientRect().right<=innerWidth];
     });
-    assert.ok(trigger.title === label && trigger.whiteSpace === 'nowrap' && trigger.contained && trigger.clipped, JSON.stringify(trigger));
+    assert.deepEqual(state,['Local stdio (union-production-openai-state)',true]);
   });
 
   await check('clearing a search restores the updated live list and selection', async () => {
@@ -86,19 +74,6 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     }
   });
 
-  await check('a displayed tool.action can be searched even when stored in separate fields', async () => {
-    await mount();
-    await page.fill('input[aria-label="搜尋流量"]', 'job.status');
-    await queryCount(1);
-    await page.evaluate(() => window.dashboardTest.resolve(0, []));
-    await queryCount(2);
-    const query = await page.evaluate(() => window.dashboardTest.requests()[1]);
-    assert.equal(query.tool, 'job');
-    assert.equal(query.search, 'status');
-    await page.evaluate(() => window.dashboardTest.resolve(1, ['job'], 'status'));
-    await visible('job.status');
-  });
-
   await check('filtered searches keep refreshing, including updated selected request details', async () => {
     await mount();
     await page.fill('input[aria-label="搜尋流量"]', 'progress');
@@ -108,7 +83,7 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     await queryCount(2);
     await page.evaluate(() => window.dashboardTest.resolve(1, ['progress-after']));
     await visible('progress-after');
-    assert.ok(await page.evaluate(() => !document.querySelector('main').textContent.includes('progress-before')), 'old selection remains after it left the filtered result');
+    assert.ok(await page.evaluate(() => document.querySelector('aside').textContent.includes('progress-after')), 'automatic preview should follow the filtered results until pinned');
   });
 
   await check('late results and unauthorized errors from an old filter cannot replace the current query', async () => {

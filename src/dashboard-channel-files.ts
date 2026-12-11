@@ -129,7 +129,8 @@ export class DashboardChannelFiles {
     const config={...existing.config};
     const runtimeKeys=['providers','port','public_url','issuer','audience','allowed_email','cloudflared_executable','tunnel_id','openai_tunnel_executable'] as const;
     const changing=runtimeKeys.some(key=>patch[key]!==undefined);
-    if(!existing.managed&&Object.keys(patch).some(key=>key!=='name'))throw new UnionError('INVALID_ARGUMENT','External channel settings are managed by their launcher.');
+    if(!existing.managed&&Object.keys(patch).some(key=>key!=='name'&&key!=='monitoring'))throw new UnionError('INVALID_ARGUMENT','External channel settings are managed by their launcher.');
+    if(patch.monitoring)config.monitoring={...(config.monitoring as object),...patch.monitoring};
     const clientOnly=existing.kind==='stdio_local'&&this.getServiceNames(existing).length===0;
     if(patch.providers!==undefined&&!clientOnly&&typeof config.launcher_path!=='string')throw new UnionError('INVALID_ARGUMENT','Provider settings are managed by the original launcher.');
     if((patch.cloudflare_tunnel_token&&existing.kind!=='http_cloudflare')||(patch.openai_api_key&&existing.kind!=='stdio_openai_tunnel'))throw new UnionError('INVALID_ARGUMENT','Credential does not apply to this channel type.');

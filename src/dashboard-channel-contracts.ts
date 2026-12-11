@@ -65,6 +65,10 @@ export const createChannelSchema = z.union([
 
 export const updateChannelSchema = z.object({
   name: channelName.optional(),
+  monitoring:z.object({
+    color:z.string().regex(/^#[0-9a-f]{6}$/i).optional(),pinned:z.boolean().optional(),
+    slow_ms:z.number().int().min(1).max(3600000).nullable().optional(),images:z.boolean().optional(),
+  }).strict().optional(),
   autostart: z.boolean().optional(),
   cloudflare_tunnel_token: z.string().min(1).max(16384).optional(),
   openai_api_key: z.string().min(1).max(16384).optional(),

@@ -53,3 +53,13 @@ test('paused and draining channel indicators do not claim to be online',()=>{
  const online=buildConnectionView(s,20);
  assert.equal(online.channels.find(c=>c.id==='beta').status,'online');
 });
+test('timeline keeps 20ms work visible, separates overlaps and folds dense bursts without loss',async()=>{
+ const {timelineGroups}=await import('../dist/dashboard-connections.js');
+ const short={...request('short','a',null),started_at:100,finished_at:120,duration_ms:20,status:'completed'};
+ const events=Array.from({length:6},(_,i)=>({...short,request_id:String(i),started_at:100+i}));
+ const groups=timelineGroups(events,0,60000,600);
+ assert.equal(groups.flatMap(g=>g.events).length,6);
+ assert.equal(groups.length,3);
+ assert.ok(groups.every(g=>g.width>=10));
+ assert.equal(new Set(groups.map(g=>g.lane)).size,3);
+});

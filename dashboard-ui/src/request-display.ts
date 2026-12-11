@@ -1,4 +1,4 @@
-import type { RequestStatus } from './types';
+import type { RequestStatus,ChannelView,Activity } from './types';
 
 export const formatTime = new Intl.DateTimeFormat('zh-TW', { timeStyle: 'medium', hour12: false }).format;
 
@@ -10,3 +10,10 @@ export const requestStatus: Record<RequestStatus, { label: string; dot: string }
   aborted: { label: '已中止', dot: 'bg-[#FF3B30] dark:bg-[#FF453A]' },
   error: { label: '失敗', dot: 'bg-[#FF3B30] dark:bg-[#FF453A]' },
 };
+export function channelColor(ch?:ChannelView){
+ return ch?.config.monitoring?.color??(ch?.kind==='http_cloudflare'?'#378CFF':'#A17BFF');
+}
+export const toolLabel=(r:Pick<Activity,'tool'|'action'>)=>r.action?r.tool+'.'+r.action:r.tool;
+export const isSlow=(r:Activity,ch:ChannelView|undefined,threshold=2000,now=Date.now())=>
+ (r.duration_ms??now-r.started_at)>=(ch?.config.monitoring?.slow_ms??threshold);
+export const failed=(r:Activity)=>!['completed','running'].includes(r.status);

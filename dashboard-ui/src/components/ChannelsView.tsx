@@ -1,16 +1,7 @@
-import {ChannelEditor} from './ChannelEditor';
-import {ChannelName} from './ChannelName';
+import { ChannelEditor } from './ChannelEditor';
+import { channelColor } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
-import {
-  Add01Icon,
-  Copy01Icon,
-  Delete02Icon,
-  Download01Icon,
-  Key01Icon,
-  PlayIcon,
-  ReloadIcon,
-  StopIcon,
-} from '@hugeicons/core-free-icons';
+import { Add01Icon, Delete02Icon, Download01Icon, Settings02Icon, StopIcon } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 import { GlassButton } from '@/components/liquid-glass';
 import {
@@ -31,10 +22,12 @@ type Props = {
   instances: InstanceView[];
   onOpenAdd: () => void;
   onImportAutostart: () => Promise<void>;
-  onEditChannel: (id:string,patch:Record<string,unknown>,password:string)=>Promise<void>;
+  onEditChannel: (id: string, patch: Record<string, unknown>, password: string) => Promise<void>;
   onServiceAction: (channelId: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
   onDeleteChannel: (channelId: string) => Promise<void>;
   onOpenSettings: () => void;
+  onNavigate: (channel: string, tab: 'traffic' | 'sessions') => void;
+  onPause: (channel: string, pause: boolean) => Promise<void>;
 };
 
 function badgeFor(ch: ChannelView): string {
@@ -56,17 +49,17 @@ export function ChannelsView({
   onServiceAction,
   onDeleteChannel,
   onOpenSettings,
+  onPause,
+  onNavigate,
 }: Props) {
   const [confirmDelete] = useState(() => createConfirm());
   const [deleteTarget, setDeleteTarget] = useState<ChannelView | null>(null);
   const [confirmStop] = useState(() => createConfirm());
   const [stopTarget, setStopTarget] = useState<ChannelView | null>(null);
-  const [editTarget,setEditTarget]=useState<ChannelView|null>(null);
+  const [editTarget, setEditTarget] = useState<ChannelView | null>(null);
   const [busyChannel, setBusyChannel] = useState<string | null>(null);
 
-  const onlineInstanceChannels = new Set(
-    instances.filter(item => item.status !== 'offline').map(item => item.channel_id),
-  );
+  const onlineInstanceChannels = new Set(instances.filter((item) => item.status !== 'offline').map((item) => item.channel_id));
 
   const handleDeleteClick = async (ch: ChannelView) => {
     setDeleteTarget(ch);
@@ -140,13 +133,12 @@ export function ChannelsView({
               尚無通道，請點擊右上角「新增通道」或「匯入自啟動設定」。
             </div>
           ) : (
-            channels.map(ch => {
+            channels.map((ch) => {
               const hasServices = ch.service_names.length > 0;
-              const runningServices = ch.service_statuses.filter(s => s.running).length;
+              const runningServices = ch.service_statuses.filter((s) => s.running).length;
               const hasOnlineInstance = onlineInstanceChannels.has(ch.channel_id);
               const isOnline = hasOnlineInstance || runningServices > 0;
               const port = typeof ch.config.port === 'number' ? ch.config.port : null;
-              const canRotateSecret = ch.managed && (ch.kind === 'http_cloudflare' || ch.kind === 'stdio_openai_tunnel');
               const isBusy = busyChannel === ch.channel_id;
               const allServicesRunning = hasServices && runningServices >= ch.service_names.length;
 
@@ -168,10 +160,14 @@ export function ChannelsView({
                         }`}
                         title={ch.paused ? '已熔斷阻擋' : isOnline ? '在線運作中' : '離線'}
                       />
-                      <ChannelName channel={ch} onRename={onEditChannel}/>
+                      <strong className="break-all border-l-[3px] pl-2 text-sm" style={{ borderColor: channelColor(ch) }}>
+                        {ch.name}
+                        {ch.config.monitoring?.pinned && <span className="muted ml-2 text-xs">置頂</span>}
+                      </strong>
                       <span className="col-start-2 flex flex-wrap gap-x-2 text-xs text-[#6E6E73] dark:text-[#98989D]">
                         <span>{isOnline ? '在線' : '離線'}</span>
-                        {metaParts.join(' · ')}</span>
+                        {metaParts.join(' · ')}
+                      </span>
                       {ch.paused ? (
                         <button
                           type="button"
@@ -183,95 +179,112 @@ export function ChannelsView({
                         </button>
                       ) : null}
                     </div>
-                    <details className="muted mt-2 pl-4.5 text-xs">
-                      <summary className="w-fit cursor-pointer">連線資訊</summary>
-                      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-all [&_dd]:font-mono">
-                        <dt>識別碼</dt><dd>{ch.channel_id}</dd>
-                        {port && <><dt>監聽位址</dt><dd>127.0.0.1:{port}</dd></>}
-                        {typeof ch.config.public_url === 'string' && <><dt>公開網址</dt><dd>{ch.config.public_url}</dd></>}
-                        {typeof ch.config.tunnel_id === 'string' && <><dt>Tunnel ID</dt><dd>{ch.config.tunnel_id}</dd></>}
-                        {ch.state_directory && <><dt>狀態目錄</dt><dd>{ch.state_directory}</dd></>}
-                      </dl>
-                    </details>
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 sm:gap-4">
-                    {ch.managed&&<button type="button" className="text-xs font-medium text-[#007AFF]" onClick={()=>setEditTarget(ch)}>編輯設定</button>}
-                    {ch.config.requires_restart===true&&<span className="text-xs text-amber-600 dark:text-amber-400">待重啟</span>}
+                    <button className="link" onClick={() => onNavigate(ch.channel_id, 'traffic')}>
+                      查看流量
+                    </button>
+                    <button className="link" onClick={() => onNavigate(ch.channel_id, 'sessions')}>
+                      查看連線
+                    </button>
+                    {ch.config.requires_restart === true && <span className="text-xs text-amber-600 dark:text-amber-400">待重啟</span>}
 
                     <div role="group" aria-label={`${ch.name} 操作`} className="flex items-center gap-0.5">
-                      {hasServices ? (
-                        <>
-                          <button
-                            type="button"
-                            aria-label="啟動服務"
-                            title="啟動背景服務"
-                            disabled={isBusy || allServicesRunning}
-                            className={ROW_ICON_BTN}
-                            onClick={() => void handleServiceClick(ch, 'start')}
-                          >
-                            <HugeiconsIcon icon={PlayIcon} className="size-4" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="重啟服務"
-                            title="重啟背景服務"
-                            disabled={isBusy}
-                            className={ROW_ICON_BTN}
-                            onClick={() => void handleServiceClick(ch, 'restart')}
-                          >
-                            <HugeiconsIcon icon={ReloadIcon} className="size-4" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="停止服務"
-                            title="停止背景服務"
-                            disabled={isBusy || runningServices === 0}
-                            className={ROW_ICON_BTN}
-                            onClick={() => void handleServiceClick(ch, 'stop')}
-                          >
-                            <HugeiconsIcon icon={StopIcon} className="size-4" />
-                          </button>
-                        </>
-                      ) : null}
-                      {ch.client_snippet ? (
-                        <button
-                          type="button"
-                          aria-label="複製客戶端設定"
-                          title="複製 mcpServers 設定 JSON"
-                          className={ROW_ICON_BTN}
-                          onClick={() => void copySnippet(ch)}
-                        >
-                          <HugeiconsIcon icon={Copy01Icon} className="size-4" />
-                        </button>
-                      ) : null}
-                      {canRotateSecret ? (
-                        <button
-                          type="button"
-                          aria-label="更新加密憑證"
-                          title="更新 Windows DPAPI 加密憑證"
-                          className={ROW_ICON_BTN}
-                          onClick={() => {
-                            setEditTarget(ch);
-                          }}
-                        >
-                          <HugeiconsIcon icon={Key01Icon} className="size-4" />
-                        </button>
-                      ) : null}
-                      {(hasServices || ch.client_snippet || canRotateSecret) ? (
-                        <span aria-hidden className="mx-1 h-4 w-px bg-black/[0.08] dark:bg-white/[0.1]" />
-                      ) : null}
-                      <button
-                        type="button"
-                        aria-label="移除通道"
-                        title="移除此通道"
-                        disabled={isBusy}
-                        className="flex size-10 cursor-pointer items-center justify-center rounded-lg text-[#FF3B30] transition hover:bg-[#FF3B30]/10 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#FF453A] dark:hover:bg-[#FF453A]/14"
-                        onClick={() => void handleDeleteClick(ch)}
-                      >
-                        <HugeiconsIcon icon={Delete02Icon} className="size-4" />
+                      <button className={ROW_ICON_BTN} title="通道設定" aria-label={'通道設定 ' + ch.name} onClick={() => setEditTarget(ch)}>
+                        <HugeiconsIcon icon={Settings02Icon} className="size-5" />
                       </button>
                     </div>
+                    {editTarget?.channel_id === ch.channel_id && (
+                      <ChannelEditor
+                        channel={ch}
+                        onClose={() => setEditTarget(null)}
+                        onSave={onEditChannel}
+                        info={
+                          <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-3 break-all text-xs">
+                            <dt>識別碼</dt>
+                            <dd>{ch.channel_id}</dd>
+                            <dt>狀態</dt>
+                            <dd>
+                              {ch.paused ? '已暫停' : isOnline ? '在線' : '離線'} · {badgeFor(ch)}
+                            </dd>
+                            {port && (
+                              <>
+                                <dt>監聽位址</dt>
+                                <dd>127.0.0.1:{port}</dd>
+                              </>
+                            )}
+                            {typeof ch.config.public_url === 'string' && (
+                              <>
+                                <dt>公開網址</dt>
+                                <dd>{ch.config.public_url}</dd>
+                              </>
+                            )}
+                            {typeof ch.config.tunnel_id === 'string' && (
+                              <>
+                                <dt>Tunnel ID</dt>
+                                <dd>{ch.config.tunnel_id}</dd>
+                              </>
+                            )}
+                            {ch.state_directory && (
+                              <>
+                                <dt>狀態目錄</dt>
+                                <dd>{ch.state_directory}</dd>
+                              </>
+                            )}
+                            {instances
+                              .filter((i) => i.channel_id === ch.channel_id && i.status !== 'offline')
+                              .map((i) => (
+                                <div key={i.backend_instance} className="col-span-2">
+                                  {i.transport.toUpperCase()} · PID {i.pid} ·{' '}
+                                  {String(i.update_status?.installed_commit ?? '版本未回報').slice(0, 12)}
+                                </div>
+                              ))}
+                            {ch.client_snippet && (
+                              <button type="button" className="link col-span-2 justify-self-start" onClick={() => copySnippet(ch)}>
+                                複製客戶端設定
+                              </button>
+                            )}
+                          </dl>
+                        }
+                        actions={(done) => (
+                          <div className="mt-3 flex flex-wrap gap-3">
+                            <button
+                              type="button"
+                              className="chip"
+                              onClick={() =>
+                                done(() => {
+                                  if (ch.paused || confirm('暫停後，新的請求將被阻擋。確定暫停？'))
+                                    void onPause(ch.channel_id, !ch.paused).catch(() => {});
+                                })
+                              }
+                            >
+                              {ch.paused ? '恢復通道' : '暫停通道'}
+                            </button>
+                            {hasServices &&
+                              (['start', 'restart', 'stop'] as const).map((action) => (
+                                <button
+                                  key={action}
+                                  type="button"
+                                  className="chip"
+                                  disabled={isBusy || (action === 'start' && allServicesRunning) || (action === 'stop' && !runningServices)}
+                                  onClick={() => done(() => void handleServiceClick(ch, action))}
+                                >
+                                  {{ start: '啟動服務', restart: '重啟服務', stop: '停止服務' }[action]}
+                                </button>
+                              ))}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              className="chip text-red-500"
+                              onClick={() => done(() => void handleDeleteClick(ch))}
+                            >
+                              移除通道
+                            </button>
+                          </div>
+                        )}
+                      />
+                    )}
                   </div>
                 </div>
               );
@@ -291,7 +304,9 @@ export function ChannelsView({
           </GlassDialogDescription>
           <GlassDialogFooter>
             <GlassDialogClose>取消</GlassDialogClose>
-            <GlassDialogClose variant="destructive" value="confirm">確認移除</GlassDialogClose>
+            <GlassDialogClose variant="destructive" value="confirm">
+              確認移除
+            </GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
@@ -302,17 +317,15 @@ export function ChannelsView({
             <HugeiconsIcon icon={StopIcon} />
           </GlassDialogIcon>
           <GlassDialogTitle>停止「{stopTarget?.name ?? ''}」背景服務？</GlassDialogTitle>
-          <GlassDialogDescription>
-            停止後，連接此通道的 AI 客戶端將中斷連線，直到您重新啟動服務。
-          </GlassDialogDescription>
+          <GlassDialogDescription>停止後，連接此通道的 AI 客戶端將中斷連線，直到您重新啟動服務。</GlassDialogDescription>
           <GlassDialogFooter>
             <GlassDialogClose>取消</GlassDialogClose>
-            <GlassDialogClose variant="destructive" value="confirm">確認停止</GlassDialogClose>
+            <GlassDialogClose variant="destructive" value="confirm">
+              確認停止
+            </GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
-
-      {editTarget&&<ChannelEditor channel={editTarget} onClose={()=>setEditTarget(null)} onSave={onEditChannel}/>}
     </div>
   );
 }

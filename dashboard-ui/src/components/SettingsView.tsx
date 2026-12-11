@@ -1,3 +1,4 @@
+import {Preferences} from './Preferences';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Copy01Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
@@ -15,14 +16,14 @@ import {
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import { toast } from '@/components/liquid-glass/glass-toast';
-import type { ThemeMode } from '@/theme';
+import type { Preference } from '@/theme';
 import type { AuthState, ChannelView, OverviewSnapshot } from '@/types';
 
 type Props = {
   auth: AuthState;
   onLogout:()=>Promise<void>;
-  theme: ThemeMode;
-  onThemeChange: (next: ThemeMode) => void;
+  theme: Preference;
+  onThemeChange: (next: Preference) => void;
   snapshot: OverviewSnapshot;
   onToggleFreeze: (freeze: boolean) => Promise<void>;
   onToggleChannelPause: (channelId: string, paused: boolean) => Promise<void>;
@@ -139,28 +140,69 @@ export function SettingsView({
 
         {/* 一般 */}
         <section className="flex flex-col gap-2">
-          <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">一般</h2>
+          <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">外觀</h2>
           <div className={GROUP_CARD}>
-            <div className="flex items-center justify-between gap-4 px-5 py-3">
-              <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">外觀</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">主題</span>
               <GlassTabs
                 aria-label="介面主題"
                 size="sm"
                 value={theme}
-                onValueChange={val => onThemeChange(val as ThemeMode)}
+                onValueChange={val => onThemeChange(val as Preference)}
                 options={[
+                  { value: 'system', label: '系統' },
                   { value: 'light', label: '淺色', icon: <HugeiconsIcon icon={Sun03Icon} /> },
                   { value: 'dark', label: '深色', icon: <HugeiconsIcon icon={Moon02Icon} /> },
                 ]}
               />
             </div>
 
+          </div>
+          <Preferences/>
+        </section>
+        <section className="flex min-w-0 flex-col gap-2">
+          <VersionPanel instances={snapshot.instances}/>
+          <h2 className="mt-3 px-1">帳號與安全</h2>
+          <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
               <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">帳號</span>
               <span className="min-w-0 truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
               <button type="button" className="text-xs text-[#007AFF]" onClick={()=>void onLogout()}>登出</button>
             </div>
 
+          </div>
+        </section>
+
+
+        {/* 指令紀錄 */}
+        {recentCommands.length > 0 ? (
+          <section className="flex flex-col gap-2 lg:col-span-2">
+            <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">指令紀錄</h2>
+            <div className={GROUP_CARD}>
+              {recentCommands.map(cmd => {
+                const st = commandStatusInfo(cmd.status);
+                const errMsg = cmd.result && typeof cmd.result.error === 'string' ? cmd.result.error : null;
+                return (
+                  <div key={cmd.command_id} className="flex items-center justify-between gap-3 px-5 py-3 text-xs">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className={`size-2 shrink-0 rounded-full ${st.dot}`} title={st.label} />
+                      <span className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{commandActionText(cmd.action)}</span>
+                      <span className="truncate text-[#6E6E73] dark:text-[#98989D]">{errMsg ?? st.label}</span>
+                    </div>
+                    <span className="shrink-0 font-mono text-[11px] text-[#86868B] tabular-nums dark:text-[#8E8E93]">
+                      {formatTime(cmd.created_at)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {/* 危險操作（獨立置底，無多餘說明文字） */}
+        <details className="panel p-4 lg:col-span-2">
+         <summary className="cursor-pointer text-sm font-semibold">進階設定</summary>
+          <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
               <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">控制台位址</span>
               <span className="font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{window.location.origin}</span>
@@ -191,38 +233,6 @@ export function SettingsView({
               </div>
             </div>
           </div>
-        </section>
-
-        <VersionPanel instances={snapshot.instances}/>
-
-        {/* 指令紀錄 */}
-        {recentCommands.length > 0 ? (
-          <section className="flex flex-col gap-2 lg:col-span-2">
-            <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">指令紀錄</h2>
-            <div className={GROUP_CARD}>
-              {recentCommands.map(cmd => {
-                const st = commandStatusInfo(cmd.status);
-                const errMsg = cmd.result && typeof cmd.result.error === 'string' ? cmd.result.error : null;
-                return (
-                  <div key={cmd.command_id} className="flex items-center justify-between gap-3 px-5 py-3 text-xs">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className={`size-2 shrink-0 rounded-full ${st.dot}`} title={st.label} />
-                      <span className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{commandActionText(cmd.action)}</span>
-                      <span className="truncate text-[#6E6E73] dark:text-[#98989D]">{errMsg ?? st.label}</span>
-                    </div>
-                    <span className="shrink-0 font-mono text-[11px] text-[#86868B] tabular-nums dark:text-[#8E8E93]">
-                      {formatTime(cmd.created_at)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ) : null}
-
-        {/* 危險操作（獨立置底，無多餘說明文字） */}
-        <details className="panel p-4 lg:col-span-2">
-         <summary className="cursor-pointer text-sm font-semibold">進階設定</summary>
 
          <div className="flex flex-col gap-6 pt-4">
           <section className="flex flex-col gap-2">

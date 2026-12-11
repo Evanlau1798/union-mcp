@@ -9,7 +9,7 @@ import '../src/index.css';
 
 const requests: Array<{ params: unknown; resolve: (value: { requests: RequestView[]; total: number }) => void; reject: (error: unknown) => void }> = [];
 let honorAbort = false;
-api.requests = (params, signal) => new Promise((resolve, reject) => {
+api.requests = (params, signal) => !params.search&&!params.channelId?Promise.resolve({requests:live,total:live.length}):new Promise((resolve, reject) => {
   requests.push({ params, resolve, reject });
   if (honorAbort) signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
 });
@@ -19,7 +19,7 @@ let live: RequestView[] = [];
 let withHeader = false;
 let freezeReason: string | null = null;
 const onUnauthorized = () => { unauthorized += 1; };
-const channels = [{ channel_id: 'long', name: 'Local stdio (union-production-openai-state)' }] as ChannelView[];
+const channels = [{ channel_id: 'long', config:{},name: 'Local stdio (union-production-openai-state)' }] as ChannelView[];
 const row = (id: string): RequestView => ({
   seq: 1, request_id: id, backend_instance: 'fixture', channel_id: 'long', channel_name: channels[0].name, transport: 'stdio',
   tool: id, action: null, status: 'completed', started_at: 1,
@@ -36,7 +36,7 @@ const render = () => flushSync(() => root.render(<>
     connected frozen={freezeReason !== null} freezeReason={freezeReason} onUnfreeze={async () => {}} onOpenAddChannel={() => {}} onLogout={async () => {}} />}
   <ThemeControls />
   <main style={{ height: '800px', '--nav-offset': withHeader ? undefined : '0px' } as React.CSSProperties}>
-    <TrafficView channels={channels} liveRequests={live} initialSelected={null}
+    <TrafficView target={{}} channels={channels} liveRequests={live} initialSelected={null}
       onConsumeInitialSelected={() => {}} onUnauthorized={onUnauthorized} />
   </main>
 </>));

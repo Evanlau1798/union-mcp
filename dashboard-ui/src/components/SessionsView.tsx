@@ -1,5 +1,408 @@
-import type {OverviewSnapshot} from '@/types';
-import {ConnectionFlow} from './ConnectionFlow';
-export function SessionsView({snapshot}:{snapshot:OverviewSnapshot}){
- return <div className="h-full overflow-y-auto px-4 pb-8 sm:px-6"><div className="mx-auto w-full max-w-[1760px] space-y-5"><h1 className="px-1 text-2xl font-semibold tracking-tight">連線</h1><ConnectionFlow snapshot={snapshot}/></div></div>;
+import { useEffect, useRef, useState } from 'react';
+import { buildConnectionView, timelineGroups } from '../../../src/dashboard-connections';
+import { api } from '@/api';
+import type { Activity, OverviewSnapshot, RequestView, ChannelView } from '@/types';
+import { channelColor, failed, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
+import { TrafficInspector } from './TrafficInspector';
+import { GlassButton } from './liquid-glass';
+import { readPreferences } from '@/preferences';
+
+function Lane({
+  events,
+  ch,
+  from,
+  to,
+  pick,
+  group,
+}: {
+  events: Activity[];
+  ch?: ChannelView;
+  from: number;
+  to: number;
+  pick: (r: Activity) => void;
+  group: (r: Activity[]) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null),
+    [width, setWidth] = useState(300);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="time-track">
+      {timelineGroups(events, from, to, width).map(({ left, width, lane, events }) => {
+        const item = events[0],
+          multi = events.length > 1;
+        const label = multi
+          ? events.length + ' 筆活動'
+          : toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' + (item.duration_ms === null ? '執行中' : item.duration_ms + ' ms');
+        return (
+          <button
+            key={item.request_id}
+            title={label}
+            aria-label={label}
+            className="event"
+            onClick={() => (multi ? group(events) : pick(item))}
+            style={{
+              left,
+              width,
+              top: lane * 18 + 2,
+              backgroundColor: events.some(failed) ? '#ee534d' : item.status === 'running' ? '#17a478' : channelColor(ch),
+            }}
+          >
+            {multi ? events.length : ''}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function SessionsView({
+  snapshot,
+  initialChannel,
+  onSelect,
+}: {
+  snapshot: OverviewSnapshot;
+  initialChannel?: string;
+  onSelect: (r: RequestView) => void;
+}) {
+  const [frozen, freeze] = useState<OverviewSnapshot | null>(null),
+    live = frozen ?? snapshot;
+  const [minutes, range] = useState(() => readPreferences().minutes),
+    [channel, filter] = useState(initialChannel ?? '');
+  const [polls, expand] = useState(() => readPreferences().polls),
+    [slow, setSlow] = useState(false),
+    [errors, setErrors] = useState(false);
+  const [history, save] = useState<Activity[]>([]),
+    [total, count] = useState(0),
+    [error, report] = useState('');
+  const [selected, select] = useState<RequestView | null>(null),
+    [cluster, group] = useState<Activity[] | null>(null);
+  const inspector = useRef<HTMLElement>(null),
+    revision = useRef(0);
+  const now = live.timestamp,
+    from = now - minutes * 60000;
+  const view = buildConnectionView(live, now);
+  const names = new Map(live.channels.map((ch) => [ch.channel_id, ch]));
+  useEffect(() => {
+    if (frozen) return;
+    let closed = false,
+      timer: number;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const result = await api.timeline(minutes, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
+        if (!closed) {
+          save(result.requests);
+          count(result.total);
+          report('');
+        }
+      } catch {
+        if (!closed) report('活動載入失敗，正在重試');
+      } finally {
+        if (!closed) timer = window.setTimeout(load, 3500);
+      }
+    }
+    void load();
+    return () => {
+      closed = true;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [minutes, frozen]);
+  const rows = new Map(history.map((item) => [item.request_id, item]));
+  for (const r of live.recent_requests ?? []) if (r.status !== 'running' || !rows.get(r.request_id)?.finished_at) rows.set(r.request_id, r);
+  for (const task of view.tasks) {
+    const r = task.request;
+    if (r.operation_id)
+      for (const [id, old] of rows)
+        if (old.backend_instance === r.backend_instance && old.operation_id === r.operation_id && old.tool === r.tool) rows.delete(id);
+    rows.set(r.request_id, r);
+  }
+  const relevant = (r: Activity) => !channel || r.channel_id === channel;
+  const events = [...rows.values()]
+    .filter(
+      (r) =>
+        (r.finished_at ?? now) >= from &&
+        relevant(r) &&
+        (!errors || failed(r)) &&
+        (!slow || isSlow(r, names.get(r.channel_id), live.monitoring?.slow_ms, now)),
+    )
+    .sort((a, b) => b.started_at - a.started_at);
+  const polling = (r: Activity) => toolLabel(r) === 'job.status' && !failed(r);
+  const hidden = events.filter(polling).length;
+  const visible = events.filter((r) => polls || !polling(r));
+  const channels = [
+    ...new Set([
+      ...live.channels
+        .filter((ch) => view.channels.some((item) => item.id === ch.channel_id) || visible.some((r) => r.channel_id === ch.channel_id))
+        .map((ch) => ch.channel_id),
+      ...visible.map((r) => r.channel_id),
+    ]),
+  ].filter((id) => !channel || id === channel);
+  const tasks = view.tasks.filter((task) => relevant(task.request));
+  const current =
+    selected &&
+    tasks.find(
+      (t) =>
+        t.request.request_id === selected.request_id ||
+        (selected.operation_id &&
+          selected.backend_instance === t.request.backend_instance &&
+          selected.operation_id === t.request.operation_id &&
+          selected.tool === t.request.tool),
+    )?.request;
+  const latest = selected && live.recent_requests?.find((r) => r.request_id === selected.request_id);
+  const detail = current ?? latest ?? selected;
+  const preview = detail?.status === 'running' && frozen ? { ...detail, duration_ms: Math.max(0, now - detail.started_at) } : detail;
+  const status = selected && rows.get(selected.request_id)?.status;
+  useEffect(() => {
+    if (!selected || frozen || selected.status !== 'running' || !selected.seq || !status || status === 'running') return;
+    const number = revision.current;
+    void api
+      .detail(selected.request_id)
+      .then((r) => {
+        if (revision.current === number) select(r);
+      })
+      .catch(() => {});
+  }, [selected, status, frozen]);
+  async function pick(item: Activity) {
+    const number = ++revision.current;
+    const available =
+      tasks.find((t) => t.request.request_id === item.request_id)?.request ??
+      live.recent_requests?.find((r) => r.request_id === item.request_id);
+    try {
+      const data = available ?? (await api.detail(item.request_id));
+      if (number !== revision.current) return;
+      select(data);
+      requestAnimationFrame(() => {
+        inspector.current?.focus({ preventScroll: true });
+        inspector.current?.scrollIntoView({ block: 'nearest' });
+      });
+    } catch {
+      report('這筆請求已無法讀取');
+    }
+  }
+  function reset() {
+    group(null);
+    select(null);
+    revision.current++;
+  }
+  return (
+    <div className="h-full overflow-y-auto px-4 pb-8 sm:px-6">
+      <div className="mx-auto max-w-[1760px] space-y-4">
+        <div className="page-head">
+          <h1>連線</h1>
+          <select
+            aria-label="時間軸範圍"
+            className="field"
+            disabled={!!frozen}
+            value={minutes}
+            onChange={(e) => {
+              reset();
+              range(Number(e.target.value));
+            }}
+          >
+            {[1, 5, 15, 60].map((m) => (
+              <option key={m} value={m}>
+                近 {m} 分鐘
+              </option>
+            ))}
+          </select>
+          <GlassButton size="sm" onClick={() => freeze(frozen ? null : snapshot)}>
+            {frozen ? '恢復即時' : '暫停更新'}
+          </GlassButton>
+        </div>
+        <section className="glass-tools flex flex-wrap items-center gap-2">
+          <select
+            aria-label="連線通道"
+            className="field max-w-full"
+            value={channel}
+            onChange={(e) => {
+              reset();
+              filter(e.target.value);
+            }}
+          >
+            <option value="">全部通道</option>
+            {live.channels.map((c) => (
+              <option value={c.channel_id} key={c.channel_id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <button
+            className="chip"
+            aria-pressed={errors}
+            onClick={() => {
+              group(null);
+              setErrors(!errors);
+            }}
+          >
+            只看異常
+          </button>
+          <button
+            className="chip"
+            aria-pressed={slow}
+            onClick={() => {
+              group(null);
+              setSlow(!slow);
+            }}
+          >
+            慢請求
+          </button>
+          <button
+            className="chip"
+            aria-pressed={polls}
+            onClick={() => {
+              group(null);
+              expand(!polls);
+            }}
+          >
+            輪詢 {hidden}
+          </button>
+          <span className="muted ml-auto text-xs">
+            {frozen ? '已暫停 · ' : ''}
+            {formatTime(now)}
+          </span>
+        </section>
+        <section className="panel space-y-3 p-4 sm:p-5" aria-label="即時連線與指令">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              ['連線通道', view.channels.filter((c) => !channel || channel === c.id).length],
+              ['MCP 處理中', tasks.filter((t) => t.stage === 'processing').length],
+              ['下游執行中', tasks.filter((t) => t.stage === 'downstream').length],
+              ['區間異常', events.filter(failed).length],
+            ].map(([key, value]) => (
+              <div
+                key={key}
+                className="flex flex-col items-start justify-between gap-1 rounded-xl sm:flex-row sm:items-center bg-[var(--wash)] px-3 py-2"
+              >
+                <span className="muted text-xs">{key}</span>
+                <b className="tabular-nums">{value}</b>
+              </div>
+            ))}
+          </div>
+          {tasks.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {tasks.map((t) => (
+                <button key={t.key} className="chip max-w-full truncate" onClick={() => pick(t.request)} title={t.command}>
+                  {t.name} · {t.stage === 'processing' ? '處理中' : '下游執行中'}
+                </button>
+              ))}
+            </div>
+          )}
+          {!channels.length && <div className="muted py-6 text-center text-sm">目前沒有連線或近期活動</div>}
+          {channels.map((id) => {
+            const ch = names.get(id),
+              state = view.channels.find((c) => c.id === id);
+            return (
+              <div key={id} className="grid gap-1 md:grid-cols-[minmax(160px,21%)_1fr] md:items-center md:gap-5">
+                <div className="min-w-0">
+                  <h3 className="truncate border-l-[3px] pl-2 text-sm font-semibold" style={{ borderColor: channelColor(ch) }} title={ch?.name}>
+                    {ch?.name ?? id}
+                  </h3>
+                  <div className="muted mt-1 text-xs">
+                    {!state
+                      ? '離線'
+                      : (state.status === 'online' ? '在線' : state.status === 'paused' ? '已暫停' : '結束中') +
+                        ' · ' +
+                        state.transport +
+                        ' · 排隊 ' +
+                        state.queued +
+                        ' · 背景 ' +
+                        state.background}
+                  </div>
+                </div>
+                <Lane
+                  events={visible.filter((r) => r.channel_id === id)}
+                  ch={ch}
+                  from={from}
+                  to={now}
+                  pick={pick}
+                  group={(items) => {
+                    group(items);
+                    void pick(items[0]);
+                  }}
+                />
+              </div>
+            );
+          })}
+          <div className="muted flex justify-between text-[11px] tabular-nums md:ml-[calc(21%+20px)]">
+            {[0, 1, 2, 3, 4].map((step) => (
+              <span key={step}>{formatTime(from + step * minutes * 15000)}</span>
+            ))}
+          </div>
+        </section>
+        {error && (
+          <p role="status" className="text-sm text-red-500">
+            {error}
+          </p>
+        )}
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,34%)]">
+          <section className="panel min-w-0 overflow-hidden">
+            <div className="flex items-center justify-between gap-2 p-4">
+              <h2>最近活動</h2>
+              {cluster ? (
+                <button className="link" onClick={() => group(null)}>
+                  顯示全部
+                </button>
+              ) : (
+                <span className="muted text-xs">
+                  {visible.length} 筆{total > 2000 ? ' · 僅最近 2,000 筆' : ''}
+                </span>
+              )}
+            </div>
+            <div className="max-h-[45dvh] overflow-y-auto">
+              {(cluster ?? visible).map((r) => (
+                <button
+                  className="data-row grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 px-4 text-left text-xs"
+                  key={r.request_id}
+                  aria-pressed={detail?.request_id === r.request_id}
+                  onClick={() => pick(r)}
+                >
+                  <time className="muted tabular-nums">{formatTime(r.started_at)}</time>
+                  <span className="min-w-0">
+                    <b className="block truncate font-mono">{toolLabel(r)}</b>
+                    <span className="muted block truncate">{names.get(r.channel_id)?.name ?? r.channel_name}</span>
+                  </span>
+                  <span className="text-right tabular-nums">
+                    <span className={failed(r) ? 'text-red-500' : ''}>{requestStatus[r.status].label}</span>
+                    <span className="muted block">{r.duration_ms ?? Math.max(0, now - r.started_at)} ms</span>
+                  </span>
+                </button>
+              ))}
+              {!visible.length && (
+                <p className="muted p-8 text-center text-sm">{hidden && !polls ? '此區間只有輪詢紀錄' : '此區間沒有符合的指令'}</p>
+              )}
+            </div>
+          </section>
+          <aside
+            tabIndex={-1}
+            ref={inspector}
+            aria-label="指令執行狀態"
+            className="panel flex max-h-[65dvh] min-h-48 min-w-0 flex-col p-5 outline-none"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !(e.target as Element).closest('[role=dialog]')) reset();
+            }}
+          >
+            <div className="mb-3 flex justify-between">
+              <h2>指令詳細資訊</h2>
+              {detail && (
+                <button aria-label="關閉指令狀態" className="link" onClick={reset}>
+                  關閉
+                </button>
+              )}
+            </div>
+            <TrafficInspector
+              key={detail?.request_id}
+              request={preview ? { ...preview, channel_name: names.get(preview.channel_id)?.name ?? preview.channel_name } : null}
+              observedOnly={detail?.status === 'running' && !current && !latest && status !== 'running'}
+              onTraffic={onSelect}
+            />
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
 }
