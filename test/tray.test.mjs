@@ -143,8 +143,13 @@ test('Native Windows union-tray.exe enforces single-instance mutex, reads tray-s
     primary.once('exit', code => resolve(code));
   });
 
-  // Give WinForms loop a moment to acquire mutex and create NotifyIcon
-  await new Promise(resolve => setTimeout(resolve, 600));
+  // A live process or acquired mutex does not prove WinForms finished initializing the event.
+  // Open and dispose it without signaling; the authenticated endpoint must still deliver the signal.
+  const eventReady = await execFileAsync(powershell, ['-NoProfile', '-NonInteractive', '-Command',
+    '$timer=[Diagnostics.Stopwatch]::StartNew(); do { try { $event=[Threading.EventWaitHandle]::OpenExisting($env:UNION_TEST_TRAY_EVENT); $event.Dispose(); exit 0 } catch { Start-Sleep -Milliseconds 100 } } while ($timer.ElapsedMilliseconds -lt 10000); throw "Synthetic tray event was not created"'], {
+    windowsHide: true, timeout: 15_000, env: { ...process.env, UNION_TEST_TRAY_EVENT: shutdownEvent },
+  });
+  assert.equal(eventReady.stderr, '');
   assert.equal(primary.exitCode, null, 'Primary tray process should stay running');
 
   // Spawning a duplicate tray with the same mutex exits immediately with code 0
@@ -179,14 +184,14 @@ test('Native Windows union-tray.exe enforces single-instance mutex, reads tray-s
   assert.equal(shutRes.status, 200);
   const shutBody = await shutRes.json();
   assert.equal(shutBody.shutting_down, true);
-  assert.equal(shutBody.tray_signaled, true);
+  assert.equal(shutBody.tray_signaled, true, JSON.stringify(shutBody));
 
   // Primary tray must receive Named Event and exit gracefully with code 0
   const exitCode = await Promise.race([
     primaryExit,
     new Promise((_, reject) => setTimeout(() => reject(new Error('Primary tray did not exit after shutdown signal')), 10000)),
   ]);
-  assert.equal(exitCode, 0);
+  assert.equal(exitCode, 0, JSON.stringify({ exitCode, shutBody }));
   await new Promise(resolve => setTimeout(resolve, 350));
   assert.equal(shutdownCalled, true);
 });
