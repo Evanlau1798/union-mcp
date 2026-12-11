@@ -1,3 +1,4 @@
+import { DashboardLan, type LanInterface } from './dashboard-lan.js';
 import {createDashboardRoutes} from './dashboard-routes.js';
 import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
 import {DashboardUpdateService,type DashboardUpdates} from './dashboard-updates.js';
@@ -12,7 +13,6 @@ import * as z from 'zod/v4';
 import {
   DashboardAuthManager,
   isValidLocalHostHeader,
-  verifyMutationHeaders,
 } from './dashboard-auth.js';
 import { DashboardChannelManager } from './dashboard-channels.js';
 import { type ServiceController, WindowsServiceController } from './dashboard-services.js';
@@ -22,6 +22,7 @@ import { TelemetryStore, type RequestStatus } from './telemetry-store.js';
 
 export type DashboardServerOptions = {
   updates?: DashboardUpdates;
+  lanInterfaces?: () => Promise<LanInterface[]>;
   port: number;
   repoRoot: string;
   artifactsRoot: string;
@@ -290,15 +291,19 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     }).end(body);
   };
 
-  const handleApi=createDashboardRoutes({auth,store,channels,updates:options.updates??new DashboardUpdateService(options),repoRoot:options.repoRoot,port:()=>boundPort,
+  const lan = new DashboardLan(() => boundPort, () => {
+    const remote = new DashboardAuthManager(options.authPath, { now });
+    return (req, res) => { void serve(req, res, remote); };
+  }, options.lanInterfaces);
+  const handleApi=createDashboardRoutes({lan,auth,store,channels,updates:options.updates??new DashboardUpdateService(options),repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
     signalTrayShutdown:()=>signalTrayShutdown(options.trayShutdownEventName),
     shutdown:()=>{if(options.onSystemShutdown)options.onSystemShutdown();else void handleClose();}});
 
-  const server = createHttpServer({ requestTimeout: 60_000, headersTimeout: 10_000 }, async (req, res) => {
+  async function serve(req: IncomingMessage, res: ServerResponse, remote?: DashboardAuthManager) {
     if (closing) { res.writeHead(503).end(); return; }
-    if (!isValidLocalHostHeader(req.headers.host, boundPort)) {
+    if (!remote && !isValidLocalHostHeader(req.headers.host, boundPort)) {
       sendJson(res, 403, { code: 'INVALID_HOST', message: 'Host header is not an allowed loopback address.' });
       return;
     }
@@ -311,7 +316,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     }
     try {
       if (url.pathname.startsWith('/api/')) {
-        await handleApi(req, res, url);
+        await handleApi(req, res, url, remote);
       } else if (req.method === 'GET' || req.method === 'HEAD') {
         serveStatic(url, res);
       } else {
@@ -334,7 +339,8 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       }
       sendJson(res, 500, { code: 'INTERNAL_ERROR', message: 'Unexpected local dashboard error.' });
     }
-  });
+  }
+  const server = createHttpServer({ requestTimeout: 60_000, headersTimeout: 10_000 }, serve);
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -366,6 +372,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
 
   const handleClose = (): Promise<void> => {
     closing ??= (async () => {
+      lan.close();
       clearInterval(pruneTimer);
       clearInterval(streamTimer);
       clearInterval(pingTimer);

@@ -1,0 +1,203 @@
+import { useEffect, useState } from 'react';
+import { api, type LanStatus } from '@/api';
+import { GlassButton, GlassInput, GlassSelect, Switch } from './liquid-glass';
+import {
+  GlassDialog,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogClose,
+  GlassDialogTitle,
+} from './liquid-glass/glass-dialog';
+import { toast } from './liquid-glass/glass-toast';
+
+export function LanAccess() {
+  const [status, setStatus] = useState<LanStatus>();
+  const [address, choose] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, report] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [revision, reload] = useState(0);
+
+  useEffect(() => {
+    if (busy || open) return;
+    let stale = false;
+    const refresh = async () => {
+      try {
+        const state = await api.lan();
+        if (!stale) {
+          setStatus(state);
+          report('');
+        }
+      } catch (e) {
+        if (!stale) report(e instanceof Error ? e.message : '無法讀取網路設定');
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 30000);
+    return () => {
+      stale = true;
+      clearInterval(timer);
+    };
+  }, [busy, open, revision]);
+
+  function dialog(show: boolean) {
+    setPassword('');
+    report('');
+    setOpen(show);
+  }
+
+  async function apply(enable: boolean) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const next = await api.lan(enable ? { enabled: true, address, password } : { enabled: false });
+      setStatus(next);
+      dialog(false);
+      toast.success(next.enabled ? '已開啟區網連入' : '已關閉區網連入');
+    } catch (e) {
+      report(e instanceof Error ? e.message : '無法更新區網設定');
+      setPassword('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const alert = error && (
+    <p role="alert" className="text-sm text-red-500">
+      {error}
+    </p>
+  );
+  return (
+    <>
+      <h2 className="px-1">區域網路</h2>
+      {status?.remote ? (
+        <p className="panel muted p-4 text-sm">目前透過區網連入。請在主機上變更連入設定。</p>
+      ) : (
+        <section className="panel settings-group min-w-0">
+          <Switch
+            label="允許區網連入"
+            labelSide="left"
+            size="sm"
+            checked={status?.enabled ?? false}
+            disabled={busy || !status || (!status.enabled && !status.interfaces.length)}
+            onChange={(enabled) => {
+              if (!enabled) void apply(false);
+              else if (status?.interfaces.length) {
+                choose(status.interfaces[0].address);
+                dialog(true);
+              }
+            }}
+          />
+          {status?.url ? (
+            <>
+              <div>
+                <code className="break-all">{status.url}</code>
+                <GlassButton
+                  size="sm"
+                  material="tinted"
+                  className="chip link"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(status.url!).then(
+                      () => toast.success('已複製網址'),
+                      () => toast.warning('請手動複製網址'),
+                    )
+                  }
+                >
+                  複製
+                </GlassButton>
+              </div>
+              <section className="space-y-2 px-4 py-4 text-xs">
+                <p>請先在手機核對憑證 SHA-256 指紋，再輸入帳密。</p>
+                <code className="block break-all muted">{status.fingerprint}</code>
+                <p>將於 {new Date(status.until!).toLocaleString()} 或控制台重啟時關閉。</p>
+                <details>
+                  <summary className="cursor-pointer">手機無法連線？</summary>
+                  <p className="mt-2">
+                    確認連到同一私人子網路。若防火牆阻擋，請在主機專案目錄用系統管理員 PowerShell 執行下列指令。停止使用後加上 -Remove
+                    撤銷規則。
+                  </p>
+                  <code className="mt-2 block break-all">
+                    .\scripts\dashboard-firewall.ps1 -Address {new URL(status.url).hostname} -Port {status.port}
+                  </code>
+                </details>
+              </section>
+            </>
+          ) : (
+            <div>
+              <span className="muted text-xs">
+                {!status
+                  ? error
+                    ? '網路狀態不明'
+                    : '正在檢查私人網路…'
+                  : status.interfaces.length
+                    ? '限同一私人子網路，使用 HTTPS 連線。'
+                    : '找不到 Windows 私人網路的 IPv4 位址。'}
+              </span>
+              {(!status?.interfaces.length || error) && (
+                <GlassButton size="sm" material="tinted" className="chip link" onClick={() => reload((n) => n + 1)}>
+                  重試
+                </GlassButton>
+              )}
+            </div>
+          )}
+          {!open && error && <section className="px-4 pb-3">{alert}</section>}
+        </section>
+      )}
+      <GlassDialog
+        open={open}
+        onOpenChange={(v) => {
+          if (!busy) dialog(v);
+        }}
+      >
+        <GlassDialogContent tint={0.94}>
+          <GlassDialogTitle>允許區網裝置連入？</GlassDialogTitle>
+          <GlassDialogDescription>
+            登入者可查看圖片與流量、管理服務。請只選擇可信任的私人網路。8 小時後或重啟控制台時自動關閉。
+          </GlassDialogDescription>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void apply(true);
+            }}
+          >
+            <GlassSelect
+              material="tinted"
+              label="私人網路"
+              value={address}
+              tempo="quick"
+              disabled={busy}
+              options={status?.interfaces?.map((n) => ({ value: n.address, label: n.name + ' · ' + n.address })) ?? []}
+              onValueChange={(v) => {
+                if (v) choose(v);
+              }}
+            />
+            <GlassInput
+              type="password"
+              required
+              clearable={false}
+              material="tinted"
+              className="w-full"
+              aria-label="控制台密碼"
+              autoComplete="current-password"
+              placeholder="控制台密碼"
+              value={password}
+              onValueChange={setPassword}
+            />
+            {alert}
+            <GlassDialogFooter>
+              <GlassDialogClose disabled={busy}>取消</GlassDialogClose>
+              <GlassDialogClose type="submit" variant="solid" disabled={busy || !password}>
+                {busy ? '正在開啟…' : '開啟區網連入'}
+              </GlassDialogClose>
+            </GlassDialogFooter>
+          </form>
+        </GlassDialogContent>
+      </GlassDialog>
+    </>
+  );
+}

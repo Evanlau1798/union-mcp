@@ -137,7 +137,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
             </div>
             <span className="inline-flex shrink-0 items-center gap-1.5 pt-1 text-xs text-[#6E6E73] dark:text-[#98989D]">
               <span className={`size-2 rounded-full ${auth.configured ? 'bg-[#34C759]' : 'bg-[#FF9500]'}`} />
-              {auth.configured ? '本機驗證' : '尚未初始化'}
+              {auth.configured ? (location.protocol === 'https:' ? '區網驗證' : '本機驗證') : '尚未初始化'}
             </span>
           </div>
 
@@ -314,6 +314,9 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
               </div>
 
               <div className="flex flex-col items-center gap-1.5 border-t border-black/[0.07] pt-3.5 text-center text-[11px] text-[#6E6E73] dark:border-white/[0.08] dark:text-[#98989D]">
+                {location.protocol === 'https:' ? (
+                  <span>請先在主機核對憑證指紋，再登入控制台。</span>
+                ) : <>
                 <span>忘記帳密？點擊下方指令複製後於終端機執行重設</span>
                 <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
@@ -324,6 +327,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                   <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
                   <code className="min-w-0 flex-1 text-left whitespace-pre-wrap wrap-anywhere">{initCommand}</code>
                 </GlassButton>
+                </>}
               </div>
             </form>
           )}

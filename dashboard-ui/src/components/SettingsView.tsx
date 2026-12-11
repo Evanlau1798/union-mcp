@@ -1,3 +1,4 @@
+import { LanAccess } from './LanAccess';
 import {Preferences} from './Preferences';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -158,6 +159,7 @@ export function SettingsView({
           <Preferences/>
         </section>
         <section className="flex min-w-0 flex-col gap-2">
+          <LanAccess />
           <VersionPanel instances={snapshot.instances}/>
           <h2 className="mt-3 px-1">帳號與安全</h2>
           <div className={GROUP_CARD}>

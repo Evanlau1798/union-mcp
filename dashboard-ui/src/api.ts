@@ -91,7 +91,19 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+export type LanStatus = {
+  remote?: boolean;
+  enabled: boolean;
+  interfaces: { address: string; prefix: number; name: string }[];
+  port: number;
+  url?: string;
+  fingerprint?: string;
+  until?: number;
+};
+
 export const api = {
+  lan: (change?: {enabled:true; address:string; password:string} | {enabled:false}) =>
+    request<LanStatus>('/api/lan', change ? {method:'POST', body:JSON.stringify(change)} : {}),
   monitoring:(policy?:Policy|'clear',password?:string)=>request<Policy&{used:number}>('/api/monitoring'+(policy==='clear'?'/clear':''),policy?{method:policy==='clear'?'POST':'PATCH',body:JSON.stringify({password,...(policy==='clear'?{}:policy)})}:{}),
   images:(id:string)=>request<{images:{ordinal:number;direction:string;mime:string;bytes:number}[]}>('/api/requests/'+encodeURIComponent(id)+'/images'),
   detail:(id:string)=>request<RequestView>('/api/requests/'+encodeURIComponent(id)),

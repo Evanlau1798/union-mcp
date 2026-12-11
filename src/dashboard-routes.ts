@@ -1,3 +1,4 @@
+import type {DashboardLan} from './dashboard-lan.js';
 import {policySchema} from './dashboard-media.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import path from 'node:path';
@@ -39,17 +40,20 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+type Dependencies={lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void};
 export function createDashboardRoutes(deps:Dependencies){
- const {auth,store,channels,sseClients}=deps;
+ const {store,channels,sseClients}=deps;
  let channelBusy=false;
  const mutateChannel=async<T>(work:()=>Promise<T>|T):Promise<T>=>{
    if(channelBusy||['running','unknown','rollback_failed'].includes(deps.updates.read().job?.status??''))throw new UnionError('CHANNEL_BUSY','通道設定或更新正在處理，請稍後重試。');
    channelBusy=true;try{return await work();}finally{channelBusy=false;}
  };
-  return async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
+  return async (req: IncomingMessage, res: ServerResponse, url: URL, remote?: DashboardAuthManager): Promise<void> => {
+    const auth = remote ?? deps.auth;
+    const httpsHost = remote ? req.headers.host : undefined;
+    const cookie = (value: string) => remote ? value + '; Secure' : value;
     const boundPort = deps.port();
     const method = req.method ?? 'GET';
     const pathname = url.pathname;
@@ -64,15 +68,14 @@ export function createDashboardRoutes(deps:Dependencies){
         configured,
         authenticated: Boolean(session),
         lockout_remaining_ms: auth.getLockoutRemainingMs(),
-        project_root: resolvedRoot,
-        init_command: initCommand,
+        ...(remote && !session ? {} : {project_root: resolvedRoot, init_command: initCommand}),
         ...(session ? { username: session.username, csrf_token: session.csrfToken } : {}),
       });
       return;
     }
 
     if (pathname === '/api/auth/login' && method === 'POST') {
-      const headerCheck = verifyMutationHeaders(req, boundPort);
+      const headerCheck = verifyMutationHeaders(req, boundPort, undefined, httpsHost);
       if (!headerCheck.ok) {
         sendJson(res, headerCheck.status, { code: headerCheck.code, message: headerCheck.message });
         return;
@@ -91,7 +94,7 @@ export function createDashboardRoutes(deps:Dependencies){
         authenticated: true,
         username: result.session.username,
         csrf_token: result.session.csrfToken,
-      }, { 'Set-Cookie': result.setCookie });
+      }, { 'Set-Cookie': cookie(result.setCookie) });
       return;
     }
 
@@ -102,7 +105,7 @@ export function createDashboardRoutes(deps:Dependencies){
     }
 
     if (isMutation) {
-      const check = verifyMutationHeaders(req, boundPort, session);
+      const check = verifyMutationHeaders(req, boundPort, session, httpsHost);
       if (!check.ok) {
         sendJson(res, check.status, { code: check.code, message: check.message });
         return;
@@ -116,6 +119,23 @@ export function createDashboardRoutes(deps:Dependencies){
       if(!result.ok){sendJson(res,result.status,{code:result.code,message:result.status===429?'密碼驗證失敗過多，請稍後重試。':'密碼不正確，未套用修改。'});return false;}
       return true;
     };
+    if (pathname === '/api/lan') {
+      if (remote) {
+        if (method === 'GET') sendJson(res, 200, {remote:true});
+        else sendJson(res, 403, {code:'LOCAL_ONLY',message:'請在主機上變更區網設定。'});
+        return;
+      }
+      if (method === 'GET') { sendJson(res, 200, await deps.lan.status()); return; }
+      if (method === 'POST') {
+        const body = z.discriminatedUnion('enabled', [
+          z.object({enabled:z.literal(true), address:z.ipv4(), password:z.string().max(256)}).strict(),
+          z.object({enabled:z.literal(false)}).strict(),
+        ]).parse(await readJsonBody(req));
+        if (body.enabled && !confirmPassword(body)) return;
+        sendJson(res, 200, await deps.lan.change(body.enabled ? body.address : undefined));
+        return;
+      }
+    }
     if(pathname==='/api/version'&&method==='GET'){sendJson(res,200,deps.updates.read());return;}
     if(pathname==='/api/version/check'&&method==='POST'){
       z.object({}).strict().parse(await readJsonBody(req));sendJson(res,200,await deps.updates.check());return;
@@ -129,7 +149,7 @@ export function createDashboardRoutes(deps:Dependencies){
 
     if (pathname === '/api/auth/logout' && method === 'POST') {
       const clearCookie = auth.logout(req);
-      sendJson(res, 200, { authenticated: false }, { 'Set-Cookie': clearCookie });
+      sendJson(res, 200, { authenticated: false }, { 'Set-Cookie': cookie(clearCookie) });
       return;
     }
 
@@ -141,7 +161,8 @@ export function createDashboardRoutes(deps:Dependencies){
         ...baseSecurityHeaders(false),
       });
       sseClients.add(res);
-      req.once('close', () => { sseClients.delete(res); });
+      const expiry = setInterval(() => { if (!auth.isActive(session)) res.end(); }, 15000);
+      req.once('close', () => { clearInterval(expiry); sseClients.delete(res); });
       const overview = await deps.overview();
       const recentRequests = store.listRequests({ limit: 80 }).map(sanitizeRequestPreviews);
       res.write(`event: snapshot\ndata: ${JSON.stringify({ ...overview, recent_requests: recentRequests })}\n\n`);

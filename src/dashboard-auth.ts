@@ -128,12 +128,13 @@ export function verifyMutationHeaders(
   req: IncomingMessage,
   port: number,
   session?: DashboardSession,
+  httpsHost?: string,
 ): { ok: true } | { ok: false; status: number; code: string; message: string } {
-  if (!isValidLocalHostHeader(req.headers.host, port)) {
+  if (httpsHost ? req.headers.host !== httpsHost : !isValidLocalHostHeader(req.headers.host, port)) {
     return { ok: false, status: 403, code: 'INVALID_HOST', message: 'Host header is not an allowed loopback address.' };
   }
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
-  if (!isValidLocalOrigin(origin, port)) {
+  if (httpsHost ? origin !== 'https://' + httpsHost : !isValidLocalOrigin(origin, port)) {
     return { ok: false, status: 403, code: 'INVALID_ORIGIN', message: 'Cross-origin requests are refused.' };
   }
   const fetchSite = typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'] : undefined;
@@ -259,6 +260,11 @@ export class DashboardAuthManager {
       session,
       setCookie: `${SESSION_COOKIE_NAME}=${session.sessionId}; HttpOnly; SameSite=Strict; Path=/`,
     };
+  }
+
+  isActive(session: DashboardSession) {
+    this.sweepSessions();
+    return this.sessions.get(session.sessionId) === session;
   }
 
   getSession(req: IncomingMessage): DashboardSession | null {
