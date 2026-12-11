@@ -52,6 +52,7 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
+import { useGlassAppearance } from './appearance'
 import { GlassLayer, type GlassMaterial } from './glass-layer'
 import { sweepFrom, sweepPage, type SWEEP, type SweepFrom } from './glass-sweep'
 
@@ -197,6 +198,7 @@ export function GlassActionButton({
   type = 'button',
   ...rest
 }: GlassActionButtonProps) {
+  const appearance = useGlassAppearance()
   const s = sizes[size]
   const [state, setState] = useState<GlassActionState>('idle')
   // The last action failed: the idle label gives way to `errorLabel` until the next press.
@@ -309,7 +311,7 @@ export function GlassActionButton({
       className={`inline-flex shrink-0 cursor-pointer items-center rounded-full font-semibold whitespace-nowrap outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-default ${s.host} ${fallback[material]} ${className}`}
       {...rest}
     >
-      <GlassLayer material={material} tint={tint} droplet={state === 'idle' ? 'apart' : 'merged'} pulse={landed} pulseHold={swollen} />
+      <GlassLayer key={appearance} material={material} tint={tint} droplet={state === 'idle' ? 'apart' : 'merged'} pulse={landed} pulseHold={swollen} />
       <style href="liquid-glass-letters" precedence="default">
         {LETTERS_CSS}
       </style>
