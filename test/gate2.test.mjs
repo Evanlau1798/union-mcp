@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UnionHost } from '../dist/host.js';
+import { waitForJob } from './support/wait-for-job.mjs';
 
 const harnessDir = fileURLToPath(new URL('../harness/', import.meta.url));
 const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -628,19 +629,19 @@ test('Review regressions: subdir AGENTS.md/override on write/search/run, junctio
     const batPath = path.join(workDir, 'hello.cmd');
     await writeFile(batPath, '@echo off\r\necho CMD-BATCH-OK\r\n');
     const cmdExe = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe');
-    const cmdRun = await host.call('run', {
+    const cmdRun = await waitForJob(host, await host.call('run', {
       context_id: ready.context_id,
       operation_id: 'op-cmd-batch-1',
       execution: { kind: 'program', executable: cmdExe, args: ['/d', '/c', 'hello.cmd'] },
-    });
+    }));
     assert.equal(cmdRun.status, 'completed');
     assert.ok(cmdRun.output.preview.includes('CMD-BATCH-OK'));
 
-    const ps51 = await host.call('run', {
+    const ps51 = await waitForJob(host, await host.call('run', {
       context_id: ready.context_id,
       operation_id: 'op-ps51-1',
       execution: { kind: 'command', shell_id: 'windows-powershell', command: 'Write-Output "PS51-OK"' },
-    });
+    }));
     assert.equal(ps51.status, 'completed');
     assert.ok(ps51.output.preview.includes('PS51-OK'));
   }
