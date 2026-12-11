@@ -1,3 +1,5 @@
+import { formatTime, requestStatus } from '@/request-display';
+import { describeRequest } from '../../../src/dashboard-request-summary';
 import {GlassCard} from './liquid-glass';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
@@ -24,19 +26,6 @@ function kindLabel(kind: ChannelKind, managed: boolean): string {
   if (kind === 'http_cloudflare') return 'HTTP 遠端';
   if (kind === 'stdio_openai_tunnel') return 'OpenAI 通道';
   return '本機 Stdio';
-}
-
-function requestStatusStyle(status: RequestView['status']): { dot: string; label: string } {
-  if (status === 'running') return { dot: 'bg-[#007AFF] dark:bg-[#0A84FF]', label: '執行中' };
-  if (status === 'completed') return { dot: 'bg-[#34C759]', label: '成功' };
-  if (status === 'blocked_frozen') return { dot: 'bg-[#FF9500]', label: '急停阻擋' };
-  if (status === 'blocked_paused') return { dot: 'bg-[#FF9500]', label: '已熔斷' };
-  if (status === 'aborted') return { dot: 'bg-[#FF3B30] dark:bg-[#FF453A]', label: '已中止' };
-  return { dot: 'bg-[#FF3B30] dark:bg-[#FF453A]', label: '失敗' };
-}
-
-function formatTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString('zh-TW', { hour12: false });
 }
 
 export function OverviewView({
@@ -68,8 +57,20 @@ export function OverviewView({
     jobsByChannel.set(job.channel_id, (jobsByChannel.get(job.channel_id) ?? 0) + 1);
   }
 
-  const managedChannels = channels.filter(c => c.managed);
-  const externalChannels = channels.filter(c => !c.managed);
+  const online = instances.filter(i => i.status !== 'offline');
+  const used = online.reduce((n, i) => n + i.metrics.active_run_slots, 0);
+  const capacity = online.reduce((n, i) => n + i.metrics.max_concurrent_runs, 0);
+  const queued = online.reduce((n, i) => n + i.metrics.queued_jobs, 0);
+  const durations = recent.flatMap(r => r.duration_ms === null ? [] : [r.duration_ms]);
+  const average = durations.length ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : null;
+  const peak = Math.max(1, ...durations);
+  const success = recent.filter(r => r.status === 'completed').length;
+  const running = recent.filter(r => r.status === 'running').length;
+  const tools = new Map<string, number>();
+  for (const r of recent) {
+    const name = r.action ? `${r.tool}.${r.action}` : r.tool;
+    tools.set(name, (tools.get(name) ?? 0) + 1);
+  }
 
   const metrics = [
     {
@@ -81,10 +82,10 @@ export function OverviewView({
       onClick: onOpenChannels,
     },
     {
-      label: '運作中工作階段',
+      label: '工作階段',
       value: summary.active_sessions,
       total: null,
-      hint: '進行中的客戶端連線',
+      hint: `下游連線 ${summary.downstream_connections}`,
       icon: Layers01Icon,
       onClick: onOpenSessions,
     },
@@ -100,7 +101,7 @@ export function OverviewView({
       label: '背景工作',
       value: summary.running_jobs,
       total: null,
-      hint: `${summary.downstream_connections} 個下游 MCP`,
+      hint: `排隊 ${queued}`,
       icon: CpuIcon,
       onClick: onOpenSessions,
     },
@@ -112,14 +113,13 @@ export function OverviewView({
     const sessions = contextsByChannel.get(ch.channel_id) ?? 0;
     const jobs = jobsByChannel.get(ch.channel_id) ?? 0;
     const isOnline = live.length > 0 || ch.service_statuses.some(s => s.running);
-    const port = typeof ch.config.port === 'number' ? ch.config.port : null;
 
     return (
       <button
         key={ch.channel_id}
         type="button"
         onClick={onOpenChannels}
-        className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-3.5 text-left transition hover:bg-black/[0.025] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#007AFF] dark:hover:bg-white/[0.03]"
+        className="flex w-full cursor-pointer flex-col gap-2 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between text-left transition hover:bg-black/[0.025] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#007AFF] dark:hover:bg-white/[0.03]"
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <span
@@ -133,105 +133,123 @@ export function OverviewView({
             className="size-4 shrink-0 text-[#6E6E73] dark:text-[#98989D]"
           />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="truncate text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{ch.name}</span>
-              <span className="text-xs text-[#6E6E73] dark:text-[#98989D]">
-                {kindLabel(ch.kind, ch.managed)}
-                {ch.paused ? ' · 已熔斷' : ''}
-              </span>
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-[#86868B] tabular-nums dark:text-[#8E8E93]">
-              <span className="truncate">{ch.channel_id}</span>
-              {port ? <span>:{port}</span> : null}
-              <span>{live.length > 0 ? `PID ${live.map(i => i.pid).join(', ')}` : isOnline ? '服務運作中' : '離線'}</span>
+            <div className="[overflow-wrap:anywhere] text-sm font-medium">{ch.name}</div>
+            <div className="muted mt-1 text-xs">
+              {kindLabel(ch.kind, ch.managed)} · {ch.paused ? '已熔斷' : isOnline ? '在線' : '離線'}
             </div>
           </div>
         </div>
-
-        <div className="grid shrink-0 grid-cols-3 gap-5 text-right text-xs tabular-nums">
-          <div>
-            <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">{sessions}</div>
-            <div className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">工作階段</div>
-          </div>
-          <div>
-            <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">{inFlight}</div>
-            <div className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">執行中</div>
-          </div>
-          <div>
-            <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">{jobs}</div>
-            <div className="text-[11px] text-[#86868B] dark:text-[#8E8E93]">背景工作</div>
-          </div>
+        <div className="muted flex shrink-0 flex-wrap gap-x-3 pl-12 text-xs tabular-nums xl:pl-0">
+          <span>工作階段 {sessions}</span><span>執行 {inFlight}</span><span>背景 {jobs}</span>
         </div>
       </button>
     );
   };
 
   return (
-    <div className="h-full overflow-y-auto px-4 pt-[var(--nav-offset)] pb-10 sm:px-6">
-      <div className="mx-auto flex max-w-[1760px] flex-col gap-7">
+    <div className="h-full overflow-y-auto px-4 pb-10 sm:px-6">
+      <div className="mx-auto flex max-w-[1760px] flex-col gap-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">總覽</h1>
-          <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">
-            在線通道 {summary.online_channels} / {channels.length} · 在線實例 {summary.online_instances} / {instances.length}
-          </span>
+          <span className="muted text-xs tabular-nums">更新於 {formatTime(snapshot.timestamp)}</span>
         </div>
 
         <section aria-label="關鍵運作指標" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {metrics.map(item=><GlassCard key={item.label} material="tinted" className="rounded-2xl bg-white p-0 dark:bg-[#1C1C1E]">
-            <button type="button" onClick={item.onClick} className="flex w-full flex-col gap-2 p-5 text-left">
-              <div className="flex w-full justify-between gap-2 text-xs text-[#86868B]"><span>{item.label}</span><HugeiconsIcon icon={item.icon} className="size-4"/></div>
-              <strong className="text-3xl tabular-nums">{item.value}{item.total!==null&&<span className="ml-1 text-sm font-normal text-[#86868B]">/ {item.total}</span>}</strong>
-              <span className="text-[11px] text-[#86868B]">{item.hint}</span>
-            </button>
-          </GlassCard>)}
-        </section>
-        <section aria-label="資源狀態" className="grid gap-3 sm:grid-cols-2">
-          <GlassCard material="tinted" className="rounded-2xl bg-white p-4 dark:bg-[#1C1C1E]"><h2 className="text-xs text-[#86868B]">執行容量</h2><p className="mt-2 text-sm">使用 {instances.filter(i=>i.status!=='offline').reduce((n,i)=>n+i.metrics.active_run_slots,0)} / {instances.filter(i=>i.status!=='offline').reduce((n,i)=>n+i.metrics.max_concurrent_runs,0)} 個名額 · 排隊 {instances.filter(i=>i.status!=='offline').reduce((n,i)=>n+i.metrics.queued_jobs,0)}</p></GlassCard>
-          <GlassCard material="tinted" className="rounded-2xl bg-white p-4 dark:bg-[#1C1C1E]"><h2 className="text-xs text-[#86868B]">近期請求狀態（最新 {recent.length} 筆）</h2><p className="mt-2 text-sm">執行中 {recent.filter(r=>r.status==='running').length} · 成功 {recent.filter(r=>r.status==='completed').length} · 異常 {recent.filter(r=>!['running','completed'].includes(r.status)).length}</p></GlassCard>
-        </section>
-
-        {/* Two Single-Layer Grouped Inset Lists */}
-        <div className="grid grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <section className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between px-1">
-              <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">通道狀態</h2>
-              <button
-                type="button"
-                onClick={onOpenChannels}
-                className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-[#007AFF] transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF]"
-              >
-                管理通道
-                <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
+          {metrics.map(item => (
+            <GlassCard key={item.label} material="tinted" className="panel relative rounded-2xl">
+              <button type="button" onClick={item.onClick} className="metric flex w-full cursor-pointer flex-col gap-1 rounded-2xl p-4 text-left sm:p-5">
+                <span className="flex w-full items-center gap-2 text-[13px] font-medium">
+                  <HugeiconsIcon icon={item.icon} className="size-[18px] text-blue-600 dark:text-blue-400"/>{item.label}
+                  <HugeiconsIcon icon={ArrowRight01Icon} className="muted ml-auto size-3.5"/>
+                </span>
+                <strong className="mt-1 text-3xl font-semibold tabular-nums">{item.value}
+                  {item.total !== null && <span className="muted ml-1 text-base font-normal">/ {item.total}</span>}
+                </strong>
+                <span className="muted text-xs">{item.hint}</span>
               </button>
-            </div>
+            </GlassCard>
+          ))}
+        </section>
 
-            <div className="divide-y divide-black/[0.07] overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] dark:divide-white/[0.08] dark:bg-[#1C1C1E] dark:shadow-none dark:ring-white/[0.08]">
-              {channels.length === 0 ? (
-                <div className="px-5 py-10 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
-                  尚無通道紀錄，可點擊右上角「+」新增通道或至「通道」頁匯入本機自啟動設定。
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+          <div className="grid min-w-0 gap-5">
+            <section aria-label="資源狀態" className="panel grid grid-cols-2 gap-4 p-4 sm:p-5">
+              <div>
+                <h2>執行容量</h2>
+                <p className="mt-2 text-xl font-semibold tabular-nums">{used} <span className="muted text-sm font-normal">/ {capacity} 個名額</span></p>
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
+                  <div className="h-full rounded-full bg-blue-500" style={{width: capacity ? `${Math.min(100,used/capacity*100)}%` : 0}}/>
                 </div>
-              ) : (
-                <>
-                  {managedChannels.map(renderChannelRow)}
-                  {externalChannels.length > 0 ? (
-                    <>
-                      <div className="bg-[#F5F5F7]/70 px-5 py-2 text-[11px] font-medium text-[#6E6E73] dark:bg-white/[0.025] dark:text-[#98989D]">
-                        外部偵測到的本機實例（未納管）
-                      </div>
-                      {externalChannels.map(renderChannelRow)}
-                    </>
-                  ) : null}
-                </>
-              )}
-            </div>
-          </section>
+              </div>
+              <div>
+                <h2>平均耗時</h2>
+                <p className="mt-2 text-xl font-semibold tabular-nums">{average ?? '—'} <span className="muted text-sm font-normal">ms</span></p>
+                <p className="muted mt-2 text-xs">已結束 {durations.length} 筆</p>
+              </div>
+              {recent.length > 0 && <div className="col-span-2 border-t border-black/8 pt-4 dark:border-white/10">
+                <div className="flex flex-wrap items-baseline justify-between gap-1">
+                  <h2>請求耗時</h2>
+                  <span className="muted text-xs">成功 {success} · 執行中 {running} · 異常 {recent.length-running-success}</span>
+                </div>
+                <div role="toolbar" aria-label="請求耗時" className="mt-3 flex h-20 items-end gap-[3px]"
+                  onKeyDown={event => {
+                    const button = event.target as HTMLButtonElement;
+                    const next = event.key === 'ArrowRight' ? button.nextElementSibling : event.key === 'ArrowLeft' ? button.previousElementSibling : null;
+                    if (next instanceof HTMLButtonElement) next.focus();
+                  }}>
+                  {recent.slice().reverse().map(req => {
+                    const st = requestStatus[req.status] ?? requestStatus.error;
+                    const label = `${formatTime(req.started_at)} · ${req.tool} · ${st.label} ${req.duration_ms === null ? '' : req.duration_ms+' ms'}`;
+                    return <button type="button" key={req.request_id} tabIndex={req === recent[0] ? 0 : -1}
+                      title={label} aria-label={label} onClick={() => onSelectRequest(req)}
+                      className="flex h-full min-w-0 flex-1 cursor-pointer items-end rounded-sm hover:bg-blue-500/10">
+                      <span className={`w-full rounded-t-sm ${req.status === 'completed' ? 'bg-blue-500/80' : st.dot}`}
+                        style={{height: `${Math.max(5,(req.duration_ms ?? 0)/peak*100)}%`}}/>
+                    </button>;
+                  })}
+                </div>
+                <div className="muted mt-1 flex justify-between text-xs"><span>{formatTime(recent[recent.length-1].started_at)}</span><span>最新</span></div>
+              </div>}
+            </section>
+            <section className="flex min-w-0 flex-col gap-2">
+              <div className="flex items-baseline justify-between px-1">
+                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">通道狀態</h2>
+                <button
+                  type="button"
+                  onClick={onOpenChannels}
+                  className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-[#007AFF] transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF]"
+                >
+                  管理通道
+                  <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
+                </button>
+              </div>
 
-          <section className="flex flex-col gap-2">
+              <div className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
+                {channels.length === 0 ? (
+                  <div className="px-5 py-10 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
+                    尚無通道，請前往「管理通道」新增或匯入。
+                  </div>
+                ) : channels.map(renderChannelRow)}
+              </div>
+            </section>
+
+            {tools.size > 0 && <section className="panel space-y-3 p-4 sm:p-5">
+              <div className="flex justify-between"><h2>常用工具</h2><span className="muted text-xs">最近 {recent.length} 筆</span></div>
+              {[...tools].sort((a,b) => b[1]-a[1]).slice(0,4).map(([tool,count]) => (
+                <div key={tool} className="grid grid-cols-[minmax(0,1fr)_1fr_2rem] items-center gap-3 text-xs">
+                  <span className="truncate font-mono" title={tool}>{tool}</span>
+                  <span className="h-1.5 rounded-full bg-black/5 dark:bg-white/10"><span className="block h-full rounded-full bg-blue-500" style={{width:`${count/recent.length*100}%`}}/></span>
+                  <span className="text-right tabular-nums">{count}</span>
+                </div>
+              ))}
+            </section>}
+          </div>
+          <section className="flex min-w-0 flex-col gap-2">
             <div className="flex items-baseline justify-between px-1">
               <div className="flex items-baseline gap-2">
-                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">最新即時請求</h2>
-                <span className="text-[11px] text-[#86868B] tabular-nums dark:text-[#8E8E93]">
-                  最新 {recent.length} 筆 · 累計 {summary.total_requests} 筆
+                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">即時請求</h2>
+                <span className="text-xs text-[#86868B] tabular-nums dark:text-[#8E8E93]">
+                  最近 {recent.length} 筆
                 </span>
               </div>
               <button
@@ -239,19 +257,19 @@ export function OverviewView({
                 onClick={onOpenTraffic}
                 className="inline-flex cursor-pointer items-center gap-0.5 text-xs font-medium text-[#007AFF] transition hover:opacity-75 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF]"
               >
-                查看全部
+                查看流量
                 <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
               </button>
             </div>
 
-            <div className="max-h-[540px] divide-y divide-black/[0.07] overflow-y-auto rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] dark:divide-white/[0.08] dark:bg-[#1C1C1E] dark:shadow-none dark:ring-white/[0.08]">
+            <div className="max-h-[min(70dvh,720px)] panel divide-y divide-black/5 overflow-y-auto dark:divide-white/10">
               {recent.length === 0 ? (
                 <div className="px-5 py-10 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
                   目前尚無 MCP 工具呼叫流量。
                 </div>
               ) : (
                 recent.map(req => {
-                  const st = requestStatusStyle(req.status);
+                  const st = requestStatus[req.status] ?? requestStatus.error;
                   return (
                     <button
                       key={req.request_id}
@@ -263,20 +281,20 @@ export function OverviewView({
                         <span className={`size-2 shrink-0 rounded-full ${st.dot}`} title={st.label} />
                         <div className="min-w-0">
                           <div className="flex items-baseline gap-2">
-                            <span className="font-mono text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
+                            <span className="truncate font-mono text-[13px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
                               {req.tool}
                               {req.action ? `.${req.action}` : ''}
                             </span>
-                            <span className="truncate text-[11px] text-[#6E6E73] dark:text-[#98989D]">{req.channel_name}</span>
+                            <span className="truncate text-xs text-[#6E6E73] dark:text-[#98989D]">{req.channel_name}</span>
                           </div>
-                          <div className="truncate font-mono text-[11px] text-[#86868B] dark:text-[#8E8E93]">
-                            {req.target_summary || req.error_code || '—'}
+                          <div className="mt-1 truncate text-[13px] text-[#86868B] dark:text-[#8E8E93]">
+                            {req.error_code || describeRequest(req).command}
                           </div>
                         </div>
                       </div>
-                      <div className="shrink-0 text-right font-mono text-[11px] text-[#6E6E73] tabular-nums dark:text-[#98989D]">
+                      <div className="shrink-0 text-right font-mono text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">
                         <div>{req.duration_ms !== null ? `${req.duration_ms} ms` : '執行中'}</div>
-                        <div className="text-[10px] text-[#86868B] dark:text-[#8E8E93]">{formatTime(req.started_at)}</div>
+                        <div className="text-xs text-[#86868B] dark:text-[#8E8E93]">{formatTime(req.started_at)}</div>
                       </div>
                     </button>
                   );

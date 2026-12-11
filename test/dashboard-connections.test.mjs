@@ -5,6 +5,12 @@ const metrics={active_contexts:1,live_jobs:0,queued_jobs:0,active_run_slots:0,ma
 const instance=(id,channel,status='online')=>({backend_instance:id,channel_id:channel,channel_name:channel,transport:'stdio',owner_hash:'synthetic',pid:1,started_at:1,last_heartbeat_at:10,status,http_in_flight:0,http_auth_failures:0,providers:{},update_status:null,metrics});
 const request=(id,backend,operation,tool='run',action=null)=>({seq:1,request_id:id,backend_instance:backend,channel_id:backend==='a'?'alpha':'beta',channel_name:backend==='a'?'Alpha':'Beta',transport:'stdio',tool,action,context_id:null,operation_id:operation,target_summary:null,status:'running',error_code:null,started_at:1,finished_at:null,duration_ms:null,args_preview:JSON.stringify({execution:{kind:'program',executable:'node',args:['worker.mjs']}}),result_preview:null,response_bytes:0,has_images:false});
 const snapshot=()=>({channels:[],instances:[instance('b','beta'),instance('a','alpha')],active_contexts:[],active_jobs:[],downstream_connections:[],active_requests:[]});
+test('downstream cards show the MCP action and tool without routing identifiers',()=>{
+ const s=snapshot();
+ s.active_requests=[{...request('one','a','op','mcp','call'),args_preview:'{"server_id":"internal-42","tool_name":"list_files"}',target_summary:'internal-42 / list_files'}];
+ const [task]=buildConnectionView(s).tasks;
+ assert.deepEqual([task.name,task.command],['mcp.call','list_files']);
+});
 test('idle connections keep stable identity order and open contexts alone are not running tasks',()=>{
  const s=snapshot();s.active_contexts=[{context_id:'open',backend_instance:'a',channel_id:'alpha',state:'active',expires_at:1000,task:'Waiting',cwd:'C:/synthetic',docs_required:1,docs_complete:1,updated_at:1}];
  const first=buildConnectionView(s,20);assert.deepEqual(first.channels.map(c=>c.id),['alpha','beta']);assert.equal(first.tasks.length,0);

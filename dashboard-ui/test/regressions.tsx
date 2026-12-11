@@ -2,7 +2,6 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { api, ApiError } from '../src/api';
 import { TrafficView } from '../src/components/TrafficView';
-import { AmbientBackdrop } from '../src/components/AmbientBackdrop';
 import { TopBar } from '../src/components/TopBar';
 import { useTheme } from '../src/theme';
 import type { RequestView, ChannelView } from '../src/types';
@@ -33,13 +32,12 @@ function ThemeControls() {
   return <button id="theme-toggle" className="transition-colors bg-white dark:bg-black" onClick={toggleTheme}>{theme}</button>;
 }
 const render = () => flushSync(() => root.render(<>
-  <AmbientBackdrop frozen={false} />
   {withHeader && <TopBar tab="traffic" onTabChange={() => {}} theme="dark" onToggleTheme={() => {}}
     connected frozen={freezeReason !== null} freezeReason={freezeReason} onUnfreeze={async () => {}} onOpenAddChannel={() => {}} onLogout={async () => {}} />}
   <ThemeControls />
   <main style={{ height: '800px', '--nav-offset': withHeader ? undefined : '0px' } as React.CSSProperties}>
     <TrafficView channels={channels} liveRequests={live} initialSelected={null}
-      onConsumeInitialSelected={() => {}} onUnauthorized={onUnauthorized} onOpenSettings={() => {}} />
+      onConsumeInitialSelected={() => {}} onUnauthorized={onUnauthorized} />
   </main>
 </>));
 
@@ -53,7 +51,9 @@ Object.assign(window, { dashboardTest: {
   },
   feed(ids: string[]) { live = ids.map(row); render(); },
   requests: () => requests.map(r => r.params),
-  resolve(index: number, ids: string[]) { requests[index].resolve({ requests: ids.map(row), total: ids.length }); },
+  resolve(index: number, ids: string[], action: string | null = null) {
+    requests[index].resolve({ requests: ids.map(id => ({ ...row(id), action })), total: ids.length });
+  },
   reject(index: number, status: number) { requests[index].reject(new ApiError(status, 'TEST_FAILURE', 'fixture error')); },
   unauthorized: () => unauthorized,
   honorAbort: () => { honorAbort = true; },

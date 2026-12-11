@@ -120,9 +120,10 @@ export const api = {
     return request<OverviewSnapshot>('/api/overview');
   },
 
-  requests(params: { channelId?: string; status?: string; search?: string; limit?: number }, signal?: AbortSignal): Promise<{ requests: RequestView[]; total: number }> {
+  requests(params: { channelId?: string; status?: string; tool?: string; search?: string; limit?: number }, signal?: AbortSignal): Promise<{ requests: RequestView[]; total: number }> {
     const qs = new URLSearchParams();
     if (params.channelId) qs.set('channel_id', params.channelId);
+    if (params.tool) qs.set('tool', params.tool);
     if (params.status) qs.set('status', params.status);
     if (params.search) qs.set('search', params.search);
     if (params.limit) qs.set('limit', String(params.limit));

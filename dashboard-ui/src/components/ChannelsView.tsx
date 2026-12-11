@@ -13,7 +13,6 @@ import {
 } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
 import { GlassButton } from '@/components/liquid-glass';
-import { Switch } from '@/components/liquid-glass/controls/Switch';
 import {
   createConfirm,
   GlassDialog,
@@ -24,7 +23,6 @@ import {
   GlassDialogIcon,
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
-import { GlassInput } from '@/components/liquid-glass/glass-input';
 import { toast } from '@/components/liquid-glass/glass-toast';
 import type { ChannelView, InstanceView } from '@/types';
 
@@ -47,7 +45,7 @@ function badgeFor(ch: ChannelView): string {
 }
 
 const ROW_ICON_BTN =
-  'flex size-8 cursor-pointer items-center justify-center rounded-lg text-[#6E6E73] transition hover:bg-black/[0.06] hover:text-[#1D1D1F] disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#98989D] dark:hover:bg-white/[0.08] dark:hover:text-[#F5F5F7]';
+  'flex size-10 cursor-pointer items-center justify-center rounded-lg text-[#6E6E73] transition hover:bg-black/[0.06] hover:text-[#1D1D1F] disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#98989D] dark:hover:bg-white/[0.08] dark:hover:text-[#F5F5F7]';
 
 export function ChannelsView({
   channels,
@@ -107,8 +105,8 @@ export function ChannelsView({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-4 pt-[var(--nav-offset)] pb-10 sm:px-6">
-      <div className="mx-auto flex max-w-[1760px] flex-col gap-6">
+    <div className="h-full overflow-y-auto px-4 pb-10 sm:px-6">
+      <div className="mx-auto flex max-w-[1760px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3 px-1">
           <div className="flex items-baseline gap-2.5">
             <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">通道</h1>
@@ -136,8 +134,7 @@ export function ChannelsView({
           </div>
         </div>
 
-        {/* Single-layer Apple Grouped Inset List */}
-        <section className="divide-y divide-black/[0.07] overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] dark:divide-white/[0.08] dark:bg-[#1C1C1E] dark:shadow-none dark:ring-white/[0.08]">
+        <section className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
           {channels.length === 0 ? (
             <div className="px-5 py-12 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
               尚無通道，請點擊右上角「新增通道」或「匯入自啟動設定」。
@@ -161,10 +158,10 @@ export function ChannelsView({
               return (
                 <div
                   key={ch.channel_id}
-                  className="flex flex-col items-stretch gap-4 px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+                  className="flex flex-col items-stretch gap-1 px-4 py-4 sm:gap-4 sm:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0 flex-1 sm:min-w-48">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
                       <span
                         className={`size-2 shrink-0 rounded-full ${
                           ch.paused ? 'bg-[#FF9500]' : isOnline ? 'bg-[#34C759]' : 'bg-[#AEAEB2] dark:bg-[#636366]'
@@ -172,7 +169,9 @@ export function ChannelsView({
                         title={ch.paused ? '已熔斷阻擋' : isOnline ? '在線運作中' : '離線'}
                       />
                       <ChannelName channel={ch} onRename={onEditChannel}/>
-                      <span className="text-xs text-[#6E6E73] dark:text-[#98989D]">{metaParts.join(' · ')}</span>
+                      <span className="col-start-2 flex flex-wrap gap-x-2 text-xs text-[#6E6E73] dark:text-[#98989D]">
+                        <span>{isOnline ? '在線' : '離線'}</span>
+                        {metaParts.join(' · ')}</span>
                       {ch.paused ? (
                         <button
                           type="button"
@@ -184,17 +183,19 @@ export function ChannelsView({
                         </button>
                       ) : null}
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4.5 font-mono text-[11px] text-[#86868B] dark:text-[#8E8E93]">
-                      <span>{ch.channel_id}</span>
-                      {port ? <span>127.0.0.1:{port}</span> : null}
-                      {typeof ch.config.public_url === 'string' ? <span className="break-all">{ch.config.public_url}</span> : null}
-                      {typeof ch.config.tunnel_id === 'string' ? <span>Tunnel {ch.config.tunnel_id}</span> : null}
-                      {ch.state_directory ? <span className="max-w-full truncate">{ch.state_directory}</span> : null}
-                    </div>
+                    <details className="muted mt-2 pl-4.5 text-xs">
+                      <summary className="w-fit cursor-pointer">連線資訊</summary>
+                      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 break-all [&_dd]:font-mono">
+                        <dt>識別碼</dt><dd>{ch.channel_id}</dd>
+                        {port && <><dt>監聽位址</dt><dd>127.0.0.1:{port}</dd></>}
+                        {typeof ch.config.public_url === 'string' && <><dt>公開網址</dt><dd>{ch.config.public_url}</dd></>}
+                        {typeof ch.config.tunnel_id === 'string' && <><dt>Tunnel ID</dt><dd>{ch.config.tunnel_id}</dd></>}
+                        {ch.state_directory && <><dt>狀態目錄</dt><dd>{ch.state_directory}</dd></>}
+                      </dl>
+                    </details>
                   </div>
 
-                  {/* Quiet borderless native controls (HIG: no Liquid Glass spam per row) */}
-                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:justify-end sm:gap-4">
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 sm:gap-4">
                     {ch.managed&&<button type="button" className="text-xs font-medium text-[#007AFF]" onClick={()=>setEditTarget(ch)}>編輯設定</button>}
                     {ch.config.requires_restart===true&&<span className="text-xs text-amber-600 dark:text-amber-400">待重啟</span>}
 
@@ -265,7 +266,7 @@ export function ChannelsView({
                         aria-label="移除通道"
                         title="移除此通道"
                         disabled={isBusy}
-                        className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-[#FF3B30] transition hover:bg-[#FF3B30]/10 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#FF453A] dark:hover:bg-[#FF453A]/14"
+                        className="flex size-10 cursor-pointer items-center justify-center rounded-lg text-[#FF3B30] transition hover:bg-[#FF3B30]/10 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#FF453A] dark:hover:bg-[#FF453A]/14"
                         onClick={() => void handleDeleteClick(ch)}
                       >
                         <HugeiconsIcon icon={Delete02Icon} className="size-4" />

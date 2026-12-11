@@ -20,8 +20,7 @@ export function buildConnectionView(snapshot:ConnectionSnapshot,now=Date.now()):
   const job=request.operation_id?jobs.find(j=>j.backend_instance===request.backend_instance&&j.operation_id===request.operation_id):undefined;
   const downstream=job?job.status!=='queued':['mcp','browser_use','computer_use'].includes(request.tool)||request.tool.startsWith('codex_');
   const stage=downstream?'downstream':'processing';
-  let name=request.tool;
-  if(request.tool==='mcp'){try{const args=JSON.parse(request.args_preview);if(typeof args.server_id==='string')name=args.server_id;}catch{}}
+  const name=request.action ? `${request.tool}.${request.action}` : request.tool;
   const key=taskKey(request.backend_instance,request.operation_id,request.request_id);
   if(!tasksByKey.has(key))tasksByKey.set(key,{key,source:channelNames.get(request.channel_id)??request.channel_name,name,tool:request.tool,command:describeRequest(request).command,transport:backends.get(request.backend_instance)!.transport.toUpperCase(),stage,request});
  }

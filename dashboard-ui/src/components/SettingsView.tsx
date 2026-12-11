@@ -1,3 +1,4 @@
+import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Copy01Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
 import { useState } from 'react';
@@ -55,18 +56,13 @@ function commandStatusInfo(status: string): { label: string; dot: string } {
   return { label: '待執行', dot: 'bg-[#FF9500]' };
 }
 
-function formatTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString('zh-TW', { hour12: false });
-}
-
 const DANGER_BTN =
   'shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium text-[#FF3B30] transition hover:bg-[#FF3B30]/10 disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#FF453A] dark:hover:bg-[#FF453A]/14';
 
 const SAFE_BTN =
   'shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium text-[#007AFF] transition hover:bg-[#007AFF]/10 disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-[#007AFF] dark:text-[#0A84FF] dark:hover:bg-[#0A84FF]/14';
 
-const GROUP_CARD =
-  'divide-y divide-black/[0.07] overflow-hidden rounded-2xl bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] dark:divide-white/[0.08] dark:bg-[#1C1C1E] dark:shadow-none dark:ring-white/[0.08]';
+const GROUP_CARD = 'panel divide-y divide-black/[0.07] overflow-hidden dark:divide-white/[0.08]';
 
 export function SettingsView({
   auth,
@@ -137,9 +133,9 @@ export function SettingsView({
     onlineInstanceChannels.has(ch.channel_id) || ch.service_statuses.some(s => s.running);
 
   return (
-    <div className="h-full overflow-y-auto px-4 pt-[var(--nav-offset)] pb-12 sm:px-6">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-7">
-        <h1 className="px-1 text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">設定</h1>
+    <div className="h-full overflow-y-auto px-4 pb-12 sm:px-6">
+      <div className="mx-auto grid w-full max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-2">
+        <h1 className="lg:col-span-2 px-1 text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">設定</h1>
 
         {/* 一般 */}
         <section className="flex flex-col gap-2">
@@ -161,26 +157,26 @@ export function SettingsView({
 
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
               <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">帳號</span>
-              <span className="font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
+              <span className="min-w-0 truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
               <button type="button" className="text-xs text-[#007AFF]" onClick={()=>void onLogout()}>登出</button>
             </div>
 
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
-              <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">位址</span>
+              <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">控制台位址</span>
               <span className="font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{window.location.origin}</span>
             </div>
 
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
-              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">目錄</span>
-              <span className="truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]" title={auth.project_root}>
+              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">專案目錄</span>
+              <span className="break-all font-mono text-xs text-[#6E6E73] dark:text-[#98989D]" title={auth.project_root}>
                 {auth.project_root ?? '—'}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">重設帳密</span>
+              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">重設指令</span>
               <div className="flex min-w-0 items-center gap-1.5">
-                <code className="truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]" title={initCommand}>
+                <code className="break-all font-mono text-xs text-[#6E6E73] dark:text-[#98989D]" title={initCommand}>
                   {initCommand}
                 </code>
                 <button
@@ -201,7 +197,7 @@ export function SettingsView({
 
         {/* 指令紀錄 */}
         {recentCommands.length > 0 ? (
-          <section className="flex flex-col gap-2">
+          <section className="flex flex-col gap-2 lg:col-span-2">
             <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">指令紀錄</h2>
             <div className={GROUP_CARD}>
               {recentCommands.map(cmd => {
@@ -225,9 +221,9 @@ export function SettingsView({
         ) : null}
 
         {/* 危險操作（獨立置底，無多餘說明文字） */}
-        <details className="rounded-2xl border border-black/10 p-4 dark:border-white/10">
+        <details className="panel p-4 lg:col-span-2">
          <summary className="cursor-pointer text-sm font-semibold">進階設定</summary>
-         <p className="mt-2 text-xs text-[#86868B]">危險操作、通道熔斷與強制中止，請確認影響後使用。</p>
+
          <div className="flex flex-col gap-6 pt-4">
           <section className="flex flex-col gap-2">
             <h2 className="px-1 text-xs font-semibold text-[#FF3B30] dark:text-[#FF453A]">危險操作</h2>

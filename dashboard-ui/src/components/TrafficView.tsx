@@ -1,8 +1,9 @@
+import { formatTime, requestStatus } from '@/request-display';
 import {TrafficInspector} from './TrafficInspector';
 import {describeRequest} from '../../../src/dashboard-request-summary';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Search01Icon } from '@hugeicons/core-free-icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '@/api';
 import { Checkbox } from '@/components/liquid-glass/controls/Checkbox';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
@@ -16,19 +17,7 @@ type Props = {
   initialSelected: RequestView | null;
   onConsumeInitialSelected: () => void;
   onUnauthorized: () => void;
-  onOpenSettings: () => void;
 };
-
-function statusLabel(status: RequestView['status']): { badge: string; dot: string } {
-  switch (status) {
-    case 'running': return { badge: '執行中', dot: 'bg-[#007AFF] dark:bg-[#0A84FF]' };
-    case 'completed': return { badge: '成功', dot: 'bg-[#34C759]' };
-    case 'blocked_frozen': return { badge: '急停阻擋', dot: 'bg-[#FF9500]' };
-    case 'blocked_paused': return { badge: '已熔斷', dot: 'bg-[#FF9500]' };
-    case 'aborted': return { badge: '已中止', dot: 'bg-[#FF3B30] dark:bg-[#FF453A]' };
-    default: return { badge: '失敗', dot: 'bg-[#FF3B30] dark:bg-[#FF453A]' };
-  }
-}
 
 export function TrafficView({
   channels,
@@ -36,7 +25,6 @@ export function TrafficView({
   initialSelected,
   onConsumeInitialSelected,
   onUnauthorized,
-  onOpenSettings,
 }: Props) {
   const [channelFilter, setChannelFilter] = useState<string>('all');
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -45,6 +33,10 @@ export function TrafficView({
   const [selected, setSelected] = useState<RequestView | null>(initialSelected ?? liveRequests[0] ?? null);
   const [loading, setLoading] = useState(false);
 
+  const [inspecting, setInspecting] = useState(() => Boolean(initialSelected) && window.matchMedia('(width < 64rem)').matches);
+  const back = useRef<HTMLButtonElement>(null);
+  const origin = useRef<HTMLButtonElement | null>(null);
+  const wasFiltered = useRef(false);
   const isFiltered = channelFilter !== 'all' || errorsOnly || search.trim().length > 0;
 
   useEffect(() => {
@@ -57,6 +49,11 @@ export function TrafficView({
   useEffect(() => {
     if (isFiltered) return;
     setItems(liveRequests);
+    if (wasFiltered.current) {
+      setSelected(liveRequests[0] ?? null);
+      wasFiltered.current = false;
+      return;
+    }
     setSelected(prev => {
       if (!prev) return liveRequests[0] ?? null;
       return liveRequests.find(item => item.request_id === prev.request_id) ?? prev;
@@ -65,6 +62,7 @@ export function TrafficView({
 
   useEffect(() => {
     if (!isFiltered) { setLoading(false); return; }
+    wasFiltered.current = true;
     const controller = new AbortController();
     let timer: number;
     let stopped = false;
@@ -73,15 +71,25 @@ export function TrafficView({
     setLoading(true);
     const refresh = async () => {
       try {
-        const res = await api.requests({
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+        const query = {
           channelId: channelFilter !== 'all' ? channelFilter : undefined,
           status: errorsOnly ? 'errors' : undefined,
           search: search.trim() || undefined,
           limit: 200,
-        }, AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]));
+        };
+        let { requests } = await api.requests(query, signal);
         if (stopped) return;
-        setItems(res.requests);
-        setSelected(prev => res.requests.find(item => item.request_id === prev?.request_id) ?? res.requests[0] ?? null);
+        // Preserve literal filename searches. The API stores tool and action separately.
+        const pair = query.search?.match(/^(\w+)\.(\w+)$/);
+        if (!requests.length && pair) {
+          const [, tool, action] = pair;
+          const fallback = await api.requests({ ...query, tool: tool.toLowerCase(), search: action }, signal);
+          if (stopped) return;
+          requests = fallback.requests.filter(item => item.action?.toLowerCase() === action.toLowerCase());
+        }
+        setItems(requests);
+        setSelected(prev => requests.find(item => item.request_id === prev?.request_id) ?? requests[0] ?? null);
       } catch (err) {
         if (stopped) return;
         if (err instanceof ApiError && err.status === 401) {
@@ -102,34 +110,71 @@ export function TrafficView({
     return () => { stopped = true; controller.abort(); window.clearTimeout(timer); };
   }, [isFiltered, channelFilter, errorsOnly, search, onUnauthorized]);
 
+  useEffect(() => {
+    if (inspecting) back.current?.focus();
+    else origin.current?.focus({ preventScroll: true });
+  }, [inspecting]);
+
   const channelOptions=[{value:'all',label:'全部通道'},...channels.map(c=>({value:c.channel_id,label:c.name}))];
-  return <div className="flex h-full flex-col overflow-y-auto px-4 pt-[var(--nav-offset)] pb-8 sm:px-6 2xl:overflow-hidden">
-   <div className="mx-auto flex min-h-0 w-full max-w-[1760px] flex-1 flex-col gap-5">
-    <div className="flex shrink-0 items-baseline justify-between gap-2 px-1"><h1 className="text-2xl font-semibold tracking-tight">流量</h1><span className="text-xs tabular-nums text-[#86868B]">{loading?'查詢中':`${items.length} 筆請求`}</span></div>
-    <div className="flex shrink-0 flex-wrap items-center gap-3">
-     <GlassSelect label="篩選通道" hideLabel material="tinted" className="w-full! shrink-0 gap-0! sm:w-64!" value={channelFilter} onValueChange={v=>setChannelFilter(v??'all')} options={channelOptions}/>
-     <div className="min-w-48 flex-1"><GlassInput size="lg" material="tinted" optics={{shadow:0}} placeholder="搜尋工具、執行內容或錯誤…" aria-label="搜尋流量" clearLabel="清除" value={search} onValueChange={setSearch} start={<HugeiconsIcon icon={Search01Icon}/>} className="w-full bg-white shadow-none dark:bg-[#2C2C2E]"/></div>
-     <Checkbox label="僅顯示異常" color="#007AFF" checked={errorsOnly} onChange={setErrorsOnly}/>
-    </div>
-    <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_400px]">
-     <section aria-label="請求清單" className="flex min-h-60 min-w-0 flex-col overflow-hidden rounded-2xl border border-black/5 bg-white dark:border-white/10 dark:bg-[#1C1C1E]">
-      <div className="max-h-[56dvh] min-h-0 flex-1 overflow-y-auto 2xl:max-h-none">
-       <div className="sticky top-0 z-10 hidden grid-cols-[minmax(96px,.7fr)_64px_112px_minmax(0,1.3fr)_minmax(0,1.2fr)] gap-4 border-b border-black/5 bg-[#F5F5F7] px-5 py-3 text-xs text-[#86868B] md:grid dark:border-white/10 dark:bg-[#252528]"><span>通道名稱</span><span>耗時</span><span>使用工具</span><span>執行內容</span><span>回傳</span></div>
-       {!items.length?<div className="grid min-h-48 place-items-center text-xs text-[#86868B]">{loading?'正在查詢…':'沒有符合條件的請求'}</div>:<div className="divide-y divide-black/5 dark:divide-white/5">{items.map(req=>{
-        const summary=describeRequest(req),st=statusLabel(req.status),active=selected?.request_id===req.request_id;
-        return <button key={req.request_id} type="button" aria-current={active?'true':undefined} onClick={()=>setSelected(req)}
-         className={`grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-4 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#007AFF] md:grid-cols-[minmax(96px,.7fr)_64px_112px_minmax(0,1.3fr)_minmax(0,1.2fr)] ${active?'bg-[#007AFF]/8':'hover:bg-black/3 dark:hover:bg-white/5'}`}>
-         <span className="flex min-w-0 items-center gap-2"><span title={st.badge} className={`size-1.5 shrink-0 rounded-full ${st.dot}`}/><span className="truncate">{req.channel_name}</span><span className="sr-only">{st.badge}</span></span>
-         <span className="font-mono text-[11px] tabular-nums text-[#86868B]">{req.duration_ms??Math.max(0,Date.now()-req.started_at)} ms</span>
-         <strong className="col-span-2 truncate font-mono text-[11px] md:col-span-1">{req.tool}{req.action?`.${req.action}`:''}</strong>
-         <span className="col-span-2 min-w-0 break-words font-mono text-xs text-[#6E6E73] md:col-span-1 md:truncate dark:text-[#AEAEB2]" title={summary.command}>{summary.command}</span>
-         <span className="col-span-2 line-clamp-2 min-w-0 break-words text-xs text-[#86868B] md:col-span-1" title={summary.response}>{summary.response}</span>
-        </button>;
-       })}</div>}
+  return (
+    <div className="h-full overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
+      <div className="mx-auto flex h-full min-h-80 max-w-[1760px] flex-col gap-4">
+        <div className="flex items-baseline justify-between gap-2 px-1">
+          <h1 className="text-2xl font-semibold tracking-tight">流量</h1>
+          <span className="muted text-xs tabular-nums">{loading ? '查詢中' : `${isFiltered ? '符合' : '最新'} ${items.length} 筆`}</span>
+        </div>
+        <div className={`traffic-filters shrink-0 items-center gap-3 ${inspecting ? 'hidden' : 'grid'} lg:grid`}>
+          <GlassSelect label="篩選通道" hideLabel material="tinted" className="w-full! min-w-0 gap-0!" value={channelFilter}
+            onValueChange={v => setChannelFilter(v ?? 'all')} options={channelOptions}/>
+          <div className="col-span-2 row-start-2 min-w-0 sm:col-span-1 sm:row-auto">
+            <GlassInput size="md" material="tinted" optics={{shadow:0}} placeholder="搜尋工具、通道、目標或錯誤" aria-label="搜尋流量"
+              clearLabel="清除" value={search} onValueChange={setSearch} start={<HugeiconsIcon icon={Search01Icon}/>}
+              className="w-full bg-white text-[#1D1D1F] shadow-none dark:bg-[#2C2C2E] dark:text-[#F5F5F7]"/>
+          </div>
+          <Checkbox label="僅顯示異常" color="#007AFF" checked={errorsOnly} onChange={setErrorsOnly}/>
+        </div>
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 gap-4 lg:grid-cols-[minmax(0,1fr)_clamp(310px,28vw,440px)]">
+          <section aria-label="請求清單" className={`panel min-w-0 overflow-y-auto ${inspecting ? 'hidden' : ''} ${selected ? '' : 'lg:col-span-2'} lg:block`}>
+            <div className="traffic-row muted sticky top-0 z-10 hidden border-b border-black/5 bg-[#F5F5F7] py-3 text-xs sm:grid dark:border-white/10 dark:bg-[#252528]">
+              <span>工具與通道</span><span>執行內容</span><span>回傳</span><span className="text-right">耗時 / 時間</span>
+            </div>
+            {!items.length ? <div className="muted grid h-40 place-items-center text-sm">{loading ? '正在查詢…' : isFiltered ? '沒有符合條件的請求' : '尚無請求'}</div>
+            : <div className="divide-y divide-black/5 dark:divide-white/5">{items.map(req => {
+              const summary = describeRequest(req);
+              const st = requestStatus[req.status] ?? requestStatus.error;
+              const active = selected?.request_id === req.request_id;
+              return (
+                <button key={req.request_id} type="button" aria-current={active ? 'true' : undefined}
+                  onClick={event => {
+                    origin.current = event.currentTarget;
+                    setSelected(req);
+                    if (window.matchMedia('(width < 64rem)').matches) setInspecting(true);
+                  }}
+                  className="traffic-row grid w-full cursor-pointer items-center gap-y-1 py-3 text-left text-[13px] hover:bg-black/4 focus-visible:outline-offset-[-3px] lg:aria-current:bg-blue-500/10 lg:aria-current:shadow-[inset_3px_0_#3285ff] dark:hover:bg-white/5">
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-2"><span title={st.label} className={`size-2 shrink-0 rounded-full ${st.dot}`}/>
+                      <strong className="truncate font-mono">{req.tool}{req.action ? `.${req.action}` : ''}</strong>
+                      <span className="sr-only">{st.label}</span>
+                    </span>
+                    <span className="muted mt-1 block truncate text-xs" title={req.channel_name}>{req.channel_name}</span>
+                  </span>
+                  <span className="col-span-2 truncate sm:col-span-1" title={summary.command}>{summary.command}</span>
+                  <span className="muted col-span-2 truncate sm:col-span-1" title={summary.response}>{summary.response}</span>
+                  <span className="muted col-start-2 row-start-1 text-right text-xs whitespace-nowrap tabular-nums sm:col-start-auto sm:row-auto">
+                    {req.duration_ms === null ? st.label : `${req.duration_ms} ms`}
+                    <span className="mt-1 block">{formatTime(req.started_at)}</span>
+                  </span>
+                </button>
+              );
+            })}</div>}
+          </section>
+          <aside aria-label="請求執行資訊" className={`panel min-h-0 min-w-0 flex-col overflow-hidden p-5 ${inspecting ? 'flex' : 'hidden'} ${selected ? 'lg:flex' : 'lg:hidden'}`}
+            onKeyDown={e => { if (e.key === 'Escape' && !(e.target as Element).closest('[role="dialog"]')) setInspecting(false); }}>
+            <button type="button" ref={back} onClick={() => setInspecting(false)} className="mb-3 self-start py-2 text-sm text-blue-600 lg:hidden dark:text-blue-400">‹ 返回清單</button>
+            <TrafficInspector key={selected?.request_id} request={selected}/>
+          </aside>
+        </div>
       </div>
-     </section>
-     <aside aria-label="請求執行資訊" className="flex min-h-72 min-w-0 flex-col overflow-hidden rounded-2xl border border-black/5 bg-white p-5 dark:border-white/10 dark:bg-[#1C1C1E]"><TrafficInspector key={selected?.request_id} request={selected} onOpenSettings={onOpenSettings}/></aside>
     </div>
-   </div>
-  </div>;
+  );
 }

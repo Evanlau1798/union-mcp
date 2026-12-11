@@ -3,7 +3,6 @@ import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/co
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from './api';
 import { AddChannelDialog } from './components/AddChannelDialog';
-import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { ChannelsView } from './components/ChannelsView';
 import { LoginView } from './components/LoginView';
 import { OverviewView } from './components/OverviewView';
@@ -14,7 +13,7 @@ import { TrafficView } from './components/TrafficView';
 import { GlassButton, GlassCard } from './components/liquid-glass';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
 import { useTheme } from './theme';
-import type { AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
+import type { AuthState, OverviewSnapshot, RequestView } from './types';
 
 const VALID_TABS = new Set<TabKey>(['overview', 'traffic', 'sessions', 'channels', 'settings']);
 
@@ -261,7 +260,6 @@ export function App() {
 
   return (
     <>
-      <AmbientBackdrop frozen={frozen} />
       <GlassToaster side="bottom" align="end" title="通知" labels={{ less: '收合', clear: '清除' }} />
 
       {shutdownDone ? (
@@ -340,7 +338,7 @@ export function App() {
 
           <main className="h-full w-full overflow-hidden pb-[var(--bottom-nav-offset)]">
             {!snapshot ? (
-              <div className="grid h-full place-items-center p-6 pt-[var(--nav-offset)]">
+              <div className="grid h-full place-items-center p-6">
                 <div className="flex flex-col items-center gap-3 text-center">
                   <span className="text-xs text-[#6E6E73] dark:text-[#98989D]">
                     {streamError ? '無法取得即時監控串流，請檢查本機服務狀態。' : '正在同步即時監控資料...'}
@@ -370,7 +368,6 @@ export function App() {
                 initialSelected={selectedRequest}
                 onConsumeInitialSelected={() => setSelectedRequest(null)}
                 onUnauthorized={markUnauthorized}
-                onOpenSettings={() => handleTabChange('settings')}
               />
             ) : tab === 'sessions' ? (
               <SessionsView snapshot={snapshot}/>

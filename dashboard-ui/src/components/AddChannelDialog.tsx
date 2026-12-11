@@ -24,10 +24,12 @@ type Props = {
 
 const DEFAULT_CF_EXE = 'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe';
 
+const fieldStyle = { material: 'tinted', optics: { shadow: 0 } } as const;
+
 const KIND_DESCRIPTIONS: Record<ChannelKind, string> = {
-  http_cloudflare: '透過本機 HTTP 服務與 Cloudflare Tunnel + Access 對遠端網頁／行動端安全開放 MCP。',
-  stdio_openai_tunnel: '透過 OpenAI Tunnel 用戶端將本機 stdio MCP 安全轉接至 ChatGPT 遠端執行環境。',
-  stdio_local: '產生專用的本機 stdio 通道設定 JSON，可直接貼入 Claude Desktop、Cursor 等本機客戶端。',
+  http_cloudflare: '以 Cloudflare Tunnel 與 Access 提供遠端存取。',
+  stdio_openai_tunnel: '透過 OpenAI Tunnel 連接 ChatGPT。',
+  stdio_local: '產生 Claude Desktop、Cursor 等客戶端的設定檔。',
 };
 
 function FieldLabel({ htmlFor, label, hint, required }: { htmlFor: string; label: string; hint?: string; required?: boolean }) {
@@ -164,7 +166,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
 
   return (
     <GlassDialog open={open} onOpenChange={handleClose}>
-      <GlassDialogContent className="max-h-[85dvh]! w-[min(36rem,calc(100vw-2rem))]!">
+      <GlassDialogContent tint={0.86} className="w-[min(36rem,calc(100vw-2rem))]!">
         <GlassDialogTitle>{createdSnippet ? `已建立本機通道「${createdName}」` : '新增 MCP 通道'}</GlassDialogTitle>
 
         {createdSnippet ? (
@@ -199,6 +201,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
             <div className="flex shrink-0 flex-col gap-2">
               <GlassTabs
                 aria-label="通道類型"
+                className="[&_[role=radio]]:flex-1"
                 size="md"
                 value={kind}
                 onValueChange={val => {
@@ -220,7 +223,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <FieldLabel htmlFor="ch-name" label="通道名稱" required />
-                  <GlassInput
+                  <GlassInput {...fieldStyle}
                     id="ch-name"
                     size="md"
                     required
@@ -232,8 +235,8 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <FieldLabel htmlFor="ch-slug" label="通道識別碼（Slug）" hint="小寫英數與 -，可留空" />
-                  <GlassInput
+                  <FieldLabel htmlFor="ch-slug" label="通道識別碼" hint="小寫英數與 -，可留空" />
+                  <GlassInput {...fieldStyle}
                     id="ch-slug"
                     size="md"
                     clearLabel="清除"
@@ -250,8 +253,8 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                 <>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1.5">
-                      <FieldLabel htmlFor="ch-port" label="本機監聽連接埠（Port）" hint="1024–65535" required />
-                      <GlassInput
+                      <FieldLabel htmlFor="ch-port" label="本機連接埠" hint="1024–65535" required />
+                      <GlassInput {...fieldStyle}
                         id="ch-port"
                         size="md"
                         required
@@ -267,11 +270,12 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                     </div>
                     <div className="flex flex-col gap-1.5">
                       <FieldLabel htmlFor="ch-email" label="允許登入信箱" hint="Cloudflare Access 帳號" required />
-                      <GlassInput
+                      <GlassInput {...fieldStyle}
                         id="ch-email"
                         size="md"
                         required
                         type="email"
+                        autoComplete="off"
                         clearLabel="清除"
                         placeholder="you@example.com"
                         value={allowedEmail}
@@ -282,8 +286,8 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-public-url" label="對外網址（Public URL）" hint="HTTPS 來源，勿加尾斜線" required />
-                    <GlassInput
+                    <FieldLabel htmlFor="ch-public-url" label="對外網址" hint="HTTPS 來源，勿加尾斜線" required />
+                    <GlassInput {...fieldStyle}
                       id="ch-public-url"
                       size="md"
                       required
@@ -298,7 +302,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
 
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel htmlFor="ch-issuer" label="Cloudflare Access Issuer" hint="團隊驗證網域" required />
-                    <GlassInput
+                    <GlassInput {...fieldStyle}
                       id="ch-issuer"
                       size="md"
                       required
@@ -313,7 +317,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
 
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel htmlFor="ch-aud" label="Access Audience（AUD 標籤）" hint="於 Zero Trust 應用程式取得" required />
-                    <GlassInput
+                    <GlassInput {...fieldStyle}
                       id="ch-aud"
                       size="md"
                       required
@@ -327,7 +331,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
 
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel htmlFor="ch-cf-exe" label="cloudflared.exe 路徑" hint="選填，保留預設或填實際路徑" />
-                    <GlassInput
+                    <GlassInput {...fieldStyle}
                       id="ch-cf-exe"
                       size="md"
                       clearLabel="清除"
@@ -339,12 +343,12 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-cf-token" label="Cloudflare Tunnel Token" hint="選填，以 Windows DPAPI 單向加密儲存" />
-                    <GlassInput
+                    <FieldLabel htmlFor="ch-cf-token" label="Cloudflare Tunnel Token" hint="選填，以 Windows DPAPI 加密儲存" />
+                    <GlassInput {...fieldStyle}
                       id="ch-cf-token"
                       size="md"
                       type="password"
-                      autoComplete="off"
+                      autoComplete="new-password"
                       clearLabel="清除"
                       placeholder="可留空，日後再至通道頁更新"
                       value={cfToken}
@@ -359,7 +363,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                 <>
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel htmlFor="ch-tunnel-id" label="Tunnel ID" hint="OpenAI 控制平面提供的識別碼" required />
-                    <GlassInput
+                    <GlassInput {...fieldStyle}
                       id="ch-tunnel-id"
                       size="md"
                       required
@@ -373,7 +377,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
 
                   <div className="flex flex-col gap-1.5">
                     <FieldLabel htmlFor="ch-openai-exe" label="openai-tunnel-client.exe 絕對路徑" required />
-                    <GlassInput
+                    <GlassInput {...fieldStyle}
                       id="ch-openai-exe"
                       size="md"
                       required
@@ -386,12 +390,12 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-openai-key" label="Control Plane API Key" hint="選填，以 Windows DPAPI 單向加密儲存" />
-                    <GlassInput
+                    <FieldLabel htmlFor="ch-openai-key" label="Control Plane API Key" hint="選填，以 Windows DPAPI 加密儲存" />
+                    <GlassInput {...fieldStyle}
                       id="ch-openai-key"
                       size="md"
                       type="password"
-                      autoComplete="off"
+                      autoComplete="new-password"
                       clearLabel="清除"
                       placeholder="可留空，日後再至通道頁更新"
                       value={openaiKey}

@@ -16,15 +16,15 @@ export function VersionPanel({instances}:{instances:InstanceView[]}){
  useEffect(()=>{if(version?.job?.status!=='running')return;const timer=setInterval(()=>void refresh(),2000);return()=>clearInterval(timer);},[version?.job?.status,refresh]);
  const check=async()=>{if(busy)return;setBusy(true);setError('');try{setVersion(await api.checkVersion());}catch(err){setError(err instanceof Error?err.message:'檢查失敗');}finally{setBusy(false);}};
  const install=async()=>{if(busy)return;setBusy(true);setError('');try{await api.installVersion(password);setOpen(false);await refresh();}catch(err){setError(err instanceof Error?err.message:'無法開始更新');}finally{setPassword('');setBusy(false);}};
- return <section className="space-y-2"><h2 className="px-1 text-xs font-semibold text-[#86868B]">版本與更新</h2>
-  <GlassCard material="tinted" className="space-y-4 rounded-2xl bg-white p-5 dark:bg-[#1C1C1E]">
+ return <section className="min-w-0 space-y-2"><h2 className="px-1 text-xs font-semibold text-[#86868B]">版本與更新</h2>
+  <GlassCard material="tinted" className="panel relative space-y-4 rounded-2xl p-5">
    <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Union MCP <span className="font-mono text-sm">{version?.version??'讀取中…'}</span></h3>
     <p className="mt-1 text-xs text-[#86868B]">控制台建置：{version?.commit?.slice(0,12)??'未知'}{version?.dirty?' · 含本機修改':''}</p></div>
     <GlassButton size="sm" material="tinted" disabled={busy} onClick={()=>void check()}>{busy?'處理中…':'檢查更新'}</GlassButton></div>
    <p className="text-xs text-[#86868B]">{version?.check.checked_at?(version.check.reason==='no_published_release'?'尚無正式 Release':checks[version.check.status]):'尚未檢查 GitHub Release'}{version?.check.latest_release?` · Release ${version.check.latest_release}`:''}{version?.check.latest_commit?` (${version.check.latest_commit.slice(0,12)})`:''}</p>
-   {instances.filter(i=>i.status!=='offline').map(instance=><p key={instance.backend_instance} className="truncate text-xs"><span className="text-[#86868B]">{instance.channel_name}：</span><code>{typeof instance.update_status?.installed_commit==='string'?instance.update_status.installed_commit.slice(0,12):'版本未回報'}</code></p>)}
+   {instances.filter(i=>i.status!=='offline').map(instance=><p key={instance.backend_instance} className="flex flex-wrap justify-between gap-2 break-all border-t border-black/5 pt-3 text-xs dark:border-white/10"><span className="text-[#86868B]">{instance.channel_name}</span><code>{typeof instance.update_status?.installed_commit==='string'?instance.update_status.installed_commit.slice(0,12):'版本未回報'}</code></p>)}
    {version?.can_install&&<GlassButton size="sm" onClick={()=>{setError('');setOpen(true);}}>安裝 MCP 服務更新</GlassButton>}
-   {version?.job&&<p role="status" className="text-xs">{jobs[version.job.status]??version.job.status}</p>}
+   {version?.job&&<p role="status" className="text-xs font-medium" data-update={version.job.status}>{jobs[version.job.status]??version.job.status}</p>}
    {error&&!open&&<p role="alert" className="text-xs text-red-500">{error}</p>}
   </GlassCard>
   <GlassDialog open={open} onOpenChange={next=>{setOpen(next);if(!next)setPassword('');}}><GlassDialogContent>

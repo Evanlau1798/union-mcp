@@ -33,6 +33,14 @@ import type { ThemeMode } from '@/theme';
 
 export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels' | 'settings';
 
+const tabs = [
+  { value: 'overview', label: '總覽', icon: <HugeiconsIcon icon={DashboardSquare01Icon} /> },
+  { value: 'traffic', label: '流量', icon: <HugeiconsIcon icon={Activity01Icon} /> },
+  { value: 'sessions', label: '連線', icon: <HugeiconsIcon icon={Layers01Icon} /> },
+  { value: 'channels', label: '通道', icon: <HugeiconsIcon icon={ServerStack01Icon} /> },
+  { value: 'settings', label: '設定', icon: <HugeiconsIcon icon={Settings02Icon} /> },
+];
+
 type Props = {
   tab: TabKey;
   onTabChange: (tab: TabKey) => void;
@@ -93,12 +101,10 @@ export function TopBar({
 
   return (
     <>
-      {/* Floating Apple Liquid Glass Navigation Layer */}
       <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 sm:px-6 md:pt-3.5 md:pb-2">
-        <div className="mx-auto hidden max-w-[1760px] flex-wrap items-center justify-between gap-3 md:flex md:flex-nowrap">
-          {/* Left floating brand capsule */}
+        <div className="mx-auto hidden max-w-[1760px] flex-wrap items-center justify-between gap-3 md:grid md:grid-cols-[1fr_auto_1fr]">
           <div
-            className="pointer-events-auto order-1 flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
+            className="pointer-events-auto w-fit order-1 flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
             title={
               frozen
                 ? '全域急停凍結中'
@@ -114,30 +120,22 @@ export function TopBar({
             />
             <span>Union MCP</span>
             {!connected && !frozen ? (
-              <span className="text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">連線中</span>
+              <span className="hidden lg:inline text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">連線中</span>
             ) : null}
           </div>
 
-          {/* Center floating Liquid Glass segmented navigation */}
           <div className="pointer-events-auto order-3 flex basis-full justify-center md:order-none md:basis-auto">
             <GlassTabs
               aria-label="主導覽"
               size="md"
-              className="max-w-full [&_[role=radio]]:px-2 md:[&_[role=radio]]:px-3.5"
+              className="max-w-full [&_[role=radio]]:px-2 lg:[&_[role=radio]]:px-3.5"
               value={tab}
               onValueChange={val => onTabChange(val as TabKey)}
-              options={[
-                { value: 'overview', label: '總覽', icon: <HugeiconsIcon icon={DashboardSquare01Icon} /> },
-                { value: 'traffic', label: '流量', icon: <HugeiconsIcon icon={Activity01Icon} /> },
-                { value: 'sessions', label: '連線', icon: <HugeiconsIcon icon={Layers01Icon} /> },
-                { value: 'channels', label: '通道', icon: <HugeiconsIcon icon={ServerStack01Icon} /> },
-                { value: 'settings', label: '設定', icon: <HugeiconsIcon icon={Settings02Icon} /> },
-              ]}
+              options={tabs}
             />
           </div>
 
-          {/* Right floating unified Liquid Glass toolbar pill */}
-          <div className="pointer-events-auto order-2 shrink-0 md:order-none">
+          <div className="pointer-events-auto justify-self-end order-2 shrink-0 md:order-none">
             <GlassButtonGroup aria-label="控制台動作" size="md" material="clear" tint={0.4} className="text-[#1D1D1F] dark:text-[#F5F5F7]">
               <GlassButtonGroupItem
                 aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
@@ -168,7 +166,6 @@ export function TopBar({
           </div>
         </div>
 
-        {/* Floating emergency notice ONLY when global freeze is active */}
         {frozen ? (
           <div className="mx-auto mt-2.5 max-w-[1760px]">
             <div
@@ -202,13 +199,7 @@ export function TopBar({
       <nav aria-label="行動版主導覽" className="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-black/5 bg-[#F5F5F7]/95 px-2 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] backdrop-blur-xl md:hidden dark:border-white/10 dark:bg-[#111113]/95">
         <GlassTabs aria-label="主導覽" size="md" value={tab} onValueChange={value=>onTabChange(value as TabKey)}
           className="max-w-full [&_[role=radio]]:px-2"
-          options={[
-            {value:'overview',label:'總覽',icon:<HugeiconsIcon icon={DashboardSquare01Icon}/>},
-            {value:'traffic',label:'流量',icon:<HugeiconsIcon icon={Activity01Icon}/>},
-            {value:'sessions',label:'連線',icon:<HugeiconsIcon icon={Layers01Icon}/>},
-            {value:'channels',label:'通道',icon:<HugeiconsIcon icon={ServerStack01Icon}/>},
-            {value:'settings',label:'設定',icon:<HugeiconsIcon icon={Settings02Icon}/>},
-          ]}/>
+          options={tabs}/>
       </nav>
 
       <GlassDialog alert controller={confirmUnfreeze.controller}>

@@ -9,7 +9,6 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     try { await work(); results.push({ name, passed: true }); }
     catch (error) { results.push({ name, passed: false, error: String(error) }); }
   };
-  const expect = (ok, message) => assert.ok(ok, message);
   const mount = () => page.evaluate(() => window.dashboardTest.mount());
   const queryCount = n => page.waitForFunction(n => window.dashboardTest.requests().length >= n, n, { timeout: 6000 });
   const visible = text => page.waitForFunction(text => document.querySelector('main').textContent.includes(text), text, { timeout: 3000 });
@@ -30,10 +29,10 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
         return { theme: document.documentElement.dataset.theme,
           transitions: document.getAnimations().filter(a => a instanceof CSSTransition && a.playState === 'running').length };
       });
-      expect(sample.transitions === 0, `${sample.theme}: ${sample.transitions} theme transitions still running`);
+      assert.ok(sample.transitions === 0, `${sample.theme}: ${sample.transitions} theme transitions still running`);
       await page.waitForFunction(() => !document.querySelector('[data-theme-switching], [data-sweep], [data-glass-gather]') && !document.getElementById('theme-toggle').inert, undefined, { timeout: 8000 });
     }
-    expect(await page.evaluate(() => getComputedStyle(document.getElementById('theme-toggle')).transitionDuration !== '0s'), 'hover transitions must remain enabled');
+    assert.ok(await page.evaluate(() => getComputedStyle(document.getElementById('theme-toggle')).transitionDuration !== '0s'), 'hover transitions must remain enabled');
   });
 
   await check('long channel labels stay on one line in the menu and selected trigger', async () => {
@@ -45,7 +44,7 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
       const text = el.querySelector('span') ?? el;
       return { whiteSpace: getComputedStyle(text).whiteSpace, title: text.getAttribute('title') };
     }, label);
-    expect(option.whiteSpace === 'nowrap' && option.title === label, JSON.stringify(option));
+    assert.ok(option.whiteSpace === 'nowrap' && option.title === label, JSON.stringify(option));
     await page.click('loc=role:option[name="Local stdio (union-production-openai-state)"]');
     const trigger = await page.evaluate(() => {
       const el = document.querySelector('[role=combobox]');
@@ -55,14 +54,49 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
         contained: text.getBoundingClientRect().right <= arrow.getBoundingClientRect().left,
         clipped: getComputedStyle(text).overflow === 'hidden' };
     });
-    expect(trigger.title === label && trigger.whiteSpace === 'nowrap' && trigger.contained && trigger.clipped, JSON.stringify(trigger));
+    assert.ok(trigger.title === label && trigger.whiteSpace === 'nowrap' && trigger.contained && trigger.clipped, JSON.stringify(trigger));
   });
 
-  await check('traffic has no refresh/history-mode controls and the live list keeps updating', async () => {
+  await check('clearing a search restores the updated live list and selection', async () => {
     await mount();
-    expect(await page.evaluate(() => !document.querySelector('button[aria-label="查詢最新 200 筆歷史紀錄"]') && !document.querySelector('main').textContent.includes('回到即時串流')), 'obsolete history controls remain');
+    await page.fill('input[aria-label="搜尋流量"]', 'previous');
+    await queryCount(1);
+    await page.evaluate(() => window.dashboardTest.resolve(0, ['previous']));
+    await visible('previous');
     await page.evaluate(() => window.dashboardTest.feed(['new-live-progress']));
+    await page.fill('input[aria-label="搜尋流量"]', '');
     await visible('new-live-progress');
+    assert.ok(await page.evaluate(() => !document.querySelector('main').textContent.includes('previous')), 'stale inspector');
+  });
+
+  await check('Escape dismisses mobile details one layer at a time', async () => {
+    try {
+      await page.cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 760, deviceScaleFactor: 1, mobile: false });
+      await mount();
+      await page.click('section button');
+      await page.click('text="顯示詳細資訊"');
+      await page.waitForSelector('[role=dialog]');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[role=dialog]', { state: 'hidden' });
+      assert.ok(await page.evaluate(() => document.querySelector('aside').offsetWidth > 0), 'closing dialog also left inspector');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.activeElement === document.querySelector('section button'));
+    } finally {
+      await page.cdp('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  await check('a displayed tool.action can be searched even when stored in separate fields', async () => {
+    await mount();
+    await page.fill('input[aria-label="搜尋流量"]', 'job.status');
+    await queryCount(1);
+    await page.evaluate(() => window.dashboardTest.resolve(0, []));
+    await queryCount(2);
+    const query = await page.evaluate(() => window.dashboardTest.requests()[1]);
+    assert.equal(query.tool, 'job');
+    assert.equal(query.search, 'status');
+    await page.evaluate(() => window.dashboardTest.resolve(1, ['job'], 'status'));
+    await visible('job.status');
   });
 
   await check('filtered searches keep refreshing, including updated selected request details', async () => {
@@ -74,7 +108,7 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     await queryCount(2);
     await page.evaluate(() => window.dashboardTest.resolve(1, ['progress-after']));
     await visible('progress-after');
-    expect(await page.evaluate(() => !document.querySelector('main').textContent.includes('progress-before')), 'old selection remains after it left the filtered result');
+    assert.ok(await page.evaluate(() => !document.querySelector('main').textContent.includes('progress-before')), 'old selection remains after it left the filtered result');
   });
 
   await check('late results and unauthorized errors from an old filter cannot replace the current query', async () => {
@@ -87,13 +121,13 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     await visible('new-result');
     await page.evaluate(() => window.dashboardTest.resolve(0, ['stale-result']));
     await page.evaluate(() => new Promise(r => setTimeout(r, 100)));
-    expect(await page.evaluate(() => !document.querySelector('main').textContent.includes('stale-result')), 'stale response replaced current query');
+    assert.ok(await page.evaluate(() => !document.querySelector('main').textContent.includes('stale-result')), 'stale response replaced current query');
     await page.fill('input[aria-label="搜尋流量"]', 'stale-auth');
     await queryCount(3);
     await page.fill('input[aria-label="搜尋流量"]', '');
     await page.evaluate(() => window.dashboardTest.reject(2, 401));
     await page.evaluate(() => new Promise(r => setTimeout(r, 100)));
-    expect(await page.evaluate(() => window.dashboardTest.unauthorized() === 0), 'obsolete 401 logged out the live view');
+    assert.ok(await page.evaluate(() => window.dashboardTest.unauthorized() === 0), 'obsolete 401 logged out the live view');
   });
 
   await check('slow queries do not overlap and transient failures retry automatically', async () => {
@@ -101,7 +135,7 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     await page.fill('input[aria-label="搜尋流量"]', 'slow');
     await queryCount(1);
     await page.evaluate(() => new Promise(r => setTimeout(r, 2400)));
-    expect(await page.evaluate(() => window.dashboardTest.requests().length === 1), 'slow requests overlapped');
+    assert.ok(await page.evaluate(() => window.dashboardTest.requests().length === 1), 'slow requests overlapped');
     await page.evaluate(() => window.dashboardTest.reject(0, 503));
     await queryCount(2);
     await page.evaluate(() => window.dashboardTest.resolve(1, ['recovered-result']));
@@ -115,7 +149,7 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     await page.evaluate(() => window.dashboardTest.reject(0, 401));
     await page.waitForFunction(() => window.dashboardTest.unauthorized() === 1);
     await page.evaluate(() => new Promise(r => setTimeout(r, 2400)));
-    expect(await page.evaluate(() => window.dashboardTest.requests().length === 1), '401 kept polling');
+    assert.ok(await page.evaluate(() => window.dashboardTest.requests().length === 1), '401 kept polling');
   });
   await check('a stalled HTTP request expires and the query resumes automatically', async () => {
     await mount();

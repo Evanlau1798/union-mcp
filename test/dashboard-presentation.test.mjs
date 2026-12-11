@@ -2,29 +2,52 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {summarizeRequest,describeRequest} from '../dist/dashboard-request-summary.js';
 import {sanitizeRequestPreviews} from '../dist/telemetry-display-redact.js';
+import {extractRequestSummary} from '../dist/telemetry-redact.js';
+
+test('provider actions retain their readable target and leave machine IDs in details',()=>{
+ for(const [tool,args,command] of [
+  ['discover',{kind:'servers',id:'server_internal-42'},'查詢工具與文件'],
+  ['discover',{kind:'tools',query:'list_files'},'list_files'],
+  ['read',{source:{kind:'document',doc_id:'project:deadbeef0123456789'}},'讀取文件'],
+  ['read',{source:{kind:'file',path:'C:/report.txt'}},'C:/report.txt'],
+  ['mcp',{action:'call',server_id:'server_internal-42',tool_name:'list_files'},'list_files'],
+  ['mcp',{action:'disconnect',server_id:'server_internal-42',instance_id:'instance_internal'},'disconnect'],
+  ['computer_use',{action:'click',provider:'desktop',window_id:198734},'desktop click'],
+  ['browser_use',{action:'run',target:{kind:'existing',space_id:'browser_space_42'}},'run'],
+  ['browser_use',{action:'run',target:{kind:'new',name:'驗收頁面'}},'驗收頁面'],
+  ['codex_status',{thread_id:'1234-abcd'},'查詢 Codex 狀態'],
+ ]){
+  const {action,targetSummary}=extractRequestSummary(tool,args);
+  const display=describeRequest({tool,action,target_summary:targetSummary,status:'completed',args_preview:JSON.stringify(args),result_preview:JSON.stringify({doc_id:'project:deadbeef0123456789',server_id:'server_internal-42',window_id:198734,space_id:'browser_space_42'})});
+  assert.deepEqual(display,{command,response:'已完成'});
+ }
+});
+
+test('job polls summarize the job outcome without showing generated targets or process metadata',()=>{
+ const poll={tool:'job',action:'status',status:'completed',target_summary:'job_123456789abcdef',args_preview:'{"action":"status","job_id":"job_123456789abcdef"}',result_preview:JSON.stringify({process_generation:'gen_abcdef',lifetime:'task',status:'failed',exit_code:2})};
+ assert.deepEqual(describeRequest(poll),{command:'查詢背景工作',response:'失敗 · 結束代碼 2'});
+ assert.equal(describeRequest({...poll,status:'error',result_preview:null,error_code:'JOB_NOT_FOUND'}).response,'JOB_NOT_FOUND');
+ assert.equal(describeRequest({...poll,tool:'read',action:null,target_summary:'C:/test.txt',result_preview:'{"path":"C:/test.txt","text":"","sha256":"digest","byte_start":0,"byte_end":0}'}).response,'讀取 0 B');
+});
 
 test('request summaries preserve command and result information while separating generated identifiers',()=>{
  const summary=summarizeRequest(JSON.stringify({context_id:'private-context',operation_id:'private-operation',execution:{kind:'program',executable:'node',args:['worker.mjs','--check']},cwd:'C:/project'}),JSON.stringify({job_id:'private-job',status:'completed',exit_code:0,stdout:'All checks passed',nested:{request_id:'private-request'}}));
  assert.match(JSON.stringify(summary.parameters),/node/);assert.match(JSON.stringify(summary.parameters),/worker.mjs/);
  assert.match(JSON.stringify(summary.results),/All checks passed/);assert.ok(!JSON.stringify(summary).includes('private-'));
 });
-test('mixed text and structured content get readable summaries without raw JSON or duplicate identifiers',()=>{
- const summary=summarizeRequest('{}',JSON.stringify({content:[{type:'text',text:JSON.stringify({context_id:'hidden-id',message:'Finished',count:3})}],isError:false}));
- assert.match(JSON.stringify(summary.results),/Finished/);assert.ok(!JSON.stringify(summary).includes('hidden-id'));
- assert.ok(summary.results.every(row=>row.value.length<=1200));
-});
 test('partial JSON and pathological nested previews remain bounded and do not leak partial identifier blocks',()=>{
  const partial=summarizeRequest('{"context_id":"hidden-id",','plain output');
  assert.ok(!JSON.stringify(partial).includes('hidden-id'));assert.match(JSON.stringify(partial),/plain output/);
  const large=summarizeRequest(JSON.stringify({data:Array(1000).fill('x'.repeat(2000))}),JSON.stringify({nested:{a:{b:{c:{d:'value'}}}}}));
- assert.ok(large.parameters.length<=24);assert.ok(JSON.stringify(large).length<40000);
+ assert.ok(large.parameters.length<=24 && large.parameters.every(row=>row.value.length<=1200));assert.ok(JSON.stringify(large).length<40000);
 });
 
 test('mixed MCP text and structured receipts deliver each semantic result only once',()=>{
  const receipt={closed:true,message:'工作階段已結束',tool:'task_close',context_id:'private-context'};
- const summary=summarizeRequest('{}',JSON.stringify({content:[{type:'text',text:JSON.stringify(receipt)}],structuredContent:receipt}));
- const matches=summary.results.filter(field=>field.value==='工作階段已結束');
- assert.equal(matches.length,1);
+ const summary=summarizeRequest('{}',JSON.stringify({content:[{type:'text',text:JSON.stringify({...receipt,count:3})}],structuredContent:receipt}));
+ assert.ok(summary.results.some(field=>field.value==='3'));
+ assert.equal(summary.results.filter(field=>field.value==='工作階段已結束').length,1);
+ assert.doesNotMatch(JSON.stringify(summary.results),/private-context/);
 });
 
 test('compact request descriptions show commands and meaningful output rather than receipt scaffolding',()=>{
