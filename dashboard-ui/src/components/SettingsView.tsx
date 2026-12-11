@@ -131,7 +131,7 @@ export function SettingsView({
     onlineInstanceChannels.has(ch.channel_id) || ch.service_statuses.some(s => s.running);
 
   return (
-    <div className="h-full overflow-y-auto px-4 pb-12 sm:px-6">
+    <div className="page-scroll h-full overflow-y-auto px-4 pb-12 sm:px-6">
       <div className="mx-auto grid w-full max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <h1 className="lg:col-span-2 px-1 text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">設定</h1>
 

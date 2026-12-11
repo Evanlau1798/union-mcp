@@ -96,7 +96,7 @@ export function ChannelsView({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-4 pb-10 sm:px-6">
+    <div className="page-scroll h-full overflow-y-auto px-4 pb-10 sm:px-6">
       <div className="mx-auto flex max-w-[1760px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3 px-1">
           <div className="flex items-baseline gap-2.5">

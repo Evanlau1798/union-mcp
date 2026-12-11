@@ -191,7 +191,7 @@ export function SessionsView({
     revision.current++;
   }
   return (
-    <div className="h-full overflow-y-auto px-4 pb-8 sm:px-6">
+    <div className="page-scroll h-full overflow-y-auto px-4 pb-8 sm:px-6">
       <div className="mx-auto max-w-[1760px] space-y-4">
         <div className="page-head">
           <h1>連線</h1>

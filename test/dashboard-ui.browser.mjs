@@ -184,6 +184,21 @@ export async function runResponsiveDashboardRegression(page) {
     await page.evaluate(() => window.dashboardTest.freeze('A long maintenance reason that wraps across several lines in a narrow window.'));
     await page.waitForFunction(() => document.querySelector('h1').getBoundingClientRect().top >= document.querySelector('header').getBoundingClientRect().bottom);
     results.push({ frozenNotice: true, passed: true });
+    await page.evaluate(() => window.dashboardTest.mount(Array.from({length:40},(_,i)=>'traffic-'+i),true));
+    await page.waitForFunction(() => document.querySelector('main').textContent.includes('traffic-39'));
+    const scroll = async top => page.evaluate(top => {
+      const list = [...document.querySelectorAll('main div')].find(e=>e.scrollHeight>e.clientHeight && getComputedStyle(e).overflowY==='auto');
+      list.scrollTop = top;
+    }, top);
+    await scroll(165);
+    await page.waitForFunction(() => document.querySelector('nav').getBoundingClientRect().top >= innerHeight,undefined,{timeout:1800});
+    await scroll(100);
+    await page.waitForFunction(() => document.querySelector('nav').getBoundingClientRect().bottom <= innerHeight + 1,undefined,{timeout:1800});
+    assert.ok(await page.evaluate(() => {
+      const style=getComputedStyle(document.querySelector('nav'));
+      return style.backgroundColor==='rgba(0, 0, 0, 0)' && style.backgroundImage==='none';
+    }), 'mobile navigation needs a transparent surround');
+    results.push({ scrollNavigation: true, passed:true });
   } finally {
     await page.cdp('Emulation.clearDeviceMetricsOverride');
     await page.evaluate(() => window.dashboardTest.mount());

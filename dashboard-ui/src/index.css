@@ -131,7 +131,15 @@ body { background:light-dark(#f2f4f9,#111217);color:var(--dashboard-control-text
  box-shadow:inset 0 1px 1px light-dark(white,#ffffff24),0 3px 14px #0b12370a,0 0 0 1px var(--edge);
 }
 header [role=radiogroup],nav [role=radiogroup]{border-radius:999px}
-nav[aria-label="行動版主導覽"] {background:linear-gradient(to top,light-dark(#f3f6fc,#121318),transparent);backdrop-filter:none;border:0}
+nav[aria-label="行動版主導覽"] {
+  pointer-events:none;
+  transition:transform 240ms cubic-bezier(.2,.72,.2,1),opacity 160ms ease;
+}
+nav[aria-label="行動版主導覽"][data-hidden] {transform:translateY(100%);opacity:0}
+nav[aria-label="行動版主導覽"]:not([data-hidden]) [role=radiogroup] {pointer-events:auto}
+@media (max-width:767px) {
+  main .page-scroll {padding-bottom:calc(var(--bottom-nav-offset) + 1rem);scroll-padding-bottom:var(--bottom-nav-offset)}
+}
 .glass-tools{border-radius:20px;padding:10px}
 .page-head {display:flex;align-items:center;gap:12px;padding-inline:4px;flex-wrap:wrap}
 .page-head h1 {font-size:24px;font-weight:650;letter-spacing:-.025em;margin-right:auto}

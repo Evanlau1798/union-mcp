@@ -68,6 +68,31 @@ export function TopBar({
   onOpenAddChannel,
   onLogout,
 }: Props) {
+  const mobileNav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = mobileNav.current!;
+    const positions = new WeakMap<HTMLElement, number>();
+    const show = () => nav.removeAttribute('data-hidden');
+    const media = matchMedia('(max-width: 767px)');
+    function scroll(event: Event) {
+      const el = event.target;
+      if (!media.matches || !(el instanceof HTMLElement) || !el.closest('main') || el.scrollHeight <= el.clientHeight) return;
+      const top = Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
+      const delta = top - (positions.get(el) ?? 0);
+      if (top > 8 && Math.abs(delta) < 12) return;
+      positions.set(el, top);
+      nav.toggleAttribute('data-hidden', top > 8 && delta > 0 && !nav.querySelector(':focus-visible'));
+    }
+    show();
+    document.addEventListener('scroll', scroll, true);
+    nav.addEventListener('focusin', show);
+    media.addEventListener('change', show);
+    return () => {
+      document.removeEventListener('scroll', scroll, true);
+      nav.removeEventListener('focusin', show);
+      media.removeEventListener('change', show);
+    };
+  }, [tab]);
   const headerRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const header = headerRef.current;
@@ -196,7 +221,7 @@ export function TopBar({
         ) : null}
       </header>
 
-      <nav aria-label="行動版主導覽" className="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-black/5 bg-[#F5F5F7]/95 px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] backdrop-blur-xl md:hidden dark:border-white/10 dark:bg-[#111113]/95">
+      <nav ref={mobileNav} aria-label="行動版主導覽" className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:hidden">
         <GlassTabs aria-label="主導覽" size="md" value={tab} onValueChange={value=>onTabChange(value as TabKey)}
           className="max-w-full [&_[role=radio]]:px-2"
           options={tabs}/>

@@ -340,7 +340,7 @@ export function App() {
             onLogout={handleLogout}
           />
 
-          <main className="h-full w-full overflow-hidden pb-[var(--bottom-nav-offset)]">
+          <main className={`h-full w-full overflow-hidden ${tab === 'traffic' ? 'pb-[var(--bottom-nav-offset)]' : ''}`}>
             <div ref={page} className="h-full w-full">
             {!snapshot ? (
               <div className="grid h-full place-items-center p-6">
