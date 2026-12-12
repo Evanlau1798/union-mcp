@@ -1,0 +1,179 @@
+import { type CSSProperties, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { Alert02Icon, Image01Icon } from '@hugeicons/core-free-icons';
+import { activityCwd, activityDuration, sameActivity, taskKey, type ConnectionTask } from '../../../src/dashboard-connections';
+import { describeRequest } from '../../../src/dashboard-request-summary';
+import { api } from '@/api';
+import { useNavigation } from '@/navigation';
+import { channelColor, failed, formatTime, requestStatus, toolLabel } from '@/request-display';
+import type { Activity, ChannelView, RequestView } from '@/types';
+import { ActivityClock, Elapsed } from './ActivityClock';
+import { RequestDetailDialog } from './RequestDetailDialog';
+import './activity.css';
+
+type Props = {
+  rows: Activity[];
+  channels: Map<string, ChannelView>;
+  tasks: ConnectionTask[];
+  recent: RequestView[];
+  timestamp: number;
+  ticking: boolean;
+  threshold?: number;
+  empty: string;
+  loading?: boolean;
+  onReadHistory?: () => void;
+};
+
+function isFull(row?: Activity): row is RequestView {
+  return !!row && 'args_preview' in row;
+}
+
+type RowProps = {
+  row: Activity;
+  name: string;
+  color: string;
+  threshold: number;
+  stage?: ConnectionTask['stage'];
+  start: number;
+  cwd?: string;
+  command?: string;
+  inspect: (row: Activity) => void;
+};
+
+const ActivityRow = memo(function ActivityRow({ row, name, color, threshold, stage, start, cwd, command, inspect }: RowProps) {
+  const text = command || row.command_summary || (isFull(row) && describeRequest(row).command) || toolLabel(row);
+  const dir = cwd || row.cwd || (isFull(row) && activityCwd(row)) || '';
+  const split = Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\'));
+  const status = stage === 'queued' ? '排隊中' : stage ? '執行中' : requestStatus[row.status].label;
+  return (
+    <button type="button" className="activity-line data-row" data-stage={stage} aria-haspopup="dialog" style={{'--channel-color': color} as CSSProperties}
+      onClick={() => inspect(row)}
+      onKeyDown={e => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        const next = e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
+        if (next instanceof HTMLButtonElement) next.focus();
+      }}>
+      <time className="muted tabular-nums">{formatTime(start)}</time>
+      <span className="activity-tool min-w-0">
+        <span className="flex items-center gap-1.5">
+          <b className="truncate font-mono" title={toolLabel(row)}>{toolLabel(row)}</b>
+          {failed(row) && <HugeiconsIcon icon={Alert02Icon} className="size-4 shrink-0 text-red-500" />}
+          {row.has_images && <HugeiconsIcon icon={Image01Icon} aria-label="含圖片" className="size-4 shrink-0 text-blue-500" />}
+          <span className="sr-only">{status}</span>
+        </span>
+        <span className="activity-channel muted block truncate text-xs" title={name}>{name}</span>
+      </span>
+      <span className="activity-command truncate font-mono" title={text}>{text}</span>
+      <span className="activity-cwd muted flex min-w-0 text-xs" title={dir} aria-label={'工作目錄 ' + (dir || '—')}>
+        {split > 0 && <span className="truncate">{dir.slice(0, split)}</span>}
+        <span className="shrink-0 truncate">{dir.slice(Math.max(0, split)) || '—'}</span>
+      </span>
+      <span className="activity-time text-right tabular-nums" title={status}>
+        {stage ? <Elapsed start={start} threshold={threshold} /> :
+          <span className={(row.duration_ms ?? 0) >= threshold ? 'slow' : ''}>
+            {row.duration_ms == null ? '—' : activityDuration(row.duration_ms)}
+          </span>}
+      </span>
+    </button>
+  );
+}, (a,b) => {
+  if (a.inspect !== b.inspect || a.name !== b.name || a.color !== b.color || a.stage !== b.stage ||
+    a.start !== b.start || a.threshold !== b.threshold || a.cwd !== b.cwd || a.command !== b.command) return false;
+  if (a.row === b.row) return true;
+  const fields = Object.keys(a.row) as (keyof Activity)[];
+  return fields.length === Object.keys(b.row).length && fields.every(key => a.row[key] === b.row[key]);
+});
+
+function Inspection({ rows, recent, tasks, channels, timestamp }: Props) {
+  const { entry: { selected }, close } = useNavigation();
+  const [loaded, setLoaded] = useState<RequestView>();
+  const [error, report] = useState('');
+  const current = selected && rows.find(r => r.request_id === selected.request_id);
+  const latest = selected && recent.find(r => r.request_id === selected.request_id);
+  const task = selected && tasks.find(t => sameActivity(t.request, selected) &&
+    (t.background || (selected.status === 'running' && current?.finished_at == null)));
+  const id = selected?.request_id;
+  const full = isFull(current) ? current : undefined;
+  const cached = loaded?.request_id === id ? loaded : undefined;
+  const last = useRef<RequestView | undefined>(undefined);
+  const retained = last.current?.request_id === id ? last.current : undefined;
+  const complete = [full, latest, cached, retained].find(r => r && r.status !== 'running');
+  const data = (task?.background && complete) || task?.request || complete || full || latest || cached ||
+    (isFull(selected) ? selected : undefined);
+  const needsDetail = Boolean(selected?.seq && (!data || (!task && data.status === 'running' && current?.status !== 'running')));
+  useEffect(() => {
+    report('');
+    if (!id || !needsDetail) return;
+    let closed = false;
+    void api.detail(id).then(r => { if (!closed) setLoaded(r); })
+      .catch(() => { if (!closed) report('這筆請求已無法讀取'); });
+    return () => { closed = true; };
+  }, [id, needsDetail]);
+  // Keep a selected record readable even if it falls out of the current time window.
+  useLayoutEffect(() => {
+    if (data) last.current = data;
+  }, [data]);
+  const record = data ?? (!selected || last.current?.request_id === id ? last.current : undefined);
+  if (!selected && !record) return null;
+  return <RequestDetailDialog open={!!selected} onClose={close} timestamp={timestamp}
+    request={record && { ...record, channel_name: channels.get(record.channel_id)?.name ?? record.channel_name }}
+    liveTask={task} observedOnly={record?.status === 'running' && !task && !latest && !current}
+    error={error} />;
+}
+
+export function ActivityTable(props: Props) {
+  const {rows, channels, tasks, timestamp, ticking, threshold, empty, loading, onReadHistory} = props;
+  const { entry: { visit, selected }, inspect } = useNavigation();
+  const list = useRef<HTMLDivElement>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const restored = useRef(false);
+  const active = new Map(tasks.map(task => [task.request.request_id, task]));
+  const background = new Map(tasks.filter(t => t.background && t.request.operation_id).map(t => [t.key, t]));
+  useLayoutEffect(() => {
+    if (!restored.current && !loading && rows.length && list.current) {
+      list.current.scrollTop = visit.listScroll;
+      restored.current = true;
+    }
+  }, [loading, rows.length, visit]);
+  useLayoutEffect(() => {
+    if (selected) origin.current = document.activeElement as HTMLElement;
+    else if (origin.current) {
+      const target = origin.current;
+      origin.current = null;
+      const frame = requestAnimationFrame(() => (target.isConnected ? target : list.current)?.focus({preventScroll:true}));
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [selected]);
+  return (
+    <div className="activity-table flex min-h-0 min-w-0 flex-1 flex-col" data-ticking={ticking}>
+      <div className="activity-line activity-head muted">
+        <span className="max-[719px]:hidden">時間</span><span className="max-[719px]:hidden">工具與通道</span>
+        <span>執行內容</span><span className="text-right max-[719px]:hidden">工作目錄</span><span className="text-right">執行時間</span>
+      </div>
+      <div className="activity-scroll min-h-0 flex-1 overflow-y-auto" ref={list} tabIndex={-1}
+        onScroll={e => {
+          visit.listScroll = e.currentTarget.scrollTop;
+          if (visit.listScroll > 5) onReadHistory?.();
+        }}>
+        {!rows.length && <div role="status" className="muted grid min-h-32 place-items-center text-sm">{loading ? '載入中…' : empty}</div>}
+        <ActivityClock timestamp={timestamp} ticking={ticking && (background.size > 0 || rows.some(r => r.status === 'running'))}>
+          {rows.map(row => {
+            const channel = channels.get(row.channel_id);
+            const job = row.operation_id && background.size
+              ? background.get(taskKey(row.backend_instance, row.operation_id, row.request_id)) : undefined;
+            const task = job && sameActivity(job.request, row) ? job :
+              row.status === 'running' ? active.get(row.request_id) : undefined;
+            return <ActivityRow key={row.request_id} row={row} inspect={inspect}
+              name={channel?.name ?? row.channel_name} color={channelColor(channel)}
+              threshold={channel?.config.monitoring?.slow_ms ?? threshold ?? 2000}
+              stage={task?.stage ?? (row.status === 'running' ? 'processing' : undefined)}
+              start={task ? Math.min(task.startedAt, row.started_at) : row.started_at}
+              cwd={task?.cwd} command={task?.background && row.seq ? undefined : task?.command} />;
+          })}
+        </ActivityClock>
+      </div>
+      <Inspection {...props} />
+    </div>
+  );
+}

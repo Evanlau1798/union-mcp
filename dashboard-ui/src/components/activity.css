@@ -1,0 +1,58 @@
+.activity-line {
+  display: grid;
+  position: relative;
+  width: 100%;
+  grid-template-columns: 4.5rem clamp(9rem,16%,12rem) minmax(0,1fr) clamp(6rem,12%,9rem) 5.5rem;
+  align-items: center;
+  column-gap: 16px;
+  padding-inline: 20px;
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.45;
+}
+.activity-line.data-row { padding-block: 10px; border-top: 1px solid var(--edge); transition: background .12s }
+[data-compact=true] .activity-line.data-row { padding-block: 6px }
+.activity-table > .activity-head, .activity-table > .activity-scroll { scrollbar-gutter: stable }
+.activity-cwd { justify-content: flex-end }
+.activity-cwd > :last-child { max-width: 100% }
+.activity-cwd > span + span { max-width: 70% }
+.activity-line.data-row:focus-visible { outline-offset: -3px }
+.activity-head { overflow: hidden; font-size: 12px; padding-block: 10px; font-weight: 500; background: var(--wash) }
+.activity-tool > span + span { margin-top: 3px }
+.activity-line.data-row::before {
+  content: '';
+  position: absolute;
+  inset: 9px auto 9px 0;
+  width: 4px;
+  border-radius: 0 5px 5px 0;
+  background: var(--channel-color);
+}
+.activity-line[data-stage] { background: color-mix(in srgb, var(--channel-color) 14%, transparent) }
+.activity-line[data-stage=queued] { background: color-mix(in srgb, var(--channel-color) 7%, transparent) }
+.activity-line[data-stage]:hover { background: color-mix(in srgb, var(--channel-color) 20%, transparent) }
+@keyframes activity-breathe { 50% { opacity: .32 } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced=true]) [data-ticking=true] .activity-line[data-stage]::before {
+    animation: activity-breathe 2s ease-in-out infinite;
+  }
+  :root:not([data-reduced=true]) [data-ticking=true] .activity-line[data-stage=queued]::before {
+    animation-duration: 3s;
+  }
+}
+@media (max-width: 1023px) {
+  .activity-line { grid-template-columns: 3.8rem minmax(0,20%) minmax(0,1fr) 6rem 5rem; column-gap: 10px; padding-inline: 14px }
+}
+@media (max-width: 719px) {
+  .activity-line {
+    grid-template-columns: minmax(0,1fr) auto;
+    row-gap: 4px;
+    font-size: 12px;
+  }
+  .activity-line.data-row { min-height: 52px }
+  .activity-tool { grid-column: 1; grid-row: 1 }
+  .activity-command { grid-column: 1; grid-row: 2; color: var(--muted) }
+  .activity-time { grid-column: 2; grid-row: 1; font-weight: 600 }
+  .activity-line time { grid-column: 2; grid-row: 2; text-align: end; font-size: 11px }
+  .activity-line .activity-cwd { display: none }
+  .activity-channel { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+}

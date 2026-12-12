@@ -190,6 +190,7 @@ export type RequestFilter = {
   images?:boolean;
   since?:number;
   timeline?:boolean;
+  activity?:boolean;
   channelId?: string;
   status?: RequestStatus | 'errors';
   tool?: string;

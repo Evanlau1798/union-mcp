@@ -1,3 +1,4 @@
+import { useNavigation } from '@/navigation';
 import { channelColor } from '@/request-display';
 import { useEffect, useState } from 'react';
 import { api } from '@/api';
@@ -73,6 +74,11 @@ export function ChannelEditor({
       fn?.();
     }
   };
+  const { guard } = useNavigation();
+  useEffect(() => {
+    guard.current = () => { void dismiss(); };
+    return () => { guard.current = null; };
+  });
   const canEditProviders =
     channel.managed && ((channel.kind === 'stdio_local' && channel.service_names.length === 0) || typeof initial?.launcher_path === 'string');
   useEffect(() => {

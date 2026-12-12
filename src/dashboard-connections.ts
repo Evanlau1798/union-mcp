@@ -40,7 +40,7 @@ export type ConnectionChannel = {
   queued: number;
   background: number;
 };
-function taskKey(backend: string, operation: string | null, id: string): string {
+export function taskKey(backend: string, operation: string | null, id: string): string {
   return JSON.stringify([backend, operation ? 'operation' : 'request', operation || id]);
 }
 type Identity = Pick<RequestRecord, 'backend_instance' | 'operation_id' | 'tool' | 'action' | 'request_id'>;
@@ -76,13 +76,10 @@ export function sameActivity(a: Identity, b: Identity) {
 }
 
 function commandDetails(request: RequestRecord, job: ActiveJobRow | undefined, contexts: ActiveContextRow[]) {
-  let requestedCwd: unknown;
-  if (!job?.cwd && request.args_preview.length <= 65536) {
-    try { requestedCwd = JSON.parse(request.args_preview)?.cwd; } catch { /* Incomplete preview. */ }
-  }
+  const requestedCwd = activityCwd(request);
   const context = request.context_id && contexts.find(c => c.backend_instance === request.backend_instance &&
     c.context_id === request.context_id && c.state === 'active');
-  const cwd = job?.cwd || (typeof requestedCwd === 'string' && requestedCwd) || (context && context.cwd);
+  const cwd = job?.cwd || requestedCwd || (context && context.cwd);
   return {
     command: describeRequest(request).command,
     cwd: cwd ? redactStoredPreview(cwd) ?? undefined : undefined,
@@ -220,4 +217,49 @@ export function timelineGroups<T extends { started_at: number; finished_at: numb
     }
   }
   return groups;
+}
+
+export function activityDuration(value: number) {
+  const ms = Math.max(0, Math.floor(value));
+  if (ms < 1000) return ms + 'ms';
+  if (ms < 60000) return ms / 1000 + 's';
+  return Math.floor(ms / 60000) + '分 ' + Math.floor(ms / 1000) % 60 + '秒';
+}
+
+export function activityCwd(request: Pick<RequestRecord, 'args_preview' | 'result_preview'>) {
+  for (const [preview, key] of [[request.result_preview, 'resolved_cwd'], [request.args_preview, 'cwd']] as const) {
+    if (!preview || preview.length > 65536) continue;
+    try {
+      const value = JSON.parse(preview)?.[key];
+      if (typeof value === 'string' && value) return redactStoredPreview(value) ?? undefined;
+    } catch { /* Incomplete legacy preview. */ }
+  }
+}
+
+export type Activity = Omit<RequestRecord, 'args_preview' | 'result_preview' | 'target_summary' | 'context_id'> & {
+  command_summary?: string;
+  cwd?: string | null;
+};
+
+export function mergeActivities(history: Activity[], recent: RequestRecord[], tasks: ConnectionTask[]) {
+  const rows = new Map(history.map(r => [r.request_id, r]));
+  for (const r of recent) {
+    if (r.status !== 'running' || rows.get(r.request_id)?.finished_at == null) rows.set(r.request_id, r);
+  }
+  // History can observe completion before the next SSE snapshot. Background
+  // jobs still own their own lifecycle after the dispatch request returns.
+  tasks = tasks.filter(t => t.background || rows.get(t.request.request_id)?.finished_at == null);
+  const active = new Map(tasks.map(t => [t.request.request_id, t]));
+  const operations = new Map(tasks.filter(t => t.request.operation_id).map(t => [t.key, t]));
+  for (const [id, r] of rows) {
+    if (!r.operation_id || !operations.size) continue;
+    const task = operations.get(taskKey(r.backend_instance, r.operation_id, id));
+    if (task && sameActivity(task.request, r)) rows.delete(id);
+  }
+  for (const task of tasks) rows.set(task.request.request_id, task.request);
+  const rank = (r: Activity) => {
+    const task = active.get(r.request_id);
+    return task ? (task.stage === 'queued' ? 1 : 0) : 2;
+  };
+  return [...rows.values()].sort((a, b) => rank(a) - rank(b) || b.started_at - a.started_at || b.seq - a.seq);
 }

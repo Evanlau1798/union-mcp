@@ -208,6 +208,7 @@ export function createDashboardRoutes(deps:Dependencies){
       const filter={
         slow:url.searchParams.get('slow')==='1',images:url.searchParams.get('images')==='1',
         timeline:[1,5,15,60].includes(timeline),
+        activity:url.searchParams.get('activity')==='1' && !timeline,
         since:[1,5,15,60].includes(timeline)?Date.now()-timeline*60000:
           [5,15,60,1440].includes(minutes)?Date.now()-minutes*60000:undefined,
         channelId: url.searchParams.get('channel_id') || undefined,
@@ -219,8 +220,8 @@ export function createDashboardRoutes(deps:Dependencies){
         afterSeq: afterSeqRaw && /^\d+$/.test(afterSeqRaw) ? Number(afterSeqRaw) : undefined,
       };
       const items=store.listRequests(filter);
-      const requests=filter.timeline?items.map(({args_preview,result_preview,target_summary,...event})=>event):items.map(sanitizeRequestPreviews);
-      sendJson(res,200,{requests,total:store.countRequests({...filter,beforeSeq:undefined,afterSeq:undefined})});
+      const requests=filter.timeline?store.timelineRows(items):items.map(sanitizeRequestPreviews);
+      sendJson(res,200,{requests,...(filter.timeline ? {timestamp: Date.now()} : {}),total:store.countRequests({...filter,beforeSeq:undefined,afterSeq:undefined})});
       return;
     }
 

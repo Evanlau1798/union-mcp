@@ -1,5 +1,5 @@
-import { formatTime, requestStatus } from '@/request-display';
-import type { ConnectionTask } from '../../../src/dashboard-connections';
+import { formatTime, requestStatus, toolLabel } from '@/request-display';
+import { activityCwd, activityDuration, jobOutcome, type ConnectionTask } from '../../../src/dashboard-connections';
 import { useSlide } from '../motion';
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { RequestView } from '@/types';
@@ -12,7 +12,6 @@ import {
   GlassDialogContent,
   GlassDialogTitle,
   GlassDialogDescription,
-  GlassDialogAction,
   GlassDialogFooter,
   GlassDialogClose,
 } from './liquid-glass/glass-dialog';
@@ -26,13 +25,11 @@ const json = (value: string | null) => {
 };
 function Picture({
   id,
-  full = false,
   version,
   index,
   select,
 }: {
   id: string;
-  full?: boolean;
   version: string;
   index: number;
   select: (i: number) => void;
@@ -103,9 +100,9 @@ function Picture({
         <p className="muted text-xs">圖片已失效</p>
       ) : (
         <div
-          tabIndex={full ? 0 : undefined}
+          tabIndex={0}
           className="overflow-auto rounded-xl bg-black/5 dark:bg-white/5"
-          style={{ maxHeight: full ? '43dvh' : '240px' }}
+          style={{ maxHeight: '43dvh' }}
           onPointerDown={(e) => {
             if (zoom) e.currentTarget.setPointerCapture(e.pointerId);
           }}
@@ -124,11 +121,10 @@ function Picture({
             }}
             onError={() => fail(true)}
             className="mx-auto object-contain"
-            style={zoom ? { maxWidth: 'none', width: parseInt(size) * zoom, cursor: 'grab' } : { maxHeight: full ? '43dvh' : '240px' }}
+            style={zoom ? { maxWidth: 'none', width: parseInt(size) * zoom, cursor: 'grab' } : { maxHeight: '43dvh' }}
           />
         </div>
       )}
-      {full && (
         <div className="flex flex-wrap items-center gap-1">
           <GlassTabs
             size="sm"
@@ -142,7 +138,6 @@ function Picture({
             {pic.mime} · {pic.bytes.toLocaleString()} B
           </span>
         </div>
-      )}
     </section>
   );
 }
@@ -174,51 +169,41 @@ function bytes(n: number) {
   return n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
 }
 
-export function TrafficInspector({
-  request,
-  observedOnly = false,
-  liveStage,
-  outcome,
-  liveTask,
-  onTraffic,
-  onOpenDetails,
-}: {
-  request: RequestView | null;
-  observedOnly?: boolean;
-  liveStage?: string;
-  outcome?: string;
+const stageNames = { queued: '排隊中', processing: 'MCP 處理中', downstream: '下游執行中' };
+
+export function RequestDetailDialog({ request, liveTask, open, onClose, timestamp, observedOnly, error }: {
+  request?: RequestView;
   liveTask?: ConnectionTask;
-  onOpenDetails?: () => void;
-  onTraffic?: (req: RequestView) => void;
+  open: boolean;
+  onClose: () => void;
+  timestamp: number;
+  observedOnly: boolean;
+  error: string;
 }) {
-  const [index, select] = useState(0),
-    [open, setOpen] = useState(false),
-    [copyState, setCopyState] = useState(''),
-    [section, tab] = useState('摘要');
-  const viewport = useRef<HTMLDivElement>(null);
-  const copyRevision = useRef(0);
+  const [index, select] = useState(0);
+  const [section, tab] = useState('摘要');
   useLayoutEffect(() => {
-    // Reset the inspected record without tearing down and reinitializing the glass controls.
-    if (viewport.current) viewport.current.scrollTop = 0;
-    copyRevision.current++;
-    setCopyState('');
-    setOpen(false);
-    select(0);
-    tab('摘要');
-  }, [request?.request_id]);
-  if (!request) return <div className="muted grid flex-1 place-items-center text-sm">選擇一筆請求</div>;
-  const r = sanitizeRequestPreviews(request),
-    summary = describeRequest(r);
+    if (open) { select(0); tab('摘要'); }
+  }, [open]);
+  if (!request) return (
+    <GlassDialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
+      <GlassDialogContent>
+        <GlassDialogTitle>請求詳細資訊</GlassDialogTitle>
+        <GlassDialogDescription>{error || '載入中…'}</GlassDialogDescription>
+        <GlassDialogFooter><GlassDialogClose>關閉</GlassDialogClose></GlassDialogFooter>
+      </GlassDialogContent>
+    </GlassDialog>
+  );
+  const r = sanitizeRequestPreviews(request);
+  const summary = describeRequest(r);
+  const cwd = liveTask?.cwd ?? activityCwd(r);
+  const outcome = jobOutcome(r);
+  const status = observedOnly ? '結果未回報' : liveTask ? stageNames[liveTask.stage] : outcome ?? requestStatus[r.status].label;
   if (observedOnly) summary.response = '已離開運行清單，結果未回報';
-  else if (liveStage) summary.response = liveStage;
+  else if (liveTask) summary.response = status;
   else if (outcome && summary.response === '已完成') summary.response = outcome;
-  const copy = (value: string) => {
-    const revision = ++copyRevision.current;
-    void navigator.clipboard.writeText(value).then(
-      () => { if (revision === copyRevision.current) setCopyState('已複製'); },
-      () => { if (revision === copyRevision.current) setCopyState('無法使用剪貼簿，請手動複製。'); },
-    );
-  };
+  const start = liveTask ? Math.min(liveTask.startedAt, r.started_at) : r.started_at;
+  const elapsed = liveTask || r.status === 'running' ? timestamp - start : r.duration_ms;
   const info = [
     ['Context ID', r.context_id],
     ['Operation ID', r.operation_id],
@@ -226,29 +211,22 @@ export function TrafficInspector({
     ['時間', new Date(r.started_at).toLocaleString()],
     ['回傳大小', r.response_bytes + ' B'],
   ].filter(([, value]) => value);
-  const text =
-    section === '請求'
-      ? json(r.args_preview)
-      : section === '回應'
-        ? json(r.result_preview)
-        : section === '技術資訊'
-          ? info.map((pair) => pair.join(' ')).join('\n')
-          : summary.command + '\n' + summary.response;
+  const text = json(section === '請求' ? r.args_preview : r.result_preview);
   const content = (
     <div className="space-y-4 text-sm leading-relaxed [overflow-wrap:anywhere]">
       <section>
         <h3 className="muted mb-1 text-xs">執行內容</h3>
         <p className="whitespace-pre-wrap font-mono">{summary.command}</p>
       </section>
-      {liveTask && (
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] tabular-nums">
-          {liveTask.cwd && <><dt className="muted">工作目錄</dt><dd className="font-mono">{liveTask.cwd}</dd></>}
-          {liveTask.output && <>
-            <dt className="muted">標準輸出</dt><dd>{bytes(liveTask.output.stdout)}</dd>
-            <dt className="muted">錯誤輸出</dt><dd>{bytes(liveTask.output.stderr)}</dd>
-          </>}
-        </dl>
-      )}
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] tabular-nums">
+        <dt className="muted">工作目錄</dt><dd className="font-mono">{cwd || '—'}</dd>
+        <dt className="muted">開始時間</dt><dd>{new Date(start).toLocaleString()}</dd>
+        <dt className="muted">執行時間</dt><dd>{observedOnly || elapsed == null ? '—' : activityDuration(elapsed)}</dd>
+        {liveTask?.output && <>
+          <dt className="muted">標準輸出</dt><dd>{bytes(liveTask.output.stdout)}</dd>
+          <dt className="muted">錯誤輸出</dt><dd>{bytes(liveTask.output.stderr)}</dd>
+        </>}
+      </dl>
       <section className="border-t border-[var(--edge)] pt-4">
         <h3 className="muted mb-1 text-xs">{liveTask ? '目前狀態' : '回傳'}</h3>
         <p className="whitespace-pre-wrap">{summary.response}</p>
@@ -257,65 +235,11 @@ export function TrafficInspector({
     </div>
   );
   return (
-    <>
-      <div ref={viewport} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-        <header className="space-y-2 border-b border-[var(--edge)] pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="break-all font-mono font-semibold">
-              {r.tool}
-              {r.action ? '.' + r.action : ''}
-            </h3>
-            <span className="muted text-xs">{observedOnly ? '最近觀察' : liveStage ?? outcome ?? requestStatus[r.status].label}</span>
-          </div>
-          <p className="muted break-all text-[13px]">{r.channel_name}</p>
-          <p className="muted text-xs tabular-nums">
-            {formatTime(r.started_at)}
-            {!observedOnly && ' · ' + (r.duration_ms ?? Math.max(0, Date.now() - r.started_at)) + ' ms'}
-            {r.response_bytes > 0 && ' · ' + r.response_bytes.toLocaleString() + ' B'}
-          </p>
-        </header>
-        {r.has_images && <Picture key={r.request_id} id={r.request_id} version={r.status} index={index} select={select} />}
-        {content}
-        <div className="flex flex-wrap items-center gap-3">
-          <GlassButton
-            size="sm"
-            material="tinted"
-            className="bg-blue-600 text-white"
-            onClick={() => {
-              onOpenDetails?.();
-              tab(r.has_images ? '圖片' : '摘要');
-              setOpen(true);
-              setCopyState('');
-            }}
-          >
-            顯示詳細資訊
-          </GlassButton>
-          <GlassButton
-            size="sm"
-            pull={false}
-            material="tinted"
-            className="chip link"
-            onClick={() => copy(summary.command + '\n' + summary.response)}
-          >
-            複製
-          </GlassButton>
-          {onTraffic && r.seq > 0 && (
-            <GlassButton size="sm" pull={false} material="tinted" className="chip link" onClick={() => onTraffic(r)}>
-              查看流量紀錄
-            </GlassButton>
-          )}
-        </div>
-        {!open && copyState && (
-          <p role="status" className="muted text-xs">
-            {copyState}
-          </p>
-        )}
-      </div>
-      <GlassDialog open={open} onOpenChange={setOpen}>
+      <GlassDialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
         <GlassDialogContent tint={0.92} className="w-[calc(100vw_-_2rem)]! max-w-3xl!">
-          <GlassDialogTitle>請求詳細資訊</GlassDialogTitle>
+          <GlassDialogTitle>{toolLabel(r)} · {status}</GlassDialogTitle>
           <GlassDialogDescription>
-            {r.tool} · {formatTime(r.started_at)} · {r.channel_name}
+            {formatTime(start)} · {r.channel_name}
           </GlassDialogDescription>
           <GlassTabs
             size="sm"
@@ -325,16 +249,13 @@ export function TrafficInspector({
             options={sections
               .filter(name => name === '圖片' ? r.has_images : name === '請求' ? !!r.args_preview : name === '回應' ? !!r.result_preview : true)
               .map((value) => ({ value, label: value }))}
-            onValueChange={(value) => {
-              tab(value);
-              setCopyState('');
-            }}
+            onValueChange={tab}
           />
           <DetailBody section={section}>
             {section === '摘要' ? (
               content
             ) : section === '圖片' ? (
-              <Picture key={r.request_id} full id={r.request_id} version={r.status} index={index} select={select} />
+              <Picture key={r.request_id} id={r.request_id} version={r.status} index={index} select={select} />
             ) : section === '技術資訊' ? (
               <dl className="space-y-3 break-all">
                 {info.map(([label, value]) => (
@@ -348,17 +269,10 @@ export function TrafficInspector({
               <pre className="whitespace-pre-wrap break-all rounded-xl bg-black/5 p-3 dark:bg-white/5">{text}</pre>
             )}
           </DetailBody>
-          {copyState && (
-            <span role="status" className="text-xs">
-              {copyState}
-            </span>
-          )}
           <GlassDialogFooter>
-            {section !== '圖片' && <GlassDialogAction onClick={() => copy(text)}>複製{section}</GlassDialogAction>}
             <GlassDialogClose>關閉</GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
-    </>
   );
 }

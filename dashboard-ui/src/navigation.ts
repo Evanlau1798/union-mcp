@@ -1,0 +1,106 @@
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import type { TabKey } from './components/TopBar';
+import type { Activity } from './types';
+
+export const tabs: TabKey[] = ['overview', 'traffic', 'sessions', 'channels', 'settings'];
+function readTab() {
+  const tab = location.hash.replace(/^#\/?/, '') as TabKey;
+  return tabs.includes(tab) ? tab : 'overview';
+}
+
+type Visit = {
+  tab: TabKey;
+  channel?: string;
+  tool?: string;
+  filters: Map<string, unknown>;
+  scroll: number;
+  listScroll: number;
+};
+type Entry = { visit: Visit; index: number; selected?: Activity };
+type Navigation = {
+  entry: Entry;
+  inspect: (item: Activity) => void;
+  close: () => void;
+  guard: { current: (() => void) | null };
+};
+
+export const NavigationContext = createContext<Navigation | null>(null);
+export const useNavigation = () => useContext(NavigationContext)!;
+
+// Only an opaque key and a relative position reach browser history. Filters,
+// search text and inspected requests are local to this authenticated session.
+const createVisit = (tab: TabKey, channel?: string, tool?: string): Visit =>
+  ({ tab, channel, tool, filters: new Map(), scroll: 0, listScroll: 0 });
+
+export function useVisitState<T>(key: string, initial: T) {
+  const { entry: { visit } } = useNavigation();
+  const state = useState<T>(() => visit.filters.has(key) ? visit.filters.get(key) as T : initial);
+  useLayoutEffect(() => { visit.filters.set(key, state[0]); }, [visit, key, state[0]]);
+  return state;
+}
+
+export function useDashboardNavigation(ready: boolean) {
+  const [entry, setEntry] = useState<Entry>(() => ({ visit: createVisit(readTab()), index: 0 }));
+  const active = useRef(entry);
+  const entries = useRef(new Map<string, Entry>());
+  const guard = useRef<(() => void) | null>(null);
+  const write = useCallback((next: Entry, replace = false) => {
+    const key = crypto.randomUUID();
+    const { index, visit } = next;
+    history[replace ? 'replaceState' : 'pushState']({ key, index }, '', '#' + visit.tab);
+    entries.current.set(key, next);
+    if (entries.current.size > 100) entries.current.delete(entries.current.keys().next().value!);
+    active.current = next;
+    setEntry(next);
+  }, []);
+  useLayoutEffect(() => {
+    write(active.current, true);
+    function restore() {
+      const current = active.current;
+      const found = entries.current.get(history.state?.key);
+      if (found === current) return;
+      if (guard.current) {
+        history.go(current.index - (history.state?.index ?? current.index + 1) || 1);
+        guard.current();
+        return;
+      }
+      if (!found || found.visit.tab !== readTab()) {
+        write({ visit: createVisit(readTab()), index: history.state?.index ?? current.index + 1 }, true);
+      } else {
+        active.current = found;
+        setEntry(found);
+      }
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, [write]);
+
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const page = document.querySelector<HTMLElement>('main .page-scroll');
+    if (!page) return;
+    const visit = entry.visit;
+    page.scrollTop = visit.scroll;
+    const save = () => { visit.scroll = page.scrollTop; };
+    page.addEventListener('scroll', save);
+    return () => page.removeEventListener('scroll', save);
+  }, [entry.visit, ready]);
+  const inspect = useCallback((selected: Activity) => {
+    const { visit, index } = active.current;
+    if (!active.current.selected) write({ visit, index: index + 1, selected });
+  }, [write]);
+  const close = useCallback(() => {
+    if (active.current.selected) history.back();
+  }, []);
+  const navigate = useCallback((tab: TabKey, target?: {channel?: string; tool?: string; request?: Activity}) => {
+    if (active.current.visit.tab === tab) return;
+    const visit = createVisit(tab, target?.channel, target?.tool);
+    write({ visit, index: active.current.index + 1 });
+    if (target?.request) inspect(target.request);
+  }, [inspect, write]);
+  const clearVisits = useCallback(() => {
+    entries.current.clear();
+    write({ visit: createVisit(readTab()), index: active.current.index }, true);
+  }, [write]);
+  return { entry, navigate, guard, close, inspect, clearVisits };
+}

@@ -173,3 +173,42 @@ test('image policy, authenticated retrieval, channel opt-out and explicit purge'
  await store.media.save('photo','output',[image]);
  assert.equal((await req(url+'/0')).status,404);
 });
+
+test('timeline returns bounded, redacted activity summaries and refreshes finished commands',async t=>{
+ const {handle,req}=await fixture(t),store=handle.store,now=Date.now();
+ const record={channel_id:'editable',channel_name:'Before',backend_instance:'b',transport:'stdio',tool:'run',action:null,context_id:null,operation_id:null,target_summary:null,has_images:false,
+  args_preview:JSON.stringify({cwd:'work',execution:{executable:'node',args:['run.mjs','--token','private']}})};
+ const finish=(id,time)=>store.recordRequestFinish({request_id:id,status:'completed',finished_at:time,duration_ms:20,result_preview:'{"resolved_cwd":"G:/work","stdout":"not in list"}',error_code:null,response_bytes:42,has_images:false});
+ store.recordRequestStart({...record,request_id:'earlier',started_at:now-80020});
+ finish('earlier',now-80000);
+ store.recordRequestStart({...record,request_id:'new',started_at:now-20});
+ const list=()=>req('/api/requests?timeline=1').then(r=>r.json());
+ const start=await list();
+ assert.equal(start.total,1);
+ assert.equal(start.requests[0].cwd,'work');
+ assert.match(start.requests[0].command_summary,/node run.mjs/);
+ finish('new',now);
+ const result=await list();
+ assert.equal(result.requests[0].cwd,'G:/work');
+ assert.doesNotMatch(JSON.stringify(result),/private|args_preview|result_preview|not in list/);
+ assert.equal((await req('/api/requests?timeline=5').then(r=>r.json())).total,2);
+});
+
+test('traffic activity filter includes dispatched jobs without changing request status or matching other backends',async t=>{
+ const {handle,req}=await fixture(t),store=handle.store,now=Date.now();
+ const instance={backend_instance:'b',channel_id:'editable',channel_name:'Before',transport:'stdio',owner_hash:'test',pid:process.pid,started_at:now-8000,last_heartbeat_at:now,status:'online',http_in_flight:0,http_auth_failures:0,providers:{},metrics:{}};
+ const job={job_id:'job',backend_instance:'b',channel_id:'editable',context_id:'ctx',operation_id:'op',tool:'run',executable:'node',cwd:'work',lifetime:'background',status:'running',pid:1,stdout_bytes:0,stderr_bytes:0,started_at:now-6000,updated_at:now};
+ store.syncInstanceSnapshot(instance,{jobs:[job],contexts:[],downstream:[]});
+ for(const [id,backend,tool] of [['dispatch','b','run'],['poll','b','job'],['other','x','run']]){
+   store.recordRequestStart({request_id:id,channel_id:'editable',channel_name:'Before',backend_instance:backend,transport:'stdio',tool,action:tool==='job'?'status':null,started_at:now-6000,args_preview:'{}',has_images:false,context_id:'ctx',operation_id:'op',target_summary:null});
+   store.recordRequestFinish({request_id:id,status:'completed',finished_at:now-5990,duration_ms:10,result_preview:'{"status":"running"}',error_code:null,response_bytes:20,has_images:false});
+ }
+ const list=qs=>req('/api/requests?status=running'+qs).then(r=>r.json());
+ assert.equal((await list('')).total,0);
+ const live=await list('&activity=1&slow=1');
+ assert.equal(live.total,1);
+ assert.deepEqual(live.requests.map(r=>[r.request_id,r.status]),[['dispatch','completed']]);
+ assert.equal((await list('&activity=1&before_seq=1')).requests.length,0);
+ store.syncInstanceSnapshot(instance,{jobs:[],contexts:[],downstream:[]});
+ assert.equal((await list('&activity=1')).total,0);
+});

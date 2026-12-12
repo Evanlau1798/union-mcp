@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { buildConnectionView, jobOutcome, sameActivity, timelineGroups } from '../../../src/dashboard-connections';
-import { LiveCommands, stageNames } from './LiveCommands';
+import { activityDuration, buildConnectionView, mergeActivities, timelineGroups } from '../../../src/dashboard-connections';
+import { useNavigation, useVisitState } from '@/navigation';
 import { api } from '@/api';
-import type { Activity, OverviewSnapshot, RequestView, ChannelView } from '@/types';
-import { channelColor, failed, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
-import { TrafficInspector } from './TrafficInspector';
+import type { Activity, OverviewSnapshot, ChannelView } from '@/types';
+import { channelColor, failed, formatTime, isSlow, toolLabel } from '@/request-display';
+import { ActivityTable } from './ActivityTable';
 import { ChannelPicker } from './ChannelPicker';
 import { GlassButton, GlassSelect } from './liquid-glass';
 import { readPreferences } from '@/preferences';
@@ -41,7 +41,7 @@ function Lane({
         const label = multi
           ? events.length + ' 筆活動'
           : toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
-            (queued.has(item.request_id) ? '排隊中' : item.duration_ms === null ? '執行中' : item.duration_ms + ' ms');
+            (queued.has(item.request_id) ? '排隊中' : item.duration_ms === null ? '執行中' : activityDuration(item.duration_ms));
         return (
           <button
             key={item.request_id}
@@ -65,37 +65,30 @@ function Lane({
   );
 }
 
-export function SessionsView({
-  snapshot,
-  connected,
-  initialChannel,
-  onSelect,
-}: {
-  snapshot: OverviewSnapshot;
-  connected: boolean;
-  initialChannel?: string;
-  onSelect: (r: RequestView) => void;
-}) {
-  const [frozen, freeze] = useState<OverviewSnapshot | null>(null),
-    live = frozen ?? snapshot;
-  const [minutes, range] = useState(() => readPreferences().minutes),
-    [channel, filter] = useState(initialChannel ?? '');
-  const [polls, expand] = useState(() => readPreferences().polls),
-    [slow, setSlow] = useState(false),
-    [errors, setErrors] = useState(false);
+export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapshot; connected: boolean }) {
+  const { entry: { visit }, inspect } = useNavigation();
+  const [frozen, freeze] = useState<OverviewSnapshot | null>(null);
+  const live = frozen ?? snapshot;
+  const [defaults] = useState(readPreferences);
+  const [minutes, range] = useVisitState('minutes', defaults.minutes);
+  const [channel, filter] = useVisitState('channel', visit.channel ?? '');
+  const [polls, expand] = useVisitState('polls', defaults.polls);
+  const [slow, setSlow] = useVisitState('slow', false);
+  const [errors, setErrors] = useVisitState('errors', false);
+  const [loading, loadState] = useState(true);
   const [history, save] = useState<Activity[]>([]),
     [total, count] = useState(0),
     [error, report] = useState('');
-  const [selected, select] = useState<RequestView | null>(null),
-    [cluster, group] = useState<Activity[] | null>(null);
-  const inspector = useRef<HTMLElement>(null),
-    revision = useRef(0);
-  const now = live.timestamp,
-    from = now - minutes * 60000;
+  const [cluster, group] = useState<Activity[] | null>(null);
+  const [historyTime, syncTime] = useState(0);
+  const now = Math.max(live.timestamp, historyTime), from = now - minutes * 60000;
   const view = buildConnectionView(live, now);
   const names = new Map(live.channels.map((ch) => [ch.channel_id, ch]));
   useEffect(() => {
-    if (frozen) return;
+    if (frozen) {
+      loadState(false);
+      return;
+    }
     let closed = false,
       timer: number;
     const controller = new AbortController();
@@ -103,6 +96,7 @@ export function SessionsView({
       try {
         const result = await api.timeline(minutes, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
         if (!closed) {
+          syncTime(result.timestamp ?? 0);
           save(result.requests);
           count(result.total);
           report('');
@@ -110,7 +104,7 @@ export function SessionsView({
       } catch {
         if (!closed) report('活動載入失敗，正在重試');
       } finally {
-        if (!closed) timer = window.setTimeout(load, 3500);
+        if (!closed) { loadState(false); timer = window.setTimeout(load, 3500); }
       }
     }
     void load();
@@ -120,25 +114,16 @@ export function SessionsView({
       clearTimeout(timer);
     };
   }, [minutes, frozen]);
-  const rows = new Map(history.map((item) => [item.request_id, item]));
-  for (const r of live.recent_requests ?? []) if (r.status !== 'running' || !rows.get(r.request_id)?.finished_at) rows.set(r.request_id, r);
-  for (const task of view.tasks) {
-    const r = task.request;
-    if (r.operation_id)
-      for (const [id, old] of rows)
-        if (sameActivity(old, r)) rows.delete(id);
-    rows.set(r.request_id, r);
-  }
+  const rows = mergeActivities(history, live.recent_requests ?? [], view.tasks);
   const relevant = (r: Activity) => !channel || r.channel_id === channel;
-  const events = [...rows.values()]
+  const events = rows
     .filter(
       (r) =>
         (r.finished_at ?? now) >= from &&
         relevant(r) &&
         (!errors || failed(r)) &&
         (!slow || isSlow(r, names.get(r.channel_id), live.monitoring?.slow_ms, now)),
-    )
-    .sort((a, b) => b.started_at - a.started_at);
+    );
   const polling = (r: Activity) => toolLabel(r) === 'job.status' && !failed(r);
   const hidden = events.filter(polling).length;
   const visible = events.filter((r) => polls || !polling(r));
@@ -150,58 +135,14 @@ export function SessionsView({
       ...visible.map((r) => r.channel_id),
     ]),
   ].filter((id) => !channel || id === channel);
-  const tasks = view.tasks.filter((task) => relevant(task.request));
+  const activeIds = new Set(rows.filter(r => r.status === 'running').map(r => r.request_id));
+  const tasks = view.tasks.filter(task => relevant(task.request) && activeIds.has(task.request.request_id));
   const queued = new Set(tasks.filter(t => t.stage === 'queued').map(t => t.request.request_id));
-  const current = selected?.status === 'running' ? tasks.find(t => sameActivity(t.request, selected)) : undefined;
-  // Retain the observed job after dispatch. Its receipt only confirms the request returned.
-  useEffect(() => {
-    if (current?.background && selected?.seq) select(current.request);
-  }, [current, selected]);
-  const latest = selected && live.recent_requests?.find((r) => r.request_id === selected.request_id);
-  const detail = current?.request ?? latest ?? selected;
-  const preview = detail?.status === 'running' ? { ...detail, duration_ms: Math.max(0, now - detail.started_at) } : detail;
-  const status = selected && rows.get(selected.request_id)?.status;
-  useEffect(() => {
-    if (!selected || frozen || selected.status !== 'running' || !selected.seq || !status || status === 'running') return;
-    if (latest && latest.status !== 'running') {
-      select(latest);
-      return;
-    }
-    const number = revision.current;
-    let closed = false;
-    void api
-      .detail(selected.request_id)
-      .then((r) => {
-        if (!closed && revision.current === number) select(r);
-      })
-      .catch(() => {});
-    return () => { closed = true; };
-  }, [selected, status, frozen, latest]);
-  async function pick(item: Activity) {
-    const number = ++revision.current;
-    const available =
-      tasks.find((t) => t.request.request_id === item.request_id)?.request ??
-      live.recent_requests?.find((r) => r.request_id === item.request_id);
-    try {
-      const data = available ?? (await api.detail(item.request_id));
-      if (number !== revision.current) return;
-      select(data);
-      requestAnimationFrame(() => {
-        inspector.current?.focus({ preventScroll: true });
-        inspector.current?.scrollIntoView({ block: 'nearest' });
-      });
-    } catch {
-      report('這筆請求已無法讀取');
-    }
-  }
-  function reset() {
-    group(null);
-    select(null);
-    revision.current++;
-  }
+  const selectedIds = cluster && new Set(cluster.map(r => r.request_id));
+  const displayed = selectedIds ? visible.filter(r => selectedIds.has(r.request_id)) : visible;
   return (
     <div className="page-scroll h-full overflow-y-auto px-4 pb-8 sm:px-6">
-      <div className="mx-auto max-w-[1760px] space-y-4">
+      <div className="mx-auto flex min-h-full max-w-[1760px] flex-col gap-4">
         <div className="page-head">
           <h1>連線</h1>
           <GlassSelect
@@ -214,7 +155,7 @@ export function SessionsView({
             options={[1, 5, 15, 60].map((m) => ({ value: String(m), label: '近 ' + m + ' 分鐘' }))}
             onValueChange={(v) => {
               if (v) {
-                reset();
+                group(null);
                 range(Number(v));
               }
             }}
@@ -230,7 +171,7 @@ export function SessionsView({
             channels={live.channels}
             value={channel}
             onChange={(id) => {
-              reset();
+              group(null);
               filter(id);
             }}
           />
@@ -323,11 +264,8 @@ export function SessionsView({
                   ch={ch}
                   from={from}
                   to={now}
-                  pick={pick}
-                  group={(items) => {
-                    group(items);
-                    void pick(items[0]);
-                  }}
+                  pick={inspect}
+                  group={group}
                 />
               </div>
             );
@@ -337,81 +275,32 @@ export function SessionsView({
               <span key={step}>{formatTime(from + step * minutes * 15000)}</span>
             ))}
           </div>
-          <LiveCommands tasks={tasks} channels={names} threshold={live.monitoring?.slow_ms}
-            selectedKey={current?.key} inspect={pick} timestamp={now} ticking={connected && !frozen} />
         </section>
         {error && (
           <p role="status" className="text-sm text-red-500">
             {error}
           </p>
         )}
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,34%)]">
-          <section className="panel min-w-0 overflow-hidden">
-            <div className="flex items-center justify-between gap-2 p-4">
-              <h2>最近活動</h2>
-              {cluster ? (
-                <GlassButton size="sm" pull={false} material="tinted" className="chip link" onClick={() => group(null)}>
-                  顯示全部
-                </GlassButton>
-              ) : (
-                <span className="muted text-xs">
-                  {visible.length} 筆{total > 2000 ? ' · 僅最近 2,000 筆' : ''}
-                </span>
-              )}
+        <section className="panel flex min-w-0 flex-auto flex-col overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <h2>最近活動</h2>
+            {cluster ? (
+              <GlassButton size="sm" pull={false} material="tinted" className="chip link" onClick={() => group(null)}>
+                顯示全部
+              </GlassButton>
+            ) : (
+              <span className="muted text-xs">{visible.length} 筆{total > 2000 ? ' · 僅最近 2,000 筆' : ''}</span>
+            )}
+          </div>
+          <div className="relative min-h-72 flex-1 max-md:min-h-[44dvh]">
+            <div className="absolute inset-0 flex flex-col">
+              <ActivityTable rows={displayed} tasks={tasks} channels={names} timestamp={now}
+                ticking={connected && !frozen} threshold={live.monitoring?.slow_ms}
+                recent={live.recent_requests ?? []} loading={loading}
+                empty={hidden && !polls ? '此區間只有輪詢紀錄' : '此區間沒有符合的指令'} />
             </div>
-            <div className="max-h-[45dvh] overflow-y-auto">
-              {(cluster ? cluster.map(item => rows.get(item.request_id) ?? item) : visible).map((r) => (
-                <button
-                  className="data-row grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 px-4 text-left text-xs"
-                  key={r.request_id}
-                  aria-pressed={detail?.request_id === r.request_id}
-                  onClick={() => pick(r)}
-                >
-                  <time className="muted tabular-nums">{formatTime(r.started_at)}</time>
-                  <span className="min-w-0">
-                    <b className="block truncate font-mono">{toolLabel(r)}</b>
-                    <span className="muted block truncate">{names.get(r.channel_id)?.name ?? r.channel_name}</span>
-                  </span>
-                  <span className="text-right tabular-nums">
-                    <span className={failed(r) ? 'text-red-500' : ''}>
-                      {queued.has(r.request_id) ? '排隊中' : jobOutcome(r) ?? requestStatus[r.status].label}
-                    </span>
-                    <span className="muted block">{r.duration_ms ?? Math.max(0, now - r.started_at)} ms</span>
-                  </span>
-                </button>
-              ))}
-              {!visible.length && (
-                <p className="muted p-8 text-center text-sm">{hidden && !polls ? '此區間只有輪詢紀錄' : '此區間沒有符合的指令'}</p>
-              )}
-            </div>
-          </section>
-          <aside
-            tabIndex={-1}
-            ref={inspector}
-            aria-label="指令執行狀態"
-            className="panel flex max-h-[65dvh] min-h-48 min-w-0 flex-col p-5 outline-none"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && !(e.target as Element).closest('[role=dialog]')) reset();
-            }}
-          >
-            <div className="mb-3 flex justify-between">
-              <h2>指令詳細資訊</h2>
-              {detail && (
-                <GlassButton size="sm" pull={false} material="tinted" aria-label="關閉指令狀態" className="chip link" onClick={reset}>
-                  關閉
-                </GlassButton>
-              )}
-            </div>
-            <TrafficInspector
-              request={preview ? { ...preview, channel_name: names.get(preview.channel_id)?.name ?? preview.channel_name } : null}
-              liveStage={current && stageNames[current.stage]}
-              outcome={detail ? jobOutcome(detail) : undefined}
-              liveTask={current}
-              observedOnly={detail?.status === 'running' && !current && !latest}
-              onTraffic={onSelect}
-            />
-          </aside>
-        </div>
+          </div>
+        </section>
       </div>
     </div>
   );

@@ -148,7 +148,7 @@ export type CommandView = {
 };
 
 export type Policy={enabled:boolean;hours:number;capacity_mb:number;slow_ms:number};
-export type Activity=Omit<RequestView,'args_preview'|'result_preview'|'target_summary'|'context_id'>;
+export type { Activity } from '../../src/dashboard-connections';
 export type OverviewSnapshot = {
   monitoring?:Policy;
   timestamp: number;

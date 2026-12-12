@@ -64,12 +64,12 @@ Never forward this port on your router or publish it through a tunnel. To connec
 | Page | What to do |
 | --- | --- |
 | 總覽 · Overview | Select a metric, tool or duration bar to investigate a request. |
-| 流量 · Traffic | Combine channel, status, text, tool, time, slow-request and image filters. Select a row or use the arrow keys to keep the same request in view. Scroll back to pause updates and use **回到最新** to resume. |
-| 連線 · Connections | Compare the last 1, 5, 15 or 60 minutes on the channel timeline. Select a running or queued command below it to inspect the working directory and output sizes when available. The timeline includes up to 2,000 matching requests, including short calls that ended between updates. |
+| 流量 · Traffic | Combine channel, status, text, tool, time, slow-request and image filters. Use the arrow keys to move between rows. Click a row or press Enter to inspect it. Scroll back to pause updates and use **回到最新** to resume. |
+| 連線 · Connections | Choose the last 1, 5, 15 or 60 minutes in the page header to adjust the chart and list together. Running and queued commands stay at the top until they finish, then return to their start-time position. The timeline includes up to 2,000 matching requests, including short calls that ended between updates. |
 
 ![Traffic inspector with a command, its result and elapsed time](images/dashboard-traffic.png)
 
-**顯示詳細資訊** opens the request, response, images and technical identifiers when available. JSON and copied text use the same redacted previews. Large results retain selected fields within a 4 KiB budget. An older truncated record may show just the outcome and byte count. Its missing content cannot be recovered.
+Both tables show the time, tool and channel, command, working directory and duration. A dash means the directory is unknown. On phones, the side stripe identifies the channel. Open the row to see its name and working directory. Select a row to open its summary, redacted request and response, images and technical identifiers when available. Use browser Back to close the dialog or return to the previous page. Forward restores it within the same session. Large results retain selected fields within a 4 KiB budget. An older truncated record may show just the outcome and byte count. Its missing content cannot be recovered.
 
 ## Manage services
 

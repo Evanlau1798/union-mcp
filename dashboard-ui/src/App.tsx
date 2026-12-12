@@ -11,20 +11,14 @@ import { LoginView } from './components/LoginView';
 import { OverviewView } from './components/OverviewView';
 import { SessionsView } from './components/SessionsView';
 import { SettingsView } from './components/SettingsView';
-import { TopBar, type TabKey } from './components/TopBar';
+import { NavigationContext, tabs, useDashboardNavigation } from './navigation';
+import { TopBar } from './components/TopBar';
 import { TrafficView } from './components/TrafficView';
 import { GlassButton, GlassCard } from './components/liquid-glass';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
 import { authSweepColors, useSlide } from './motion';
 import { useTheme } from './theme';
-import type { AuthState, OverviewSnapshot, RequestView } from './types';
-
-const TABS: TabKey[] = ['overview', 'traffic', 'sessions', 'channels', 'settings'];
-
-function readHashTab(): TabKey {
-  const raw = window.location.hash.replace(/^#\/?/, '') as TabKey;
-  return TABS.includes(raw) ? raw : 'overview';
-}
+import type { AuthState, OverviewSnapshot } from './types';
 
 export function App() {
   const { theme, preference, setTheme, toggleTheme } = useTheme();
@@ -35,34 +29,19 @@ export function App() {
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
   const [streamError, setStreamError] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [tab, setTab] = useState<TabKey>(() => readHashTab());
-  const page = useSlide(TABS.indexOf(tab));
-  const [selectedRequest, setSelectedRequest] = useState<RequestView | null>(null);
-  const [target,setTarget]=useState<{channel?:string;tool?:string}>({});
+  const navigation = useDashboardNavigation(!!snapshot && !!auth?.authenticated);
+  const { navigate: handleTabChange, clearVisits, entry: { visit: { tab } } } = navigation;
+  const page = useSlide(tabs.indexOf(tab));
   const [addOpen, setAddOpen] = useState(false);
-
-  useEffect(() => {
-    const onHashChange = () => setTab(readHashTab());
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
-
-  const handleTabChange = useCallback((next: TabKey) => {
-    setTarget({});setTab(next);
-    const targetHash = `#${next}`;
-    if (window.location.hash !== targetHash) {
-      window.history.replaceState(null, '', targetHash);
-    }
-  }, []);
 
   const markUnauthorized = useCallback(() => {
     setLoggingOut(false);
-    setSelectedRequest(null);
+    clearVisits();
     setAddOpen(false);
     setSnapshot(null);
     setConnected(false);
     setAuth(prev => (prev ? { ...prev, authenticated: false, username: undefined, csrf_token: undefined } : null));
-  }, []);
+  }, [clearVisits]);
 
   const loadAuth = useCallback(async (): Promise<AuthState | null> => {
     try {
@@ -125,8 +104,12 @@ export function App() {
           retryTimer = window.setTimeout(() => {
             void api.me().then(state => {
               if (closed) return;
+              if (!state.authenticated) {
+                markUnauthorized();
+                return;
+              }
               setAuth(state);
-              if (state.authenticated) connect();
+              connect();
             }).catch(() => {
               if (!closed) retryTimer = window.setTimeout(connect, 2500);
             });
@@ -142,7 +125,7 @@ export function App() {
       source?.close();
       setConnected(false);
     };
-  }, [auth?.authenticated, shutdownDone, loggingOut]);
+  }, [auth?.authenticated, shutdownDone, loggingOut, markUnauthorized]);
 
   const handleApiError = (err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -359,6 +342,7 @@ export function App() {
             onLogout={handleLogout}
           />
 
+          <NavigationContext.Provider value={navigation}>
           <main className={`h-full w-full overflow-hidden ${tab === 'traffic' ? 'pb-[var(--bottom-nav-offset)]' : ''}`}>
             <div ref={page} className="h-full w-full">
             {!snapshot ? (
@@ -377,31 +361,23 @@ export function App() {
             ) : tab === 'overview' ? (
               <OverviewView
                 snapshot={snapshot}
-                onSelectRequest={req => {
-                  setSelectedRequest(req);
-                  handleTabChange('traffic');
-                }}
+                onSelectRequest={request => handleTabChange('traffic', {request})}
                 onOpenTraffic={() => handleTabChange('traffic')}
-                onTool={tool=>{handleTabChange('traffic');setTarget({tool});}}
+                onTool={tool => handleTabChange('traffic', {tool})}
                 onOpenChannels={() => handleTabChange('channels')}
                 onOpenSessions={() => handleTabChange('sessions')}
               />
             ) : tab === 'traffic' ? (
-              <TrafficView
-                channels={snapshot.channels}
-                target={target} threshold={snapshot.monitoring?.slow_ms}
-                liveRequests={snapshot.recent_requests ?? []}
-                initialSelected={selectedRequest}
-                onConsumeInitialSelected={() => setSelectedRequest(null)}
+              <TrafficView snapshot={snapshot} connected={connected}
                 onUnauthorized={markUnauthorized}
               />
             ) : tab === 'sessions' ? (
-              <SessionsView snapshot={snapshot} connected={connected} initialChannel={target.channel} onSelect={req=>{setSelectedRequest(req);handleTabChange("traffic");}}/>
+              <SessionsView snapshot={snapshot} connected={connected} />
             ) : tab === 'channels' ? (
               <ChannelsView
                 channels={snapshot.channels}
                 instances={snapshot.instances}
-                onNavigate={(channel,tab)=>{handleTabChange(tab);setTarget({channel});}}
+                onNavigate={(channel,tab) => handleTabChange(tab, {channel})}
                 onPause={handleTogglePause}
                 onOpenAdd={() => setAddOpen(true)}
                 onImportAutostart={handleImportAutostart}
@@ -427,6 +403,7 @@ export function App() {
             )}
             </div>
           </main>
+          </NavigationContext.Provider>
 
           <AddChannelDialog
             open={addOpen}

@@ -1,4 +1,6 @@
 import type {TransportKind,RequestStatus,RequestRecord,RequestStartInput,RequestFinishInput,RequestFilter,TelemetryStoreOptions} from './telemetry-types.js';
+import {activityCwd} from './dashboard-connections.js';
+import {describeRequest} from './dashboard-request-summary.js';
 import {DashboardMedia} from './dashboard-media.js';
 import {redactStoredPreview} from './telemetry-display-redact.js';
 import { mkdirSync } from 'node:fs';
@@ -253,12 +255,21 @@ export class TelemetryDatabase {
   private requestWhere(filter:RequestFilter) {
     const clauses: string[] = [];
     const params: Array<string | number> = [];
+    // The dispatch request may have returned while the same operation is still
+    // executing. Keep the raw request status intact for history and diagnostics.
+    const background = `(requests.status='completed' AND requests.operation_id <> '' AND EXISTS (
+      SELECT 1 FROM active_jobs j JOIN instances i ON i.backend_instance=j.backend_instance
+      WHERE j.backend_instance=requests.backend_instance AND j.operation_id=requests.operation_id
+      AND j.tool=requests.tool||coalesce('.'||requests.action,'')
+      AND j.status IN ('running','queued') AND i.status <> 'offline'))`;
     if (filter.channelId) {
       clauses.push('channel_id = ?');
       params.push(filter.channelId);
     }
     if (filter.status === 'errors') {
       clauses.push("status IN ('error', 'blocked_paused', 'blocked_frozen', 'aborted')");
+    } else if (filter.activity && filter.status === 'running') {
+      clauses.push(`(status='running' OR ${background})`);
     } else if (filter.status) {
       clauses.push('status = ?');
       params.push(filter.status);
@@ -281,7 +292,8 @@ export class TelemetryDatabase {
       params.push(filter.since);
     }
     if(filter.slow){
-      clauses.push("coalesce(duration_ms,?-started_at)>=coalesce((SELECT json_extract(config_json,'$.monitoring.slow_ms') FROM channels c WHERE c.channel_id=requests.channel_id),?)");
+      const elapsed = filter.activity ? `CASE WHEN duration_ms IS NULL OR ${background} THEN ?-started_at ELSE duration_ms END` : 'coalesce(duration_ms,?-started_at)';
+      clauses.push(`${elapsed}>=coalesce((SELECT json_extract(config_json,'$.monitoring.slow_ms') FROM channels c WHERE c.channel_id=requests.channel_id),?)`);
       params.push(this.now(),this.media.policy().slow_ms);
     }
     if(filter.search){
@@ -300,6 +312,29 @@ export class TelemetryDatabase {
     const order = filter.afterSeq !== undefined ? 'ORDER BY seq ASC' : 'ORDER BY seq DESC';
     const rows = this.db.prepare(`SELECT ${filter.timeline?'seq,request_id,channel_id,channel_name,backend_instance,transport,operation_id,tool,action,started_at,finished_at,duration_ms,status,error_code,has_images':'*'} FROM requests ${where} ${order} LIMIT ?`).all(...params, limit) as Record<string, unknown>[];
     return rows.map(row => this.mapRequest(row));
+  }
+
+  // Cache only the short, redacted projection. Fetch missing previews in one query.
+  private readonly summaries = new Map<string, {command_summary:string; cwd:string|null}>();
+
+  timelineRows(items: RequestRecord[]) {
+    const key = (r: RequestRecord) => JSON.stringify([r.seq, r.request_id, r.status, r.finished_at]);
+    const missing = items.filter(r => !this.summaries.has(key(r))).map(r => r.seq);
+    if (missing.length) {
+      const rows = this.db.prepare('SELECT * FROM requests WHERE seq IN (SELECT value FROM json_each(?))')
+        .iterate(JSON.stringify(missing));
+      for (const row of rows) {
+        const r = this.mapRequest(row);
+        this.summaries.set(key(r), {
+          command_summary: describeRequest(r).command.replace(/\s+/g, ' ').trim().slice(0, 320),
+          cwd: activityCwd(r)?.slice(0, 1024) ?? null,
+        });
+      }
+    }
+    const result = items.map(({args_preview,result_preview,target_summary,context_id,...event},i) =>
+      ({...event, ...this.summaries.get(key(items[i]!))}));
+    while (this.summaries.size > 4000) this.summaries.delete(this.summaries.keys().next().value!);
+    return result;
   }
 
   getRequest(requestId: string): RequestRecord | undefined {

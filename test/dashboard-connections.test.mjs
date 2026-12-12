@@ -119,3 +119,16 @@ test('timeline keeps 20ms work visible, separates overlaps and folds dense burst
  assert.ok(groups.every(g=>g.width>=10));
  assert.equal(new Set(groups.map(g=>g.lane)).size,3);
 });
+
+test('activity keeps live work first, removes duplicates and returns finished rows to start order',async()=>{
+ const {mergeActivities}=await import('../dist/dashboard-connections.js');
+ const early=request('early','a','op'), late={...request('late','b','op'),started_at:20,finished_at:25,duration_ms:5,status:'completed'};
+ const live={...snapshot(),active_requests:[early]};
+ const tasks=buildConnectionView(live,30).tasks;
+ const done={...early,status:'completed',finished_at:40,duration_ms:39};
+ const list=(recent,active,history)=>mergeActivities(history,recent,active).map(r=>[r.request_id,r.status]);
+ assert.deepEqual(list([early],tasks,[early,late]),[['early','running'],['late','completed']]);
+ assert.deepEqual(list([done],[],[early,late]),[['late','completed'],['early','completed']]);
+ assert.deepEqual(list([early],tasks,[done,late]),[['late','completed'],['early','completed']]);
+ assert.deepEqual(list([early],[],[done,late]),[['late','completed'],['early','completed']]);
+});
