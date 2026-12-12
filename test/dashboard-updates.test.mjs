@@ -65,9 +65,22 @@ test('after dashboard reconnect, an in-progress update is reconciled only from i
  finish('updated');await tick();
 });
 
-test('native updater progress on stderr cannot corrupt the final JSON receipt',async t=>{
+test('native updater inherits monitoring settings and keeps stderr progress separate from its receipt',async t=>{
  const f=await fixture(t);await mkdir(path.join(f.root,'scripts'));
- await writeFile(path.join(f.root,'scripts','update.mjs'),`import assert from 'node:assert/strict';assert.equal(process.argv[3],'--release-commit');assert.equal(process.argv[4],${JSON.stringify(b)});console.error('union-mcp update: preparing isolated candidate');console.log(JSON.stringify({status:'updated'}));`);
+ const previous = process.env.UNION_MCP_TELEMETRY;
+ t.after(() => {
+   if (previous === undefined) delete process.env.UNION_MCP_TELEMETRY;
+   else process.env.UNION_MCP_TELEMETRY = previous;
+ });
+ delete process.env.UNION_MCP_TELEMETRY;
+ await writeFile(path.join(f.root,'scripts','update.mjs'),`
+   import assert from 'node:assert/strict';
+   assert.equal(process.argv[3], '--release-commit');
+   assert.equal(process.argv[4], ${JSON.stringify(b)});
+   assert.equal(process.env.UNION_MCP_TELEMETRY, undefined, 'managed services must retain normal heartbeat reporting');
+   console.error('union-mcp update: preparing isolated candidate');
+   console.log(JSON.stringify({status:'updated'}));
+ `);
  await f.service.install();
  const deadline=Date.now()+5000;
  while(f.service.read().job.status==='running'&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,25));

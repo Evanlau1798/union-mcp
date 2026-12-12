@@ -225,12 +225,12 @@ export class DashboardUpdateService implements DashboardUpdates {
       let errorFd: number | undefined;
       try {
         errorFd = openSync(log + '.stderr', 'wx');
+        // The updater also launches the live services. Only its smoke test disables telemetry.
         const child = spawn(this.options.nodeExecutable ?? process.execPath, [script, config, '--release-commit', commit], {
           cwd: this.options.repoRoot,
           windowsHide: true,
           detached: true,
           stdio: ['ignore', fd, errorFd],
-          env: { ...process.env, UNION_MCP_TELEMETRY: 'off' },
         });
         child.unref();
         child.once('error', reject);
