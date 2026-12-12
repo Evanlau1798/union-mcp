@@ -154,11 +154,17 @@ test('retaining a closed context cannot dispatch its queued job later', async t 
 });
 
 test('queue wait_ms observes completion across admission, not just the old queued state', async t => {
-  const { host, run, blocker } = await fixture(t);
+  const { host, run, blocker, context_id } = await fixture(t);
   const queued = await quick(run('wait'));
+  assert.equal(queued.status, 'queued');
   const waiting = host.call('job', { action: 'status', job_id: queued.job_id, wait_ms: 2000 });
   await delay(40);
-  await host.call('job', { action: 'cancel', job_id: blocker.job_id });
+  // Release the interactive blocker without charging Windows taskkill startup to the wait budget.
+  await host.call('job', {
+    action: 'input', context_id, operation_id: 'release-blocker', job_id: blocker.job_id,
+    backend_instance: blocker.backend_instance, process_generation: blocker.process_generation,
+    text: '', close_stdin: true,
+  });
   assert.equal((await waiting).status, 'completed');
 });
 
