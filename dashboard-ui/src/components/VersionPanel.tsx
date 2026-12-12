@@ -87,8 +87,8 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
               <h3 className="font-semibold">
                 Union MCP <span className="font-mono text-sm">{!version ? '讀取中…' : 'v' + version.version}</span>
               </h3>
-              {version && <p className="muted mt-1 text-xs">
-                {split ? '部分元件版本不一致' : version.versions_match ? '控制台與服務版本一致' : '服務版本待確認'}
+              {version && (split || !version.versions_match) && <p className="muted mt-1 text-xs">
+                {split ? '部分元件版本不一致' : '服務版本待確認'}
               </p>}
             </div>
           </div>
