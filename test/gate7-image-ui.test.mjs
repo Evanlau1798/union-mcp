@@ -20,7 +20,7 @@ test('image-producing MCP tools expose a local viewer that renders only the curr
     command: process.execPath,
     args: [path.join(root, 'dist/server.js')],
     cwd: root,
-    env: { UNION_MCP_STATE_DIR: state },
+    env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: state },
     stderr: 'inherit',
   }));
   const catalog = await client.listTools();

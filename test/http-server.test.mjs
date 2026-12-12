@@ -62,7 +62,7 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
   const start = () => {
     stderr = '';
     child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, path.join(root, 'dist/server.js')], {
-      cwd: root, env: { ...process.env, UNION_MCP_HTTP_CONFIG: configPath, UNION_MCP_STATE_DIR: path.join(dir, 'unused-stdio') },
+      cwd: root, env: { ...process.env, UNION_MCP_TELEMETRY: 'off', UNION_MCP_HTTP_CONFIG: configPath, UNION_MCP_STATE_DIR: path.join(dir, 'unused-stdio') },
       stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
     child.stderr.on('data', chunk => { stderr += chunk; });
@@ -113,7 +113,7 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
   const stdio = new Client({ name: 'union-stdio-parity', version: '1.0.0' });
   t.after(() => stdio.close());
   await stdio.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'dist/server.js')],
-    cwd: root, env: { UNION_MCP_STATE_DIR: path.join(dir, 'stdio-state') }, stderr: 'pipe' }));
+    cwd: root, env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(dir, 'stdio-state') }, stderr: 'pipe' }));
   assert.deepEqual(await a.listTools(), await stdio.listTools(), 'HTTP cannot replace or narrow the public catalog');
   assert.equal(a.getInstructions(), stdio.getInstructions());
   assert.equal((await a.listTools()).tools.length, 22);
