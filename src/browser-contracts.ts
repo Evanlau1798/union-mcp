@@ -10,7 +10,8 @@ const target = z.union([
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('guide'), context_id, inline: z.boolean().optional() }).strict(),
   z.object({
-    action: z.literal('run'), context_id, target, provider_instance_id: id, operation_id: id,
+    action: z.literal('run'), context_id, target, provider_instance_id: id,
+    operation_id: id.describe('For a new round copy next_operation_id from the guide or preceding completed round. Keep the original ID for recovery.'),
     source: z.string().min(1).max(65536).refine(source => source.trim().length > 0 && Buffer.byteLength(source) <= 65536),
     timeout_ms: z.number().int().min(100).max(120000).default(30000),
     yield_time_ms: z.number().int().min(0).max(30000).default(5000),

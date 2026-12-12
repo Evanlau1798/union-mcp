@@ -139,7 +139,7 @@ async function prepare(host, context_id) {
   for (const doc of ['guide:browser', 'guide:native-exec']) await readDoc(host, context_id, doc);
   const guide = await host.call('browser_use', { action: 'guide', context_id });
   await readDoc(host, context_id, guide.doc_id);
-  return { action: 'run', context_id, provider_instance_id: guide.provider_instance_id, yield_time_ms: 30000 };
+  return { action: 'run', context_id, provider_instance_id: guide.provider_instance_id, operation_id: guide.next_operation_id, yield_time_ms: 30000 };
 }
 
 test('Ego round retains UTF-8 output and typed images and replays only its original receipt', { skip: process.platform !== 'win32' }, async t => {
@@ -165,6 +165,9 @@ test('Ego round retains UTF-8 output and typed images and replays only its origi
   const duplicate = await host.call('browser_use', { ...req, source: 'throw new Error("must not run")' });
   assert.equal(duplicate.deduplicated, true);
   assert.equal(duplicate.job_id, result.job_id);
+  assert.equal(typeof result.next_operation_id, 'string');
+  assert.notEqual(result.next_operation_id, req.operation_id);
+  assert.equal(duplicate.next_operation_id, result.next_operation_id);
   assert.equal(await readFile(calls, 'utf8'), 'skill\nnodejs\n');
 });
 
@@ -190,13 +193,17 @@ test('Ego keeps two contexts on distinct native spaces and honors handoff before
   const { host, context_id, open, spaces } = await fixture(t);
   const a = await prepare(host, context_id);
   const b = await prepare(host, await open());
-  const first = await host.call('browser_use', { ...a, operation_id: 'space-a', target: {kind:'new',name:'A'}, source: 'await task.page("p1").goto("A")' });
-  const second = await host.call('browser_use', { ...b, operation_id: 'space-b', target: {kind:'new',name:'B'}, source: 'await task.page("p1").goto("B")' });
+  assert.equal(typeof a.operation_id, 'string');
+  assert.notEqual(a.operation_id, b.operation_id);
+  const first = await host.call('browser_use', { ...a, target: {kind:'new',name:'A'}, source: 'await task.page("p1").goto("A")' });
+  await assert.rejects(host.call('browser_use', { ...b, operation_id: a.operation_id,
+    target: {kind:'new',name:'A'}, source:'console.log("crossed")' }), { code: 'OPERATION_CONFLICT' });
+  const second = await host.call('browser_use', { ...b, target: {kind:'new',name:'B'}, source: 'await task.page("p1").goto("B")' });
   assert.notEqual(first.space_id, second.space_id);
   const target = { kind: 'existing', space_id: first.space_id };
   await assert.rejects(host.call('browser_use', { ...b, operation_id: 'crossed', target, source: 'await task.page("p1").goto("Crossed")' }),
     { code: 'EGO_SPACE_CONTEXT_MISMATCH' });
-  await host.call('browser_use', { ...a, operation_id: 'handoff', target, source: 'await task.handOff()' });
+  await host.call('browser_use', { ...a, operation_id: first.next_operation_id, target, source: 'await task.handOff()' });
   const rejected = await host.call('browser_use', { ...a, operation_id: 'must-stay-handed-off', target, source: 'await task.page("p1").goto("Bypass")' });
   assert.equal(rejected.round_state, 'not-sent');
   assert.equal(rejected.error_code, 'EGO_CONTROL_UNAVAILABLE');
@@ -230,6 +237,7 @@ test('cancel kills only the Ego wrapper, leaves native effects unknown and prese
   const stopped = await host.call('job', { action:'cancel', job_id:job.job_id });
   assert.equal(stopped.stop_observed, true);
   assert.equal(stopped.round_state, 'unknown');
+  assert.equal(stopped.next_operation_id, undefined);
   assert.equal(stopped.automatic_retry_safe, false);
   assert.equal((await host.call('job', {action:'status',operation_id:run.operation_id})).round_state, 'unknown');
   const duplicate = await host.call('browser_use',run);

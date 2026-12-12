@@ -75,7 +75,7 @@ export class HostBrowser {
       this.acquired.set(current.id, { instanceId: provider.instanceId, docId });
       return {
         context_id: current.id, doc_id: docId, provider_instance_id: provider.instanceId,
-        guide_version: guide.version, revision: guide.revision, bytes: guide.body.length,
+        next_operation_id: this.state.id('ego'), guide_version: guide.version, revision: guide.revision, bytes: guide.body.length,
         ...(request.inline && this.state.docs.inlineDocuments(current, [docId])),
       };
     }
@@ -286,6 +286,7 @@ export class HostBrowser {
         store.updateOperation(owner, operationId, {
           dispatch_state, result: {
             ...record.result, round_state: round, ...value?.result, images: imageMetadata,
+            ...(round === 'completed' ? { next_operation_id: this.state.id('ego') } : {}),
             ...(value?.missing ? { attachments_missing: value.missing } : {}),
             ...(!child.pid ? { error_code: 'EGO_WRAPPER_NOT_STARTED' } : {}),
           },
