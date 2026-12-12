@@ -27,6 +27,8 @@ Copy [union-update.example.json](../examples/union-update.example.json) to your 
 & 'C:\Program Files\nodejs\node.exe' 'C:\path\to\union-mcp\dist\server.js'
 ```
 
+When `startup_config` registers `union-dashboard`, its running PowerShell wrapper must use `-File` and the shared `start-dashboard.ps1`. Keep the dashboard outside `targets`. The updater builds the UI and server from one commit, checks their package versions, and switches the dashboard last. It verifies the new project root and served index before completing. Recovery restores the dashboard launcher along with the server launchers. A CLI installation without a registered dashboard can update the server alone.
+
 Both launchers must select the same stamped runtime with `maintenance_protocol: 1`. Older packages need an initial manual deployment of this version before using the updater. Build this checkout before invoking its script; the updater uses `dist/maintenance.js`. Environment settings, private URLs, credentials and state directories remain in their existing configuration. HTTP targets need a `ready_port` in the startup configuration. OpenAI Tunnel targets need `health_url_file`, matching the tunnel client's local health URL file; the updater checks `/readyz` and verifies that its listener belongs to that service. Optional `ready_timeout_ms` is 1,000–120,000, default 45,000.
 
 Service startup is sequential. Both update and recovery allow 45 seconds plus 25 seconds per selected service for the startup script, covering its per-service 20-second readiness wait and controller overhead. If a native controller times out, the updater waits for its process to exit before attempting recovery of any partially started target services.
@@ -43,8 +45,8 @@ Run as the same Windows user that owns the services. Use a PowerShell terminal o
 
 The updater:
 
-1. Checks paths, exact process identities, ownership, installed revision, tracked source cleanliness and absence of queued/running jobs or reserved/dispatched operations. As with the runtime, a missing receipt file means an empty store; unsupported versions, array maps and malformed state refuse switching.
-2. Fetches the official latest stable Release tag, refuses non-descendant revisions, and builds a detached Git worktree under `.artifacts/updates/`. Dependencies are installed with `npm ci --ignore-scripts`; the trusted repository's build script then runs.
+1. Checks paths, exact process identities, ownership, installed build stamps and absence of queued/running jobs or reserved/dispatched operations. As with the runtime, a missing receipt file means an empty store; unsupported versions, array maps and malformed state refuse switching.
+2. Fetches the official latest stable Release tag, refuses non-descendant revisions, and builds a clean, detached local clone under `.artifacts/updates/`. Dependencies are installed with `npm ci --ignore-scripts`; the trusted repository's build script then runs.
 3. Checks the candidate's stamped commit and performs a real stdio MCP initialize/list/context/close smoke test before stopping any service.
 4. Acquires exclusive maintenance leases in each exact state directory, waiting up to 30 seconds for admitted requests to finish, and rechecks idle state. New tool calls receive `UPDATE_IN_PROGRESS` throughout switching, readiness and recovery. It saves original launcher bytes in a private release directory, replaces launchers, and restarts only the configured service trees through `start-services.ps1` using a private startup configuration containing only `targets`. Stopped services outside `targets` stay stopped during both update and recovery. It confirms expected runtime identity and stable readiness before releasing the leases.
 5. On startup failure, stops the candidate, restores original launcher bytes and restarts/verifies the previous runtime. Old runtime directories are retained throughout.

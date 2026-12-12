@@ -1,6 +1,5 @@
-import { useLayoutEffect, useState } from 'react';
-import { api, ApiError } from '@/api';
-import { useNavigation } from '@/navigation';
+import { useState } from 'react';
+import { useRestart } from '@/useRestart';
 import { GlassButton } from './liquid-glass';
 import { GlassInput } from './liquid-glass/glass-input';
 import {
@@ -8,51 +7,18 @@ import {
 } from './liquid-glass/glass-dialog';
 
 export function RestartControl({ disabled }: { disabled: boolean }) {
-  const [open, setOpen] = useState(false);
+  const {restart, busy, step, error, offline, elapsed, stalled, clearError} = useRestart();
+  const [open, setOpen] = useState(busy);
   const [password, setPassword] = useState('');
-  const [progress, setProgress] = useState('');
-  const [error, setError] = useState('');
-  const { guard } = useNavigation();
-  const busy = !!progress;
+  const labels = {
+    inspect:'正在核對服務與程序', idle:'正在確認工作已結束',
+    stop:'正在停止', start:'正在啟動並檢查服務', dashboard:'正在交接控制台',
+    reconnect:'正在重新連線至控制台', failed:'重新啟動失敗',
+  };
+  const service = step?.service === 'http' ? 'HTTP' : step?.service === 'openai' ? 'OpenAI stdio' : step?.service;
   const remote = location.protocol === 'https:';
-
-  useLayoutEffect(() => {
-    if (!busy) return;
-    const stay = () => {};
-    guard.current = stay;
-    return () => { if (guard.current === stay) guard.current = null; };
-  }, [busy, guard]);
-
-  async function restart() {
-    if (busy || !password) return;
-    setError('');
-    setPassword('');
-    setProgress('正在檢查工作並重新啟動各條線路…');
-    try {
-      await api.systemRestart(password);
-      if (remote) {
-        setProgress('正在重新啟動控制台。請在主機重新開啟區網連入後，再重新整理此頁。');
-        return;
-      }
-      setProgress('正在重新連線至控制台…');
-      // The new dashboard has a fresh session store. Never replay the restart.
-      const deadline = Date.now() + 90000;
-      while (Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 1200));
-        try {
-          const response = await fetch('/api/auth/me', {cache:'no-store', signal:AbortSignal.timeout(4000)});
-          if (response.ok && (await response.json()).authenticated === false) {
-            location.reload();
-            return;
-          }
-        } catch { /* The old listener has closed. */ }
-      }
-      setError('尚未連回控制台。請從工作列開啟 Union MCP，確認服務狀態。');
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '連線中斷，請先確認服務狀態再重試。');
-    }
-    setProgress('');
-  }
+  const reconnecting = step?.stage === 'reconnect' || offline;
+  const label = offline ? '連線中斷，正在重新連線' : step ? labels[step.stage] : '正在確認重啟要求';
 
   return (
     <div className="flex items-center justify-between gap-3 px-5 py-3.5">
@@ -65,7 +31,7 @@ export function RestartControl({ disabled }: { disabled: boolean }) {
         if (busy) return;
         setOpen(next);
         setPassword('');
-        setError('');
+        clearError();
       }}>
         <GlassDialogContent>
           <GlassDialogTitle>{busy ? '正在重新啟動 Union MCP' : '重新啟動所有線路與控制台？'}</GlassDialogTitle>
@@ -73,9 +39,22 @@ export function RestartControl({ disabled }: { disabled: boolean }) {
             使用中的受管線路會短暫中斷。控制台重啟後需重新登入，區網連入也會關閉。
           </GlassDialogDescription>
           {busy ? (
-            <p role="status" className="mb-2 text-sm">{progress}</p>
+            <div className="mb-2 space-y-2.5 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <span role="status" className="min-w-0 break-words">{label}{!offline && service ? ' · ' + service : ''}</span>
+                <span className="muted shrink-0 tabular-nums">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
+              </div>
+              <progress aria-label="重新啟動進度" className="block h-2 w-full accent-blue-500"
+                max={step?.total || 1} value={step?.total ? step.completed : undefined} />
+              <div className="muted flex justify-between gap-3 text-xs">
+                <span>{remote && reconnecting ? '請在主機重新開啟區網連入，再重新整理此頁。'
+                  : offline ? '正在等候控制台回應，請勿重複操作。'
+                  : stalled ? '仍在等候 Windows 服務回應。' : '已完成步驟'}</span>
+                {!!step?.total && <span className="shrink-0 tabular-nums">{step.completed} / {step.total}</span>}
+              </div>
+            </div>
           ) : (
-            <form className="space-y-4" onSubmit={event => { event.preventDefault(); void restart(); }}>
+            <form className="space-y-4" onSubmit={event => { event.preventDefault(); void restart(password); setPassword(''); }}>
               <label className="block text-xs">
                 再次輸入控制台密碼
                 <GlassInput material="tinted" className="mt-2 w-full" type="password" autoComplete="current-password"

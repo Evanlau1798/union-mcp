@@ -24,7 +24,7 @@ export interface ServiceController {
   listStatuses(autostartConfigPath: string): Promise<ManagedServiceStatus[]>;
   startService(autostartConfigPath: string, serviceName: string): Promise<Record<string, unknown>>;
   stopService(autostartConfigPath: string, serviceName: string): Promise<Record<string, unknown>>;
-  restartService(autostartConfigPath: string, serviceName: string): Promise<Record<string, unknown>>;
+  restartService(autostartConfigPath: string, serviceName: string, starting?: () => void): Promise<Record<string, unknown>>;
 }
 
 async function runPowerShellJson(scriptPath: string, args: string[], timeoutMs = 45_000): Promise<Record<string, unknown>> {
@@ -129,8 +129,9 @@ export class WindowsServiceController implements ServiceController {
     );
   }
 
-  async restartService(autostartConfigPath: string, serviceName: string): Promise<Record<string, unknown>> {
+  async restartService(autostartConfigPath: string, serviceName: string, starting?: () => void): Promise<Record<string, unknown>> {
     await this.stopService(autostartConfigPath, serviceName);
+    starting?.();
     return this.startService(autostartConfigPath, serviceName);
   }
 }

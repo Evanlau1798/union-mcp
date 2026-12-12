@@ -198,7 +198,7 @@ setInterval(()=>{},1000);
   });
   await t.test('a matching process with an untrusted owner is refused instead of adopted', async () => {
     const wrapper = path.join(folder, 'foreign-owner.ps1');
-    await writeFile(wrapper, `\ufeffparam([string]$ConfigPath)\nfunction Invoke-CimMethod { param($InputObject,$MethodName) [pscustomobject]@{ReturnValue=0;Sid='S-1-5-18'} }\n& ${psQuote(starter)} -ConfigPath $ConfigPath\nexit $LASTEXITCODE\n`);
+    await writeFile(wrapper, `\ufeffparam([string]$ConfigPath)\nAdd-Type -TypeDefinition 'public static class UnionServiceIdentity {public static string Owner(int pid, System.DateTime creation) {return "S-1-5-18";}}'\n& ${psQuote(starter)} -ConfigPath $ConfigPath\nexit $LASTEXITCODE\n`);
     await writeFile(configFile, JSON.stringify({ services: [services[1]] }));
     await assert.rejects(run(wrapper), error => error.stderr.includes('owner does not match'));
   });

@@ -1,3 +1,4 @@
+import type { ReportRestart, RestartProgress } from './dashboard-restart.js';
 import {lanDurations, type DashboardLan} from './dashboard-lan.js';
 import {policySchema} from './dashboard-media.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
@@ -42,11 +43,13 @@ const disconnectMcpSchema = z.object({
 
 type Dependencies={lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
- writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:()=>Promise<number>};
+ writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
  const {store,channels,sseClients}=deps;
+ const boot_id=crypto.randomUUID();
  let channelBusy=false;
  let lifecycleBusy=false;
+ let restart: RestartProgress | null = null;
  const mutateChannel=async<T>(work:()=>Promise<T>|T):Promise<T>=>{
    if(lifecycleBusy||channelBusy||['running','unknown','rollback_failed'].includes(deps.updates.read().job?.status??''))throw new UnionError('CHANNEL_BUSY','通道設定或更新正在處理，請稍後重試。');
    channelBusy=true;try{return await work();}finally{channelBusy=false;}
@@ -66,7 +69,7 @@ export function createDashboardRoutes(deps:Dependencies){
       const resolvedRoot = path.resolve(deps.repoRoot);
       const initCommand = `node "${path.join(resolvedRoot, 'dist', 'dashboard.js')}" init-auth`;
       sendJson(res, 200, {
-        configured,
+        configured, boot_id,
         authenticated: Boolean(session),
         lockout_remaining_ms: auth.getLockoutRemainingMs(),
         ...(remote && !session ? {} : {project_root: resolvedRoot, init_command: initCommand}),
@@ -321,26 +324,47 @@ export function createDashboardRoutes(deps:Dependencies){
       return;
     }
 
+    if (pathname === '/api/system/restart' && method === 'GET') {
+      sendJson(res, 200, {restart, boot_id, now: Date.now()});
+      return;
+    }
     if (pathname === '/api/system/restart' && method === 'POST') {
-      const body = z.object({ password: z.string().max(256) }).strict().parse(await readJsonBody(req));
+      const body = z.object({ password: z.string().max(256), request_id: z.uuidv4().optional() }).strict().parse(await readJsonBody(req));
       if (!confirmPassword(body)) return;
-      const count = await mutateChannel(async () => {
+      const id = body.request_id ?? crypto.randomUUID();
+      if (restart?.request_id === id) {
+        sendJson(res, 202, {restart, boot_id, now:Date.now()});
+        return;
+      }
+      const result = await mutateChannel(async () => {
         lifecycleBusy = true;
-        try { return await deps.restart(); }
-        catch (err) {
+        const started = Date.now();
+        restart = {request_id:id, started_at:started, stage_at:started, stage:'inspect', completed:0, total:0};
+        const report: ReportRestart = step => {
+          restart = {...step, request_id:id, started_at:started, stage_at:Date.now()};
+        };
+        const work = deps.restart(report).then(count => {
+          setTimeout(deps.shutdown, 1200).unref();
+          return count;
+        }).catch(err => {
           lifecycleBusy = false;
           deps.invalidateServices();
-          if (err instanceof UnionError && ['CHANNEL_BUSY','SERVICE_ERROR'].includes(err.code)) throw err;
-          throw new UnionError('RESTART_FAILED','無法完成重新啟動，請檢查服務設定與本機紀錄。');
-        }
+          const failure = err instanceof UnionError && ['CHANNEL_BUSY','SERVICE_ERROR'].includes(err.code)
+            ? err : new UnionError('RESTART_FAILED','無法完成重新啟動，請檢查服務設定與本機紀錄。');
+          report({...restart!, stage:'failed', error:failure.message});
+          throw failure;
+        });
+        // Earlier dashboards expect an HTTP error on failure and wait for the handoff.
+        if (!body.request_id) return {restarting:true, services:await work};
+        void work.catch(() => { /* The authenticated status endpoint owns the result. */ });
+        return {restart, boot_id, now:Date.now()};
       });
-      sendJson(res, 202, { restarting: true, services: count });
-      setTimeout(deps.shutdown, 250).unref();
+      sendJson(res, 202, result);
       return;
     }
 
     if (pathname === '/api/system/shutdown' && method === 'POST') {
-      if (lifecycleBusy || channelBusy) throw new UnionError('CHANNEL_BUSY', '控制台正在處理其他操作。');
+      if (lifecycleBusy || channelBusy || deps.updates.read().job?.status === 'running') throw new UnionError('CHANNEL_BUSY', '控制台正在處理其他操作。');
       lifecycleBusy = true;
       const traySignaled = await deps.signalTrayShutdown().catch(() => false);
       sendJson(res, 200, { shutting_down: true, tray_signaled: traySignaled });

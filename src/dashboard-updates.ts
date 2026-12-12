@@ -21,6 +21,7 @@ export type DashboardInstallation = DashboardUpdateJob & { release_notes?: strin
 export type DashboardVersion = {
   version: string;
   service_version: string | null;
+  versions_match: boolean | null;
   commit: string | null;
   dirty: boolean;
   check: UpdateStatus;
@@ -38,10 +39,11 @@ type Options = {
   artifactsRoot: string;
   nodeExecutable?: string;
   checker?: UpdateChecker;
+  onSystemShutdown?: () => void;
   run?: (script: string, config: string, commit: string, log: string) => Promise<string>;
 };
 
-const stages = ['configuration', 'preflight', 'release', 'local_commit', 'prepare', 'drain', 'switch', 'startup', 'health', 'rollback'];
+const stages = ['configuration', 'preflight', 'release', 'local_commit', 'prepare', 'drain', 'switch', 'startup', 'health', 'dashboard_build', 'dashboard_switch', 'rollback'];
 const reasons = ['active_work', 'invalid_state', 'release_changed', 'invalid_build', 'update_locked'];
 function diagnostics(value: DashboardUpdateJob) {
   return {
@@ -123,6 +125,16 @@ export class DashboardUpdateService implements DashboardUpdates {
             typeof previous.target_commit === 'string' && /^[a-f0-9]{40}$/.test(previous.target_commit) ? previous.target_commit : undefined,
         };
         if (options.checker) this.acceptVerifiedCommit();
+        // A successful full update replaces this process. Recover only the
+        // bounded public notes belonging to the authenticated job.
+        try {
+          const file = path.join(path.dirname(this.jobFile), 'update-notes.json');
+          if (statSync(file).size <= 131072) {
+            const data = JSON.parse(readFileSync(file, 'utf8'));
+            if (data.id === this.job.id && data.commit === this.job.target_commit && typeof data.body === 'string')
+              this.jobNotes = data.body;
+          }
+        } catch { /* The release link remains available without cached notes. */ }
       }
     } catch {
       this.job = { id: 'invalid', status: 'unknown', started_at: '', message: '更新紀錄無法確認，請先核對本機紀錄。' };
@@ -148,13 +160,18 @@ export class DashboardUpdateService implements DashboardUpdates {
     }
     return {
       ...this.build,
+      versions_match: this.installed.commit && this.build.commit
+        ? !this.build.dirty && this.installed.commit === this.build.commit && this.installed.version === this.build.version : null,
       release_notes: notesFor && notesFor === this.job?.request_id && this.job.status === 'updated'
         && this.job.target_commit === this.checker.snapshot.installed_commit ? this.jobNotes : undefined,
       service_version: this.installed.commit === this.checker.snapshot.installed_commit ? this.installed.version : null,
       check: this.checker.snapshot,
       can_install:
         existsSync(this.config) &&
-        this.checker.snapshot.status === 'available' &&
+        (this.checker.snapshot.status === 'available' ||
+          (this.checker.snapshot.status === 'current' && !this.build.dirty && !!this.build.commit &&
+           this.installed.commit === this.checker.snapshot.latest_commit && this.installed.commit !== this.build.commit &&
+           this.installed.ancestors?.includes(this.build.commit) === true)) &&
         !['running', 'unknown', 'rollback_failed'].includes(this.job?.status ?? ''),
       job: this.job,
     };
@@ -199,6 +216,13 @@ export class DashboardUpdateService implements DashboardUpdates {
         (status) => this.finish(status),
         () => this.finish('failed'),
       );
+    if (this.jobNotes) {
+      try {
+        const file = path.join(path.dirname(this.jobFile), 'update-notes.json');
+        writeFileSync(file + '.tmp', JSON.stringify({id, commit, body:this.jobNotes}), 'utf8');
+        renameSync(file + '.tmp', file);
+      } catch { /* The initiating tab also holds a copy. */ }
+    }
     // Keep the bounded public notes out of the job journal, telemetry and polling responses.
     return { ...this.job, release_notes: this.jobNotes };
   }
@@ -251,7 +275,10 @@ export class DashboardUpdateService implements DashboardUpdates {
           cwd: this.options.repoRoot,
           windowsHide: true,
           detached: true,
-          stdio: ['ignore', fd, errorFd],
+          stdio: this.options.onSystemShutdown ? ['ignore', fd, errorFd, 'ipc'] : ['ignore', fd, errorFd],
+        });
+        child.on('message', message => {
+          if (message === 'shutdown-dashboard' && this.job?.status === 'running') this.options.onSystemShutdown?.();
         });
         child.unref();
         child.once('error', reject);

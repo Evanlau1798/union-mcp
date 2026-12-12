@@ -65,7 +65,7 @@ else{const s=new McpServer({name:'update-fixture',version:'1'});for(const name o
     for(const pid of [initial.pid, rootPid])await exec(ps,['-NoProfile','-Command',`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}';if($p -and ($p.CommandLine.Contains(${quote(oldEntry)}) -or $p.CommandLine.EndsWith(${quote('"'+launcher+'"')}))){Stop-Process -Id ${pid} -Force}`],options).catch(()=>{});
   });
   const metadataFile=path.join(dir,'release.json'),preload=path.join(dir,'release-fetch.mjs');
-  await writeFile(preload,`import{readFileSync}from'node:fs';globalThis.fetch=async url=>{const r=JSON.parse(readFileSync(${JSON.stringify(metadataFile)},'utf8'));if(String(url)==='https://api.github.com/repos/Evanlau1798/union-mcp/releases/latest')return Response.json({tag_name:r.tag,draft:false,prerelease:false});if(String(url)==='https://api.github.com/repos/Evanlau1798/union-mcp/git/ref/tags/'+r.tag)return Response.json({object:{type:'commit',sha:r.commit}});throw Error('Unexpected release URL');};`);
+  await writeFile(preload,`import{readFileSync}from'node:fs';const originalFetch=globalThis.fetch;globalThis.fetch=async (url,init)=>{if(String(url).startsWith('http://127.0.0.1:'))return originalFetch(url,init);const r=JSON.parse(readFileSync(${JSON.stringify(metadataFile)},'utf8'));if(String(url)==='https://api.github.com/repos/Evanlau1798/union-mcp/releases/latest')return Response.json({tag_name:r.tag,draft:false,prerelease:false});if(String(url)==='https://api.github.com/repos/Evanlau1798/union-mcp/git/ref/tags/'+r.tag)return Response.json({object:{type:'commit',sha:r.commit}});throw Error('Unexpected release URL');};`);
   let releaseNumber=0;
   const publish = async (version, failBuild = false, push = true, released = true) => {
     await writeFile(path.join(repo, 'version.txt'), version);
@@ -231,4 +231,58 @@ test('failed updates restore three sequential slow-start services without trunca
   const result = await f.run(300000);assert.equal(result.result.status, 'rolled_back', JSON.stringify(result.result));
   for (const launcher of launchers) assert.deepEqual(await readFile(launcher.path), launcher.bytes);
   for (const service of startup.services) assert.equal((await (await fetch(`http://127.0.0.1:${service.ready_port}`)).json()).version, 'old');
+});
+
+test('a configured dashboard must be verified even when the service commit is current', {skip:process.platform!=='win32',timeout:180000},async t=>{
+  const f=await fixture(t);
+  const startup=JSON.parse(await readFile(f.startup,'utf8'));
+  const file=path.join(f.dir,'start-dashboard.ps1');
+  startup.services.push({...startup.services[0], name:'union-dashboard', identity_arguments:['-File',file]});
+  await writeFile(f.startup,JSON.stringify(startup));
+  const outcome=await f.run(120000,f.old);
+  assert.equal(outcome.result.status,'failed');
+  assert.equal((await f.current()).pid,f.initial.pid);
+  assert.deepEqual(await readFile(f.launcher),f.launcherBytes);
+});
+
+test('a managed dashboard switches with the service and both recover on a bad dashboard', {skip:process.platform!=='win32',timeout:600000},async t=>{
+  const f=await fixture(t);
+  const listener=createServer();
+  await new Promise(resolve=>listener.listen(0,'127.0.0.1',resolve));
+  const port=listener.address().port;
+  await new Promise(resolve=>listener.close(resolve));
+  const pkg=JSON.parse(await readFile(path.join(f.repo,'package.json'),'utf8'));
+  pkg.scripts['dashboard:build']='node ui.mjs';
+  await writeFile(path.join(f.repo,'package.json'),JSON.stringify(pkg));
+  await mkdir(path.join(f.repo,'dashboard-ui'));
+  for(const file of ['package.json','package-lock.json'])
+    await writeFile(path.join(f.repo,'dashboard-ui',file),await readFile(path.join(f.repo,file)));
+  await writeFile(path.join(f.repo,'ui.mjs'),"import{mkdirSync,copyFileSync}from'node:fs';mkdirSync('dist/dashboard-public',{recursive:true});copyFileSync('version.txt','dist/dashboard-public/index.html');copyFileSync('dashboard.mjs','dist/dashboard.js');");
+  await writeFile(path.join(f.repo,'dashboard.mjs'),"import {createServer} from 'node:http';import {readFileSync} from 'node:fs';const version=readFileSync(new URL('./version.txt',import.meta.url),'utf8').trim();createServer((q,r)=>r.end(q.url==='/'?version:JSON.stringify({configured:true,project_root:version==='bad-ui'?'wrong':import.meta.dirname.slice(0,-5)}))).listen("+port+",'127.0.0.1');");
+  await exec(process.execPath,['ui.mjs'],{...options,cwd:f.repo});
+  const launcher=path.join(f.repo,'.artifacts/start-dashboard.ps1');
+  await writeFile(launcher,"\ufeff# Managed dashboard\r\n& "+quote(process.execPath)+" "+quote(path.join(f.repo,'dist/dashboard.js'))+"\r\n");
+  const config=JSON.parse(await readFile(f.startup,'utf8'));
+  config.services.push({...config.services[0],name:'union-dashboard',arguments:['-NoProfile','-File',launcher],identity_arguments:['-File',launcher],stdout:path.join(f.dir,'dash.out'),stderr:path.join(f.dir,'dash.err'),ready_port:port});
+  await writeFile(f.startup,JSON.stringify(config));
+  const args=['-ConfigPath',f.startup,'-ServiceName','union-dashboard'];
+  t.after(()=>exec(ps,['-NoProfile','-File',path.join(root,'scripts/manage-service.ps1'),'-Mode','Stop',...args],options));
+  const out=openSync(path.join(f.dir,'dash.start'),'wx');
+  try {
+    const child=spawn(ps,['-NoProfile','-File',starter,...args],{...options,stdio:['ignore',out,out]});
+    assert.equal(await new Promise(resolve=>child.once('exit',resolve)),0);
+  } finally {closeSync(out);}
+  const ui=async()=> (await fetch('http://127.0.0.1:'+port)).text();
+  assert.equal(await ui(),'old');
+  const updated=await f.run(240000,await f.publish('unified',false,false));
+  assert.equal(updated.result.status,'updated',JSON.stringify(updated.result));
+  assert.equal(await ui(),'unified');
+  assert.equal((await f.current()).version,'unified');
+  const before=await readFile(launcher);
+  const recovered=await f.run(300000,await f.publish('bad-ui',false,false));
+  assert.equal(recovered.result.status,'rolled_back',JSON.stringify(recovered.result));
+  assert.equal(recovered.result.stage,'dashboard_switch');
+  assert.deepEqual(await readFile(launcher),before);
+  assert.equal(await ui(),'unified');
+  assert.equal((await f.current()).version,'unified');
 });

@@ -5,6 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
+if (-not ('UnionServiceIdentity' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'ServiceIdentity.cs') }
 
 function Absolute-Path([string]$Value) {
     if ($Value -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+\\[^\\/]+\\)') { throw 'All paths must be native absolute paths.' }
@@ -191,8 +192,8 @@ public static class UnionStartupArguments {
         })
         if ($matches.Count -gt 1) { throw "Multiple processes already match service $($service.name)." }
         if ($matches.Count -eq 1) {
-            $owner = Invoke-CimMethod -InputObject $matches[0] -MethodName GetOwnerSid
-            if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $sid) { throw "Service process owner does not match the current user: $($service.name)." }
+            $owner = [UnionServiceIdentity]::Owner($matches[0].ProcessId, $matches[0].CreationDate)
+            if ($owner -ne $sid) { throw "Service process owner does not match the current user: $($service.name)." }
         }
         $listeners = @()
         if ($service.ready_port) { $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $service.ready_port -ErrorAction SilentlyContinue) }

@@ -16,9 +16,9 @@ async function fixture(t,options={}){
  let statusGate=null;
  const updates={read:()=>({version:'0.7.0',commit:'a'.repeat(40),dirty:false,check:{status:'available',latest_commit:'b'.repeat(40)},job:null}),
   async check(){calls.push('check');return this.read();},async install(commit,requestId){calls.push([commit,requestId]);return {status:'running',id:'synthetic-update'};}};
- const handle=await serveDashboard({port:0,repoRoot:dir,artifactsRoot:artifacts,dbPath:path.join(artifacts,'telemetry.sqlite'),authPath,
+ const handle=await serveDashboard({port:0,trayShutdownEventName:'Local\\UnionMcp.Test.'+crypto.randomUUID(),repoRoot:dir,artifactsRoot:artifacts,dbPath:path.join(artifacts,'telemetry.sqlite'),authPath,
   autostartPath:path.join(artifacts,'startup.json'),managedServicesPath:path.join(artifacts,'services.json'),staticDir:path.join(dir,'static'),updates,
-  ...options,services:{async listStatuses(){if(statusGate)await statusGate;return statuses;},async startService(){throw Error('No real starts');},async stopService(){throw Error('No real stops');},async restartService(file,name){calls.push('restart:'+name);return options.restart ? options.restart(file,name) : {started:true};}}});
+  ...options,services:{async listStatuses(){if(statusGate)await statusGate;return statuses;},async startService(){throw Error('No real starts');},async stopService(){throw Error('No real stops');},async restartService(file,name,starting){calls.push('restart:'+name);return options.restart ? options.restart(file,name,starting) : {started:true};}}});
  t.after(async()=>{await handle.close();await rm(dir,{recursive:true,force:true,maxRetries:6,retryDelay:100});});
  const login=await fetch(handle.url+'/api/auth/login',{method:'POST',headers:{origin:handle.url,'content-type':'application/json'},body:JSON.stringify({username:'operator',password:'SyntheticPassword#2026'})});
  const headers={cookie:login.headers.get('set-cookie').split(';')[0],origin:handle.url,'content-type':'application/json','x-union-csrf':(await login.json()).csrf_token};
@@ -247,14 +247,30 @@ test('restart checks credentials, drains work and restarts only running Union ta
  assert.equal(await readFile(start+'.update.lock','utf8'),'held');
  await rm(start+'.update.lock');
  assert.deepEqual(order,[]);
- const request=run();
- await Promise.race([started,request.then(r=>assert.fail('unexpected response '+r.status))]);
+ const requestId=crypto.randomUUID();
+ const request=run({password,request_id:requestId});
+ const timeout=setTimeout(release,4000);
+ const accepted=await request;
+ assert.equal(accepted.status,202);
+ await started;
+ clearTimeout(timeout);
+ const progress=async()=> (await (await f.req(url)).json()).restart;
  try{
+  const stop=await progress();
+  assert.equal(stop.request_id,requestId);
+  const boot=(await (await f.req('/api/auth/me')).json()).boot_id;
+  assert.match(boot,/^[a-f0-9-]{36}$/);
+  assert.equal((await (await f.req(url)).json()).boot_id,boot);
+  assert.equal(stop.stage,'stop');
+  assert.equal(stop.service,'http');
+  assert.equal(stop.completed,1);
+  assert.equal(stop.total,7);
+  assert.equal((await run({password,request_id:requestId})).status,202);
   assert.equal((await run()).status,409);
   assert.equal((await f.req('/api/system/shutdown','POST',{})).status,409);
   assert.equal((await f.req('/api/version/install','POST',{password,expected_commit:'b'.repeat(40),request_id:crypto.randomUUID()})).status,409);
  }finally{release();}
- assert.equal((await request).status,202);
+ assert.equal((await progress()).stage,'reconnect');
  assert.deepEqual(order,['http','openai','dashboard']);
  assert.equal((await run()).status,409);
 });
@@ -278,16 +294,27 @@ test('failure to restart a managed channel leaves the dashboard available for re
   assert.ok(!(await result.text()).includes('private-path'));
   assert.equal(attempts,n);
  }
+ const progress=await (await f.req('/api/system/restart')).json();
+ assert.equal(progress.restart.stage,'failed');
+ assert.equal(progress.restart.service,name);
+ assert.ok(!JSON.stringify(progress).includes('private-path'));
  assert.equal((await f.req('/api/version')).status,200);
 });
 
 test('a dashboard shutdown that already owns the lifecycle excludes a simultaneous restart',async t=>{
  let restarted=false;
- const f=await fixture(t,{trayShutdownEventName:'Local\\UnionMcp.Test.'+crypto.randomUUID(),
-  onSystemShutdown:()=>{},onSystemRestart:async()=>{restarted=true;}});
+ const f=await fixture(t,{onSystemShutdown:()=>{},onSystemRestart:async()=>{restarted=true;}});
  const shutdown=await f.req('/api/system/shutdown','POST',{});
  assert.equal(shutdown.status,200);
  const restart=await f.req('/api/system/restart','POST',{password:'SyntheticPassword#2026'});
  assert.equal(restart.status,409);
  assert.equal(restarted,false);
+});
+
+test('an active update prevents shutdown before the controlled dashboard handoff',async t=>{
+ let running=false;
+ const updates={read:()=>({job:running ? {status:'running'} : null})};
+ const f=await fixture(t,{updates,onSystemShutdown:()=>{}});
+ running=true;
+ assert.equal((await f.req('/api/system/shutdown','POST',{})).status,409);
 });

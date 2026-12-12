@@ -152,11 +152,12 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   let lastServiceStatusAt = 0;
   let lastServiceAttemptAt = -Infinity;
   let cachedServices: Awaited<ReturnType<typeof channels.listChannelViews>> | null = null;
+  let restarting = false;
   let serviceRefresh: Promise<void> | null = null;
   let refreshAgain = false;
   let serviceRevision = 0;
   const refreshServices = (force = false): void => {
-    if (closing) return;
+    if (closing || restarting) return;
     if (serviceRefresh) { refreshAgain ||= force; return; }
     if (!force && (now() - lastServiceAttemptAt < 5000 || (cachedServices && now() - lastServiceStatusAt < 5000))) return;
     const revision = serviceRevision;
@@ -300,7 +301,11 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   const handleApi=createDashboardRoutes({lan,auth,store,channels,updates:options.updates??new DashboardUpdateService(options),repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
-    restart:()=>restartDashboardStack(options,store,channels,services),
+    restart:async report=>{
+      restarting = true;
+      try { return await restartDashboardStack(options, store, channels, services, report); }
+      catch (error) { restarting = false; throw error; }
+    },
     signalTrayShutdown:()=>signalTrayShutdown(options.trayShutdownEventName),
     shutdown:()=>{if(options.onSystemShutdown)options.onSystemShutdown();else void handleClose();}});
 

@@ -8,6 +8,15 @@ import { UnionError } from './errors.js';
 import { maintenanceLease } from './maintenance.js';
 import type { TelemetryStore } from './telemetry-store.js';
 
+export type RestartStep = {
+  stage: 'inspect' | 'idle' | 'stop' | 'start' | 'dashboard' | 'reconnect' | 'failed';
+  service?: string;
+  completed: number;
+  total: number;
+  error?: string;
+};
+export type RestartProgress = RestartStep & { request_id: string; started_at: number; stage_at: number };
+export type ReportRestart = (step: RestartStep) => void;
 type Target = { file: string; name: string; state: string | null };
 export type DashboardLauncher = { file: string; pid: number };
 const busy = (message: string) => new UnionError('CHANNEL_BUSY', message);
@@ -30,6 +39,7 @@ function assertIdle(directory: string) {
 
 export async function restartDashboardStack(
   options: DashboardServerOptions, store: TelemetryStore, channels: DashboardChannelManager, services: ServiceController,
+  report: ReportRestart,
 ) {
   if (!options.onSystemRestart) throw busy('此控制台未設定重新啟動方式。');
   const targets = new Map<string, Target>();
@@ -87,8 +97,10 @@ export async function restartDashboardStack(
     const active: Target[] = [];
     const files = new Set([...targets.values()].map(target => target.file));
     if (dashFile) files.add(dashFile);
-    for (const file of files) {
-      const rows = await services.listStatuses(file).catch(() => { throw invalid(); });
+    const snapshots = await Promise.all([...files].map(async file => ({
+      file, rows: await services.listStatuses(file).catch(() => { throw invalid(); }),
+    })));
+    for (const {file,rows} of snapshots) {
       const status = (name: string) => {
         const found = rows.filter(row => row.name === name);
         if (found.length !== 1 || found[0].ambiguous || (found[0].running && !found[0].pid)) throw invalid();
@@ -106,6 +118,10 @@ export async function restartDashboardStack(
       }
     }
 
+    // One idle check, two native operations per service, dashboard handoff and reconnect.
+    const total = active.length * 2 + 3;
+    let completed = 0;
+    report({stage:'idle', completed, total});
     const directories = new Set<string>();
     for (const target of active) {
       if (!target.state) throw invalid();
@@ -116,15 +132,22 @@ export async function restartDashboardStack(
       catch { throw busy('通道仍在執行請求或無法取得維護鎖，請稍後再試。'); }
       assertIdle(target.state);
     }
+    completed++;
     for (const target of active) {
       try {
-        const result = await services.restartService(target.file, target.name);
+        report({stage:'stop', service:target.name, completed, total});
+        const result = await services.restartService(target.file, target.name, () => {
+          report({stage:'start', service:target.name, completed:completed + 1, total});
+        });
+        completed += 2;
         if (result.started !== true) throw invalid();
       } catch {
         throw new UnionError('SERVICE_ERROR', '無法確認「' + target.name + '」已重新啟動，請檢查服務紀錄。控制台仍在運作。');
       }
     }
+    report({stage:'dashboard', completed, total});
     await options.onSystemRestart(launcher);
+    report({stage:'reconnect', completed:completed + 1, total});
     return active.length;
   } finally {
     for (const lease of leases) lease.close();

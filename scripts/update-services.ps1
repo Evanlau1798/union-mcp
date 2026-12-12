@@ -10,6 +10,7 @@ param(
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
 Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
+if (-not ('UnionServiceIdentity' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'ServiceIdentity.cs') }
 
 function Plain([string]$Value) {
     if($Value -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+\\[^\\/]+\\)'){throw 'Absolute paths are required.'}
@@ -37,8 +38,8 @@ function Has-Args([string[]]$Arguments,[string[]]$Identity){
     return $false
 }
 function Owner($Row){
-    $owner=Invoke-CimMethod -InputObject $Row -MethodName GetOwnerSid
-    if($owner.ReturnValue -ne 0 -or $owner.Sid -ne $script:sid){throw 'Managed process belongs to another user.'}
+    $owner = [UnionServiceIdentity]::Owner($Row.ProcessId, $Row.CreationDate)
+    if($owner -ne $script:sid){throw 'Managed process belongs to another user.'}
 }
 
 try {
@@ -59,7 +60,14 @@ try {
     }
     if($Mode -eq 'Replace'){
         $launcher=Plain $LauncherPath;$replacement=Plain $ReplacementPath
-        if(!@($config.targets | Where-Object {Same $_.launcher $launcher}).Count -or
+        $allowedTarget = @($config.targets | Where-Object {Same $_.launcher $launcher}).Count -gt 0
+        if(!$allowedTarget -and [IO.Path]::GetFileName($launcher) -eq 'start-dashboard.ps1'){
+            $startup=[IO.File]::ReadAllText((Plain $config.startup_config)) | ConvertFrom-Json
+            $dash=@($startup.services | Where-Object name -eq 'union-dashboard')
+            $allowedTarget=($dash.Count -eq 1 -and $dash[0].identity_arguments.Count -eq 2 -and
+                $dash[0].identity_arguments[0] -eq '-File' -and (Same $dash[0].identity_arguments[1] $launcher))
+        }
+        if(!$allowedTarget -or
            !$replacement.StartsWith($launcher+'.update-',[StringComparison]::OrdinalIgnoreCase) -or
            [IO.Path]::GetDirectoryName($launcher) -ne [IO.Path]::GetDirectoryName($replacement)){throw 'Replacement target is outside its configured launcher.'}
         Set-Acl -LiteralPath $replacement -AclObject (Get-Acl -LiteralPath $launcher)

@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
+if (-not ('UnionServiceIdentity' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'ServiceIdentity.cs') }
 
 function Plain-Path([string]$Value) {
     if ($Value -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+\\[^\\/]+\\)') { throw 'Absolute paths are required.' }
@@ -69,14 +70,14 @@ function Find-MatchingProcesses($AllProcesses, $Service) {
 
 function Assert-Owner($Row, [string]$Sid, [switch]$AllowExited) {
     try {
-        $owner = Invoke-CimMethod -InputObject $Row -MethodName GetOwnerSid
+        $owner = [UnionServiceIdentity]::Owner($Row.ProcessId, $Row.CreationDate)
     } catch {
         if ($AllowExited -and -not (Get-Process -Id ([int]$Row.ProcessId) -ErrorAction SilentlyContinue)) {
             return $false
         }
         throw
     }
-    if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $Sid) {
+    if ($owner -ne $Sid) {
         throw 'Managed process belongs to another user.'
     }
     return $true
@@ -160,8 +161,8 @@ try {
             $foundPid = $null
             $ambiguous = $false
             if ($found.Count -eq 1) {
-                $owner = Invoke-CimMethod -InputObject $found[0] -MethodName GetOwnerSid
-                if ($owner.ReturnValue -eq 0 -and $owner.Sid -eq $sid) {
+                $owner = [UnionServiceIdentity]::Owner($found[0].ProcessId, $found[0].CreationDate)
+                if ($owner -eq $sid) {
                     $running = $true
                     $foundPid = [int]$found[0].ProcessId
                 }

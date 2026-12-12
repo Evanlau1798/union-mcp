@@ -1,3 +1,4 @@
+import { pendingRestart } from '@/useRestart';
 import { RestartControl } from './RestartControl';
 import { LanAccess } from './LanAccess';
 import {Preferences} from './Preferences';
@@ -84,7 +85,7 @@ export function SettingsView({
     confirmLabel: '確認',
     destructive: true,
   });
-  const [advanced, setAdvanced] = useState(false);
+  const [advanced, setAdvanced] = useState(() => !!pendingRestart());
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const frozen = snapshot.control_state.global_freeze;
@@ -201,7 +202,7 @@ export function SettingsView({
         ) : null}
 
         {/* 危險操作（獨立置底，無多餘說明文字） */}
-        <details className="panel p-4 lg:col-span-2" onToggle={event => setAdvanced(event.currentTarget.open)}>
+        <details open={advanced} className="panel p-4 lg:col-span-2" onToggle={event => setAdvanced(event.currentTarget.open)}>
          <summary className="cursor-pointer text-sm font-semibold">進階設定</summary>
           {advanced && <>
           <div className={GROUP_CARD}>

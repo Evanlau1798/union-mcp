@@ -17,6 +17,7 @@ import { TrafficView } from './components/TrafficView';
 import { GlassButton, GlassCard } from './components/liquid-glass';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
 import { authSweepColors, useSlide } from './motion';
+import { pendingRestart, restartResult } from './useRestart';
 import { useTheme } from './theme';
 import type { AuthState, OverviewSnapshot } from './types';
 
@@ -49,6 +50,11 @@ export function App() {
       setConnectionError(null);
       setShutdownDone(false);
       setAuth(state);
+      if (!state.authenticated) {
+        const result = restartResult(state.boot_id);
+        if (result === 'complete') toast.success('所有線路與控制台已重啟，請重新登入。');
+        if (result === 'unconfirmed') toast.warning('控制台已連線，請登入確認各線路狀態。');
+      }
       return state;
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '無法連線至本機 Dashboard 服務，請確認服務已啟動。';
@@ -105,6 +111,7 @@ export function App() {
             void api.me().then(state => {
               if (closed) return;
               if (!state.authenticated) {
+                if (pendingRestart()) return location.reload();
                 markUnauthorized();
                 return;
               }

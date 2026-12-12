@@ -176,6 +176,7 @@ export type OverviewSnapshot = {
 };
 
 export type AuthState = {
+  boot_id?: string;
   configured: boolean;
   authenticated: boolean;
   lockout_remaining_ms: number;

@@ -37,8 +37,17 @@ test('service version follows a verified launcher switch independently of the ru
   for (let i = 0; i < 100 && service.read().job.status === 'running'; i++) await new Promise(r => setTimeout(r, 10));
   assert.equal(service.read().service_version, '1.0.0');
   assert.equal(service.read().version, '0.7.0');
+  assert.equal(service.read().versions_match, false);
+  // The installed host has just reached the release. A subsequent check can
+  // repair an older dashboard if its revision is a known ancestor.
+  await writeFile(path.join(next,'dist','build-info.json'),JSON.stringify({
+    repository:f.options.checker.snapshot.repository,commit:b,dirty:false,ancestors:[a],
+  }));
+  const checked = new DashboardUpdateService({...f.options,checker:{snapshot:{...f.options.checker.snapshot,status:'current',installed_commit:b}}});
+  assert.equal(checked.read().can_install,true);
   const restart = () => new DashboardUpdateService({ ...f.options, checker: undefined }).read();
   assert.equal(restart().service_version, '1.0.0');
+  assert.equal(new DashboardUpdateService({ ...f.options, repoRoot: next, checker: undefined }).read().versions_match, true);
   await writeFile(config, JSON.stringify({ targets: [{ launcher }, { launcher: path.join(next, 'missing.ps1') }] }));
   assert.equal(restart().service_version, null);
 });
@@ -164,6 +173,9 @@ test('the confirmation pins the release and only the initiating dashboard receiv
   await tick();
   assert.equal(service.read().job.status,'updated');
   assert.equal(service.read(requestId).release_notes,body);
+  const reloaded = new DashboardUpdateService({...f.options,checker});
+  assert.equal(reloaded.read(requestId).release_notes,body);
+  assert.equal(reloaded.read(crypto.randomUUID()).release_notes,undefined);
   assert.equal(service.read(crypto.randomUUID()).release_notes,undefined);
   assert.ok(!JSON.stringify(service.read()).includes('Literal'));
   assert.ok(!JSON.stringify(checker.snapshot).includes('Literal'));

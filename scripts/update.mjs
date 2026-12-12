@@ -1,3 +1,4 @@
+import { dashboardTarget } from './update-dashboard.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { openSync, closeSync } from 'node:fs';
@@ -61,7 +62,7 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
   const originals = [];
   const leases = [];
   let published;
-  let runDirectory, startupConfig;
+  let runDirectory, startupConfig, dashboard;
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', PSModulePath: path.join(path.dirname(ps), 'Modules') };
   const command = (file, args, cwd) => exec(file, args, { cwd, env, windowsHide: true, timeout: 180000, maxBuffer: 8 * 1024 * 1024 });
   async function powershell(file, args, timeoutMs = 45000) {
@@ -157,13 +158,16 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     release = path.join(updates, randomBytes(12).toString('hex'));await mkdir(release);
     runDirectory = release;await control('Private', ['-DirectoryPath', release]);
     const startup = JSON.parse(await readFile(configuration.startup_config, 'utf8'));
+    if (names.has('union-dashboard') || names.has('union-tray')) throw Error('Invalid runtime target.');
+    dashboard = await dashboardTarget({startup, configuration, plain, powershell, starter});
+    if (dashboard) originals.push(dashboard.original);
     const selectedServices = startup.services.filter(service => names.has(service.name));
     if (selectedServices.length !== names.size || new Set(selectedServices.map(service => service.name)).size !== names.size) throw new Error('Update targets must match unique startup services.');
     startupConfig = path.join(release, 'startup-targets.json');
     await writeFile(startupConfig, JSON.stringify({ ...startup, services: selectedServices }), { flag: 'wx', mode: 0o600 });
     const git = (...args) => command(configuration.git_executable, ['-C', configuration.repository, ...args]);
     progress('preflight');await idle();await control('Verify', ['-ExpectedEntry', previous]);
-    // The candidate is built from a pinned, detached worktree. Never touch the developer checkout.
+    // The candidate is built from a pinned, isolated checkout. Never touch the developer checkout.
     const info = JSON.parse(await readFile(path.join(path.dirname(previous), 'build-info.json'), 'utf8'));
     if (info.repository !== canonicalRepo || !commitPattern.test(info.commit) || info.dirty !== false || info.maintenance_protocol !== 1) throw new Error('Installed revision must be stamped, clean and support maintenance.');
     progress(localCommit ? 'local_commit' : 'release');
@@ -178,19 +182,32 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     if (localCommit && latest !== localCommit) throw new Error('Local commit resolution mismatch.');
     if (!commitPattern.test(latest)) throw new Error('Invalid remote revision.');
     if(published&&latest!==published.commit)throw Error('Fetched release tag identity changed.');
-    if (latest === info.commit) return report({ status: 'current', commit: latest, release_tag:published?.tag });
+    if (latest === info.commit && (!dashboard || latest === dashboard.commit)) return report({ status: 'current', commit: latest, release_tag:published?.tag });
     await git('merge-base', '--is-ancestor', info.commit, latest);
+    if (dashboard) await git('merge-base', '--is-ancestor', dashboard.commit, latest);
     progress('prepare');console.error('union-mcp update: preparing isolated candidate');
-    const source = path.join(release, 'source');await git('worktree', 'add', '--detach', source, latest);
+    const source = path.join(release, 'source');
+    await git('clone','--local','--no-hardlinks','--no-checkout', configuration.repository, source);
+    await command(configuration.git_executable, ['-C', source, 'checkout', '--detach', latest], source);
     const npm = await plain(path.join(path.dirname(configuration.node_executable), 'node_modules', 'npm', 'bin', 'npm-cli.js'), true);
     await command(configuration.node_executable, [npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], source);
     await command(configuration.node_executable, [npm, 'run', 'build'], source);
+    const dashboardEntry = path.join(source, 'dist', 'dashboard.js');
+    if (dashboard) {
+      progress('dashboard_build');
+      await command(configuration.node_executable, [npm, '--prefix', 'dashboard-ui', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], source);
+      await command(configuration.node_executable, [npm, 'run', 'dashboard:build'], source);
+      await plain(dashboardEntry,true);
+      await plain(path.join(source, 'dist/dashboard-public/index.html'),true);
+      const version = async dir => JSON.parse(await readFile(path.join(source,dir,'package.json'),'utf8')).version;
+      if (await version('') !== await version('dashboard-ui')) throw Error('Mismatched dashboard and server versions.');
+    }
     candidate = path.join(source, 'dist', 'server.js');await plain(candidate, true);
     const built = JSON.parse(await readFile(path.join(source, 'dist', 'build-info.json'), 'utf8'));
     if (built.commit !== latest || built.repository !== canonicalRepo || built.dirty !== false || built.maintenance_protocol !== 1) throw new Error('Candidate build revision mismatch.');
     await smoke(configuration.node_executable, candidate, path.join(release, 'smoke-state'));
     for (const original of originals) {
-      const text = original.text.replace(original.invocation, `& ${quote(configuration.node_executable)} ${quote(candidate)}`);
+      const text = original.text.replace(original.invocation, `& ${quote(configuration.node_executable)} ${quote(original === dashboard?.original ? dashboardEntry : candidate)}`);
       original.next = Buffer.from(text.startsWith('\ufeff') ? text : '\ufeff' + text);
     }
     progress('drain');await drain();await idle();
@@ -207,6 +224,11 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     }
     progress('startup');console.error('union-mcp update: switching managed services');
     await control('Stop');await start();progress('health');const services = await healthy(candidate);
+    if (dashboard) {
+      progress('dashboard_switch');
+      await dashboard.shutdown();
+      await dashboard.start(dashboardEntry);
+    }
     return report({ status: 'updated', commit: latest, release_tag:published?.tag, previous_commit: info.commit, entry: candidate, services });
   } catch (error) {
     const reason = error.message==='Active work prevents updates.'?'active_work':
@@ -222,9 +244,11 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
         const current = await readFile(original.path);
         if (!current.equals(original.bytes) && !current.equals(original.next)) throw new Error('External launcher changes prevent automatic recovery.');
       }
+      await dashboard?.stopCandidate();
       await control('Stop');
       for (const original of originals) if (!(await readFile(original.path)).equals(original.bytes)) await replace(original.path, original.bytes);
       await start();const services = await healthy(previous);
+      await dashboard?.recover();
       return report({ status: 'rolled_back', stage, entry: previous, services, message: 'The update failed; original launchers and runtime are running again.' });
     } catch {
       return report({ status: 'rollback_failed', stage, entry: previous, recovery_directory: release,

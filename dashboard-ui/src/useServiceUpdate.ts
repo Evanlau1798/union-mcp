@@ -82,7 +82,7 @@ export function useServiceUpdate() {
       if (pending(data)) return;
       if (job.status !== 'updated') {
         finish('result');
-      } else if (data.check.installed_commit !== ticket.commit) {
+      } else if (data.check.installed_commit !== ticket.commit || data.commit !== ticket.commit || !data.versions_match) {
         finish('result', '安裝版本與更新目標不符，請檢查服務紀錄。');
       } else if (!ticket.refreshed && remember({ ...ticket, refreshed: true })) {
         // Persist before navigating. A second reload must never replay this update.
@@ -115,7 +115,7 @@ export function useServiceUpdate() {
           return;
         }
         if (ticket) {
-          setError('連線中斷，正在重新確認更新進度…');
+          setError(location.protocol === 'https:' ? '控制台連線中斷。請在主機重新開啟區網連入。' : '正在重新連線至控制台…');
         } else {
           setError(err instanceof ApiError ? err.message : '無法確認更新，請重試');
         }

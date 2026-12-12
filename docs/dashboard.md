@@ -77,10 +77,10 @@ Both tables show the time, tool and channel, command, working directory and dura
 - **Changing a launcher** requires the dashboard password. Only managed channels expose editable startup parameters. Save first and use the restart control when ready. Local stdio changes take effect when the client starts a new host.
 - **Pausing a channel** persists across host restarts and rejects new calls with `CHANNEL_PAUSED`. Pausing a traffic view only freezes the display.
 - **設定 → 進階** contains emergency controls. Global freeze blocks new work with `HOST_FROZEN`, requests cancellation of running jobs, closes active contexts and disconnects downstream servers. Use it only when you intend to interrupt work.
-- **設定 → 進階設定 → 全部重啟** asks for the dashboard password, then restarts running services identified by the Union update configuration and dashboard-managed channels. It skips stopped services, shared Cloudflare infrastructure, the tray and local stdio processes owned by other apps. The dashboard restarts last. Active requests or queued work can block a restart. A failed service restart leaves the dashboard available for inspection. Sign in again and re-enable LAN access on the PC if needed.
-- **版本與更新** shows dashboard and host revisions separately. [Service updates](updates.md) use a checked stable GitHub Release, a pinned commit, an isolated build, idle checks and startup rollback. Select **更新 Union MCP**, verify the release and confirm with your dashboard password. The progress dialog stays open during installation. Once the installed service revision matches the update, the tab reloads and shows that release’s notes once. The dashboard process keeps its own version. Resolve any unknown outcome before retrying.
+- **設定 → 進階設定 → 全部重啟** asks for the dashboard password, then restarts running services identified by the Union update configuration and dashboard-managed channels. It skips stopped services, shared Cloudflare infrastructure, the tray and local stdio processes owned by other apps. The progress dialog shows the current service, completed steps and elapsed time. Refreshing the same tab resumes tracking. The dashboard restarts last. Active requests or queued work can block a restart. A failed service restart leaves the dashboard available for inspection. Sign in again and re-enable LAN access on the PC if needed.
+- **版本與更新** shows one Union MCP version. Expand **建置資訊** for individual revisions and any mismatch. [Updates](updates.md) use a checked stable GitHub Release, a pinned commit, an isolated build, idle checks and startup rollback. Select **更新 Union MCP**, verify the release and confirm with your dashboard password. The progress dialog stays open during installation. The dashboard restarts after the services pass readiness checks. Sign back in on the same tab to see release notes once the installed builds match. Enable LAN access again on the PC if needed. Resolve any unknown outcome before retrying.
 
-The Windows tray menu opens the dashboard, lists active sessions and restarts the dashboard independently of MCP channels. Both restart controls reuse the installed launcher. Building a different checkout does not change the dashboard path in `dashboard/start-dashboard.ps1`. To switch builds, install the dashboard from the intended checkout before restarting. Shut down the dashboard and tray from the authenticated advanced settings. Relaunch from the Start Menu or run `npm.cmd run tray:launch`.
+The Windows tray menu opens the dashboard, lists active sessions and restarts the dashboard independently of MCP channels. Both restart controls reuse the installed launcher. Building a different checkout does not change the dashboard path in `dashboard/start-dashboard.ps1`. Use the unified updater to switch the installed build. Shut down the dashboard and tray from the authenticated advanced settings. Relaunch from the Start Menu or run `npm.cmd run tray:launch`.
 
 ## Security and retention
 
@@ -94,14 +94,14 @@ The Windows tray menu opens the dashboard, lists active sessions and restarts th
 <details>
 <summary>Manual autostart entry for existing installations</summary>
 
-The dashboard runs as an independent sibling service alongside `union-http`, `cloudflared`, and `openai-tunnel` (compatible with [scripts/start-services.ps1](../scripts/start-services.ps1) and [scripts/update-services.ps1](../scripts/update-services.ps1)):
+For unified updates use the generated wrapper and set `UNION_MCP_DASHBOARD_CONFIG` in it to the persistent configuration path. The dashboard runs as a sibling service alongside `union-http`, `cloudflared`, and `openai-tunnel` (compatible with [scripts/start-services.ps1](../scripts/start-services.ps1) and [scripts/update-services.ps1](../scripts/update-services.ps1)):
 
 ```json
 {
   "name": "union-dashboard",
-  "executable": "C:\\Program Files\\nodejs\\node.exe",
-  "arguments": ["C:\\path\\to\\union-mcp\\dist\\dashboard.js"],
-  "identity_arguments": ["C:\\path\\to\\union-mcp\\dist\\dashboard.js"],
+  "executable": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  "arguments": ["-NoProfile", "-File", "C:\\path\\to\\union-mcp\\.artifacts\\dashboard\\start-dashboard.ps1"],
+  "identity_arguments": ["-File", "C:\\path\\to\\union-mcp\\.artifacts\\dashboard\\start-dashboard.ps1"],
   "working_directory": "C:\\path\\to\\union-mcp",
   "stdout": "C:\\path\\to\\union-mcp\\.artifacts\\logs\\dashboard.out.log",
   "stderr": "C:\\path\\to\\union-mcp\\.artifacts\\logs\\dashboard.err.log",

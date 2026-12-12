@@ -15,7 +15,7 @@ import {
 const checks: Record<string, string> = {
   available: '有更新可安裝',
   current: '已是最新版本',
-  local_ahead: '本機版本較新',
+  local_ahead: '本機版本較 GitHub 正式版新',
   diverged: '本機與遠端版本已分歧',
   unavailable: '目前無法確認更新',
   unknown_revision: '本機工作版本，尚無可驗證的更新識別',
@@ -25,7 +25,9 @@ const stages: Record<string, string> = {
   configuration: '核對設定',
   preflight: '檢查服務與工作',
   release: '驗證正式版本',
-  prepare: '建置隔離版本',
+  prepare: '建置 MCP 服務',
+  dashboard_build: '建置控制台',
+  dashboard_switch: '重新啟動並驗證控制台',
   drain: '等待工作完成',
   switch: '切換啟動入口',
   startup: '啟動服務',
@@ -62,6 +64,11 @@ function ReleaseNotes({ body }: { body: string }) {
 export function VersionPanel({ instances }: { instances: InstanceView[] }) {
   const { version, busy, error, pending, check, install, dialog, locked, ticket, confirm, close } = useServiceUpdate();
   const [password, setPassword] = useState('');
+  const online = instances.filter(instance => instance.status !== 'offline');
+  const installed = version?.check.installed_commit;
+  const mismatched = online.filter(instance => typeof instance.update_status?.installed_commit === 'string'
+    && installed && instance.update_status.installed_commit !== installed);
+  const split = version?.versions_match === false || !!mismatched.length;
   const open = dialog !== 'closed';
   const job = version?.job;
   const outcome = job && (reasons[job.reason ?? ''] ?? jobs[job.status]);
@@ -78,11 +85,11 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             <img src="/union.svg" width={36} height={36} alt="" />
             <div className="min-w-0 break-words">
               <h3 className="font-semibold">
-                Union MCP <span className="font-mono text-sm">{!version ? '讀取中…' : version.service_version ?? version.check.installed_commit?.slice(0, 12) ?? '版本未確認'}</span>
+                Union MCP <span className="font-mono text-sm">{!version ? '讀取中…' : 'v' + version.version}</span>
               </h3>
-              {version?.service_version && version.check.installed_commit && (
-                <p className="mt-1 font-mono text-xs text-[#86868B]">{version.check.installed_commit.slice(0, 12)}</p>
-              )}
+              {version && <p className="muted mt-1 text-xs">
+                {split ? '部分元件版本不一致' : version.versions_match ? '控制台與服務版本一致' : '服務版本待確認'}
+              </p>}
             </div>
           </div>
           <GlassButton size="sm" material="tinted" className="chip link" disabled={busy || pending} onClick={check}>
@@ -90,29 +97,13 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
           </GlassButton>
         </div>
         <p role="status" className="break-all text-xs text-[#86868B]">
-          {busy && !open ? '正在檢查更新…' : pending ? '正在確認更新結果…' : error ? '目前無法確認更新' : version
+          {busy && !open ? '正在檢查更新…' : pending ? '正在確認更新結果…' : error ? '目前無法確認更新' : split && version?.check.status === 'current' ? '已找到對應的正式版本' : version
             ? version.check.reason === 'no_published_release'
               ? '尚無正式 Release'
               : checks[version.check.status]
             : '目前無法確認更新'}
-          {!error && version?.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
-          {!error && version?.check.latest_commit ? ` (${version.check.latest_commit.slice(0, 12)})` : ''}
+          {!error && version?.can_install && version.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
         </p>
-        {instances
-          .filter((i) => i.status !== 'offline')
-          .map((instance) => (
-            <p
-              key={instance.backend_instance}
-              className="flex flex-wrap justify-between gap-2 break-all border-t border-black/5 pt-3 text-xs dark:border-white/10"
-            >
-              <span className="muted min-w-0 flex-1 break-all">{instance.channel_name}</span>
-              <code>
-                {typeof instance.update_status?.installed_commit === 'string'
-                  ? instance.update_status.installed_commit.slice(0, 12)
-                  : '版本未回報'}
-              </code>
-            </p>
-          ))}
         {version?.can_install && !busy && (!error || open) && (
           <GlassButton
             size="sm"
@@ -129,15 +120,28 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
           </p>
         )}
         {version && (
-          <div className="space-y-1 border-t border-black/5 pt-3 text-xs dark:border-white/10">
-            <p className="flex flex-wrap items-baseline gap-2">
-              <span className="font-medium">控制台 {version.version}</span>
-              <code className="muted">{version.commit?.slice(0, 12) ?? '建置未知'}{version.dirty ? ' · 含本機修改' : ''}</code>
-            </p>
-            {version.service_version && version.version !== version.service_version && (
-              <p className="muted">服務與控制台版本不同。請在主機上另行建置並重新啟動控制台。</p>
-            )}
-          </div>
+          <details className="border-t border-black/5 pt-3 text-xs dark:border-white/10" open={split || undefined}>
+            <summary className="muted cursor-pointer">建置資訊</summary>
+            <dl className="mt-3 space-y-2">
+              <div className="flex justify-between gap-2">
+                <dt>控制台</dt><dd className="font-mono">{version.commit?.slice(0,12) ?? '未確認'}{version.dirty && ' · 含本機修改'}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt>服務</dt><dd className="font-mono">{version.service_version && 'v' + version.service_version + ' · '}{installed?.slice(0,12) ?? '未確認'}</dd>
+              </div>
+              {version.check.latest_release && <div className="flex justify-between gap-2">
+                <dt>GitHub 正式版</dt><dd className="font-mono">{version.check.latest_release}</dd>
+              </div>}
+              {online.map(instance => (
+                <div key={instance.backend_instance} className="flex justify-between gap-2">
+                  <dt className="muted min-w-0 break-all">{instance.channel_name}</dt>
+                  <dd className="shrink-0 font-mono">{typeof instance.update_status?.installed_commit === 'string'
+                    ? instance.update_status.installed_commit.slice(0,12) : '未回報'}</dd>
+                </div>
+              ))}
+            </dl>
+            {split && <p className="mt-3">重新啟動會沿用已安裝的版本。請使用同一筆建置更新控制台與服務。</p>}
+          </details>
         )}
         {error && !open && (
           <p role="alert" className="text-xs text-red-500">
@@ -171,7 +175,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
           ) : locked ? (
             <>
               <GlassDialogTitle>正在更新 Union MCP {target}</GlassDialogTitle>
-              <GlassDialogDescription>安裝成功後，頁面會自動重新整理。</GlassDialogDescription>
+              <GlassDialogDescription>控制台重新啟動後，請重新登入以查看更新內容。</GlassDialogDescription>
               <div role="status" className="mb-2 flex items-center gap-3 text-sm">
                 <span aria-hidden className="size-4 shrink-0 rounded-full border-2 border-blue-500 border-t-transparent motion-safe:animate-spin" />
                 {error || (job?.status === 'unknown' ? '正在核對更新結果…' : job?.status === 'running' ? stage || '正在安裝…' : '正在確認版本…')}
@@ -187,7 +191,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             <>
               <GlassDialogTitle>更新 Union MCP 至 {target}？</GlassDialogTitle>
               <GlassDialogDescription>
-                工具連線會短暫中斷。只更新服務，控制台版本維持不變。若啟動失敗，將回復原版本。
+                控制台與 MCP 服務會一起更新。連線將短暫中斷，更新後需重新登入並重新開啟區網連入。
               </GlassDialogDescription>
               <form
                 onSubmit={(event) => {

@@ -1,3 +1,4 @@
+import type { RestartProgress } from '../../src/dashboard-restart';
 import type { Policy, Activity, AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
 import type {DashboardInstallation, DashboardVersion} from '../../src/dashboard-updates';
 
@@ -227,9 +228,14 @@ export const api = {
     });
   },
 
-  systemRestart(password: string) {
-    return request<{ restarting: boolean; services: number }>('/api/system/restart', {
-      method: 'POST', body: JSON.stringify({ password }),
+  systemRestart(password: string, request_id: string) {
+    return request<{restart: RestartProgress; now: number}>('/api/system/restart', {
+      method:'POST', body:JSON.stringify({password, request_id}), signal:AbortSignal.timeout(12000),
+    });
+  },
+  restartProgress() {
+    return request<{restart: RestartProgress | null; boot_id: string; now: number}>('/api/system/restart', {
+      signal:AbortSignal.timeout(5000),
     });
   },
 
