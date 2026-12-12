@@ -81,6 +81,7 @@ export class HostState {
   readonly skillSources: SkillSourceConfig[];
   readonly owner: string;
   readonly pageBytes: number;
+  readonly documentPageBytes: number;
   readonly ttlMs: number;
   readonly maxBytes: number;
   readonly maxContexts: number;
@@ -99,6 +100,7 @@ export class HostState {
     this.skillSources = options.skillSources ?? [];
     this.owner = options.owner ?? 'local-stdio';
     this.pageBytes = options.pageBytes ?? 4096;
+    this.documentPageBytes = options.pageBytes ?? 40 * 1024;
     this.ttlMs = options.ttlMs ?? 15 * 60 * 1000;
     this.maxBytes = options.maxBytes ?? 16 * 1024 * 1024;
     this.maxContexts = options.maxContexts ?? 64;
@@ -222,7 +224,8 @@ export class HostState {
         manifestRevision: '', state: 'active', expiresAt: this.now() + this.ttlMs, scopeRevision: 0,
       };
       this.docs.synchronize(context);
-      const response = this.docs.describe(context);
+      const bundle = request.include_guides && this.docs.startupDocuments(context, request.include_guides);
+      const response = { ...this.docs.describe(context), ...bundle };
       this.contexts.set(context.id, context);
       return response;
     }

@@ -346,7 +346,7 @@ test('the package entry configures Antigravity and discloses its persisted read-
   try {
     await client.connect(new StdioClientTransport({ command: process.execPath,
       args: [fileURLToPath(new URL('../dist/server.js', import.meta.url))],
-      env: { UNION_ANTIGRAVITY_ROOT: f.root, UNION_MCP_STATE_DIR: path.join(f.dir, 'entry-state') }, stderr: 'pipe' }));
+      env: { UNION_ANTIGRAVITY_ROOT: f.root, UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(f.dir, 'entry-state') }, stderr: 'pipe' }));
     assert.equal((await client.listTools()).tools.length, 22);
     assert.match(client.getInstructions(), /Antigravity persisted public history/);
     const opened = await client.callTool({ name: 'context', arguments: { action: 'open', cwd: f.cwd, task: 'Synthetic packaged history read' } });

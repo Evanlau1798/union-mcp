@@ -15,9 +15,9 @@ sequenceDiagram
     participant Docs as Harness & Project Rules
     participant Store as Durable Store (SQLite Lock)
 
-    Agent->>Host: context(action="open", task, cwd, targets?)
+    Agent->>Host: context(action="open", task, cwd, targets?, include_guides?)
     Host->>Docs: Load harness/manifest.json + ancestor AGENTS(.override).md (SHA-256)
-    Host-->>Agent: context_id, host_environment, required_documents
+    Host-->>Agent: context_id, host_environment, required_documents, inline_documents?
 
     loop Until every required document reaches EOF
         Agent->>Host: read(context_id, source={kind:"document", doc_id}, cursor?)
@@ -34,11 +34,22 @@ sequenceDiagram
     Host-->>Agent: closed: true + owned job dispositions
 ```
 
+### Fewer round trips
+
+For a browser task, request the full initial reading in two calls. Keep both responses in the agent's context.
+
+1. Call `context(action="open", task=..., cwd=..., include_guides=["guide:browser"])`. Read the complete `inline_documents` in order. The bundle includes the core, applicable project rules, browser guide and native execution guide.
+2. After reading those prerequisites, call `browser_use(action="guide", context_id=..., inline=true)`. Read the installed Ego guide in the response. Use its `provider_instance_id` for the first run.
+
+Each response includes only whole documents up to a combined 40 KiB of UTF-8 body data by default. Each entry carries the same text, SHA-256 revision, byte range, snapshot and EOF fields as a document read. For either call, fetch every ID in `pending_document_ids` with `read` to EOF before continuing. If the client clips a response, request the affected document again from byte zero with a smaller `max_bytes`. Never infer the omitted text from a completion flag.
+
+For other tasks, use `include_guides=[]` for just the required documents, or list the relevant static guide IDs. Omitting the field retains the metadata-only opening. The installed guide is still acquired separately against the verified executable. No provider runs as part of opening a context.
+
 ### Standard Operational Sequence
 
 1. **Open context**: Call `context(action="open", task, cwd, targets?)`. The host resolves canonical native paths, discovers `AGENTS.override.md` (taking precedence over `AGENTS.md` at the same directory level) along the ancestor chain of `cwd` and `targets` (including resolved symlink/junction targets), and returns `context_id`, `host_environment`, and `required_documents`.
-2. **Read required documents to EOF**: For each document in `required_documents`, call `read` with `source: { kind: "document", doc_id }` and follow top-level `next_cursor` until `eof: true`.
-3. **Read domain guides on demand**: Domain tools require their respective guides (such as `guide:native-exec`, `guide:mcp`, `guide:codex`, `guide:browser`, `guide:desktop`, `guide:antigravity`, `guide:skills`, `guide:output`). Installed provider guides (`browser_use(action="guide")`, `computer_use(action="guide")`) and downstream MCP server instructions are dynamically registered as manifest documents and delivered through the same `read` flow.
+2. **Read required documents to EOF**: For each required document not already received in full, call `read` with `source: { kind: "document", doc_id }` and follow top-level `next_cursor` until `eof: true`.
+3. **Read domain guides on demand**: Domain tools require their respective guides (such as `guide:native-exec`, `guide:mcp`, `guide:codex`, `guide:browser`, `guide:desktop`, `guide:antigravity`, `guide:skills`, `guide:output`). Installed provider guides (`browser_use(action="guide")`, `computer_use(action="guide")`) and downstream MCP server instructions are dynamically registered as manifest documents and can be retrieved through the same `read` flow.
 4. **Execute protected tools**: Use the same `context_id`. If any rule file changes on disk (detected by SHA-256, not just size/mtime) or a target falls outside declared scope, the host rejects the call before invoking the protected handler and instructs a targeted `context(action="refresh")` and re-read.
 5. **Close context**: Call `task_close(context_id, owned_jobs)` when finished to release in-memory snapshots and context-owned Desktop provider connections. Expired contexts are also swept automatically on subsequent calls without terminating user apps or other contexts.
 
@@ -52,8 +63,8 @@ Catalog revision: `union-mcp-0.7.0` (9 read-only tools, 13 write/action tools).
 
 | Tool | Read-Only | Actions / Key Inputs | Behavior |
 |---|---|---|---|
-| `context` | No | `open` (`task`, `cwd`, `targets?`), `status` (`context_id`), `refresh` (`context_id`, `cwd?`, `targets?`) | Manages task scope, rule discovery, and freshness. Does not launch external providers or version probes. |
-| `read` | Yes | `source: { kind: "document", doc_id }` (+ `cursor?`) OR `source: { kind: "file", path }` (+ `offset`/`limit` OR `cursor`) | Strict one-of union. File cursors cannot be combined with `offset`/`limit`. File reads use immutable UTF-8 snapshots preserving BOM and never advance document coverage. `eof` marks range end; `file_eof` marks end of file; `sha256` always hashes the full snapshot. |
+| `context` | No | `open` (`task`, `cwd`, `targets?`, `include_guides?`), `status` (`context_id`), `refresh` (`context_id`, `cwd?`, `targets?`) | Manages task scope, rule discovery, and freshness. Does not launch external providers or version probes. |
+| `read` | Yes | `source: { kind: "document", doc_id }` (+ `cursor?`, `max_bytes?`) OR `source: { kind: "file", path }` (+ `offset`/`limit` OR `cursor`) | Strict one-of union. File cursors cannot be combined with `offset`/`limit`. File reads use immutable UTF-8 snapshots preserving BOM and never advance document coverage. `eof` marks range end; `file_eof` marks end of file; `sha256` always hashes the full snapshot. |
 | `discover` | Yes | `kind`: `tools`, `schema`, `skills`, `servers` (+ `query?`, `id?`, `refresh?`) | Returns local metadata, schemas, skill catalogs, or imported MCP previews without launching providers. Does not mutate the fixed public tool list. |
 | `task_close` | No | `context_id`, `owned_jobs`: `retain` (default) \| `cancel` | Idempotently releases snapshots and context-owned desktop providers. Never deletes user files. With `owned_jobs: "cancel"`, requests cancellation on owned jobs and reports per-job dispositions. |
 
@@ -141,7 +152,8 @@ Defaults defined in `src/host-state.ts`, `src/http-server.ts`, and `src/contract
 
 | Limit | Default Value | Scope |
 |---|---|---|
-| Document / file read page size | `4 KiB` (`4096` bytes) | Per `read` call |
+| Document page or inline bundle | `40 KiB` | UTF-8 body bytes. For a smaller document page, pass `max_bytes` from 4 to 40960. |
+| File read page size | `4 KiB` (`4096` bytes) | Per `read` call |
 | Retained in-memory document + file snapshots | `16 MiB` | Combined across all active contexts (content buffer cap, not total Node heap) |
 | Active contexts per host | `64` | Per host instance |
 | Context idle TTL & file snapshot TTL | `15 minutes` | Sliding for active contexts; fixed for file snapshots |

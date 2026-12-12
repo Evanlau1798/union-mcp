@@ -187,6 +187,20 @@ If tool call budget runs out mid-way, report progress and next_cursor so we can 
 
 A valid check produces a real `context_id`, verified file bytes/hash, and `closed: true`. A model merely claiming "connected" without executing tool calls is not verification.
 
+### Starting a browser task
+
+For clients with limited tool calls, request the [full documents in two responses](tools-and-architecture.md#fewer-round-trips). A browser task can start with this instruction.
+
+```text
+Use include_guides=["guide:browser"] when opening the Union MCP context.
+Read all inline_documents in order. Read pending_document_ids to EOF using read.
+Then call browser_use(action="guide", inline=true) with the context_id.
+Read the complete installed guide before running Ego. If any body was clipped,
+read that document again from the start with max_bytes=4096 and follow the cursors.
+```
+
+If your client still has the old schema, refresh its tool list. Existing calls without these optional fields still work.
+
 ### Continuing Long Document Reads Across Turns
 
 If a web client reaches its per-turn tool-call limit while reading required documents, continue cleanly in the next turn:

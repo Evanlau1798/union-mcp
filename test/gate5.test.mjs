@@ -242,7 +242,7 @@ test('public stdio reports native script failure as an MCP error with the origin
   const client = new Client({ name: 'union-ego-error-test', version: '1.0.0' }, { protocolMode:'legacy' });
   const transport = new StdioClientTransport({
     command:process.execPath, args:[fileURLToPath(new URL('../dist/server.js',import.meta.url))], stderr:'pipe',
-    env:{...process.env,UNION_MCP_STATE_DIR:path.join(root,'stdio-state'),UNION_EGO_BROWSER_EXECUTABLE:bin},
+    env:{...process.env,UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR:path.join(root,'stdio-state'),UNION_EGO_BROWSER_EXECUTABLE:bin},
   });
   const mcp = { async call(name, args) {
     const reply = await client.callTool({name,arguments:args});
@@ -251,9 +251,21 @@ test('public stdio reports native script failure as an MCP error with the origin
   } };
   try {
     await client.connect(transport);
-    const opened = await mcp.call('context',{action:'open',cwd:project,task:'Ego native diagnostic test'});
-    for (const { doc_id } of opened.required_documents) await readDoc(mcp,opened.context_id,doc_id);
-    const ready = await prepare(mcp,opened.context_id);
+    const rules = '# Rules\r\n保留完整內容 🧭';
+    await writeFile(path.join(project,'AGENTS.md'), rules);
+    const opened = await mcp.call('context',{action:'open',cwd:project,task:'Ego native diagnostic test',include_guides:['guide:browser']});
+    const {context_id,inline_documents} = opened;
+    assert.deepEqual(opened.pending_document_ids, []);
+    assert.deepEqual(inline_documents.map(d => d.text), [
+      await readFile(path.join(harnessDirectory,'core.md'),'utf8'), rules,
+      await readFile(path.join(harnessDirectory,'guides/browser.md'),'utf8'),
+      await readFile(path.join(harnessDirectory,'guides/native-exec.md'),'utf8'),
+    ]);
+    assert.ok(inline_documents.every(d => d.eof && d.byte_end === Buffer.byteLength(d.text)));
+    const guide = await mcp.call('browser_use',{action:'guide',context_id,inline:true});
+    assert.equal(guide.inline_documents[0].text, installedGuide);
+    assert.equal(guide.inline_documents[0].doc_id, guide.doc_id);
+    const ready = {action:'run',context_id,provider_instance_id:guide.provider_instance_id,yield_time_ms:30000};
     const result = await client.callTool({name:'browser_use',arguments:{
       ...ready,operation_id:'native-diagnostic',target:{kind:'new',name:'Diagnostic fixture'},
       source:'await task.page("p1").click("#ambiguous");',

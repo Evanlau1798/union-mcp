@@ -83,7 +83,7 @@ async function setup(t, { wire = false, modern = false, hostEnv = false } = {}) 
   if (wire) {
     client = new Client({ name: 'review-client', version: '1.0.0' });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath],
-      env: { UNION_MCP_STATE_DIR: stateDirectory, ...(hostEnv ? { UNION_FIXTURE_HOST_SECRET: 'synthetic' } : {}) },
+      env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: stateDirectory, ...(hostEnv ? { UNION_FIXTURE_HOST_SECRET: 'synthetic' } : {}) },
       stderr: 'ignore' }));
   } else {
     host = new UnionHost({ harnessDirectory, stateDirectory });

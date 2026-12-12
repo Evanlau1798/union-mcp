@@ -7,14 +7,16 @@ import { antigravityTools } from './antigravity-contracts.js';
 const id = z.string().min(1).max(512);
 const nativePath = z.string().min(1).max(32767);
 const contextSchema = z.union([
-  z.object({ action: z.literal('open'), task: z.string().min(1).max(8192), cwd: nativePath, targets: z.array(nativePath).max(32).optional() }).strict(),
+  z.object({ action: z.literal('open'), task: z.string().min(1).max(8192), cwd: nativePath, targets: z.array(nativePath).max(32).optional(),
+    include_guides: z.array(id).max(16).optional().describe('Bundle full required documents plus these guide IDs. Use [] for rules only or ["guide:browser"] for Ego.'),
+  }).strict(),
   z.object({ action: z.literal('status'), context_id: id }).strict(),
   z.object({ action: z.literal('refresh'), context_id: id, cwd: nativePath.optional(), targets: z.array(nativePath).max(32).optional() }).strict(),
 ]);
 const docSource = z.object({ kind: z.literal('document'), doc_id: id }).strict();
 const fileSource = z.object({ kind: z.literal('file'), path: nativePath }).strict();
 const readSchema = z.union([
-  z.object({ context_id: id, source: docSource, cursor: id.optional() }).strict(),
+  z.object({ context_id: id, source: docSource, cursor: id.optional(), max_bytes: z.number().int().min(4).max(40960).optional() }).strict(),
   z.object({ context_id: id, source: fileSource, offset: z.number().int().positive().optional(), limit: z.number().int().positive().max(10000).optional() }).strict(),
   z.object({ context_id: id, source: fileSource, cursor: id }).strict(),
 ]);
@@ -172,13 +174,13 @@ export const toolDefinitions = {
   browser_use: browserTool,
   computer_use: desktopTool,
   context: {
-    description: 'Open, inspect, or refresh a task in the native host. Read every required document with read before file or execution operations. Does not launch providers or version probes.',
+    description: 'Open, inspect, or refresh a task in the native host. On open prefer include_guides:[] for full rules or ["guide:browser"] for Ego including native execution. Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
     schema: contextSchema,
     readOnly: false,
     destructive: false,
   },
   read: {
-    description: 'Read a manifest document completely using its returned cursor, or read a native UTF-8 file after all applicable rules were delivered. File cursors cannot be combined with offset/limit.',
+    description: 'Read a manifest document to EOF using its returned cursor (max_bytes can reduce the default 40 KiB page), or read a native UTF-8 file after all applicable rules were delivered. File cursors cannot be combined with offset/limit.',
     schema: readSchema,
     readOnly: true,
     destructive: false,

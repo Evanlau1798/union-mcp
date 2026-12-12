@@ -85,7 +85,7 @@ test('G0/G1 native Windows stdio initializes, gates a multi-page core and return
     command: process.execPath,
     args: [serverPath],
     cwd: repoRoot,
-    env: { ...process.env, UNION_MCP_G1_SECRET: secret, UNION_MCP_STATE_DIR: path.join(fixture, 'state') },
+    env: { ...process.env, UNION_MCP_G1_SECRET: secret, UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(fixture, 'state') },
     stderr: 'pipe',
   });
   let stderr = '';
@@ -127,9 +127,9 @@ test('G0/G1 native Windows stdio initializes, gates a multi-page core and return
     name: 'read', arguments: fileArgs,
   })), 'READ_REQUIRED');
 
-  const coreArgs = { context_id: opened.context_id, source: { kind: 'document', doc_id: 'core' } };
+  const coreArgs = { context_id: opened.context_id, source: { kind: 'document', doc_id: 'core' }, max_bytes: 4096 };
   const firstCore = data(await client.callTool({ name: 'read', arguments: coreArgs }));
-  assert.equal(firstCore.eof, false, 'the deployed core must actually require more than one page');
+  assert.equal(firstCore.eof, false, 'a constrained client can request smaller document pages');
   assert.equal(errorCode(await client.callTool({
     name: 'read', arguments: fileArgs,
   })), 'READ_REQUIRED');

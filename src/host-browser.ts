@@ -3,7 +3,7 @@ import { closeSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod/v4';
-import { type BrowserRequest, type BrowserRunRequest } from './browser-contracts.js';
+import { browserGuides as guides, type BrowserRequest, type BrowserRunRequest } from './browser-contracts.js';
 import { sha256 } from './documents.js';
 import { acquireEgoGuide, type EgoBrowserOptions, egoIdentity, egoRoundSource } from './ego-provider.js';
 import { UnionError } from './errors.js';
@@ -12,7 +12,6 @@ import { type ContextState, type HostState } from './host-state.js';
 import { directoryPath, readBinarySnapshot, readUtf8 } from './native.js';
 import { type JobRecord, type OperationRecord } from './store.js';
 
-const guides = ['guide:browser', 'guide:native-exec'];
 const tool = 'browser_use.run';
 const maxImagesBytes = 12 * 1024 * 1024;
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -77,6 +76,7 @@ export class HostBrowser {
       return {
         context_id: current.id, doc_id: docId, provider_instance_id: provider.instanceId,
         guide_version: guide.version, revision: guide.revision, bytes: guide.body.length,
+        ...(request.inline && this.state.docs.inlineDocuments(current, [docId])),
       };
     }
     return this.run(context, request, scope, signal);

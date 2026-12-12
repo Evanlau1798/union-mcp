@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
+import { browserGuides } from './browser-contracts.js';
 import { type DiscoverRequest, type ReadRequest } from './contracts.js';
 import { loadDocuments, pageEnd, sha256, type LoadedDocument } from './documents.js';
 import { UnionError } from './errors.js';
@@ -156,7 +157,7 @@ export class HostDocuments {
       state: ready.length ? 'ready' : 'reading', required_documents: this.requirements(context), ready_capabilities: ready,
       manifest: { version: 1, revision: context.manifestRevision, documents: [...context.documents.values()].map(document => this.documentMetadata(document)) },
       host_environment: hostEnvironment(context.cwd), expires_at: context.expiresAt,
-      limits: { page_bytes: this.state.pageBytes, snapshot_bytes: this.state.maxBytes, contexts: this.state.maxContexts, idle_ttl_ms: this.state.ttlMs },
+      limits: { page_bytes: this.state.pageBytes, document_page_bytes: this.state.documentPageBytes, snapshot_bytes: this.state.maxBytes, contexts: this.state.maxContexts, idle_ttl_ms: this.state.ttlMs },
     };
   }
 
@@ -228,6 +229,37 @@ export class HostDocuments {
     ));
   }
 
+  startupDocuments(context: ContextState, requested: string[]) {
+    // Only the freshly loaded manifest and applicable rules may enter this path.
+    const order = new Set<string>();
+    const add = (id: string) => {
+      if (order.has(id)) return;
+      const document = context.documents.get(id);
+      if (!document || context.dynamicDocs.has(id)) throw new UnionError('INVALID_ARGUMENT', 'Unknown startup guide.', { doc_id: id });
+      document.requires.forEach(add);
+      order.add(id);
+    };
+    for (const doc of context.documents.values()) if (doc.required) add(doc.id);
+    for (const id of requested) {
+      if (!id.startsWith('guide:')) throw new UnionError('INVALID_ARGUMENT', 'Expected a manifest guide ID.');
+      if (id === 'guide:browser') browserGuides.forEach(add);
+      else add(id);
+    }
+    return this.inlineDocuments(context, [...order]);
+  }
+
+  inlineDocuments(context: ContextState, ids: string[]) {
+    const inline_documents = [];
+    let remaining = this.state.documentPageBytes;
+    for (const id of ids) {
+      const doc = context.documents.get(id);
+      if (!doc || doc.body.length > remaining || doc.requires.some(dep => !context.documents.get(dep)?.complete)) break;
+      inline_documents.push(this.deliver(context, doc, 0, doc.body.length));
+      remaining -= doc.body.length;
+    }
+    return { inline_documents, pending_document_ids: ids.slice(inline_documents.length) };
+  }
+
   readDocument(context: ContextState, request: ReadRequest): Record<string, unknown> {
     if (request.source.kind !== 'document') throw new UnionError('INVALID_ARGUMENT', 'Expected a document source.');
     this.ensureSkillDocRegistered(context, request.source.doc_id);
@@ -244,7 +276,16 @@ export class HostDocuments {
     }
     const start = cursor?.position ?? 0;
     if (start > document.delivered) throw new UnionError('INVALID_CURSOR', 'Document delivery must cover the body continuously.');
-    const end = pageEnd(document.body, start, document.body.length, this.state.pageBytes);
+    const limit = this.state.documentPageBytes;
+    const bytes = 'max_bytes' in request && request.max_bytes ? Math.min(request.max_bytes, limit) : limit;
+    return {
+      ...this.deliver(context, document, start, bytes),
+      required_documents: this.requirements(context), ready_capabilities: this.ready(context),
+    };
+  }
+
+  private deliver(context: ContextState, document: DocumentState, start: number, bytes: number) {
+    const end = pageEnd(document.body, start, document.body.length, bytes);
     const eof = end === document.body.length;
     const next = eof ? null : this.state.nextCursor(context, 'document', document.snapshotId, document.id, end, document.body.length, this.state.now() + this.state.ttlMs);
     document.delivered = Math.max(document.delivered, end);
@@ -253,7 +294,6 @@ export class HostDocuments {
       context_id: context.id, doc_id: document.id, text: document.body.toString('utf8', start, end), sha256: document.sha256,
       revision: document.sha256, byte_start: start, byte_end: end, total_bytes: document.body.length,
       eof, next_cursor: next, snapshot_id: document.snapshotId, document_complete: document.complete,
-      required_documents: this.requirements(context), ready_capabilities: this.ready(context),
     };
   }
 

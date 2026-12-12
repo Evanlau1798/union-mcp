@@ -53,7 +53,7 @@ test('real stdio initialization and task receipts disclose a disabled update che
   const client = new Client({ name: 'update-startup', version: '1' });
   t.after(async () => { await client.close(); await rm(state, { recursive: true, force: true }); });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'dist/server.js')], cwd: state,
-    stderr: 'ignore', env: { UNION_MCP_STATE_DIR: state, UNION_MCP_UPDATE_CHECK: 'off' } }));
+    stderr: 'ignore', env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: state, UNION_MCP_UPDATE_CHECK: 'off' } }));
   assert.match(client.getInstructions(), /update_check/);
   const opened = await client.callTool({ name: 'context', arguments: { action: 'open', cwd: root, task: 'offline startup' } });
   assert.equal(opened.structuredContent.update_check.status, 'disabled');

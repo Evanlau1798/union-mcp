@@ -41,7 +41,7 @@ test('the package entry discovers configured global skills with exact namespaces
   const client = new Client({ name: 'startup-skills', version: '1.0.0' });
   t.after(() => client.close());
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], cwd: root, stderr: 'pipe', env: {
-    UNION_MCP_STATE_DIR: path.join(dir, 'state'),
+    UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(dir, 'state'),
     UNION_MCP_SKILL_SOURCES: JSON.stringify([{ source: 'global-test', root: global, scope: 'global' }]),
     UNION_CODEX_DAEMON_HOME: dir, UNION_CODEX_DAEMON_EXECUTABLE: process.execPath,
     UNION_AGENT_DESKTOP_EXECUTABLE: process.execPath, UNION_AGENT_DESKTOP_SHA256: '0'.repeat(64),

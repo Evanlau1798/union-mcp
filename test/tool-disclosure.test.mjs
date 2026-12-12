@@ -16,7 +16,7 @@ test('the complete Union catalog discloses external effects and cancellation con
   t.after(() => client.close());
   await client.connect(new StdioClientTransport({
     command: process.execPath, args: [path.join(root, 'dist/server.js')], cwd: root,
-    env: { UNION_MCP_STATE_DIR: path.join(dir, 'state') }, stderr: 'pipe',
+    env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(dir, 'state') }, stderr: 'pipe',
   }));
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
