@@ -59,7 +59,7 @@ For any task, specify exact names with `for_tools` to bundle the static guides f
 
 ## 2. Complete 22-Tool Reference
 
-Catalog revision: `union-mcp-0.7.0` (9 read-only tools, 13 write/action tools).
+Catalog revision: `union-mcp-1.0.0` (9 read-only tools, 13 write/action tools).
 
 ### Context, Reading, and Discovery
 

@@ -18,7 +18,7 @@ Security fixes are applied to the latest commit on the default branch.
 
 | Version | Supported |
 |---|---|
-| 0.7.x (default branch) | Yes |
+| 1.0.x (default branch) | Yes |
 | Earlier versions | No |
 
 ## Reporting a Vulnerability

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import pkg from '../package.json' with { type: 'json' };
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
@@ -18,6 +19,7 @@ test('the complete Union catalog discloses external effects and cancellation con
     command: process.execPath, args: [path.join(root, 'dist/server.js')], cwd: root,
     env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(dir, 'state') }, stderr: 'pipe',
   }));
+  assert.equal(client.getServerVersion().version, pkg.version);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
     'antigravity_list', 'antigravity_read', 'antigravity_status',
@@ -57,6 +59,7 @@ test('the complete Union catalog discloses external effects and cancellation con
   const context_id = opened.structuredContent.context_id;
   const discovery = await client.callTool({ name: 'discover', arguments: { context_id, kind: 'tools' } });
   assert.notEqual(discovery.isError, true);
+  assert.equal(discovery.structuredContent.catalog_revision, `union-mcp-${pkg.version}`);
   for (const tool of discovery.structuredContent.tools) {
     assert.deepEqual(tool.annotations, byName.get(tool.name).annotations);
     assert.equal(tool.description, byName.get(tool.name).description);

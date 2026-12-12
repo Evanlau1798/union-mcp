@@ -79,7 +79,6 @@ test('Antigravity exposes three closed read-only tools and gates history before 
   const f = await fixture(t);
   const tools = await f.host.call('discover', { context_id: f.context_id, kind: 'tools', query: 'antigravity_' });
   assert.deepEqual(tools.tools.map(tool => tool.name).sort(), ['antigravity_list','antigravity_read','antigravity_status']);
-  assert.equal(tools.catalog_revision, 'union-mcp-0.7.0');
   for (const tool of tools.tools) {
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.destructiveHint, false);

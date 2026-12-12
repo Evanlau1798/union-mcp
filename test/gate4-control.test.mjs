@@ -109,7 +109,6 @@ test('Desktop control checks guide, exact identity and baseline before delivery 
   const host = createHost();
   const context_id = await open(host);
   const catalog = await host.call('discover', { context_id, kind: 'tools', query: 'codex_' });
-  assert.equal(catalog.catalog_revision, 'union-mcp-0.7.0');
   assert.equal(catalog.tools.length, 7);
   const request = { ...await target(host, context_id), operation_id: 'desktop-send' };
   const unread = await open(host, false);
