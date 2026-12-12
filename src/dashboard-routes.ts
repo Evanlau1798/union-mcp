@@ -42,12 +42,13 @@ const disconnectMcpSchema = z.object({
 
 type Dependencies={lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
- writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void};
+ writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:()=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
  const {store,channels,sseClients}=deps;
  let channelBusy=false;
+ let lifecycleBusy=false;
  const mutateChannel=async<T>(work:()=>Promise<T>|T):Promise<T>=>{
-   if(channelBusy||['running','unknown','rollback_failed'].includes(deps.updates.read().job?.status??''))throw new UnionError('CHANNEL_BUSY','通道設定或更新正在處理，請稍後重試。');
+   if(lifecycleBusy||channelBusy||['running','unknown','rollback_failed'].includes(deps.updates.read().job?.status??''))throw new UnionError('CHANNEL_BUSY','通道設定或更新正在處理，請稍後重試。');
    channelBusy=true;try{return await work();}finally{channelBusy=false;}
  };
   return async (req: IncomingMessage, res: ServerResponse, url: URL, remote?: DashboardAuthManager): Promise<void> => {
@@ -151,7 +152,7 @@ export function createDashboardRoutes(deps:Dependencies){
         request_id: z.uuidv4(),
       }).strict().parse(await readJsonBody(req));
       if(!confirmPassword(body))return;
-      if(channelBusy){sendJson(res,409,{code:'CHANNEL_BUSY',message:'通道設定正在儲存，請稍後更新。'});return;}
+      if(lifecycleBusy||channelBusy){sendJson(res,409,{code:'CHANNEL_BUSY',message:'通道設定正在儲存，請稍後更新。'});return;}
       sendJson(res,202,await deps.updates.install(body.expected_commit, body.request_id));return;
     }
 
@@ -320,8 +321,28 @@ export function createDashboardRoutes(deps:Dependencies){
       return;
     }
 
+    if (pathname === '/api/system/restart' && method === 'POST') {
+      const body = z.object({ password: z.string().max(256) }).strict().parse(await readJsonBody(req));
+      if (!confirmPassword(body)) return;
+      const count = await mutateChannel(async () => {
+        lifecycleBusy = true;
+        try { return await deps.restart(); }
+        catch (err) {
+          lifecycleBusy = false;
+          deps.invalidateServices();
+          if (err instanceof UnionError && ['CHANNEL_BUSY','SERVICE_ERROR'].includes(err.code)) throw err;
+          throw new UnionError('RESTART_FAILED','無法完成重新啟動，請檢查服務設定與本機紀錄。');
+        }
+      });
+      sendJson(res, 202, { restarting: true, services: count });
+      setTimeout(deps.shutdown, 250).unref();
+      return;
+    }
+
     if (pathname === '/api/system/shutdown' && method === 'POST') {
-      const traySignaled = await deps.signalTrayShutdown();
+      if (lifecycleBusy || channelBusy) throw new UnionError('CHANNEL_BUSY', '控制台正在處理其他操作。');
+      lifecycleBusy = true;
+      const traySignaled = await deps.signalTrayShutdown().catch(() => false);
       sendJson(res, 200, { shutting_down: true, tray_signaled: traySignaled });
       const timer = setTimeout(() => {
         deps.shutdown();

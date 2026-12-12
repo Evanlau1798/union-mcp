@@ -7,7 +7,7 @@ import {writeAuthFile} from '../dist/dashboard-auth.js';
 import {serveDashboard} from '../dist/dashboard-server.js';
 import {DashboardChannelManager} from '../dist/dashboard-channels.js';
 
-async function fixture(t){
+async function fixture(t,options={}){
  const dir=await mkdtemp(path.join(tmpdir(),'union-dash-management-'));
  const artifacts=path.join(dir,'.artifacts'),authPath=path.join(artifacts,'auth.json');
  writeAuthFile(authPath,'operator','SyntheticPassword#2026');
@@ -18,7 +18,7 @@ async function fixture(t){
   async check(){calls.push('check');return this.read();},async install(commit,requestId){calls.push([commit,requestId]);return {status:'running',id:'synthetic-update'};}};
  const handle=await serveDashboard({port:0,repoRoot:dir,artifactsRoot:artifacts,dbPath:path.join(artifacts,'telemetry.sqlite'),authPath,
   autostartPath:path.join(artifacts,'startup.json'),managedServicesPath:path.join(artifacts,'services.json'),staticDir:path.join(dir,'static'),updates,
-  services:{async listStatuses(){if(statusGate)await statusGate;return statuses;},async startService(){throw Error('No real starts');},async stopService(){throw Error('No real stops');},async restartService(_file,name){calls.push('restart:'+name);return {started:true};}}});
+  ...options,services:{async listStatuses(){if(statusGate)await statusGate;return statuses;},async startService(){throw Error('No real starts');},async stopService(){throw Error('No real stops');},async restartService(file,name){calls.push('restart:'+name);return options.restart ? options.restart(file,name) : {started:true};}}});
  t.after(async()=>{await handle.close();await rm(dir,{recursive:true,force:true,maxRetries:6,retryDelay:100});});
  const login=await fetch(handle.url+'/api/auth/login',{method:'POST',headers:{origin:handle.url,'content-type':'application/json'},body:JSON.stringify({username:'operator',password:'SyntheticPassword#2026'})});
  const headers={cookie:login.headers.get('set-cookie').split(';')[0],origin:handle.url,'content-type':'application/json','x-union-csrf':(await login.json()).csrf_token};
@@ -217,4 +217,77 @@ test('traffic activity filter includes dispatched jobs without changing request 
  assert.equal((await list('&activity=1&before_seq=1')).requests.length,0);
  store.syncInstanceSnapshot(instance,{jobs:[],contexts:[],downstream:[]});
  assert.equal((await list('&activity=1')).total,0);
+});
+
+test('restart checks credentials, drains work and restarts only running Union targets before the dashboard',async t=>{
+ const order=[];
+ let release, entered;
+ const gate=new Promise(resolve=>release=resolve), started=new Promise(resolve=>entered=resolve);
+ const f=await fixture(t,{
+  restart:async(file,name)=>{order.push(name);if(name==='http'){entered();await gate;}return {started:true};},
+  onSystemRestart:async()=>{order.push('dashboard');},
+ });
+ const start=path.join(f.artifacts,'startup.json');
+ const state=path.join(f.artifacts,'state.json');
+ const services=['http','openai','cloudflare','unrelated','stopped'].map(name=>({name,identity_arguments:[name]}));
+ await writeFile(start,JSON.stringify({services}));
+ await writeFile(path.join(f.artifacts,'union-update.json'),JSON.stringify({
+  startup_config:start,targets:['http','openai','stopped'].map(service=>({service,state_directory:f.artifacts})),
+ }));
+ f.setStatuses(services.map(({name})=>({name,running:name!=='stopped',ambiguous:false,pid:111})));
+ const url='/api/system/restart', password='SyntheticPassword#2026', run=(body={password})=>f.req(url,'POST',body);
+ assert.equal((await fetch(f.handle.url+url,{method:'POST'})).status,401);
+ assert.equal((await run({password:'incorrect'})).status,403);
+ assert.equal((await run({password,service:'unrelated'})).status,400);
+ await writeFile(state,JSON.stringify({version:1,operations:{},jobs:{j:{status:'queued'}}}));
+ assert.equal((await run()).status,409);
+ await writeFile(state,JSON.stringify({version:1,operations:{},jobs:{}}));
+ await writeFile(start+'.update.lock','held');
+ assert.equal((await run()).status,409);
+ assert.equal(await readFile(start+'.update.lock','utf8'),'held');
+ await rm(start+'.update.lock');
+ assert.deepEqual(order,[]);
+ const request=run();
+ await Promise.race([started,request.then(r=>assert.fail('unexpected response '+r.status))]);
+ try{
+  assert.equal((await run()).status,409);
+  assert.equal((await f.req('/api/system/shutdown','POST',{})).status,409);
+  assert.equal((await f.req('/api/version/install','POST',{password,expected_commit:'b'.repeat(40),request_id:crypto.randomUUID()})).status,409);
+ }finally{release();}
+ assert.equal((await request).status,202);
+ assert.deepEqual(order,['http','openai','dashboard']);
+ assert.equal((await run()).status,409);
+});
+
+test('failure to restart a managed channel leaves the dashboard available for recovery',async t=>{
+ let attempts=0;
+ const f=await fixture(t,{
+  restart:async()=>{attempts++;throw Error('private-path');},
+  onSystemRestart:async()=>assert.fail('dashboard must remain online'),
+ });
+ const name='union-http-lab';
+ const file=path.join(f.artifacts,'services.json');
+ await writeFile(file,JSON.stringify({services:[{name,identity_arguments:[name]}]}));
+ f.handle.store.upsertChannel({channel_id:'lab',name:'Lab',kind:'http_cloudflare',managed:true,
+  state_directory:f.artifacts,service_name:name,config:{service_names:[name]}});
+ f.setStatuses([{name,running:true,ambiguous:false,pid:123}]);
+ const run=()=>f.req('/api/system/restart','POST',{password:'SyntheticPassword#2026'});
+ for(let n=1;n<=2;n++){
+  const result=await run();
+  assert.equal(result.status,500);
+  assert.ok(!(await result.text()).includes('private-path'));
+  assert.equal(attempts,n);
+ }
+ assert.equal((await f.req('/api/version')).status,200);
+});
+
+test('a dashboard shutdown that already owns the lifecycle excludes a simultaneous restart',async t=>{
+ let restarted=false;
+ const f=await fixture(t,{trayShutdownEventName:'Local\\UnionMcp.Test.'+crypto.randomUUID(),
+  onSystemShutdown:()=>{},onSystemRestart:async()=>{restarted=true;}});
+ const shutdown=await f.req('/api/system/shutdown','POST',{});
+ assert.equal(shutdown.status,200);
+ const restart=await f.req('/api/system/restart','POST',{password:'SyntheticPassword#2026'});
+ assert.equal(restart.status,409);
+ assert.equal(restarted,false);
 });

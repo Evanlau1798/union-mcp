@@ -1,4 +1,5 @@
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
+import { restartDashboardStack, type DashboardLauncher } from './dashboard-restart.js';
 import {createDashboardRoutes} from './dashboard-routes.js';
 import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
 import {DashboardUpdateService,type DashboardUpdates} from './dashboard-updates.js';
@@ -33,6 +34,7 @@ export type DashboardServerOptions = {
   staticDir: string;
   trayStatusPath?: string;
   trayShutdownEventName?: string;
+  onSystemRestart?: (launcher?: DashboardLauncher) => Promise<void>;
   onSystemShutdown?: () => void;
   nodeExecutable?: string;
   services?: ServiceController;
@@ -298,6 +300,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   const handleApi=createDashboardRoutes({lan,auth,store,channels,updates:options.updates??new DashboardUpdateService(options),repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
+    restart:()=>restartDashboardStack(options,store,channels,services),
     signalTrayShutdown:()=>signalTrayShutdown(options.trayShutdownEventName),
     shutdown:()=>{if(options.onSystemShutdown)options.onSystemShutdown();else void handleClose();}});
 

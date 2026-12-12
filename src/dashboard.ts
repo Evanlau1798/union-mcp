@@ -1,3 +1,8 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { WindowsServiceController } from './dashboard-services.js';
+import type { DashboardLauncher } from './dashboard-restart.js';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -115,6 +120,23 @@ async function runInitAuth(args: string[]): Promise<void> {
   console.log(JSON.stringify({ configured: true, username: record.username, auth_path: cfg.authPath }));
 }
 
+// Load the replacement process before releasing the current listener. A managed
+// launch must go through the same PowerShell wrapper used by the tray.
+async function prepareRestart(launcher?: DashboardLauncher) {
+  const child = fork(fileURLToPath(import.meta.url), ['resume-dashboard'], {
+    detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], execArgv: [],
+  });
+  try {
+    const [message] = await once(child, 'message', {signal: AbortSignal.timeout(15000)});
+    if (message !== 'ready') throw Error('Unexpected dashboard startup response');
+    await new Promise<void>((resolve, reject) => child.send({ launcher }, err => err ? reject(err) : resolve()));
+    child.unref();
+  } catch (err) {
+    child.kill();
+    throw err;
+  }
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   if (command === 'init-auth') {
@@ -122,6 +144,29 @@ async function main(): Promise<void> {
     return;
   }
   const cfg = loadConfig();
+  if (command === 'resume-dashboard' && process.send) {
+    const message = once(process, 'message');
+    const closed = once(process, 'disconnect');
+    process.send('ready');
+    const [{ launcher }] = await message as [{ launcher?: DashboardLauncher }];
+    await closed;
+    if (launcher) {
+      // Wait for the old wrapper to finish, so duplicate detection cannot
+      // mistake it for a newly started dashboard.
+      const deadline = Date.now() + 15000;
+      while (Date.now() < deadline) {
+        try { process.kill(launcher.pid, 0); } catch { break; }
+        await delay(150);
+      }
+      try {
+        await new WindowsServiceController().startService(launcher.file, 'union-dashboard');
+        return;
+      } catch {
+        // If the launcher fails, the already-loaded process can still serve
+        // the original configuration. The loopback bind excludes duplicates.
+      }
+    }
+  }
   let closing: Promise<void> | undefined;
   let handleRef: Awaited<ReturnType<typeof serveDashboard>> | undefined;
   const shutdown = () => {
@@ -137,6 +182,7 @@ async function main(): Promise<void> {
     autostartPath: cfg.autostartPath,
     managedServicesPath: cfg.managedServicesPath,
     staticDir: cfg.staticDir,
+    onSystemRestart: prepareRestart,
     onSystemShutdown: shutdown,
   });
   handleRef = handle;

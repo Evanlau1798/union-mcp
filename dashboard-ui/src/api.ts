@@ -227,6 +227,12 @@ export const api = {
     });
   },
 
+  systemRestart(password: string) {
+    return request<{ restarting: boolean; services: number }>('/api/system/restart', {
+      method: 'POST', body: JSON.stringify({ password }),
+    });
+  },
+
   systemShutdown(): Promise<{ shutting_down: boolean; tray_signaled: boolean }> {
     return request('/api/system/shutdown', { method: 'POST', body: '{}' });
   },

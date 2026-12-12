@@ -1,3 +1,4 @@
+import { RestartControl } from './RestartControl';
 import { LanAccess } from './LanAccess';
 import {Preferences} from './Preferences';
 import { formatTime } from '@/request-display';
@@ -272,6 +273,7 @@ export function SettingsView({
                 </GlassButton>
               </div>
 
+              <RestartControl disabled={busyKey !== null} />
               <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                 <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">維護停機</span>
                 <GlassButton size="sm" pull={false} material="tinted"
