@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api, ApiError } from '@/api';
-import type { DashboardVersion } from '../../../src/dashboard-updates';
+import { useState } from 'react';
+import { useServiceUpdate } from '@/useServiceUpdate';
 import type { InstanceView } from '@/types';
 import { GlassButton } from './liquid-glass';
 import { GlassInput } from './liquid-glass/glass-input';
@@ -15,7 +14,7 @@ import {
 
 const checks: Record<string, string> = {
   available: '有更新可安裝',
-  current: 'MCP 服務已是最新版本',
+  current: '已是最新版本',
   local_ahead: '本機版本較新',
   diverged: '本機與遠端版本已分歧',
   unavailable: '目前無法確認更新',
@@ -42,95 +41,55 @@ const reasons: Record<string, string> = {
 };
 const jobs: Record<string, string> = {
   running: '更新進行中',
-  updated: 'MCP 服務更新完成',
-  current: 'MCP 服務已是指定版本',
+  current: '已是指定版本',
   rolled_back: '新版啟動失敗，已回復原版本',
   rollback_failed: '回復未完成，請檢查本機更新紀錄',
   failed: '更新未完成，請檢查本機更新紀錄',
   unknown: '更新結果尚未確認，請先核對本機紀錄',
 };
-const updating = (data: DashboardVersion | null) => ['running', 'unknown'].includes(data?.job?.status ?? '');
+function ReleaseNotes({ body }: { body: string }) {
+  // Render text only. Release Markdown can contain arbitrary HTML, images and links.
+  return (
+    <div tabIndex={0} className="min-h-0 max-h-[45dvh] space-y-1.5 overflow-y-auto overscroll-contain text-sm leading-relaxed [overflow-wrap:anywhere]">
+      {body.split(/\r?\n/).map((line, index) => {
+        if (/^#{1,6} /.test(line)) return <h3 key={index} className="pt-2 font-semibold first:pt-0">{line.replace(/^#+ /, '')}</h3>;
+        return line && <p key={index}>{line.replace(/^[-*] /, '• ')}</p>;
+      })}
+    </div>
+  );
+}
 
 export function VersionPanel({ instances }: { instances: InstanceView[] }) {
-  const [version, setVersion] = useState<DashboardVersion | null>(null),
-    [busy, setBusy] = useState(true),
-    [error, setError] = useState('');
-  const [open, setOpen] = useState(false),
-    [password, setPassword] = useState('');
-  const [request, reload] = useState<{ mode: 'open' | 'manual' | 'installed' }>({ mode: 'open' });
-  const pending = updating(version);
-  useEffect(() => {
-    let disposed = false;
-    let timer: number;
-    let polling = request.mode === 'installed';
-    const load = async () => {
-      try {
-        let data = await (request.mode === 'manual' && !polling ? api.checkVersion() : api.version());
-        if (disposed) return;
-        const age = Date.now() - Date.parse(data.check.checked_at ?? '');
-        const ttl = data.check.status === 'unavailable' ? 60_000 : 3_600_000;
-        if (!updating(data) && request.mode !== 'manual' && !(age >= 0 && age < ttl)) {
-          setVersion(data);
-          polling = false;
-          data = await api.checkVersion();
-        }
-        if (!disposed) {
-          polling = updating(data);
-          setVersion(data);
-          setError('');
-        }
-      } catch (err) {
-        if (!disposed) setError(err instanceof ApiError ? err.message : '無法確認更新，請重試');
-      } finally {
-        if (!disposed) {
-          setBusy(false);
-          if (polling) timer = window.setTimeout(load, 2000);
-        }
-      }
-    };
-    void load();
-    return () => { disposed = true; clearTimeout(timer); };
-  }, [request]);
-  const check = () => {
-    if (busy || pending) return;
-    setBusy(true);
-    setError('');
-    reload({ mode: 'manual' });
-  };
-  const install = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await api.installVersion(password);
-      setOpen(false);
-      setVersion(prev => prev && { ...prev, can_install: false });
-      reload({ mode: 'installed' });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '無法開始更新');
-      setBusy(false);
-    } finally {
-      setPassword('');
-    }
-  };
+  const { version, busy, error, pending, check, install, dialog, locked, ticket, confirm, close } = useServiceUpdate();
+  const [password, setPassword] = useState('');
+  const open = dialog !== 'closed';
+  const job = version?.job;
+  const outcome = job && (reasons[job.reason ?? ''] ?? jobs[job.status]);
+  const stage = stages[job?.stage ?? ''];
+  const tag = dialog === 'notes' ? ticket?.tag : version?.check.latest_release ?? ticket?.tag;
+  const notes = ticket?.notes || version?.release_notes;
+  const target = tag || (ticket?.commit ?? version?.check.latest_commit)?.slice(0, 12);
   return (
     <section className="min-w-0 space-y-2">
       <h2 className="px-1 text-xs font-semibold text-[#86868B]">版本與更新</h2>
       <div className="panel space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="font-semibold">
-              MCP 服務 <span className="font-mono text-sm">{!version ? '讀取中…' : version.service_version ?? version.check.installed_commit?.slice(0, 12) ?? '版本未確認'}</span>
-            </h3>
-            {version?.service_version && version.check.installed_commit && (
-              <p className="mt-1 font-mono text-xs text-[#86868B]">{version.check.installed_commit.slice(0, 12)}</p>
-            )}
+          <div className="flex min-w-0 items-center gap-3">
+            <img src="/union.svg" width={36} height={36} alt="" />
+            <div className="min-w-0 break-words">
+              <h3 className="font-semibold">
+                Union MCP <span className="font-mono text-sm">{!version ? '讀取中…' : version.service_version ?? version.check.installed_commit?.slice(0, 12) ?? '版本未確認'}</span>
+              </h3>
+              {version?.service_version && version.check.installed_commit && (
+                <p className="mt-1 font-mono text-xs text-[#86868B]">{version.check.installed_commit.slice(0, 12)}</p>
+              )}
+            </div>
           </div>
           <GlassButton size="sm" material="tinted" className="chip link" disabled={busy || pending} onClick={check}>
             {busy ? '處理中…' : '檢查更新'}
           </GlassButton>
         </div>
-        <p role="status" className="text-xs text-[#86868B]">
+        <p role="status" className="break-all text-xs text-[#86868B]">
           {busy && !open ? '正在檢查更新…' : pending ? '正在確認更新結果…' : error ? '目前無法確認更新' : version
             ? version.check.reason === 'no_published_release'
               ? '尚無正式 Release'
@@ -159,18 +118,14 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             size="sm"
             material="tinted"
             className="chip primary"
-            onClick={() => {
-              setError('');
-              setOpen(true);
-            }}
+            onClick={confirm}
           >
-            安裝 MCP 服務更新
+            更新 Union MCP
           </GlassButton>
         )}
-        {version?.job && (
-          <p role="status" className="text-xs font-medium" data-update={version.job.status}>
-            {reasons[version.job.reason ?? ''] ?? jobs[version.job.status] ?? version.job.status}
-            {version.job.stage && stages[version.job.stage] ? ' · ' + stages[version.job.stage] : ''}
+        {job && !['updated', 'current'].includes(job.status) && (
+          <p role="status" className="text-xs font-medium" data-update={job.status}>
+            {outcome}{stage && ' · ' + stage}
           </p>
         )}
         {version && (
@@ -193,47 +148,82 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
       <GlassDialog
         open={open}
         onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setPassword('');
+          if (!next && !locked) {
+            close();
+            setPassword('');
+          }
         }}
       >
-        <GlassDialogContent>
-          <GlassDialogTitle>安裝 MCP 服務更新？</GlassDialogTitle>
-          <GlassDialogDescription>
-            只更新 MCP 服務，控制台版本維持不變。工具連線會短暫中斷，新版啟動失敗時會回復。
-          </GlassDialogDescription>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void install();
-            }}
-            className="space-y-4"
-          >
-            <label className="block text-xs">
-              再次輸入控制台密碼
-              <GlassInput
-                material="tinted"
-                className="mt-2 w-full"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onValueChange={setPassword}
-                clearable={false}
-                required
-              />
-            </label>
-            {error && (
-              <p role="alert" className="text-xs text-red-500">
-                {error}
-              </p>
-            )}
-            <GlassDialogFooter>
-              <GlassDialogClose disabled={busy}>取消</GlassDialogClose>
-              <GlassDialogClose type="submit" variant="solid" disabled={busy || !password}>
-                {busy ? '啟動中…' : '確認更新'}
-              </GlassDialogClose>
-            </GlassDialogFooter>
-          </form>
+        <GlassDialogContent className="[overflow-wrap:anywhere]">
+          {dialog === 'notes' ? (
+            <>
+              <GlassDialogTitle>Union MCP {target} 更新內容</GlassDialogTitle>
+              <GlassDialogDescription>已安裝版本 · {ticket?.commit.slice(0, 12)}</GlassDialogDescription>
+              {notes ? <ReleaseNotes body={notes} /> : <p className="text-sm">暫時無法顯示更新說明。</p>}
+              {tag && (
+                <a className="text-sm text-blue-500 hover:underline" target="_blank" rel="noopener noreferrer"
+                  href={'https://github.com/Evanlau1798/union-mcp/releases/tag/' + encodeURIComponent(tag)}>
+                  在 GitHub 查看完整說明 ↗
+                </a>
+              )}
+              <GlassDialogFooter><GlassDialogClose variant="solid">完成</GlassDialogClose></GlassDialogFooter>
+            </>
+          ) : locked ? (
+            <>
+              <GlassDialogTitle>正在更新 Union MCP {target}</GlassDialogTitle>
+              <GlassDialogDescription>安裝成功後，頁面會自動重新整理。</GlassDialogDescription>
+              <div role="status" className="mb-2 flex items-center gap-3 text-sm">
+                <span aria-hidden className="size-4 shrink-0 rounded-full border-2 border-blue-500 border-t-transparent motion-safe:animate-spin" />
+                {error || (job?.status === 'unknown' ? '正在核對更新結果…' : job?.status === 'running' ? stage || '正在安裝…' : '正在確認版本…')}
+              </div>
+            </>
+          ) : dialog === 'result' ? (
+            <>
+              <GlassDialogTitle>Union MCP 更新結果</GlassDialogTitle>
+              <GlassDialogDescription>{error || outcome || '請核對本機更新紀錄。'}</GlassDialogDescription>
+              <GlassDialogFooter><GlassDialogClose variant="solid">關閉</GlassDialogClose></GlassDialogFooter>
+            </>
+          ) : dialog === 'confirm' ? (
+            <>
+              <GlassDialogTitle>更新 Union MCP 至 {target}？</GlassDialogTitle>
+              <GlassDialogDescription>
+                工具連線會短暫中斷。只更新服務，控制台版本維持不變。若啟動失敗，將回復原版本。
+              </GlassDialogDescription>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void install(password);
+                  setPassword('');
+                }}
+                className="space-y-4"
+              >
+                <label className="block text-xs">
+                  再次輸入控制台密碼
+                  <GlassInput
+                    material="tinted"
+                    className="mt-2 w-full"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onValueChange={setPassword}
+                    clearable={false}
+                    required
+                  />
+                </label>
+                {error && (
+                  <p role="alert" className="text-xs text-red-500">
+                    {error}
+                  </p>
+                )}
+                <GlassDialogFooter>
+                  <GlassDialogClose disabled={busy}>取消</GlassDialogClose>
+                  <GlassDialogClose type="submit" variant="solid" disabled={busy || !password}>
+                    確認更新
+                  </GlassDialogClose>
+                </GlassDialogFooter>
+              </form>
+            </>
+          ) : null}
         </GlassDialogContent>
       </GlassDialog>
     </section>

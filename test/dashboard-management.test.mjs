@@ -15,7 +15,7 @@ async function fixture(t){
  let statuses=[];
  let statusGate=null;
  const updates={read:()=>({version:'0.7.0',commit:'a'.repeat(40),dirty:false,check:{status:'available',latest_commit:'b'.repeat(40)},job:null}),
-  async check(){calls.push('check');return this.read();},async install(){calls.push('install');return {status:'running',id:'synthetic-update'};}};
+  async check(){calls.push('check');return this.read();},async install(commit,requestId){calls.push([commit,requestId]);return {status:'running',id:'synthetic-update'};}};
  const handle=await serveDashboard({port:0,repoRoot:dir,artifactsRoot:artifacts,dbPath:path.join(artifacts,'telemetry.sqlite'),authPath,
   autostartPath:path.join(artifacts,'startup.json'),managedServicesPath:path.join(artifacts,'services.json'),staticDir:path.join(dir,'static'),updates,
   services:{async listStatuses(){if(statusGate)await statusGate;return statuses;},async startService(){throw Error('No real starts');},async stopService(){throw Error('No real stops');},async restartService(_file,name){calls.push('restart:'+name);return {started:true};}}});
@@ -57,10 +57,16 @@ test('version and update routes enforce authentication, CSRF, password and a fix
  const version=await f.req('/api/version');assert.equal(version.status,200);assert.equal((await version.json()).version,'0.7.0');
  assert.equal((await f.req('/api/version/check','POST',{})).status,200);
  assert.deepEqual(f.calls,['check']);
- assert.equal((await f.req('/api/version/install','POST',{})).status,403);
- assert.equal((await f.req('/api/version/install','POST',{password:'SyntheticPassword#2026',command:'arbitrary'})).status,400);
- const install=await f.req('/api/version/install','POST',{password:'SyntheticPassword#2026'});assert.equal(install.status,202);
- assert.deepEqual(f.calls,['check','install']);
+ const requestId=crypto.randomUUID();
+ const target={expected_commit:'b'.repeat(40),request_id:requestId};
+ const password='SyntheticPassword#2026';
+ const install=body=>f.req('/api/version/install','POST',body);
+ assert.equal((await install(target)).status,403);
+ assert.equal((await install({...target,password,command:'arbitrary'})).status,400);
+ assert.equal((await install({password,request_id:requestId})).status,400);
+ assert.equal((await install({password,expected_commit:target.expected_commit})).status,400);
+ assert.equal((await install({...target,password})).status,202);
+ assert.deepEqual(f.calls,['check',['b'.repeat(40),requestId]]);
 });
 
 test('live channel settings save without stopping, expose a pending restart, and clear only after explicit restart',async t=>{

@@ -1,7 +1,7 @@
 export const githubApi='https://api.github.com/repos/Evanlau1798/union-mcp';
 export const releaseRepository='https://github.com/Evanlau1798/union-mcp';
 const sha=/^[a-f0-9]{40}$/;
-export type PublishedRelease={tag:string;commit:string;url:string};
+export type PublishedRelease={tag:string;commit:string;url:string;notes?:string};
 
 export async function githubJson(url:string,signal:AbortSignal,request:typeof fetch=fetch):Promise<Record<string,unknown>>{
  const response=await request(url,{signal,redirect:'error',credentials:'omit',headers:{accept:'application/vnd.github+json','user-agent':'union-mcp-update-check'}});
@@ -26,7 +26,10 @@ export async function latestPublishedRelease(request:typeof fetch=fetch,signal:A
  const seen=new Set<string>();
  for(let depth=0;depth<5;depth++){
   if(!object||typeof object!=='object'||!('sha' in object)||typeof object.sha!=='string'||!sha.test(object.sha)||!('type' in object))throw Error('Invalid release reference.');
-  if(object.type==='commit')return {tag,commit:object.sha,url:releaseRepository+'/releases/tag/'+encodeURIComponent(tag)};
+  if(object.type==='commit')return {
+    tag,commit:object.sha,url:releaseRepository+'/releases/tag/'+encodeURIComponent(tag),
+    notes:typeof metadata.body==='string'?metadata.body.trim()||undefined:undefined,
+  };
   if(object.type!=='tag'||seen.has(object.sha))throw Error('Invalid release tag chain.');
   seen.add(object.sha);object=(await githubJson(githubApi+'/git/tags/'+object.sha,signal,request)).object;
  }

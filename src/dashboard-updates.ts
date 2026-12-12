@@ -8,6 +8,7 @@ import { UnionError } from './errors.js';
 
 export type DashboardUpdateJob = {
   id: string;
+  request_id?: string;
   status: string;
   started_at: string;
   target_commit?: string;
@@ -16,6 +17,7 @@ export type DashboardUpdateJob = {
   stage?: string;
   reason?: string;
 };
+export type DashboardInstallation = DashboardUpdateJob & { release_notes?: string };
 export type DashboardVersion = {
   version: string;
   service_version: string | null;
@@ -24,11 +26,12 @@ export type DashboardVersion = {
   check: UpdateStatus;
   can_install: boolean;
   job: DashboardUpdateJob | null;
+  release_notes?: string;
 };
 export interface DashboardUpdates {
-  read(): DashboardVersion;
+  read(notesFor?: string): DashboardVersion;
   check(): Promise<DashboardVersion>;
-  install(): Promise<DashboardUpdateJob>;
+  install(expectedCommit: string, requestId: string): Promise<DashboardInstallation>;
 }
 type Options = {
   repoRoot: string;
@@ -78,6 +81,7 @@ function serviceBuild(config: string): ReturnType<typeof installedBuild> & { ver
 export class DashboardUpdateService implements DashboardUpdates {
   private checker: UpdateChecker;
   private job: DashboardUpdateJob | null = null;
+  private jobNotes?: string;
   private readonly jobFile: string;
   private readonly config: string;
   private installed: ReturnType<typeof serviceBuild>;
@@ -111,6 +115,7 @@ export class DashboardUpdateService implements DashboardUpdates {
         this.job = {
           ...diagnostics(previous),
           id: previous.id,
+          request_id: typeof previous.request_id === 'string' && /^[a-f0-9-]{36}$/.test(previous.request_id) ? previous.request_id : undefined,
           status: ['updated', 'current', 'rolled_back', 'rollback_failed', 'failed'].includes(previous.status) ? previous.status : 'unknown',
           started_at: String(previous.started_at),
           finished_at: previous.finished_at,
@@ -123,7 +128,7 @@ export class DashboardUpdateService implements DashboardUpdates {
       this.job = { id: 'invalid', status: 'unknown', started_at: '', message: '更新紀錄無法確認，請先核對本機紀錄。' };
     }
   }
-  read(): DashboardVersion {
+  read(notesFor?: string): DashboardVersion {
     if (this.job?.status === 'unknown' && /^[a-f0-9]{24}$/.test(this.job.id)) {
       try {
         const result = this.readReceipt(path.join(path.dirname(this.jobFile), `update-${this.job.id}.log`));
@@ -143,6 +148,8 @@ export class DashboardUpdateService implements DashboardUpdates {
     }
     return {
       ...this.build,
+      release_notes: notesFor && notesFor === this.job?.request_id && this.job.status === 'updated'
+        && this.job.target_commit === this.checker.snapshot.installed_commit ? this.jobNotes : undefined,
       service_version: this.installed.commit === this.checker.snapshot.installed_commit ? this.installed.version : null,
       check: this.checker.snapshot,
       can_install:
@@ -154,6 +161,7 @@ export class DashboardUpdateService implements DashboardUpdates {
   }
   async check(): Promise<DashboardVersion> {
     if (this.checkPending) return this.checkPending;
+    if (['running', 'unknown'].includes(this.job?.status ?? '')) return this.read();
     // A user check bypasses the hourly host cache; concurrent clicks share one bounded query.
     this.installed = serviceBuild(this.config);
     if (!this.options.checker)
@@ -166,16 +174,23 @@ export class DashboardUpdateService implements DashboardUpdates {
       });
     return this.checkPending;
   }
-  async install(): Promise<DashboardUpdateJob> {
+  async install(expectedCommit?: string, requestId?: string): Promise<DashboardInstallation> {
     this.read();
+    // A transport can replay a POST when the connection breaks before the response.
+    if (requestId && requestId === this.job?.request_id && expectedCommit === this.job.target_commit) {
+      return { ...this.job, release_notes: this.jobNotes };
+    }
     if (['running', 'unknown', 'rollback_failed'].includes(this.job?.status ?? ''))
       throw new UnionError('UPDATE_BUSY', 'An update is already running or its outcome needs reconciliation.');
     const commit = this.checker.snapshot.latest_commit;
+    if (expectedCommit !== undefined && expectedCommit !== commit)
+      throw new UnionError('UPDATE_NOT_AVAILABLE', '正式版本已變更，請重新檢查更新。');
     if (!this.read().can_install || !commit || !/^[a-f0-9]{40}$/.test(commit))
       throw new UnionError('UPDATE_NOT_AVAILABLE', 'Check for an installable update first.');
     const id = randomBytes(12).toString('hex');
     const log = path.join(path.dirname(this.jobFile), `update-${id}.log`);
-    this.job = { id, stage: 'configuration', status: 'running', target_commit: commit, started_at: new Date().toISOString() };
+    this.jobNotes = this.checker.releaseNotes;
+    this.job = { id, request_id: requestId, stage: 'configuration', status: 'running', target_commit: commit, started_at: new Date().toISOString() };
     this.persist();
     const run = this.options.run ?? this.run.bind(this);
     void Promise.resolve()
@@ -184,7 +199,8 @@ export class DashboardUpdateService implements DashboardUpdates {
         (status) => this.finish(status),
         () => this.finish('failed'),
       );
-    return { ...this.job };
+    // Keep the bounded public notes out of the job journal, telemetry and polling responses.
+    return { ...this.job, release_notes: this.jobNotes };
   }
   private persist() {
     mkdirSync(path.dirname(this.jobFile), { recursive: true });
@@ -194,8 +210,13 @@ export class DashboardUpdateService implements DashboardUpdates {
   }
   private acceptVerifiedCommit() {
     const commit = this.job?.target_commit;
-    if (commit && ['updated', 'current'].includes(this.job?.status ?? ''))
-      this.checker.snapshot = { ...this.checker.snapshot, status: 'current', installed_commit: commit, latest_commit: commit };
+    if (!commit || !['updated', 'current'].includes(this.job?.status ?? '')) return;
+    // A receipt cannot replace the revision read from the configured launchers.
+    if (!this.options.checker && this.installed.commit !== commit) {
+      this.checker = new UpdateChecker({ ...this.installed, enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+      return;
+    }
+    this.checker.snapshot = { ...this.checker.snapshot, status: 'current', installed_commit: commit, latest_commit: commit };
   }
   private finish(status: string) {
     this.job = {

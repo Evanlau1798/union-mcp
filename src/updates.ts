@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import {githubApi as api,githubJson,latestPublishedRelease} from './github-release.js';
+import {githubApi as api,githubJson,latestPublishedRelease,type PublishedRelease} from './github-release.js';
 
 export const updateRepository = 'https://github.com/Evanlau1798/union-mcp';
 const sha = /^[a-f0-9]{40}$/;
@@ -23,6 +23,11 @@ export type UpdateSource = { readonly snapshot: UpdateStatus; check(): Promise<U
 
 export class UpdateChecker implements UpdateSource {
   snapshot: UpdateStatus;
+  private release?: PublishedRelease;
+  get releaseNotes() {
+    return this.release?.commit === this.snapshot.latest_commit && this.release?.tag === this.snapshot.latest_release
+      ? this.release?.notes : undefined;
+  }
   private expires = 0;
   private pending?: Promise<UpdateStatus>;
   constructor(readonly options: BuildRevision & { enabled?: boolean; fetch?: typeof fetch; now?: () => number; timeoutMs?: number }) {
@@ -58,6 +63,7 @@ export class UpdateChecker implements UpdateSource {
 
   private async query(signal: AbortSignal): Promise<UpdateStatus> {
     const release=await latestPublishedRelease(this.options.fetch,signal),latest=release.commit;
+    this.release = release;
     const base = { repository: updateRepository, installed_commit: this.snapshot.installed_commit, latest_commit: latest, latest_release:release.tag,latest_release_url:release.url };
     if (latest === base.installed_commit) return { ...base, status: 'current' };
     if (this.options.ancestors?.includes(latest)) return { ...base, status: 'local_ahead' };

@@ -4,6 +4,7 @@ import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DashboardUpdateService} from '../dist/dashboard-updates.js';
+import { UpdateChecker } from '../dist/updates.js';
 const a='a'.repeat(40),b='b'.repeat(40);
 async function fixture(t,run){
  const root=await mkdtemp(path.join(tmpdir(),'union-dash-update-'));const artifactsRoot=path.join(root,'.artifacts');
@@ -142,4 +143,66 @@ test('a stamped local descendant recognizes the published release without sendin
     assert.equal(unknown.check.reason, 'comparison_unavailable');
     assert.equal(unknown.can_install, false);
   }
+});
+
+test('the confirmation pins the release and only the initiating dashboard receives its notes', async t => {
+  const f = await fixture(t, async () => 'updated');
+  const body = '## Changes\n- Literal <img src=x> and Unicode 版本';
+  const checker = new UpdateChecker({commit:a, fetch:async url => Response.json(
+    url.endsWith('/releases/latest') ? {tag_name:'v1.1.0',draft:false,prerelease:false,body} :
+    url.includes('/compare/') ? {status:'ahead',ahead_by:1,behind_by:0} : {object:{type:'commit',sha:b}}
+  )});
+  const service = new DashboardUpdateService({...f.options,checker});
+  assert.equal((await service.check()).can_install,true);
+  await assert.rejects(service.install('c'.repeat(40)), {code:'UPDATE_NOT_AVAILABLE'});
+  assert.equal(service.read().job,null);
+  const requestId = crypto.randomUUID();
+  const start = await service.install(b,requestId);
+  assert.equal(service.read().job.request_id,requestId);
+  assert.equal(start.release_notes,body);
+  assert.equal(start.target_commit,b);
+  await tick();
+  assert.equal(service.read().job.status,'updated');
+  assert.equal(service.read(requestId).release_notes,body);
+  assert.equal(service.read(crypto.randomUUID()).release_notes,undefined);
+  assert.ok(!JSON.stringify(service.read()).includes('Literal'));
+  assert.ok(!JSON.stringify(checker.snapshot).includes('Literal'));
+  const journal = await readFile(path.join(f.artifactsRoot,'dashboard','update-job.json'),'utf8');
+  assert.ok(!journal.includes('Literal'));
+  assert.equal(new DashboardUpdateService({...f.options,checker}).read().job.request_id,requestId);
+});
+
+test('a success receipt cannot override a different installed launcher revision', async t => {
+  const f = await fixture(t, async () => 'updated');
+  const launcher = path.join(f.root, 'service.ps1');
+  await writeFile(launcher, "& 'node' '" + path.join(f.root, 'dist', 'server.js') + "'");
+  await writeFile(path.join(f.artifactsRoot,'union-update.json'),JSON.stringify({targets:[{launcher}]}));
+  const previous = process.env.UNION_MCP_UPDATE_CHECK;
+  t.after(() => { if (previous === undefined) delete process.env.UNION_MCP_UPDATE_CHECK; else process.env.UNION_MCP_UPDATE_CHECK = previous; });
+  process.env.UNION_MCP_UPDATE_CHECK = 'on';
+  const service = new DashboardUpdateService({...f.options, checker:undefined});
+  t.mock.method(globalThis, 'fetch', async url => Response.json(
+    url.endsWith('/releases/latest') ? {tag_name:'v1.1.0',draft:false,prerelease:false} :
+    url.includes('/compare/') ? {status:'ahead',ahead_by:1,behind_by:0} : {object:{type:'commit',sha:b}}
+  ));
+  await service.check();
+  await service.install(b);
+  await tick();
+  assert.equal(service.read().check.installed_commit,a);
+  assert.equal(service.read().can_install,false);
+});
+
+test('replaying a lost installation response cannot re-run a failed update', async t => {
+  let runs = 0;
+  const f = await fixture(t, async () => { runs++; return 'failed'; });
+  const requestId = crypto.randomUUID();
+  const start = await f.service.install(b, requestId);
+  assert.equal((await f.service.install(b, requestId)).id, start.id);
+  await tick();
+  const restored = new DashboardUpdateService(f.options);
+  assert.equal((await restored.install(b, requestId)).status, 'failed');
+  assert.equal(runs, 1);
+  await restored.install(b, crypto.randomUUID());
+  await tick();
+  assert.equal(runs, 2);
 });

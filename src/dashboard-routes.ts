@@ -136,15 +136,23 @@ export function createDashboardRoutes(deps:Dependencies){
         return;
       }
     }
-    if(pathname==='/api/version'&&method==='GET'){sendJson(res,200,deps.updates.read());return;}
+    if (pathname === '/api/version' && method === 'GET') {
+      const notesFor = z.uuidv4().optional().parse(url.searchParams.get('notes_for') ?? undefined);
+      sendJson(res, 200, deps.updates.read(notesFor));
+      return;
+    }
     if(pathname==='/api/version/check'&&method==='POST'){
       z.object({}).strict().parse(await readJsonBody(req));sendJson(res,200,await deps.updates.check());return;
     }
     if(pathname==='/api/version/install'&&method==='POST'){
-      const body=z.object({password:z.string().max(256).optional()}).strict().parse(await readJsonBody(req));
+      const body = z.object({
+        password: z.string().max(256).optional(),
+        expected_commit: z.string().regex(/^[a-f0-9]{40}$/),
+        request_id: z.uuidv4(),
+      }).strict().parse(await readJsonBody(req));
       if(!confirmPassword(body))return;
       if(channelBusy){sendJson(res,409,{code:'CHANNEL_BUSY',message:'通道設定正在儲存，請稍後更新。'});return;}
-      sendJson(res,202,await deps.updates.install());return;
+      sendJson(res,202,await deps.updates.install(body.expected_commit, body.request_id));return;
     }
 
     if (pathname === '/api/auth/logout' && method === 'POST') {

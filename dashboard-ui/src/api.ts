@@ -1,5 +1,5 @@
 import type { Policy, Activity, AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
-import type {DashboardVersion} from '../../src/dashboard-updates';
+import type {DashboardInstallation, DashboardVersion} from '../../src/dashboard-updates';
 
 let currentCsrf = '';
 
@@ -108,9 +108,11 @@ export const api = {
   images:(id:string)=>request<{images:{ordinal:number;direction:string;mime:string;bytes:number}[]}>('/api/requests/'+encodeURIComponent(id)+'/images'),
   detail:(id:string)=>request<RequestView>('/api/requests/'+encodeURIComponent(id)),
   timeline:(minutes:number,signal:AbortSignal)=>request<{requests:Activity[];total:number;timestamp?:number}>('/api/requests?timeline='+minutes+'&limit=2000',{signal}),
-  version:()=>request<DashboardVersion>('/api/version'),
+  version:(notesFor?:string)=>request<DashboardVersion>('/api/version'+(notesFor?'?notes_for='+encodeURIComponent(notesFor):''),{signal:AbortSignal.timeout(10000)}),
   checkVersion:()=>request<DashboardVersion>('/api/version/check',{method:'POST',body:'{}'}),
-  installVersion:(password:string)=>request<{id:string;status:string}>('/api/version/install',{method:'POST',body:JSON.stringify({password})}),
+  installVersion:(password:string,expected_commit:string,request_id:string)=>request<DashboardInstallation>('/api/version/install',{
+    method:'POST',body:JSON.stringify({password,expected_commit,request_id}),signal:AbortSignal.timeout(15000),
+  }),
   channelConfiguration:(id:string)=>request<{configuration:Record<string,unknown>}>(`/api/channels/${encodeURIComponent(id)}/configuration`),
   async me(): Promise<AuthState> {
     const res = await request<AuthState>('/api/auth/me');
