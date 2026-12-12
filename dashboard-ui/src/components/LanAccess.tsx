@@ -93,6 +93,7 @@ export function LanAccess() {
             label="允許區網連入"
             labelSide="left"
             size="sm"
+            controlled
             checked={status?.enabled ?? false}
             disabled={busy || !status || (!status.enabled && !status.interfaces.length)}
             onChange={(enabled) => {
