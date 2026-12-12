@@ -113,7 +113,9 @@ form [data-glass-host]:has(> input) {
   .traffic-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) 72px; }
 }
 
+header [role=radiogroup] svg, nav [role=radiogroup] svg {width:20px;height:20px}
 @media (max-width: 767px) {
+  nav [role=radiogroup] svg {width:22px;height:22px}
   nav [role="radiogroup"] { width: min(100%, 430px); }
   nav [role="radio"] { flex: 1; flex-direction: column; gap: 2px; height: 46px; font-size: 12px; }
   [role="dialog"] [role="radio"] { flex: 1; padding-inline: 4px; font-size: 12px; }
@@ -138,7 +140,9 @@ nav[aria-label="行動版主導覽"] {
 nav[aria-label="行動版主導覽"][data-hidden] {transform:translateY(100%);opacity:0}
 nav[aria-label="行動版主導覽"]:not([data-hidden]) [role=radiogroup] {pointer-events:auto}
 @media (max-width:767px) {
-  main .page-scroll {padding-bottom:calc(var(--bottom-nav-offset) + 1rem);scroll-padding-bottom:var(--bottom-nav-offset)}
+  /* Keep the top gutter inside the scroller so rows can reach the viewport edge. */
+  main:has(.page-scroll) {padding-top:calc(var(--nav-offset) - 14px)}
+  main .page-scroll {padding-top:14px;scroll-padding-top:14px;padding-bottom:calc(var(--bottom-nav-offset) + 1rem);scroll-padding-bottom:var(--bottom-nav-offset)}
 }
 .glass-tools{border-radius:20px;padding:10px}
 .page-head {display:flex;align-items:center;gap:12px;padding-inline:4px;flex-wrap:wrap}

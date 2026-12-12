@@ -18,6 +18,28 @@ const trayExe = path.join(repoRoot, 'dist', 'union-tray.exe');
 const installScript = path.join(repoRoot, 'scripts', 'install-tray.ps1');
 const powershell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 
+test('Windows shell and tray use the same multi-size Union icon', {
+  skip: process.platform !== 'win32',
+}, async () => {
+  const { stdout } = await execFileAsync(powershell, ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName System.Drawing
+    $path = $env:UNION_TEST_TRAY_EXE
+    $shell = [Drawing.Icon]::ExtractAssociatedIcon($path).ToBitmap()
+    $assembly = [Reflection.Assembly]::LoadFile($path)
+    $type = $assembly.GetType('UnionMcpTray.TrayApplicationContext', $true)
+    $load = $type.GetMethod('LoadBrandBitmap', [Reflection.BindingFlags]'NonPublic,Static')
+    $tray = $load.Invoke($null, @($shell.Width))
+    for ($y=0; $y -lt $shell.Height; $y++) {
+      for ($x=0; $x -lt $shell.Width; $x++) {
+        if ($tray.GetPixel($x,$y) -ne $shell.GetPixel($x,$y)) { throw 'Shell and tray icons differ' }
+      }
+    }
+    foreach ($size in 16,32,48) { $load.Invoke($null, @($size)).Width }
+  `], { windowsHide: true, env: { ...process.env, UNION_TEST_TRAY_EXE: trayExe } });
+  assert.deepEqual(stdout.trim().split(/\s+/).map(Number), [16, 32, 48]);
+});
+
 test('Native Windows union-tray.exe enforces single-instance mutex, reads tray-status.json, and exits cleanly on authenticated Web UI shutdown', {
   skip: process.platform !== 'win32' ? 'Windows native tray test' : false,
   timeout: 45_000,

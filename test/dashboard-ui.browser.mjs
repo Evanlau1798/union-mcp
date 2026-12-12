@@ -105,6 +105,11 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     const picker = 'role:combobox[name="篩選通道"]';
     await page.click(picker);
     await page.waitForSelector('[role="option"]', {timeout: 1500});
+    await page.waitForFunction(() => {
+      const trigger = document.querySelector('main [role=combobox]');
+      const popup = document.querySelector('[data-glass-popup]');
+      return popup && popup.offsetWidth === trigger.offsetWidth && !popup.hasAttribute('data-glass-off');
+    }, undefined, { timeout: 1800 });
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
     await queryCount(1);
@@ -272,6 +277,17 @@ export async function runResponsiveDashboardRegression(page) {
       const list = [...document.querySelectorAll('main div')].find(e=>e.scrollHeight>e.clientHeight && getComputedStyle(e).overflowY==='auto');
       list.scrollTop = top;
     }, top);
+    await scroll(165);
+    const navVisible = () => page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const nav = document.querySelector('nav');
+      await Promise.all(nav.getAnimations().map(animation => animation.finished.catch(() => {})));
+      return nav.getBoundingClientRect().bottom <= innerHeight + 1;
+    });
+    assert.ok(await navVisible(), 'scrolling request rows must not hide navigation');
+    await page.click('loc=role:radio[name="總覽"]');
+    await page.waitForSelector('main .page-scroll');
+    assert.equal(await page.evaluate(() => document.querySelector('main .page-scroll').getBoundingClientRect().top - document.querySelector('main').getBoundingClientRect().top), 0);
     await scroll(165);
     await page.waitForFunction(() => document.querySelector('nav').getBoundingClientRect().top >= innerHeight,undefined,{timeout:1800});
     await scroll(100);

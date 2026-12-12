@@ -178,7 +178,6 @@ export function LanAccess() {
             }}
           >
             <GlassSelect
-              material="tinted"
               label="私人網路"
               value={address}
               tempo="quick"
@@ -189,7 +188,6 @@ export function LanAccess() {
               }}
             />
             <GlassSelect
-              material="tinted"
               label="自動關閉"
               value={duration}
               tempo="quick"

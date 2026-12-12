@@ -1,14 +1,9 @@
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
-  Activity01Icon,
   Add01Icon,
   Alert02Icon,
-  DashboardSquare01Icon,
-  Layers01Icon,
   Logout01Icon,
   Moon02Icon,
-  ServerStack01Icon,
-  Settings02Icon,
   Sun03Icon,
 } from '@hugeicons/core-free-icons';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -34,12 +29,27 @@ import type { ThemeMode } from '@/theme';
 export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels' | 'settings';
 
 const tabs = [
-  { value: 'overview', label: '總覽', icon: <HugeiconsIcon icon={DashboardSquare01Icon} /> },
-  { value: 'traffic', label: '流量', icon: <HugeiconsIcon icon={Activity01Icon} /> },
-  { value: 'sessions', label: '連線', icon: <HugeiconsIcon icon={Layers01Icon} /> },
-  { value: 'channels', label: '通道', icon: <HugeiconsIcon icon={ServerStack01Icon} /> },
-  { value: 'settings', label: '設定', icon: <HugeiconsIcon icon={Settings02Icon} /> },
-];
+  { value: 'overview', label: '總覽', glyph: <>
+    <rect x="2.5" y="2.5" width="8" height="10.5" rx="2.5" />
+    <rect x="13.5" y="11" width="8" height="10.5" rx="2.5" />
+    <rect x="13.5" y="2.5" width="8" height="5.5" rx="2.5" />
+    <rect x="2.5" y="16" width="8" height="5.5" rx="2.5" />
+  </> },
+  { value: 'traffic', label: '流量', glyph: <path d="M3 10V9a3 3 0 0 1 3-3h14m-4-4 4 4-4 4M21 14v1a3 3 0 0 1-3 3H4m4-4-4 4 4 4" /> },
+  { value: 'sessions', label: '連線', glyph: <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3M8.5 15.5l7-7" /> },
+  { value: 'channels', label: '通道', glyph: <>
+    <path d="M8 12h1a3 3 0 0 0 3-3V8a3 3 0 0 1 3-3h1M9 12a3 3 0 0 1 3 3v1a3 3 0 0 0 3 3h1" />
+    <circle cx="5" cy="12" r="3" /><circle cx="19" cy="5" r="2.7" /><circle cx="19" cy="19" r="2.7" />
+  </> },
+  { value: 'settings', label: '設定', glyph: <>
+    <path d="M2 7h3m6 0h11M2 17h11m6 0h3" />
+    <circle cx="8" cy="7" r="3" /><circle cx="16" cy="17" r="3" />
+  </> },
+].map(({ glyph, ...option }) => ({
+  ...option,
+  icon: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2.15" strokeLinecap="round" strokeLinejoin="round">{glyph}</svg>,
+}));
 
 type Props = {
   tab: TabKey;
@@ -76,7 +86,7 @@ export function TopBar({
     const media = matchMedia('(max-width: 767px)');
     function scroll(event: Event) {
       const el = event.target;
-      if (!media.matches || !(el instanceof HTMLElement) || !el.closest('main') || el.scrollHeight <= el.clientHeight) return;
+      if (!media.matches || !(el instanceof HTMLElement) || !el.matches('main .page-scroll') || el.scrollHeight <= el.clientHeight) return;
       const top = Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
       const delta = top - (positions.get(el) ?? 0);
       if (top > 8 && Math.abs(delta) < 12) return;
@@ -138,11 +148,12 @@ export function TopBar({
                   : '即時串流重新連線中'
             }
           >
-            <span
-              className={`size-2 shrink-0 rounded-full ${
-                frozen ? 'bg-[#FF3B30] dark:bg-[#FF453A]' : connected ? 'bg-[#34C759]' : 'bg-[#FF9500]'
-              }`}
-            />
+            <span className="relative shrink-0">
+              <img src="/union.svg" alt="" width="24" height="24" className="rounded-md" />
+              <span className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-white dark:border-[#1C1C1E] ${
+                frozen ? 'bg-[#FF3B30]' : connected ? 'bg-[#34C759]' : 'bg-[#FF9500]'
+              }`} />
+            </span>
             <span>Union MCP</span>
             {!connected && !frozen ? (
               <span className="hidden lg:inline text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">連線中</span>

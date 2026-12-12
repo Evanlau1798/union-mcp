@@ -39,8 +39,9 @@ const render = () => flushSync(() => root.render(<ThemeControls>
   {withHeader && <TopBar tab={tab} onTabChange={next => { tab = next; render(); }} theme="dark" onToggleTheme={() => {}}
     connected frozen={freezeReason !== null} freezeReason={freezeReason} onUnfreeze={async () => {}} onOpenAddChannel={() => {}} onLogout={async () => {}} />}
   <main style={{ height: '800px', '--nav-offset': withHeader ? undefined : '0px' } as React.CSSProperties}>
+    {tab === 'overview' ? <div className="page-scroll h-full overflow-y-auto"><div style={{ height: 2400 }} /></div> :
     <TrafficView target={{}} channels={channels} liveRequests={live} initialSelected={null}
-      onConsumeInitialSelected={() => {}} onUnauthorized={onUnauthorized} />
+      onConsumeInitialSelected={() => {}} onUnauthorized={onUnauthorized} />}
   </main>
 </ThemeControls>));
 

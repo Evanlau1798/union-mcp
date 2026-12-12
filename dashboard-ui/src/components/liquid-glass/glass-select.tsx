@@ -17,14 +17,12 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 
 import type { GlassTempo } from './engine'
 import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './glass-popup'
-import {GlassLayer,type GlassMaterial} from './glass-layer'
 
 export type GlassSelectOption = { value: string; label: ReactNode; disabled?: boolean }
 
 export type GlassSelectProps = {
   label: ReactNode
   hideLabel?: boolean
-  material?: GlassMaterial
   options: GlassSelectOption[]
   value?: string | null
   defaultValue?: string | null
@@ -37,7 +35,7 @@ export type GlassSelectProps = {
   className?: string
 }
 
-export function GlassSelect({ label, hideLabel = false, material='clear', options, value, defaultValue, onValueChange, placeholder, disabled, name, tempo, className = '' }: GlassSelectProps) {
+export function GlassSelect({ label, hideLabel = false, options, value, defaultValue, onValueChange, placeholder, disabled, name, tempo, className = '' }: GlassSelectProps) {
   const appearance = useGlassAppearance()
   const popup = useGlassPopup({ matchWidth: true, tempo })
   const [selection, setSelection] = useState(defaultValue)
@@ -62,10 +60,9 @@ export function GlassSelect({ label, hideLabel = false, material='clear', option
         <SelectLabel className={hideLabel ? 'sr-only' : 'text-sm font-medium text-neutral-900 dark:text-white'}>{label}</SelectLabel>
         <SelectTrigger
           data-glass-host=""
-          style={material==='tinted'?{backgroundColor:'var(--dashboard-control-bg)',color:'var(--dashboard-control-text)'}:undefined}
           className="flex h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-black/10 bg-white/60 pr-2.5 pl-3.5 text-[13px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
         >
-          {material==='clear'?<GlassPopupAnchor key={appearance} popup={popup} />:<GlassLayer key={appearance} material="tinted" optics={{shadow:0}}/>}
+          <GlassPopupAnchor key={appearance} popup={popup} />
           <span className="min-w-0 flex-1 truncate text-left" title={typeof selectedLabel === 'string' ? selectedLabel : undefined}>
             <SelectValue />
           </span>
@@ -76,13 +73,11 @@ export function GlassSelect({ label, hideLabel = false, material='clear', option
       </div>
       <SelectContent
         data-glass-popup=""
-        data-glass-off={material==='tinted'?'':undefined}
         data-glass-skip=""
         sideOffset={12}
-        style={material==='tinted'?{backgroundColor:'var(--dashboard-control-bg)',color:'var(--dashboard-control-text)',boxShadow:'0 8px 28px rgb(0 0 0 / .14)'}:undefined}
-        className="min-w-[min(14rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] rounded-3xl p-1.5 text-sm text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
+        className="max-w-[calc(100vw-1rem)] rounded-3xl p-1.5 text-[15px] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
       >
-        {material==='clear'?<GlassPopupSurface popup={popup} />:null}
+        <GlassPopupSurface popup={popup} />
         <SelectList className="w-full max-h-72 overflow-y-auto rounded-[18px] outline-none">
           {options.map((o, i) => (
             <SelectItem
@@ -90,12 +85,9 @@ export function GlassSelect({ label, hideLabel = false, material='clear', option
               value={o.value}
               disabled={o.disabled}
               style={{ '--glass-i': i } as CSSProperties}
-              className="relative flex w-full min-h-10 py-2 gap-2 cursor-pointer items-center rounded-2xl px-3.5 font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-black/8 data-[selected]:font-semibold dark:data-[highlighted]:bg-white/12"
+              className="relative flex w-full min-h-10 py-2 cursor-pointer items-center rounded-2xl px-3.5 font-medium outline-none select-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-black/8 data-[selected]:font-semibold dark:data-[highlighted]:bg-white/12"
             >
               <span className="min-w-0 flex-1 wrap-anywhere" title={typeof o.label === 'string' ? o.label : undefined}>{o.label}</span>
-              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 shrink-0 text-[var(--accent)] opacity-0 [[aria-selected=true]_&]:opacity-100">
-                <path d="m3 8 3 3 7-7" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
             </SelectItem>
           ))}
         </SelectList>
