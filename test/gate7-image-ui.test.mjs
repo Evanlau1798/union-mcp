@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -10,7 +10,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 test('image-producing MCP tools expose a local viewer that renders only the current host result', async t => {
-  const state = await mkdtemp(path.join(root, '.artifacts/g7-image-ui-'));
+  const artifacts = path.join(root, '.artifacts');
+  await mkdir(artifacts, { recursive: true });
+  const state = await mkdtemp(path.join(artifacts, 'g7-image-ui-'));
   const client = new Client({ name: 'image-ui-regression', version: '1.0.0' });
   t.after(async () => {
     await client.close();
