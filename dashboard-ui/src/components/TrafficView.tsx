@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Image01Icon, Search01Icon, FilterIcon } from '@hugeicons/core-free-icons';
 import { api, ApiError } from '@/api';
@@ -24,6 +24,67 @@ const statuses = [
   ['running', '執行中'],
   ['errors', '異常'],
 ];
+// The list API returns flat records. Compare all fields so a completed request
+// can replace its running preview without reparsing the other 99 summaries.
+function sameRequest(a: RequestView, b: RequestView) {
+  if (a === b) return true;
+  const fields = Object.keys(a) as (keyof RequestView)[];
+  return fields.length === Object.keys(b).length && fields.every(key => a[key] === b[key]);
+}
+
+const TrafficRow = memo(function TrafficRow({ req, selected, name, color, slow, onSelect }: {
+  req: RequestView;
+  selected: boolean;
+  name: string;
+  color: string;
+  slow: boolean;
+  onSelect: (req: RequestView, source: HTMLButtonElement) => void;
+}) {
+  const st = requestStatus[req.status], desc = describeRequest(req);
+  return (
+    <button
+      aria-pressed={selected}
+      className="traffic-row data-row grid w-full items-center gap-y-1 text-left text-[13px]"
+      onClick={(e) => onSelect(req, e.currentTarget)}
+      onKeyDown={(e) => {
+        if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+          e.preventDefault();
+          const next = (
+            e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling
+          ) as HTMLButtonElement | null;
+          next?.focus();
+          if (innerWidth >= 1024) next?.click();
+        }
+      }}
+    >
+      <span className="min-w-0">
+        <span className="flex items-center gap-2">
+          <span title={st.label} className={'size-2 shrink-0 rounded-full ' + st.dot} />
+          <strong className="truncate font-mono">{toolLabel(req)}</strong>
+          {req.has_images && <HugeiconsIcon icon={Image01Icon} aria-label="含圖片" className="size-4 shrink-0 text-blue-500" />}
+          <span className="sr-only">{st.label}</span>
+        </span>
+        <span className="muted mt-1 block truncate border-l-2 pl-2 text-xs" style={{ borderColor: color }}>
+          {name}
+        </span>
+      </span>
+      <span className="col-span-2 truncate sm:col-span-1" title={desc.command}>
+        {desc.command}
+      </span>
+      <span className="muted col-span-2 truncate sm:col-span-1" title={desc.response}>
+        {desc.response}
+      </span>
+      <span className="col-start-2 row-start-1 text-right text-xs tabular-nums sm:col-start-auto sm:row-auto">
+        <span className={slow ? 'slow' : ''}>
+          {req.duration_ms === null ? st.label : req.duration_ms + ' ms'}
+        </span>
+        <span className="muted mt-1 block">{formatTime(req.started_at)}</span>
+      </span>
+    </button>
+  );
+}, (a, b) => a.selected === b.selected && a.name === b.name && a.color === b.color &&
+  a.slow === b.slow && a.onSelect === b.onSelect && sameRequest(a.req, b.req));
+
 export function TrafficView({ channels, liveRequests, initialSelected, target, threshold, onConsumeInitialSelected, onUnauthorized }: Props) {
   const [channelId, channel] = useState(target.channel ?? ''),
     [search, query] = useState(target.tool ?? '');
@@ -48,6 +109,12 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
     back = useRef<HTMLButtonElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null),
     pinned = useRef(!!initialSelected);
+  const choose = useCallback((req: RequestView, source: HTMLButtonElement) => {
+    pinned.current = true;
+    origin.current = source;
+    select(req);
+    inspect(true);
+  }, []);
   const criteria = JSON.stringify({ channelId, status, search: search.trim(), tool, slow, images, minutes });
   const before = pages.at(-1);
   const names = new Map(channels.map((ch) => [ch.channel_id, ch]));
@@ -283,56 +350,12 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
               {!items.length && (
                 <div className="muted grid h-full place-items-center text-sm">{loading ? '載入中…' : '沒有符合條件的請求'}</div>
               )}
-              {items.map((req) => {
-                const st = requestStatus[req.status],
-                  ch = names.get(req.channel_id),
-                  desc = describeRequest(req);
+              {items.map(req => {
+                const ch = names.get(req.channel_id);
                 return (
-                  <button
-                    key={req.request_id}
-                    aria-pressed={selected?.request_id === req.request_id}
-                    className="traffic-row data-row grid w-full items-center gap-y-1 text-left text-[13px]"
-                    onClick={(e) => {
-                      pinned.current = true;
-                      origin.current = e.currentTarget;
-                      select(req);
-                      inspect(true);
-                    }}
-                    onKeyDown={(e) => {
-                      if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
-                        e.preventDefault();
-                        const next = (
-                          e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling
-                        ) as HTMLButtonElement | null;
-                        next?.focus();
-                        if (innerWidth >= 1024) next?.click();
-                      }
-                    }}
-                  >
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-2">
-                        <span title={st.label} className={'size-2 shrink-0 rounded-full ' + st.dot} />
-                        <strong className="truncate font-mono">{toolLabel(req)}</strong>
-                        {req.has_images && <HugeiconsIcon icon={Image01Icon} aria-label="含圖片" className="size-4 shrink-0 text-blue-500" />}
-                        <span className="sr-only">{st.label}</span>
-                      </span>
-                      <span className="muted mt-1 block truncate border-l-2 pl-2 text-xs" style={{ borderColor: channelColor(ch) }}>
-                        {ch?.name ?? req.channel_name}
-                      </span>
-                    </span>
-                    <span className="col-span-2 truncate sm:col-span-1" title={desc.command}>
-                      {desc.command}
-                    </span>
-                    <span className="muted col-span-2 truncate sm:col-span-1" title={desc.response}>
-                      {desc.response}
-                    </span>
-                    <span className="col-start-2 row-start-1 text-right text-xs tabular-nums sm:col-start-auto sm:row-auto">
-                      <span className={isSlow(req, ch, threshold) ? 'slow' : ''}>
-                        {req.duration_ms === null ? st.label : req.duration_ms + ' ms'}
-                      </span>
-                      <span className="muted mt-1 block">{formatTime(req.started_at)}</span>
-                    </span>
-                  </button>
+                  <TrafficRow key={req.request_id} req={req} selected={selected?.request_id === req.request_id}
+                    name={ch?.name ?? req.channel_name} color={channelColor(ch)} slow={isSlow(req, ch, threshold)}
+                    onSelect={choose} />
                 );
               })}
             </div>
@@ -394,7 +417,7 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
             <GlassButton size="sm" pull={false} material="tinted" className="chip link mb-3 self-start lg:hidden" ref={back} onClick={close}>
               ‹ 返回清單
             </GlassButton>
-            <TrafficInspector key={panel?.request_id} request={panel} onOpenDetails={() => { pinned.current = true; }} />
+            <TrafficInspector request={panel} onOpenDetails={() => { pinned.current = true; }} />
           </aside>
         </div>
       </div>

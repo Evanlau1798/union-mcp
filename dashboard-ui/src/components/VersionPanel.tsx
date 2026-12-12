@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/api';
 import type { DashboardVersion } from '../../../src/dashboard-updates';
 import type { InstanceView } from '@/types';
@@ -49,38 +49,53 @@ const jobs: Record<string, string> = {
   failed: '更新未完成，請檢查本機更新紀錄',
   unknown: '更新結果尚未確認，請先核對本機紀錄',
 };
+const updating = (data: DashboardVersion | null) => ['running', 'unknown'].includes(data?.job?.status ?? '');
+
 export function VersionPanel({ instances }: { instances: InstanceView[] }) {
   const [version, setVersion] = useState<DashboardVersion | null>(null),
-    [busy, setBusy] = useState(false),
+    [busy, setBusy] = useState(true),
     [error, setError] = useState('');
   const [open, setOpen] = useState(false),
     [password, setPassword] = useState('');
-  const refresh = useCallback(async () => {
-    try {
-      setVersion(await api.version());
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '無法讀取版本資訊');
-    }
-  }, []);
+  const [request, reload] = useState<{ mode: 'open' | 'manual' | 'installed' }>({ mode: 'open' });
+  const pending = updating(version);
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  useEffect(() => {
-    if (!['running', 'unknown'].includes(version?.job?.status ?? '')) return;
-    const timer = setInterval(() => void refresh(), 2000);
-    return () => clearInterval(timer);
-  }, [version?.job?.status, refresh]);
-  const check = async () => {
-    if (busy) return;
+    let disposed = false;
+    let timer: number;
+    let polling = request.mode === 'installed';
+    const load = async () => {
+      try {
+        let data = await (request.mode === 'manual' && !polling ? api.checkVersion() : api.version());
+        if (disposed) return;
+        const age = Date.now() - Date.parse(data.check.checked_at ?? '');
+        const ttl = data.check.status === 'unavailable' ? 60_000 : 3_600_000;
+        if (!updating(data) && request.mode !== 'manual' && !(age >= 0 && age < ttl)) {
+          setVersion(data);
+          polling = false;
+          data = await api.checkVersion();
+        }
+        if (!disposed) {
+          polling = updating(data);
+          setVersion(data);
+          setError('');
+        }
+      } catch (err) {
+        if (!disposed) setError(err instanceof ApiError ? err.message : '無法確認更新，請重試');
+      } finally {
+        if (!disposed) {
+          setBusy(false);
+          if (polling) timer = window.setTimeout(load, 2000);
+        }
+      }
+    };
+    void load();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [request]);
+  const check = () => {
+    if (busy || pending) return;
     setBusy(true);
     setError('');
-    try {
-      setVersion(await api.checkVersion());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '檢查失敗');
-    } finally {
-      setBusy(false);
-    }
+    reload({ mode: 'manual' });
   };
   const install = async () => {
     if (busy) return;
@@ -89,12 +104,13 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
     try {
       await api.installVersion(password);
       setOpen(false);
-      await refresh();
+      setVersion(prev => prev && { ...prev, can_install: false });
+      reload({ mode: 'installed' });
     } catch (err) {
       setError(err instanceof Error ? err.message : '無法開始更新');
+      setBusy(false);
     } finally {
       setPassword('');
-      setBusy(false);
     }
   };
   return (
@@ -110,18 +126,18 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
               <p className="mt-1 font-mono text-xs text-[#86868B]">{version.check.installed_commit.slice(0, 12)}</p>
             )}
           </div>
-          <GlassButton size="sm" material="tinted" disabled={busy} onClick={() => void check()}>
+          <GlassButton size="sm" material="tinted" disabled={busy || pending} onClick={check}>
             {busy ? '處理中…' : '檢查更新'}
           </GlassButton>
         </div>
-        <p className="text-xs text-[#86868B]">
-          {version?.check.checked_at
+        <p role="status" className="text-xs text-[#86868B]">
+          {busy && !open ? '正在檢查更新…' : pending ? '正在確認更新結果…' : error ? '目前無法確認更新' : version
             ? version.check.reason === 'no_published_release'
               ? '尚無正式 Release'
               : checks[version.check.status]
-            : '尚未檢查 GitHub Release'}
-          {version?.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
-          {version?.check.latest_commit ? ` (${version.check.latest_commit.slice(0, 12)})` : ''}
+            : '目前無法確認更新'}
+          {!error && version?.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
+          {!error && version?.check.latest_commit ? ` (${version.check.latest_commit.slice(0, 12)})` : ''}
         </p>
         {instances
           .filter((i) => i.status !== 'offline')
@@ -138,7 +154,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
               </code>
             </p>
           ))}
-        {version?.can_install && (
+        {version?.can_install && !busy && (!error || open) && (
           <GlassButton
             size="sm"
             onClick={() => {

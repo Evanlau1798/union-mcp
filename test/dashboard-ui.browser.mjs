@@ -157,7 +157,24 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
     await visible('timeout-recovered');
   });
   await mount();
+  results.push(await checkVersionPanel(page));
   return results;
+}
+
+export async function checkVersionPanel(page) {
+  const name = 'settings checks on first open, reuses a fresh result and lets manual retry report failure';
+  try {
+    await page.evaluate(() => window.dashboardTest.versions());
+    const latest = () => page.waitForFunction(() => document.body.innerText.includes('已是最新版本'), undefined, { timeout: 4000 });
+    await latest();
+    await page.evaluate(() => window.versionTest.show());
+    await latest();
+    assert.equal(await page.evaluate(() => window.versionTest.checks()), 1);
+    await page.click('loc=role:button[name="檢查更新"]');
+    await page.waitForFunction(() => document.body.innerText.includes('目前無法確認更新'), undefined, { timeout: 4000 });
+    assert.equal(await page.evaluate(() => window.versionTest.checks()), 2);
+    return { name, passed: true };
+  } catch (error) { return { name, passed: false, error: String(error) }; }
 }
 
 export async function runResponsiveDashboardRegression(page) {

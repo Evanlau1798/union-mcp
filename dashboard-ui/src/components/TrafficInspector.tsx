@@ -183,14 +183,27 @@ export function TrafficInspector({
     [open, setOpen] = useState(false),
     [copyState, setCopyState] = useState(''),
     [section, tab] = useState('摘要');
+  const viewport = useRef<HTMLDivElement>(null);
+  const copyRevision = useRef(0);
+  useLayoutEffect(() => {
+    // Reset the inspected record without tearing down and reinitializing the glass controls.
+    if (viewport.current) viewport.current.scrollTop = 0;
+    copyRevision.current++;
+    setCopyState('');
+    setOpen(false);
+    select(0);
+    tab('摘要');
+  }, [request?.request_id]);
   if (!request) return <div className="muted grid flex-1 place-items-center text-sm">選擇一筆請求</div>;
   const r = sanitizeRequestPreviews(request),
     summary = describeRequest(r);
-  const copy = (value: string) =>
+  const copy = (value: string) => {
+    const revision = ++copyRevision.current;
     void navigator.clipboard.writeText(value).then(
-      () => setCopyState('已複製'),
-      () => setCopyState('無法使用剪貼簿，請手動複製。'),
+      () => { if (revision === copyRevision.current) setCopyState('已複製'); },
+      () => { if (revision === copyRevision.current) setCopyState('無法使用剪貼簿，請手動複製。'); },
     );
+  };
   const info = [
     ['Context ID', r.context_id],
     ['Operation ID', r.operation_id],
@@ -221,7 +234,7 @@ export function TrafficInspector({
   );
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+      <div ref={viewport} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         <header className="space-y-2 border-b border-[var(--edge)] pb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="break-all font-mono font-semibold">
@@ -237,7 +250,7 @@ export function TrafficInspector({
             {r.response_bytes > 0 && ' · ' + r.response_bytes.toLocaleString() + ' B'}
           </p>
         </header>
-        {r.has_images && <Picture id={r.request_id} version={r.status} index={index} select={select} />}
+        {r.has_images && <Picture key={r.request_id} id={r.request_id} version={r.status} index={index} select={select} />}
         {content}
         <div className="flex flex-wrap items-center gap-3">
           <GlassButton
@@ -297,7 +310,7 @@ export function TrafficInspector({
             {section === '摘要' ? (
               content
             ) : section === '圖片' ? (
-              <Picture full id={r.request_id} version={r.status} index={index} select={select} />
+              <Picture key={r.request_id} full id={r.request_id} version={r.status} index={index} select={select} />
             ) : section === '技術資訊' ? (
               <dl className="space-y-3 break-all">
                 {info.map(([label, value]) => (

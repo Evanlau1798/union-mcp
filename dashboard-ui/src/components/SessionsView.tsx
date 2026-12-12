@@ -397,7 +397,6 @@ export function SessionsView({
               )}
             </div>
             <TrafficInspector
-              key={detail?.request_id}
               request={preview ? { ...preview, channel_name: names.get(preview.channel_id)?.name ?? preview.channel_name } : null}
               observedOnly={detail?.status === 'running' && !current && !latest && status !== 'running'}
               onTraffic={onSelect}

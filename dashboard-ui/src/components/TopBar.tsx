@@ -156,7 +156,7 @@ export function TopBar({
               className="max-w-full [&_[role=radio]]:px-2 lg:[&_[role=radio]]:px-3.5"
               value={tab}
               onValueChange={val => onTabChange(val as TabKey)}
-              options={tabs}
+              staticOptions options={tabs}
             />
           </div>
 
@@ -224,7 +224,7 @@ export function TopBar({
       <nav ref={mobileNav} aria-label="行動版主導覽" className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:hidden">
         <GlassTabs aria-label="主導覽" size="md" value={tab} onValueChange={value=>onTabChange(value as TabKey)}
           className="max-w-full [&_[role=radio]]:px-2"
-          options={tabs}/>
+          staticOptions options={tabs}/>
       </nav>
 
       <GlassDialog alert controller={confirmUnfreeze.controller}>

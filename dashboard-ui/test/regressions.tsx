@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { api, ApiError } from '../src/api';
 import { TrafficView } from '../src/components/TrafficView';
 import { TopBar } from '../src/components/TopBar';
+import { VersionPanel } from '../src/components/VersionPanel';
 import { useTheme } from '../src/theme';
 import type { RequestView, ChannelView } from '../src/types';
 import '../src/index.css';
@@ -43,6 +44,22 @@ const render = () => flushSync(() => root.render(<ThemeControls>
 </ThemeControls>));
 
 Object.assign(window, { dashboardTest: {
+  versions() {
+    let checks = 0;
+    const current = { version: '1.0.0', service_version: '1.0.0', commit: null, dirty: false, job: null, can_install: false };
+    const base = { repository: 'fixture', installed_commit: 'a'.repeat(40) };
+    api.version = async () => ({ ...current, check: checks
+      ? { ...base, status: 'current', checked_at: new Date().toISOString() }
+      : { ...base, status: 'unavailable' } });
+    api.checkVersion = async () => {
+      checks++;
+      return checks === 1 ? api.version() : { ...current, check: { ...base, status: 'unavailable', checked_at: new Date().toISOString() } };
+    };
+    let mount = 0;
+    const show = () => flushSync(() => root.render(<VersionPanel key={++mount} instances={[]} />));
+    Object.assign(window, { versionTest: { show, checks: () => checks } });
+    show();
+  },
   async mountAuth() {
     const { App } = await import('../src/App');
     const state = { attempts: 0, logouts: 0 };
