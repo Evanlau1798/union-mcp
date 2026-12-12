@@ -74,3 +74,35 @@ test('a failed rollback blocks another service switch across a dashboard restart
  assert.equal(restored.read().can_install,false);
  await assert.rejects(restored.install(),error=>error.code==='UPDATE_BUSY');
 });
+
+test('a stamped local descendant recognizes the published release without sending its private SHA to compare', async t => {
+  const f = await fixture(t);
+  const stamp = path.join(f.root, 'dist', 'build-info.json');
+  const launcher = path.join(f.root, 'service.ps1');
+  await writeFile(launcher, "& 'node' '" + path.join(f.root, 'dist', 'server.js') + "'");
+  await writeFile(path.join(f.artifactsRoot, 'union-update.json'), JSON.stringify({ targets: [{ launcher }] }));
+  const env = process.env.UNION_MCP_UPDATE_CHECK;
+  t.after(() => { if (env === undefined) delete process.env.UNION_MCP_UPDATE_CHECK; else process.env.UNION_MCP_UPDATE_CHECK = env; });
+  process.env.UNION_MCP_UPDATE_CHECK = 'on';
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    urls.push(url);
+    if (url.includes('/compare/')) return new Response('', { status: 404 });
+    return Response.json(url.endsWith('/releases/latest') ? { tag_name: 'v1', draft: false, prerelease: false } : { object: { type: 'commit', sha: b } });
+  });
+  const service = new DashboardUpdateService({ ...f.options, checker: undefined });
+  const build = { repository: f.options.checker.snapshot.repository, commit: a, dirty: false };
+  await writeFile(stamp, JSON.stringify({ ...build, ancestors: [b] }));
+  const local = await service.check();
+  assert.equal(local.check.status, 'local_ahead');
+  assert.equal(local.check.latest_commit, b);
+  assert.equal(local.can_install, false);
+  assert.equal(urls.length, 2);
+  for (const ancestors of [undefined, ['c'.repeat(40)], [b, 'malformed']]) {
+    await writeFile(stamp, JSON.stringify({ ...build, ancestors }));
+    const unknown = await service.check();
+    assert.equal(unknown.check.status, 'unavailable');
+    assert.equal(unknown.check.reason, 'comparison_unavailable');
+    assert.equal(unknown.can_install, false);
+  }
+});

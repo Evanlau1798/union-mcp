@@ -3,12 +3,12 @@ import { HostObserver } from './host-observer.js';
 import { accessOwner, readHttpConfig } from './http-access.js';
 import { serveHttp } from './http-server.js';
 import { createHost, createServer } from './server-runtime.js';
-import { installedCommit, UpdateChecker } from './updates.js';
+import { installedBuild, UpdateChecker } from './updates.js';
 
 try {
   const configPath = process.env.UNION_MCP_HTTP_CONFIG;
   const config = configPath === undefined ? undefined : await readHttpConfig(configPath);
-  const updateChecker = new UpdateChecker({ commit: installedCommit(), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+  const updateChecker = new UpdateChecker({ ...installedBuild(), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
   const host = createHost({ updateChecker, ...(config ? { owner: accessOwner(config), stateDirectory: config.state_directory } : {}) });
   await host.checkForUpdates();
   const observer = HostObserver.tryCreate(host, {

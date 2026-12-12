@@ -4,6 +4,8 @@ Union MCP checks the latest published stable GitHub Release when its runtime sta
 
 `npm run build` stamps `dist/build-info.json` with the source checkout commit. Runtime checks use that installed artifact, never the agent's working directory. Only an explicit boolean `dirty: false` is accepted. Untracked source counts as dirty; Git inspection failures, archives without their own Git checkout, and older unstamped packages report an unknown revision. Build from a clean commit before deploying a version that should receive update notices.
 
+A clean build can also record up to 256 ancestor commit IDs. After resolving the published tag to an exact commit, the checker can recognize an ancestor as `local_ahead` without submitting the installed commit for remote comparison. An absent ancestor entry proves nothing about the ordering. The checker then tries GitHub Compare as before. A 404 at that stage returns `unavailable` with `reason: comparison_unavailable`, never permission to install or downgrade.
+
 Checks use unauthenticated requests to the public GitHub API, with a two-second total deadline, bounded response bodies and an hourly cache shared by contexts in the same host. Network failures and GitHub rate limits do not block local operations or imply that the installed version is current. Set `UNION_MCP_UPDATE_CHECK=off` in the launcher to disable these requests.
 
 | `update_check.status` | Meaning |

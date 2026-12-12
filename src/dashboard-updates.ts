@@ -3,7 +3,7 @@ import { existsSync, readFileSync, openSync, closeSync, mkdirSync, writeFileSync
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { UpdateChecker, installedCommit, type UpdateStatus } from './updates.js';
+import { UpdateChecker, installedBuild, type UpdateStatus } from './updates.js';
 import { UnionError } from './errors.js';
 
 export type DashboardUpdateJob = {
@@ -46,21 +46,20 @@ function diagnostics(value: DashboardUpdateJob) {
   };
 }
 
-function serviceCommit(config: string) {
+function serviceBuild(config: string): ReturnType<typeof installedBuild> {
+  const unknown = { commit: null };
   try {
     const { targets } = JSON.parse(readFileSync(config, 'utf8'));
-    if (!Array.isArray(targets) || !targets.length || targets.length > 8) return null;
-    const revisions = new Set(
-      targets.map(({ launcher }) => {
-        const entries = [...readFileSync(launcher, 'utf8').matchAll(/^& '(?:[^']|'')+' '((?:[^']|'')+)'\r?$/gm)];
-        const entry = entries[0]?.[1].replaceAll("''", "'");
-        if (entries.length !== 1 || !entry || !path.isAbsolute(entry) || path.basename(entry) !== 'server.js') return null;
-        return installedCommit(pathToFileURL(path.join(path.dirname(entry), 'build-info.json')));
-      }),
-    );
-    return revisions.size === 1 ? [...revisions][0] : null;
+    if (!Array.isArray(targets) || !targets.length || targets.length > 8) return unknown;
+    const builds = targets.map(({ launcher }) => {
+      const entries = [...readFileSync(launcher, 'utf8').matchAll(/^& '(?:[^']|'')+' '((?:[^']|'')+)'\r?$/gm)];
+      const entry = entries[0]?.[1].replaceAll("''", "'");
+      if (entries.length !== 1 || !entry || !path.isAbsolute(entry) || path.basename(entry) !== 'server.js') return unknown;
+      return installedBuild(pathToFileURL(path.join(path.dirname(entry), 'build-info.json')));
+    });
+    return builds.every(build => build.commit === builds[0].commit) ? builds[0] : unknown;
   } catch {
-    return null;
+    return unknown;
   }
 }
 
@@ -88,7 +87,7 @@ export class DashboardUpdateService implements DashboardUpdates {
     };
     this.config = path.join(options.artifactsRoot, 'union-update.json');
     this.checker =
-      options.checker ?? new UpdateChecker({ commit: serviceCommit(this.config), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+      options.checker ?? new UpdateChecker({ ...serviceBuild(this.config), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
     this.jobFile = path.join(options.artifactsRoot, 'dashboard', 'update-job.json');
     try {
       if (existsSync(this.jobFile)) {
@@ -142,7 +141,7 @@ export class DashboardUpdateService implements DashboardUpdates {
     if (this.checkPending) return this.checkPending;
     // A user check bypasses the hourly host cache; concurrent clicks share one bounded query.
     if (!this.options.checker)
-      this.checker = new UpdateChecker({ commit: serviceCommit(this.config), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+      this.checker = new UpdateChecker({ ...serviceBuild(this.config), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
     this.checkPending = this.checker
       .check()
       .then(() => this.read())

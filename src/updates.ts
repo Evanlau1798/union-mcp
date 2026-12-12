@@ -17,13 +17,15 @@ export type UpdateStatus = {
   reminder?: string;
 };
 
+type BuildRevision = { commit: string | null; ancestors?: readonly string[] };
+
 export type UpdateSource = { readonly snapshot: UpdateStatus; check(): Promise<UpdateStatus> };
 
 export class UpdateChecker implements UpdateSource {
   snapshot: UpdateStatus;
   private expires = 0;
   private pending?: Promise<UpdateStatus>;
-  constructor(readonly options: { commit: string | null; enabled?: boolean; fetch?: typeof fetch; now?: () => number; timeoutMs?: number }) {
+  constructor(readonly options: BuildRevision & { enabled?: boolean; fetch?: typeof fetch; now?: () => number; timeoutMs?: number }) {
     this.snapshot = { status: 'unavailable', installed_commit: options.commit && sha.test(options.commit) ? options.commit : null, repository: updateRepository };
   }
 
@@ -58,7 +60,14 @@ export class UpdateChecker implements UpdateSource {
     const release=await latestPublishedRelease(this.options.fetch,signal),latest=release.commit;
     const base = { repository: updateRepository, installed_commit: this.snapshot.installed_commit, latest_commit: latest, latest_release:release.tag,latest_release_url:release.url };
     if (latest === base.installed_commit) return { ...base, status: 'current' };
-    const compared = await this.json(`${api}/compare/${base.installed_commit}...${latest}?per_page=1&page=2`, signal);
+    if (this.options.ancestors?.includes(latest)) return { ...base, status: 'local_ahead' };
+    let compared;
+    try {
+      compared = await this.json(`${api}/compare/${base.installed_commit}...${latest}?per_page=1&page=2`, signal);
+    } catch (error) {
+      if ((error as { status?: number })?.status !== 404) throw error;
+      return { ...base, status: 'unavailable', reason: 'comparison_unavailable' };
+    }
     if (compared.status === 'ahead' && Number.isSafeInteger(compared.ahead_by) && (compared.ahead_by as number) > 0 && compared.behind_by === 0) {
       return { ...base, status: 'available', commits_ahead: compared.ahead_by as number,
         reminder: 'At task end, tell the user a Union MCP update is available to install. Do not install automatically. Use the repository scripts/update.mjs from an external terminal after the user requests an update.' };
@@ -69,9 +78,18 @@ export class UpdateChecker implements UpdateSource {
   }
 }
 
-export function installedCommit(file = new URL('./build-info.json', import.meta.url)): string | null {
+export function installedBuild(file = new URL('./build-info.json', import.meta.url)): BuildRevision {
   try {
-    const info = JSON.parse(readFileSync(file, 'utf8'));
-    return info.repository === updateRepository && info.dirty === false && typeof info.commit === 'string' && sha.test(info.commit) ? info.commit : null;
-  } catch { return null; }
+    const { repository, dirty, commit, ancestors } = JSON.parse(readFileSync(file, 'utf8'));
+    if (repository !== updateRepository || dirty !== false || typeof commit !== 'string' || !sha.test(commit)) {
+      return { commit: null };
+    }
+    if (Array.isArray(ancestors) && ancestors.length <= 256 &&
+        ancestors.every(value => typeof value === 'string' && sha.test(value))) return { commit, ancestors };
+    return { commit };
+  } catch { return { commit: null }; }
+}
+
+export function installedCommit(file?: URL): string | null {
+  return installedBuild(file).commit;
 }
