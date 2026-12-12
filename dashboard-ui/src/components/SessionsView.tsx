@@ -210,7 +210,7 @@ export function SessionsView({
               }
             }}
           />
-          <GlassButton size="sm" onClick={() => freeze(frozen ? null : snapshot)}>
+          <GlassButton size="md" onClick={() => freeze(frozen ? null : snapshot)}>
             {frozen ? '恢復即時' : '暫停更新'}
           </GlassButton>
         </div>
@@ -225,7 +225,7 @@ export function SessionsView({
             }}
           />
           <GlassButton
-            size="sm"
+            size="md"
             pull={false}
             material="tinted"
             className="chip"
@@ -238,7 +238,7 @@ export function SessionsView({
             只看異常
           </GlassButton>
           <GlassButton
-            size="sm"
+            size="md"
             pull={false}
             material="tinted"
             className="chip"
@@ -251,7 +251,7 @@ export function SessionsView({
             慢請求
           </GlassButton>
           <GlassButton
-            size="sm"
+            size="md"
             pull={false}
             material="tinted"
             className="chip"

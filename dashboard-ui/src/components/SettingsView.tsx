@@ -83,6 +83,7 @@ export function SettingsView({
     confirmLabel: '確認',
     destructive: true,
   });
+  const [advanced, setAdvanced] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const frozen = snapshot.control_state.global_freeze;
@@ -199,8 +200,9 @@ export function SettingsView({
         ) : null}
 
         {/* 危險操作（獨立置底，無多餘說明文字） */}
-        <details className="panel p-4 lg:col-span-2">
+        <details className="panel p-4 lg:col-span-2" onToggle={event => setAdvanced(event.currentTarget.open)}>
          <summary className="cursor-pointer text-sm font-semibold">進階設定</summary>
+          {advanced && <>
           <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
               <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">控制台位址</span>
@@ -460,6 +462,7 @@ export function SettingsView({
             </div>
           </section>
          </div>
+          </>}
         </details>
       </div>
 

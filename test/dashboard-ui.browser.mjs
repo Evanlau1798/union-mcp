@@ -13,6 +13,52 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
   const queryCount = n => page.waitForFunction(n => window.dashboardTest.requests().length >= n, n, { timeout: 6000 });
   const visible = text => page.waitForFunction(text => document.querySelector('main').textContent.includes(text), text, { timeout: 3000 });
 
+  await check('sliding glass covers the original label and relinquishes it at rest', async () => {
+    await page.evaluate(() => window.dashboardTest.mount(['fixture'], true));
+    const result = await page.evaluate(async () => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      await frame(); await frame();
+      const nav = [...document.querySelectorAll('[aria-label="主導覽"]')].find(el => el.offsetWidth);
+      const canvas = nav.querySelector('canvas');
+      const tabs = nav.querySelectorAll('[role=radio]');
+      tabs[tabs.length - 1].click();
+      for (let i = 0; i < 12 && !nav.hasAttribute('data-glass-moving'); i++) await frame();
+      const label = tabs[2].lastElementChild;
+      const box = label.getBoundingClientRect();
+      const highlight = nav.querySelector('[data-glass-highlight]');
+      // Hit-test the actual paint order, independent of Tailwind classes or specific z-index values.
+      const pointer = canvas.style.pointerEvents;
+      canvas.style.pointerEvents = 'auto';
+      const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      canvas.style.pointerEvents = pointer;
+      return { covered: top === canvas, hidden: getComputedStyle(highlight).opacity === '0' };
+    });
+    assert.deepEqual(result, { covered: true, hidden: true });
+    await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="主導覽"]')].some(nav =>
+      nav.offsetWidth && nav.querySelector('[aria-checked=true]')?.textContent === '設定' &&
+      getComputedStyle(nav.querySelector('[data-glass-highlight]')).opacity === '1'));
+  });
+
+  await check('dashboard reduced motion skips lens rendering on selection', async () => {
+    await page.evaluate(() => window.dashboardTest.mount(['fixture'], true));
+    assert.equal(await page.evaluate(async () => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const html = document.documentElement;
+      const previous = html.dataset.reduced;
+      try {
+        html.dataset.reduced = 'true';
+        await frame(); await frame();
+        const nav = [...document.querySelectorAll('[aria-label="主導覽"]')].find(el => el.offsetWidth);
+        nav.querySelector('[role=radio]').click();
+        await frame(); await frame();
+        return nav.hasAttribute('data-glass-moving');
+      } finally {
+        if (previous === undefined) delete html.dataset.reduced;
+        else html.dataset.reduced = previous;
+      }
+    }), false);
+  });
+
   await check('theme colors switch together without delayed CSS transitions, in both directions', async () => {
     await mount();
     for (let i = 0; i < 2; i++) {
@@ -33,6 +79,25 @@ export async function runDashboardRegressions(page, baseUrl = 'http://127.0.0.1:
       await page.waitForFunction(() => !document.querySelector('[data-theme-switching], [data-sweep], [data-glass-gather]') && !document.getElementById('theme-toggle').inert, undefined, { timeout: 8000 });
     }
     assert.ok(await page.evaluate(() => getComputedStyle(document.getElementById('theme-toggle')).transitionDuration !== '0s'), 'hover transitions must remain enabled');
+  });
+
+  await check('traffic toolbar aligns fields and leaves room between glass filters', async () => {
+    await mount();
+    const { heights, gaps } = await page.evaluate(() => {
+      const fields = [
+        document.querySelector('main [role=combobox]'),
+        document.querySelector('[aria-label="搜尋流量"]').closest('[data-glass-host]'),
+        document.querySelector('[aria-label="進階篩選"]'),
+      ];
+      const filters = [...document.querySelectorAll('main button[aria-pressed]')]
+        .filter(el => ['全部', '執行中', '異常', '慢請求', '包含圖片'].includes(el.innerText.trim()))
+        .map(el => el.getBoundingClientRect());
+      return { heights: fields.map(el => el.offsetHeight),
+        gaps: filters.slice(1).map((box, i) => box.y === filters[i].y ? box.left - filters[i].right : box.top - filters[i].bottom) };
+    });
+    assert.equal(gaps.length, 4);
+    assert.ok(gaps.every(gap => gap >= 8), JSON.stringify(gaps));
+    assert.deepEqual(heights, [40, 40, 40]);
   });
 
   await check('channel picker exposes full labels and supports keyboard selection and reset', async () => {

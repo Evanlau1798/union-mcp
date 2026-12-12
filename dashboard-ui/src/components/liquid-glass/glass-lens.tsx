@@ -44,6 +44,7 @@ export function GlassLens({ value, orientation, disabled = false, staticOptions 
     if (!canvas || !root || !ctx || !engine) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
 
+    const reduceMotion = () => reduced.matches || document.documentElement.dataset.reduced === 'true'
     let target: Box | null = null
     let active = false
     let vertical = false
@@ -154,7 +155,7 @@ export function GlassLens({ value, orientation, disabled = false, staticOptions 
       visible: false,
       step: (dt, still) => {
         if (!active || !target) return false
-        if (still) {
+        if (still || reduceMotion()) {
           stop()
           return false
         }
@@ -310,7 +311,7 @@ export function GlassLens({ value, orientation, disabled = false, staticOptions 
         fade?.cancel()
         fade = null
       }
-      if (!slide || byKey || !next || !old || !view.visible || reduced.matches) {
+      if (!slide || byKey || !next || !old || !view.visible || reduceMotion()) {
         target = next
         if (active && !pressed) stop()
         return
@@ -402,7 +403,7 @@ export function GlassLens({ value, orientation, disabled = false, staticOptions 
     }
     const onDown = (e: PointerEvent) => {
       byKey = false
-      if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
+      if (e.button !== 0 || finger !== -1 || reduceMotion() || !target || !view.visible) return
       const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
       if (!option) return
       clearTimeout(holdTimer)

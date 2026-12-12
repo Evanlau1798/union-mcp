@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError } from '@/api';
 import type { DashboardVersion } from '../../../src/dashboard-updates';
 import type { InstanceView } from '@/types';
-import { GlassButton, GlassCard } from './liquid-glass';
+import { GlassButton } from './liquid-glass';
 import { GlassInput } from './liquid-glass/glass-input';
 import {
   GlassDialog,
@@ -116,7 +116,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
   return (
     <section className="min-w-0 space-y-2">
       <h2 className="px-1 text-xs font-semibold text-[#86868B]">版本與更新</h2>
-      <GlassCard material="tinted" className="panel relative space-y-4 rounded-2xl p-5">
+      <div className="panel space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h3 className="font-semibold">
@@ -126,7 +126,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
               <p className="mt-1 font-mono text-xs text-[#86868B]">{version.check.installed_commit.slice(0, 12)}</p>
             )}
           </div>
-          <GlassButton size="sm" material="tinted" disabled={busy || pending} onClick={check}>
+          <GlassButton size="sm" material="tinted" className="chip link" disabled={busy || pending} onClick={check}>
             {busy ? '處理中…' : '檢查更新'}
           </GlassButton>
         </div>
@@ -157,6 +157,8 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
         {version?.can_install && !busy && (!error || open) && (
           <GlassButton
             size="sm"
+            material="tinted"
+            className="chip primary"
             onClick={() => {
               setError('');
               setOpen(true);
@@ -187,7 +189,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             {error}
           </p>
         )}
-      </GlassCard>
+      </div>
       <GlassDialog
         open={open}
         onOpenChange={(next) => {
@@ -210,6 +212,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             <label className="block text-xs">
               再次輸入控制台密碼
               <GlassInput
+                material="tinted"
                 className="mt-2 w-full"
                 type="password"
                 autoComplete="current-password"

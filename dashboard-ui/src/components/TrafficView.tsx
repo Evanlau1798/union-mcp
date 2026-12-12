@@ -226,7 +226,7 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
               onValueChange={(v) => change(() => query(v))}
             />
             <GlassButton
-              size="sm"
+              size="md"
               pull={false}
               material="tinted"
               className="chip advanced-filter"
@@ -263,7 +263,7 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
                 onValueChange={(v) => change(() => setMinutes(Number(v)))}
               />
               <GlassButton
-                size="sm"
+                size="md"
                 pull={false}
                 material="tinted"
                 className="chip link"
@@ -283,10 +283,10 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
               </GlassButton>
             </div>
           )}
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-2">
             {statuses.map(([value, label]) => (
               <GlassButton
-                size="sm"
+                size="md"
                 pull={false}
                 material="tinted"
                 key={value}
@@ -306,7 +306,7 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
               </GlassButton>
             ))}
             <GlassButton
-              size="sm"
+              size="md"
               pull={false}
               material="tinted"
               className="chip"
@@ -316,7 +316,7 @@ export function TrafficView({ channels, liveRequests, initialSelected, target, t
               慢請求
             </GlassButton>
             <GlassButton
-              size="sm"
+              size="md"
               pull={false}
               material="tinted"
               className="chip"

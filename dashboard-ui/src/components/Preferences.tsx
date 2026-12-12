@@ -90,6 +90,7 @@ export function Preferences() {
       <h2 className="mt-3 px-1">流量與監控</h2>
       <div className="panel settings-group">
         <GlassSelect
+          material="tinted"
           label="預設時間軸"
           tempo="quick"
           value={String(prefs.minutes)}
@@ -121,6 +122,7 @@ export function Preferences() {
         <div className="panel settings-group">
           <Switch label="收集圖片" size="sm" labelSide="left" checked={policy.enabled} onChange={(checked) => patch({ enabled: checked })} />
           <GlassSelect
+            material="tinted"
             label="保留時間"
             tempo="quick"
             value={String(policy.hours)}
@@ -130,6 +132,7 @@ export function Preferences() {
             }}
           />
           <GlassSelect
+            material="tinted"
             label="容量上限"
             tempo="quick"
             value={String(policy.capacity_mb)}

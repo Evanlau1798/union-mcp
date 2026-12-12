@@ -63,7 +63,7 @@ export function GlassSelect({ label, hideLabel = false, material='clear', option
         <SelectTrigger
           data-glass-host=""
           style={material==='tinted'?{backgroundColor:'var(--dashboard-control-bg)',color:'var(--dashboard-control-text)'}:undefined}
-          className="flex h-10 w-full sm:h-9 min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-black/10 bg-white/60 pr-2.5 pl-3.5 text-[13px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
+          className="flex h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-black/10 bg-white/60 pr-2.5 pl-3.5 text-[13px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
         >
           {material==='clear'?<GlassPopupAnchor key={appearance} popup={popup} />:<GlassLayer key={appearance} material="tinted" optics={{shadow:0}}/>}
           <span className="min-w-0 flex-1 truncate text-left" title={typeof selectedLabel === 'string' ? selectedLabel : undefined}>

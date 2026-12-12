@@ -179,11 +179,11 @@ button:disabled {opacity:.55}
 .event:hover,.event:focus-visible{z-index:1;outline:2px solid var(--accent);outline-offset:1px}
 @media(min-width:1024px){.traffic-grid{grid-template-columns:minmax(0,1fr) 16px var(--inspector)}}
 @media(max-width:639px){
- .page-head{gap:7px}.page-head h1{font-size:22px}
+ .page-head{gap:8px}.page-head h1{font-size:22px}
  .chip{padding-inline:8px;font-size:12px;min-height:36px}
  .detail-tabs [role=radio] {padding-inline:5px;min-height:34px}
  .detail-tabs {gap:1px;width:100%;max-width:100%}
- .traffic-search .advanced-filter {padding:0;width:36px}
+ .traffic-search .advanced-filter {padding:0;width:40px}
  .glass-tools{padding:8px;border-radius:16px}
  .settings-group>:is(label,div){padding-inline:14px}
 }
@@ -191,8 +191,6 @@ button:disabled {opacity:.55}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}}
 /* Keep the renderer's overscan out of scrollable content. */
 .panel[data-glass-host],nav[aria-label="行動版主導覽"],[role=dialog] form [data-glass-host]:has(>input){overflow:clip}
-[role=radiogroup] > canvas {z-index:10!important}
-[role=radiogroup] [role=radio] > span:not([aria-hidden]){z-index:40}
 [data-reduced=true] [role=radiogroup] canvas {visibility:hidden}
 [data-reduced=true] [role=radiogroup] [data-glass-highlight]{opacity:1!important}
 @media(prefers-reduced-motion:reduce){

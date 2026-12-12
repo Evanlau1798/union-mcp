@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { api, ApiError } from '../src/api';
 import { TrafficView } from '../src/components/TrafficView';
-import { TopBar } from '../src/components/TopBar';
+import { TopBar, type TabKey } from '../src/components/TopBar';
 import { VersionPanel } from '../src/components/VersionPanel';
 import { useTheme } from '../src/theme';
 import type { RequestView, ChannelView } from '../src/types';
@@ -20,6 +20,7 @@ let unauthorized = 0;
 let root = createRoot(document.getElementById('root')!);
 let live: RequestView[] = [];
 let withHeader = false;
+let tab: TabKey = 'traffic';
 let freezeReason: string | null = null;
 const onUnauthorized = () => { unauthorized += 1; };
 const channels = [{ channel_id: 'long', config:{},name: 'Local stdio (union-production-openai-state)' }] as ChannelView[];
@@ -35,7 +36,7 @@ function ThemeControls({children}:{children:ReactNode}) {
   return <GlassAppearance value={theme}><button id="theme-toggle" className="transition-colors bg-white dark:bg-black" onClick={toggleTheme}>{theme}</button>{children}</GlassAppearance>;
 }
 const render = () => flushSync(() => root.render(<ThemeControls>
-  {withHeader && <TopBar tab="traffic" onTabChange={() => {}} theme="dark" onToggleTheme={() => {}}
+  {withHeader && <TopBar tab={tab} onTabChange={next => { tab = next; render(); }} theme="dark" onToggleTheme={() => {}}
     connected frozen={freezeReason !== null} freezeReason={freezeReason} onUnfreeze={async () => {}} onOpenAddChannel={() => {}} onLogout={async () => {}} />}
   <main style={{ height: '800px', '--nav-offset': withHeader ? undefined : '0px' } as React.CSSProperties}>
     <TrafficView target={{}} channels={channels} liveRequests={live} initialSelected={null}
@@ -81,7 +82,7 @@ Object.assign(window, { dashboardTest: {
     flushSync(() => root.unmount());
     root = createRoot(document.getElementById('root')!);
     live = ids.map(row); requests.length = 0; unauthorized = 0; honorAbort = false;
-    withHeader = header; freezeReason = null;
+    tab = 'traffic'; withHeader = header; freezeReason = null;
     render();
   },
   feed(ids: string[]) { live = ids.map(row); render(); },
