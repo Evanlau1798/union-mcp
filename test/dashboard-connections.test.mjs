@@ -40,10 +40,66 @@ test('selection identity survives dispatch becoming a background job and stays u
  assert.ok(current);assert.equal(current.request.status,'running');assert.notEqual(initial.tasks[0].key,initial.tasks[1].key);
 });
 
-test('queued correlated work remains in processing and paused channels retain their state',()=>{
+test('queued work is distinct from execution and paused channels retain their state',()=>{
  const s=snapshot();s.channels=[{channel_id:'alpha',name:'Alpha',paused:true}];s.active_requests=[request('one','a','owned')];
  s.active_jobs=[{job_id:'job',backend_instance:'a',channel_id:'alpha',context_id:'open',operation_id:'owned',tool:'run',executable:'node',cwd:'C:/synthetic',lifetime:'background',status:'queued',pid:null,stdout_bytes:0,stderr_bytes:0,started_at:1,updated_at:2}];
- const view=buildConnectionView(s,20);assert.equal(view.tasks[0].stage,'processing');
+ const view=buildConnectionView(s,20);assert.equal(view.tasks[0].stage,'queued');
+ assert.equal(view.tasks[0].output,undefined);
+});
+test('a returned dispatch receipt does not certify background success after the job disappears',async()=>{
+ const {jobOutcome}=await import('../dist/dashboard-connections.js');
+ for(const [tool,action] of [['run',null],['browser_use','run']]){
+   const activity={...request('dispatch','a','owned',tool,action),status:'completed'};
+   const label=result=>jobOutcome?.({...activity,result_preview:JSON.stringify(result)})??'已完成';
+   assert.equal(label({status:'running'}),'已派發 · 結果未回報');
+   assert.equal(label({status:'queued'}),'已派發 · 結果未回報');
+   assert.equal(label({status:'timed_out'}),'已逾時');
+   assert.equal(label({status:'failed'}),'失敗');
+   assert.equal(label({status:'completed'}),'已完成');
+   assert.equal(jobOutcome(activity),'請求已回傳');
+ }
+});
+test('live command metadata follows its own backend through dispatch, queue and background execution',()=>{
+ const s=snapshot();
+ const r={...request('one','a','owned'),context_id:'ctx',started_at:10};
+ s.active_requests=[r];
+ s.active_contexts=['b','a'].map(backend_instance=>({backend_instance,context_id:'ctx',state:'active',cwd:'C:/'+backend_instance}));
+ const task=()=>buildConnectionView(s,100).tasks[0];
+ assert.equal(task().cwd,'C:/a');
+ r.args_preview=JSON.stringify({cwd:'work',execution:{executable:'node',args:['--token','sensitive']}});
+ assert.equal(task().cwd,'work');
+ assert.doesNotMatch(task().command,/sensitive/);
+ s.active_jobs=[{backend_instance:'a',channel_id:'alpha',job_id:'job',operation_id:'owned',tool:'run',
+   executable:'node',cwd:'C:/a/work',status:'running',started_at:15,stdout_bytes:2048,stderr_bytes:0,lifetime:'oneshot'}];
+ const running=task();
+ assert.equal(running.cwd,'C:/a/work');
+ assert.deepEqual(running.output,{stdout:2048,stderr:0});
+ assert.equal(running.background,false);
+ s.active_requests=[];s.recent_requests=[{...r,status:'completed'}];
+ const background=task();
+ assert.equal(background.key,running.key);
+ assert.equal(background.background,true);
+ assert.equal(background.startedAt,running.startedAt);
+ assert.equal(background.startedAt,10);
+ assert.doesNotMatch(background.command,/sensitive/);
+ s.active_jobs=[];
+ assert.equal(buildConnectionView(s,110).tasks.length,0);
+});
+test('browser dispatch and dotted job share a safe action summary without script arguments',()=>{
+ const s=snapshot();
+ const r={...request('one','a','owned','browser_use','run'),args_preview:JSON.stringify({source:'await page.fill("#password","private"); await page.screenshot()'})};
+ s.active_requests=[r];
+ s.active_jobs=[{backend_instance:'a',channel_id:'alpha',job_id:'job',operation_id:'owned',tool:'browser_use.run',
+   executable:'ego',cwd:'C:/demo',status:'running',started_at:2,stdout_bytes:0,stderr_bytes:0,lifetime:'oneshot'}];
+ const [active]=buildConnectionView(s,10).tasks;
+ assert.match(active.command,/page\.screenshot/);
+ assert.doesNotMatch(active.command,/password|private/);
+ s.active_requests=[];s.recent_requests=[{...r,status:'completed'}];
+ const [background]=buildConnectionView(s,15).tasks;
+ assert.equal(background.command,active.command);
+ assert.equal(background.name,'browser_use.run');
+ s.recent_requests[0].args_preview=JSON.stringify({source:'await page.keyboard.type("private")'});
+ assert.doesNotMatch(buildConnectionView(s,16).tasks[0].command,/private/);
 });
 test('paused and draining channel indicators do not claim to be online',()=>{
  const s=snapshot();s.channels=[{channel_id:'alpha',name:'Alpha',paused:true}];s.instances[0].status='draining';

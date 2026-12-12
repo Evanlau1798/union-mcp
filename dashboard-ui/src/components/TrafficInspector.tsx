@@ -1,4 +1,5 @@
 import { formatTime, requestStatus } from '@/request-display';
+import type { ConnectionTask } from '../../../src/dashboard-connections';
 import { useSlide } from '../motion';
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { RequestView } from '@/types';
@@ -168,14 +169,25 @@ function DetailBody({ section, children }: { section: string; children: ReactNod
   );
 }
 
+function bytes(n: number) {
+  if (n < 1024) return n + ' B';
+  return n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
+}
+
 export function TrafficInspector({
   request,
   observedOnly = false,
+  liveStage,
+  outcome,
+  liveTask,
   onTraffic,
   onOpenDetails,
 }: {
   request: RequestView | null;
   observedOnly?: boolean;
+  liveStage?: string;
+  outcome?: string;
+  liveTask?: ConnectionTask;
   onOpenDetails?: () => void;
   onTraffic?: (req: RequestView) => void;
 }) {
@@ -197,6 +209,9 @@ export function TrafficInspector({
   if (!request) return <div className="muted grid flex-1 place-items-center text-sm">選擇一筆請求</div>;
   const r = sanitizeRequestPreviews(request),
     summary = describeRequest(r);
+  if (observedOnly) summary.response = '已離開運行清單，結果未回報';
+  else if (liveStage) summary.response = liveStage;
+  else if (outcome && summary.response === '已完成') summary.response = outcome;
   const copy = (value: string) => {
     const revision = ++copyRevision.current;
     void navigator.clipboard.writeText(value).then(
@@ -225,9 +240,18 @@ export function TrafficInspector({
         <h3 className="muted mb-1 text-xs">執行內容</h3>
         <p className="whitespace-pre-wrap font-mono">{summary.command}</p>
       </section>
+      {liveTask && (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] tabular-nums">
+          {liveTask.cwd && <><dt className="muted">工作目錄</dt><dd className="font-mono">{liveTask.cwd}</dd></>}
+          {liveTask.output && <>
+            <dt className="muted">標準輸出</dt><dd>{bytes(liveTask.output.stdout)}</dd>
+            <dt className="muted">錯誤輸出</dt><dd>{bytes(liveTask.output.stderr)}</dd>
+          </>}
+        </dl>
+      )}
       <section className="border-t border-[var(--edge)] pt-4">
-        <h3 className="muted mb-1 text-xs">回傳</h3>
-        <p className="whitespace-pre-wrap">{observedOnly ? '已離開運行清單，結果未回報' : summary.response}</p>
+        <h3 className="muted mb-1 text-xs">{liveTask ? '目前狀態' : '回傳'}</h3>
+        <p className="whitespace-pre-wrap">{summary.response}</p>
       </section>
       {r.error_code && r.error_code !== summary.response && <p className="text-xs text-red-500">{r.error_code}</p>}
     </div>
@@ -241,7 +265,7 @@ export function TrafficInspector({
               {r.tool}
               {r.action ? '.' + r.action : ''}
             </h3>
-            <span className="muted text-xs">{observedOnly ? '最近觀察' : requestStatus[r.status].label}</span>
+            <span className="muted text-xs">{observedOnly ? '最近觀察' : liveStage ?? outcome ?? requestStatus[r.status].label}</span>
           </div>
           <p className="muted break-all text-[13px]">{r.channel_name}</p>
           <p className="muted text-xs tabular-nums">

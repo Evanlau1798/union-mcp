@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { buildConnectionView, timelineGroups } from '../../../src/dashboard-connections';
+import { buildConnectionView, jobOutcome, sameActivity, timelineGroups } from '../../../src/dashboard-connections';
+import { LiveCommands, stageNames } from './LiveCommands';
 import { api } from '@/api';
 import type { Activity, OverviewSnapshot, RequestView, ChannelView } from '@/types';
 import { channelColor, failed, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
@@ -15,8 +16,10 @@ function Lane({
   to,
   pick,
   group,
+  queued,
 }: {
   events: Activity[];
+  queued: Set<string>;
   ch?: ChannelView;
   from: number;
   to: number;
@@ -37,7 +40,8 @@ function Lane({
           multi = events.length > 1;
         const label = multi
           ? events.length + ' 筆活動'
-          : toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' + (item.duration_ms === null ? '執行中' : item.duration_ms + ' ms');
+          : toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
+            (queued.has(item.request_id) ? '排隊中' : item.duration_ms === null ? '執行中' : item.duration_ms + ' ms');
         return (
           <button
             key={item.request_id}
@@ -49,7 +53,8 @@ function Lane({
               left,
               width,
               top: lane * 18 + 2,
-              backgroundColor: events.some(failed) ? '#ee534d' : item.status === 'running' ? '#17a478' : channelColor(ch),
+              backgroundColor: events.some(failed) ? '#ee534d' : queued.has(item.request_id) ? '#d98816' :
+                item.status === 'running' ? '#17a478' : channelColor(ch),
             }}
           >
             {multi ? events.length : ''}
@@ -62,10 +67,12 @@ function Lane({
 
 export function SessionsView({
   snapshot,
+  connected,
   initialChannel,
   onSelect,
 }: {
   snapshot: OverviewSnapshot;
+  connected: boolean;
   initialChannel?: string;
   onSelect: (r: RequestView) => void;
 }) {
@@ -119,7 +126,7 @@ export function SessionsView({
     const r = task.request;
     if (r.operation_id)
       for (const [id, old] of rows)
-        if (old.backend_instance === r.backend_instance && old.operation_id === r.operation_id && old.tool === r.tool) rows.delete(id);
+        if (sameActivity(old, r)) rows.delete(id);
     rows.set(r.request_id, r);
   }
   const relevant = (r: Activity) => !channel || r.channel_id === channel;
@@ -144,30 +151,32 @@ export function SessionsView({
     ]),
   ].filter((id) => !channel || id === channel);
   const tasks = view.tasks.filter((task) => relevant(task.request));
-  const current =
-    selected &&
-    tasks.find(
-      (t) =>
-        t.request.request_id === selected.request_id ||
-        (selected.operation_id &&
-          selected.backend_instance === t.request.backend_instance &&
-          selected.operation_id === t.request.operation_id &&
-          selected.tool === t.request.tool),
-    )?.request;
+  const queued = new Set(tasks.filter(t => t.stage === 'queued').map(t => t.request.request_id));
+  const current = selected?.status === 'running' ? tasks.find(t => sameActivity(t.request, selected)) : undefined;
+  // Retain the observed job after dispatch. Its receipt only confirms the request returned.
+  useEffect(() => {
+    if (current?.background && selected?.seq) select(current.request);
+  }, [current, selected]);
   const latest = selected && live.recent_requests?.find((r) => r.request_id === selected.request_id);
-  const detail = current ?? latest ?? selected;
-  const preview = detail?.status === 'running' && frozen ? { ...detail, duration_ms: Math.max(0, now - detail.started_at) } : detail;
+  const detail = current?.request ?? latest ?? selected;
+  const preview = detail?.status === 'running' ? { ...detail, duration_ms: Math.max(0, now - detail.started_at) } : detail;
   const status = selected && rows.get(selected.request_id)?.status;
   useEffect(() => {
     if (!selected || frozen || selected.status !== 'running' || !selected.seq || !status || status === 'running') return;
+    if (latest && latest.status !== 'running') {
+      select(latest);
+      return;
+    }
     const number = revision.current;
+    let closed = false;
     void api
       .detail(selected.request_id)
       .then((r) => {
-        if (revision.current === number) select(r);
+        if (!closed && revision.current === number) select(r);
       })
       .catch(() => {});
-  }, [selected, status, frozen]);
+    return () => { closed = true; };
+  }, [selected, status, frozen, latest]);
   async function pick(item: Activity) {
     const number = ++revision.current;
     const available =
@@ -210,7 +219,8 @@ export function SessionsView({
               }
             }}
           />
-          <GlassButton size="md" onClick={() => freeze(frozen ? null : snapshot)}>
+          <GlassButton size="md" material="tinted" className="chip link" aria-label={frozen ? '恢復即時' : '暫停更新'}
+            onClick={() => freeze(frozen ? null : snapshot)}>
             {frozen ? '恢復即時' : '暫停更新'}
           </GlassButton>
         </div>
@@ -264,7 +274,7 @@ export function SessionsView({
             輪詢 {hidden}
           </GlassButton>
           <span className="muted ml-auto text-xs">
-            {frozen ? '已暫停 · ' : ''}
+            {frozen ? '已暫停 · ' : !connected ? '重新連線中 · ' : ''}
             {formatTime(now)}
           </span>
         </section>
@@ -278,22 +288,13 @@ export function SessionsView({
             ].map(([key, value]) => (
               <div
                 key={key}
-                className="flex flex-col items-start justify-between gap-1 rounded-xl sm:flex-row sm:items-center bg-[var(--wash)] px-3 py-2"
+                className="flex items-center justify-between gap-1 rounded-xl bg-[var(--wash)] px-3 py-2"
               >
                 <span className="muted text-xs">{key}</span>
                 <b className="tabular-nums">{value}</b>
               </div>
             ))}
           </div>
-          {tasks.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {tasks.map((t) => (
-                <button key={t.key} className="chip max-w-full truncate" onClick={() => pick(t.request)} title={t.command}>
-                  {t.name} · {t.stage === 'processing' ? '處理中' : '下游執行中'}
-                </button>
-              ))}
-            </div>
-          )}
           {!channels.length && <div className="muted py-6 text-center text-sm">目前沒有連線或近期活動</div>}
           {channels.map((id) => {
             const ch = names.get(id),
@@ -317,6 +318,7 @@ export function SessionsView({
                   </div>
                 </div>
                 <Lane
+                  queued={queued}
                   events={visible.filter((r) => r.channel_id === id)}
                   ch={ch}
                   from={from}
@@ -335,6 +337,8 @@ export function SessionsView({
               <span key={step}>{formatTime(from + step * minutes * 15000)}</span>
             ))}
           </div>
+          <LiveCommands tasks={tasks} channels={names} threshold={live.monitoring?.slow_ms}
+            selectedKey={current?.key} inspect={pick} timestamp={now} ticking={connected && !frozen} />
         </section>
         {error && (
           <p role="status" className="text-sm text-red-500">
@@ -356,7 +360,7 @@ export function SessionsView({
               )}
             </div>
             <div className="max-h-[45dvh] overflow-y-auto">
-              {(cluster ?? visible).map((r) => (
+              {(cluster ? cluster.map(item => rows.get(item.request_id) ?? item) : visible).map((r) => (
                 <button
                   className="data-row grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 px-4 text-left text-xs"
                   key={r.request_id}
@@ -369,7 +373,9 @@ export function SessionsView({
                     <span className="muted block truncate">{names.get(r.channel_id)?.name ?? r.channel_name}</span>
                   </span>
                   <span className="text-right tabular-nums">
-                    <span className={failed(r) ? 'text-red-500' : ''}>{requestStatus[r.status].label}</span>
+                    <span className={failed(r) ? 'text-red-500' : ''}>
+                      {queued.has(r.request_id) ? '排隊中' : jobOutcome(r) ?? requestStatus[r.status].label}
+                    </span>
                     <span className="muted block">{r.duration_ms ?? Math.max(0, now - r.started_at)} ms</span>
                   </span>
                 </button>
@@ -398,7 +404,10 @@ export function SessionsView({
             </div>
             <TrafficInspector
               request={preview ? { ...preview, channel_name: names.get(preview.channel_id)?.name ?? preview.channel_name } : null}
-              observedOnly={detail?.status === 'running' && !current && !latest && status !== 'running'}
+              liveStage={current && stageNames[current.stage]}
+              outcome={detail ? jobOutcome(detail) : undefined}
+              liveTask={current}
+              observedOnly={detail?.status === 'running' && !current && !latest}
               onTraffic={onSelect}
             />
           </aside>

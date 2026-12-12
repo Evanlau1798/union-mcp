@@ -396,7 +396,7 @@ export function App() {
                 onUnauthorized={markUnauthorized}
               />
             ) : tab === 'sessions' ? (
-              <SessionsView snapshot={snapshot} initialChannel={target.channel} onSelect={req=>{setSelectedRequest(req);handleTabChange("traffic");}}/>
+              <SessionsView snapshot={snapshot} connected={connected} initialChannel={target.channel} onSelect={req=>{setSelectedRequest(req);handleTabChange("traffic");}}/>
             ) : tab === 'channels' ? (
               <ChannelsView
                 channels={snapshot.channels}

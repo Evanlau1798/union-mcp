@@ -70,9 +70,14 @@ export function describeRequest(request:RequestDescriptionInput):{command:string
     target=typeof args.query==='string'?args.query:actionNames.discover;
   }else if(request.tool==='mcp'){
     target=[args.tool_name,args.uri,args.name].find((v):v is string=>typeof v==='string'&&!!v)||request.action||'MCP';
-  }else if(request.tool==='browser_use'){
+  }else if(request.tool==='browser_use'||request.tool==='browser_use.run'){
     const page=args.target as {kind?:unknown;name?:unknown}|undefined;
     target=page?.kind==='new'&&typeof page.name==='string'?page.name:request.action||'瀏覽器';
+    // Browser source may contain private form values. Only name recognised operations.
+    if(typeof args.source==='string'){
+      const methods=args.source.match(/\bpage\.(?:goto|snapshot|screenshot|click|fill|press|evaluate|reload|fetch|waitForSelector|waitForFunction|close|keyboard\.(?:type|press|paste|insertText))(?=\s*\()/g);
+      target=methods?.slice(0,8).map(m=>m+'(…)').join(' → ')||'瀏覽器操作';
+    }
   }else if(request.tool==='computer_use'){
     target=[typeof args.provider==='string'&&args.provider,request.action].filter(Boolean).join(' ')||'桌面操作';
   }

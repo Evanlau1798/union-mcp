@@ -65,7 +65,7 @@ Never forward this port on your router or publish it through a tunnel. To connec
 | --- | --- |
 | 總覽 · Overview | Select a metric, tool or duration bar to investigate a request. |
 | 流量 · Traffic | Combine channel, status, text, tool, time, slow-request and image filters. Select a row or use the arrow keys to keep the same request in view. Scroll back to pause updates and use **回到最新** to resume. |
-| 連線 · Connections | Compare live work with the last 1, 5, 15 or 60 minutes. The timeline includes up to 2,000 matching requests, including short calls that ended between updates. Open a group to inspect individual events. |
+| 連線 · Connections | Compare the last 1, 5, 15 or 60 minutes on the channel timeline. Select a running or queued command below it to inspect the working directory and output sizes when available. The timeline includes up to 2,000 matching requests, including short calls that ended between updates. |
 
 ![Traffic inspector with a command, its result and elapsed time](images/dashboard-traffic.png)
 

@@ -7,6 +7,7 @@ import type {
   RequestRecord,
 } from './telemetry-store.js';
 import { describeRequest } from './dashboard-request-summary.js';
+import { redactStoredPreview } from './telemetry-display-redact.js';
 export type ConnectionSnapshot = {
   channels: ChannelRecord[];
   instances: InstanceRecord[];
@@ -23,7 +24,11 @@ export type ConnectionTask = {
   tool: string;
   command: string;
   transport: string;
-  stage: 'processing' | 'downstream';
+  stage: 'queued' | 'processing' | 'downstream';
+  startedAt: number;
+  background: boolean;
+  cwd?: string;
+  output?: { stdout: number; stderr: number };
   request: RequestRecord;
 };
 export type ConnectionChannel = {
@@ -37,6 +42,52 @@ export type ConnectionChannel = {
 };
 function taskKey(backend: string, operation: string | null, id: string): string {
   return JSON.stringify([backend, operation ? 'operation' : 'request', operation || id]);
+}
+type Identity = Pick<RequestRecord, 'backend_instance' | 'operation_id' | 'tool' | 'action' | 'request_id'>;
+const toolName = (r: Identity) => r.action ? r.tool + '.' + r.action : r.tool;
+
+// The request can finish while its job is still queued or running. History-only
+// timeline rows omit previews, so they can confirm only that the request returned.
+export function jobOutcome(r: Pick<RequestRecord, 'tool' | 'action' | 'status'> & { result_preview?: string | null }) {
+  if (r.status !== 'completed' || !(r.tool === 'run' || (r.tool === 'browser_use' && r.action === 'run'))) return;
+  let state: unknown;
+  if (r.result_preview && r.result_preview.length <= 65536) {
+    try {
+      const receipt = JSON.parse(r.result_preview);
+      state = receipt?.status ?? receipt?.round_state;
+    } catch { /* Legacy preview without a readable receipt. */ }
+  }
+  switch (state) {
+    case 'queued':
+    case 'running': return '已派發 · 結果未回報';
+    case 'completed': return '已完成';
+    case 'failed': return '失敗';
+    case 'timed_out': return '已逾時';
+    case 'cancelled': return '已取消';
+    case 'orphaned':
+    case 'unknown': return '結果不明';
+    default: return '請求已回傳';
+  }
+}
+
+export function sameActivity(a: Identity, b: Identity) {
+  return a.backend_instance === b.backend_instance && (a.request_id === b.request_id ||
+    (!!a.operation_id && a.operation_id === b.operation_id && toolName(a) === toolName(b)));
+}
+
+function commandDetails(request: RequestRecord, job: ActiveJobRow | undefined, contexts: ActiveContextRow[]) {
+  let requestedCwd: unknown;
+  if (!job?.cwd && request.args_preview.length <= 65536) {
+    try { requestedCwd = JSON.parse(request.args_preview)?.cwd; } catch { /* Incomplete preview. */ }
+  }
+  const context = request.context_id && contexts.find(c => c.backend_instance === request.backend_instance &&
+    c.context_id === request.context_id && c.state === 'active');
+  const cwd = job?.cwd || (typeof requestedCwd === 'string' && requestedCwd) || (context && context.cwd);
+  return {
+    command: describeRequest(request).command,
+    cwd: cwd ? redactStoredPreview(cwd) ?? undefined : undefined,
+    output: job?.status === 'running' ? { stdout: job.stdout_bytes, stderr: job.stderr_bytes } : undefined,
+  };
 }
 export function buildConnectionView(
   snapshot: ConnectionSnapshot,
@@ -78,8 +129,8 @@ export function buildConnectionView(
     const downstream = job
       ? job.status !== 'queued'
       : ['mcp', 'browser_use', 'computer_use'].includes(request.tool) || request.tool.startsWith('codex_');
-    const stage = downstream ? 'downstream' : 'processing';
-    const name = request.action ? `${request.tool}.${request.action}` : request.tool;
+    const stage = job?.status === 'queued' ? 'queued' : downstream ? 'downstream' : 'processing';
+    const name = toolName(request);
     const key = taskKey(request.backend_instance, request.operation_id, request.request_id);
     if (!tasksByKey.has(key))
       tasksByKey.set(key, {
@@ -87,7 +138,9 @@ export function buildConnectionView(
         source: channelNames.get(request.channel_id) ?? request.channel_name,
         name,
         tool: request.tool,
-        command: describeRequest(request).command,
+        ...commandDetails(request, job, snapshot.active_contexts),
+        startedAt: Math.min(request.started_at, job?.started_at ?? request.started_at),
+        background: false,
         transport: backends.get(request.backend_instance)!.transport.toUpperCase(),
         stage,
         request,
@@ -98,7 +151,7 @@ export function buildConnectionView(
     const instance = backends.get(job.backend_instance)!;
     const prior = job.operation_id
       ? snapshot.recent_requests?.find(
-          (r) => r.backend_instance === job.backend_instance && r.operation_id === job.operation_id && r.tool === job.tool,
+          (r) => r.backend_instance === job.backend_instance && r.operation_id === job.operation_id && toolName(r) === job.tool,
         )
       : undefined;
     const request: RequestRecord = {
@@ -129,14 +182,16 @@ export function buildConnectionView(
       source: request.channel_name,
       name: job.tool,
       tool: job.tool,
-      command: describeRequest(request).command,
+      ...commandDetails(request, job, snapshot.active_contexts),
+      startedAt: Math.min(prior?.started_at ?? job.started_at, job.started_at),
+      background: true,
       transport: instance.transport.toUpperCase(),
-      stage: job.status === 'queued' ? 'processing' : 'downstream',
+      stage: job.status === 'queued' ? 'queued' : 'downstream',
       request,
     });
   }
   const tasks = [...tasksByKey.values()];
-  tasks.sort((a, b) => a.request.started_at - b.request.started_at || a.key.localeCompare(b.key));
+  tasks.sort((a, b) => a.startedAt - b.startedAt || a.key.localeCompare(b.key));
   return { channels, tasks };
 }
 export function timelineGroups<T extends { started_at: number; finished_at: number | null }>(
