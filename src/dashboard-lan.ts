@@ -1,9 +1,9 @@
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
-import { createServer, type Server } from 'node:https';
-import type { RequestListener } from 'node:http';
-import { BlockList, isIPv4, Socket } from 'node:net';
+import { createServer as createHttpsServer } from 'node:https';
+import { createServer as createHttpServer, type RequestListener } from 'node:http';
+import { BlockList, createServer, isIPv4, type Server, type Socket } from 'node:net';
 import { promisify } from 'node:util';
 import { UnionError } from './errors.js';
 
@@ -201,12 +201,12 @@ export class DashboardLan {
       if (this.closed || revoked) throw Error('Network changed');
       const handler = this.handler();
       const host = address + (this.port() === 443 ? '' : ':' + this.port());
-      const server = createServer(
+      const active = () => this.active?.server === server && (this.active.until === null || Date.now() < this.active.until);
+      const secure = createHttpsServer(
         { pfx, passphrase: '', minVersion: 'TLSv1.2', handshakeTimeout: 8000, requestTimeout: 60000, headersTimeout: 10000 },
         (req, res) => {
           if (
-            this.active?.server !== server ||
-            (this.active.until !== null && Date.now() >= this.active.until) ||
+            !active() ||
             req.headers.host !== host ||
             (req.headers.origin !== undefined && req.headers.origin !== 'https://' + host)
           ) {
@@ -216,15 +216,42 @@ export class DashboardLan {
           handler(req, res);
         },
       );
-      server.maxConnections = 32;
-      server.on('connection', (socket) => {
-        if (!(socket instanceof Socket) || !sameSubnet(network, socket.remoteAddress ?? '')) {
+      // A bare address typed on a phone can start as HTTP. Never give the
+      // plaintext parser the dashboard handler or reflect a client-supplied URL.
+      const redirect = createHttpServer({ maxHeaderSize: 8192 }, (req, res) => {
+        res.setHeader('Connection', 'close');
+        res.setHeader('Cache-Control', 'no-store');
+        if (active() && req.headers.host === host && req.url === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
+          res.writeHead(307, { Location: 'https://' + host + '/' }).end();
+        } else res.writeHead(403).end();
+      });
+      const server = createServer((socket) => {
+        if (!active() || !sameSubnet(network, socket.remoteAddress ?? '')) {
           socket.destroy();
           return;
         }
         this.sockets.add(socket);
-        socket.once('close', () => this.sockets.delete(socket));
+        const deadline = setTimeout(() => socket.destroy(), 8000);
+        socket.once('error', () => socket.destroy());
+        socket.once('close', () => {
+          clearTimeout(deadline);
+          this.sockets.delete(socket);
+        });
+        socket.once('readable', () => {
+          const first = socket.read(1) as Buffer | null;
+          if (!first || !active()) return socket.destroy();
+          socket.unshift(first);
+          if (first[0] === 0x16) {
+            clearTimeout(deadline);
+            secure.emit('connection', socket);
+          } else redirect.emit('connection', socket);
+        });
       });
+      server.maxConnections = 32;
+      // Node starts HTTPS header/request deadline tracking on "listening".
+      // Mirror the TCP listener lifecycle so that tracking is also torn down.
+      server.once('listening', () => secure.emit('listening'));
+      server.once('close', () => secure.close());
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
         server.listen(this.port(), address, () => {
@@ -245,7 +272,7 @@ export class DashboardLan {
         try {
           const next = await certificate(address, true);
           if (this.active?.server !== server) return;
-          server.setSecureContext({ pfx: next.pfx, passphrase: '', minVersion: 'TLSv1.2' });
+          secure.setSecureContext({ pfx: next.pfx, passphrase: '', minVersion: 'TLSv1.2' });
           this.active.fingerprint = next.fingerprint;
           timer = setTimeout(renew, 20 * day);
         } catch {

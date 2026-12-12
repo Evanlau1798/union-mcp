@@ -15,7 +15,7 @@ import {
 
 const checks: Record<string, string> = {
   available: '有更新可安裝',
-  current: '已是最新版本',
+  current: 'MCP 服務已是最新版本',
   local_ahead: '本機版本較新',
   diverged: '本機與遠端版本已分歧',
   unavailable: '目前無法確認更新',
@@ -102,14 +102,13 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
       <h2 className="px-1 text-xs font-semibold text-[#86868B]">版本與更新</h2>
       <GlassCard material="tinted" className="panel relative space-y-4 rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <h3 className="font-semibold">
-              Union MCP <span className="font-mono text-sm">{version?.version ?? '讀取中…'}</span>
+              MCP 服務 <span className="font-mono text-sm">{!version ? '讀取中…' : version.service_version ?? version.check.installed_commit?.slice(0, 12) ?? '版本未確認'}</span>
             </h3>
-            <p className="mt-1 text-xs text-[#86868B]">
-              控制台建置：{version?.commit?.slice(0, 12) ?? '未知'}
-              {version?.dirty ? ' · 含本機修改' : ''}
-            </p>
+            {version?.service_version && version.check.installed_commit && (
+              <p className="mt-1 font-mono text-xs text-[#86868B]">{version.check.installed_commit.slice(0, 12)}</p>
+            )}
           </div>
           <GlassButton size="sm" material="tinted" disabled={busy} onClick={() => void check()}>
             {busy ? '處理中…' : '檢查更新'}
@@ -156,6 +155,17 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             {version.job.stage && stages[version.job.stage] ? ' · ' + stages[version.job.stage] : ''}
           </p>
         )}
+        {version && (
+          <div className="space-y-1 border-t border-black/5 pt-3 text-xs dark:border-white/10">
+            <p className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium">控制台 {version.version}</span>
+              <code className="muted">{version.commit?.slice(0, 12) ?? '建置未知'}{version.dirty ? ' · 含本機修改' : ''}</code>
+            </p>
+            {version.service_version && version.version !== version.service_version && (
+              <p className="muted">服務與控制台版本不同。請在主機上另行建置並重新啟動控制台。</p>
+            )}
+          </div>
+        )}
         {error && !open && (
           <p role="alert" className="text-xs text-red-500">
             {error}
@@ -172,7 +182,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
         <GlassDialogContent>
           <GlassDialogTitle>安裝 MCP 服務更新？</GlassDialogTitle>
           <GlassDialogDescription>
-            工具連線會短暫中斷。更新器會檢查工作狀態，並在新版啟動失敗時回復。控制台本身會繼續顯示進度。
+            只更新 MCP 服務，控制台版本維持不變。工具連線會短暫中斷，新版啟動失敗時會回復。
           </GlassDialogDescription>
           <form
             onSubmit={(event) => {

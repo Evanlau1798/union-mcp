@@ -17,6 +17,30 @@ async function fixture(t,run){
  return {service:new DashboardUpdateService(options),options,root,artifactsRoot};
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test('service version follows a verified launcher switch independently of the running dashboard', async t => {
+  const f = await fixture(t);
+  const launcher = path.join(f.root, 'service.ps1');
+  const config = path.join(f.artifactsRoot, 'union-update.json');
+  await writeFile(config, JSON.stringify({ targets: [{ launcher }] }));
+  const select = root => writeFile(launcher, "& 'node' '" + path.join(root, 'dist', 'server.js') + "'");
+  await select(f.root);
+  const next = path.join(f.root, 'next');
+  await mkdir(path.join(next, 'dist'), { recursive: true });
+  await writeFile(path.join(next, 'package.json'), JSON.stringify({ version: '1.0.0' }));
+  await writeFile(path.join(next, 'dist', 'build-info.json'), JSON.stringify({
+    repository: f.options.checker.snapshot.repository, commit: b, dirty: false,
+  }));
+  const service = new DashboardUpdateService({ ...f.options, run: async () => { await select(next); return 'updated'; } });
+  assert.equal(service.read().service_version, '0.7.0');
+  await service.install();
+  for (let i = 0; i < 100 && service.read().job.status === 'running'; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(service.read().service_version, '1.0.0');
+  assert.equal(service.read().version, '0.7.0');
+  const restart = () => new DashboardUpdateService({ ...f.options, checker: undefined }).read();
+  assert.equal(restart().service_version, '1.0.0');
+  await writeFile(config, JSON.stringify({ targets: [{ launcher }, { launcher: path.join(next, 'missing.ps1') }] }));
+  assert.equal(restart().service_version, null);
+});
 test('updates return promptly, use only the fixed script/config and pin the checked commit',async t=>{
  let release;const calls=[];const f=await fixture(t,(...args)=>{calls.push(args);return new Promise(resolve=>{release=resolve;});});
  const job=await f.service.install();assert.equal(job.status,'running');await tick();

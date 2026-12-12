@@ -70,6 +70,21 @@ test(
     const info = await start.json();
     assert.ok(info.until >= before + 8 * 3600000 && info.until <= Date.now() + 8 * 3600000);
     assert.equal(info.url, 'https://' + address + ':' + server.port);
+    const plain = info.url.replace('https:', 'http:');
+    for (const method of ['GET', 'HEAD']) {
+      const jump = await fetch(plain, { method, redirect: 'manual' });
+      assert.equal(jump.status, 307);
+      assert.equal(jump.headers.get('location'), info.url + '/');
+      assert.equal(jump.headers.get('cache-control'), 'no-store');
+      assert.equal(jump.headers.get('set-cookie'), null);
+      assert.equal(await jump.text(), '');
+    }
+    for (const [path, method] of [['/api/auth/me', 'GET'], ['/', 'POST'], ['/?token=test', 'GET']]) {
+      const denied = await fetch(plain + path, { method, redirect: 'manual' });
+      assert.equal(denied.status, 403);
+      assert.equal(denied.headers.get('location'), null);
+      assert.equal(await denied.text(), '');
+    }
     const remote = (path, body, extra = {}) =>
       new Promise((resolve, reject) => {
         const req = request(

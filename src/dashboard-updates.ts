@@ -18,6 +18,7 @@ export type DashboardUpdateJob = {
 };
 export type DashboardVersion = {
   version: string;
+  service_version: string | null;
   commit: string | null;
   dirty: boolean;
   check: UpdateStatus;
@@ -46,8 +47,8 @@ function diagnostics(value: DashboardUpdateJob) {
   };
 }
 
-function serviceBuild(config: string): ReturnType<typeof installedBuild> {
-  const unknown = { commit: null };
+function serviceBuild(config: string): ReturnType<typeof installedBuild> & { version: string | null } {
+  const unknown = { commit: null, version: null };
   try {
     const { targets } = JSON.parse(readFileSync(config, 'utf8'));
     if (!Array.isArray(targets) || !targets.length || targets.length > 8) return unknown;
@@ -55,9 +56,20 @@ function serviceBuild(config: string): ReturnType<typeof installedBuild> {
       const entries = [...readFileSync(launcher, 'utf8').matchAll(/^& '(?:[^']|'')+' '((?:[^']|'')+)'\r?$/gm)];
       const entry = entries[0]?.[1].replaceAll("''", "'");
       if (entries.length !== 1 || !entry || !path.isAbsolute(entry) || path.basename(entry) !== 'server.js') return unknown;
-      return installedBuild(pathToFileURL(path.join(path.dirname(entry), 'build-info.json')));
+      const dir = path.dirname(entry);
+      const build = installedBuild(pathToFileURL(path.join(dir, 'build-info.json')));
+      if (!build.commit) return unknown;
+      let version = null;
+      try {
+        const pkg = JSON.parse(readFileSync(path.join(dir, '..', 'package.json'), 'utf8'));
+        if (typeof pkg.version === 'string' && /^\d+\.\d+\.\d+$/.test(pkg.version)) version = pkg.version;
+      } catch {
+        // Older installations may only have a valid commit stamp.
+      }
+      return { ...build, version };
     });
-    return builds.every(build => build.commit === builds[0].commit) ? builds[0] : unknown;
+    if (!builds.every(build => build.commit === builds[0].commit)) return unknown;
+    return builds.every(build => build.version === builds[0].version) ? builds[0] : { ...builds[0], version: null };
   } catch {
     return unknown;
   }
@@ -68,6 +80,7 @@ export class DashboardUpdateService implements DashboardUpdates {
   private job: DashboardUpdateJob | null = null;
   private readonly jobFile: string;
   private readonly config: string;
+  private installed: ReturnType<typeof serviceBuild>;
   private readonly build: { version: string; commit: string | null; dirty: boolean };
   private checkPending?: Promise<DashboardVersion>;
   constructor(private readonly options: Options) {
@@ -86,8 +99,9 @@ export class DashboardUpdateService implements DashboardUpdates {
       dirty: info.dirty !== false,
     };
     this.config = path.join(options.artifactsRoot, 'union-update.json');
+    this.installed = serviceBuild(this.config);
     this.checker =
-      options.checker ?? new UpdateChecker({ ...serviceBuild(this.config), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+      options.checker ?? new UpdateChecker({ ...this.installed, enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
     this.jobFile = path.join(options.artifactsRoot, 'dashboard', 'update-job.json');
     try {
       if (existsSync(this.jobFile)) {
@@ -129,6 +143,7 @@ export class DashboardUpdateService implements DashboardUpdates {
     }
     return {
       ...this.build,
+      service_version: this.installed.commit === this.checker.snapshot.installed_commit ? this.installed.version : null,
       check: this.checker.snapshot,
       can_install:
         existsSync(this.config) &&
@@ -140,8 +155,9 @@ export class DashboardUpdateService implements DashboardUpdates {
   async check(): Promise<DashboardVersion> {
     if (this.checkPending) return this.checkPending;
     // A user check bypasses the hourly host cache; concurrent clicks share one bounded query.
+    this.installed = serviceBuild(this.config);
     if (!this.options.checker)
-      this.checker = new UpdateChecker({ ...serviceBuild(this.config), enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
+      this.checker = new UpdateChecker({ ...this.installed, enabled: process.env.UNION_MCP_UPDATE_CHECK !== 'off' });
     this.checkPending = this.checker
       .check()
       .then(() => this.read())
@@ -189,6 +205,7 @@ export class DashboardUpdateService implements DashboardUpdates {
     };
     try {
       this.persist();
+      this.installed = serviceBuild(this.config);
       this.acceptVerifiedCommit();
     } catch {
       this.job = { ...this.job, status: 'unknown', message: '無法儲存更新結果，請核對本機紀錄。' };

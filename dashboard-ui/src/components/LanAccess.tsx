@@ -123,7 +123,7 @@ export function LanAccess() {
                 </GlassButton>
               </div>
               <section className="space-y-2 px-4 py-4 text-xs">
-                <p>請先在手機核對憑證 SHA-256 指紋，再輸入帳密。</p>
+                <p>請在手機開啟完整的 https:// 網址，核對憑證 SHA-256 指紋後再輸入帳密。</p>
                 <code className="block break-all muted">{status.fingerprint}</code>
                 <p>{status.until === null ? '自動關閉：永不' : status.until ? `將於 ${new Date(status.until).toLocaleString()} 關閉` : null}</p>
                 <details>
