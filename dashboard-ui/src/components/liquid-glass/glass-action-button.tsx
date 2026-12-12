@@ -54,7 +54,33 @@ import { flushSync } from 'react-dom'
 
 import { useGlassAppearance } from './appearance'
 import { GlassLayer, type GlassMaterial } from './glass-layer'
-import { sweepFrom, sweepPage, type SWEEP, type SweepFrom } from './glass-sweep'
+import { sweepFrom, sweepPage, SWEEP, type SweepOptions, type SweepFrom } from './glass-sweep'
+
+// Authentication must still finish if a hidden tab stops rendering frames or
+// the browser skips a transition. Never advance before the request succeeds.
+export async function sweepAction(options: SweepOptions) {
+  let changed = false
+  let timer: number | undefined
+  const change = () => {
+    if (changed) return
+    changed = true
+    window.clearTimeout(timer)
+    document.removeEventListener('visibilitychange', onVisibility)
+    return options.change()
+  }
+  const onVisibility = () => { if (document.hidden) change() }
+  let animated = false
+  if (document.documentElement.dataset.reduced !== 'true') {
+    try { animated = sweepPage({ ...options, change }) } catch { /* Rendering is optional. */ }
+  }
+  await options.work
+  if (!animated || document.hidden) return change()
+  if (!changed) {
+    const { gather, beat, snap } = { ...SWEEP, ...options.tune }
+    timer = window.setTimeout(change, gather + beat + snap + 500)
+    document.addEventListener('visibilitychange', onVisibility)
+  }
+}
 
 export type GlassActionState = 'idle' | 'pending' | 'success'
 
@@ -274,6 +300,7 @@ export function GlassActionButton({
     // so that it is behind the band and not ahead of it. The updates are flushed there and then:
     // the new page has to be there when the change returns.
     const change = () => {
+      if (!current()) return
       let turned: unknown
       flushSync(() => {
         land()
@@ -286,8 +313,7 @@ export function GlassActionButton({
     // ring, as a filled button is, it would be a hole of the page's colour in the band.
     const from = sweepFrom(host, turn.from)
     if (material === 'clear') from.under = null
-    if (sweepPage({ ...from, colors: turn.colors, tune: turn.tune, work, change })) work.catch(fail)
-    else work.then(change, fail)
+    void sweepAction({ ...from, colors: turn.colors, tune: turn.tune, work, change }).catch(fail)
   }
 
   const swap = touched ? { 'data-glass-in': '' } : {}

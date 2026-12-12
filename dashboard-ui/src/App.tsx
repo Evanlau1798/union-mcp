@@ -2,6 +2,8 @@ import { GlassAppearance } from './components/liquid-glass/appearance';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
 import { useCallback, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { sweepAction } from './components/liquid-glass/glass-action-button';
 import { api, ApiError } from './api';
 import { AddChannelDialog } from './components/AddChannelDialog';
 import { ChannelsView } from './components/ChannelsView';
@@ -13,7 +15,7 @@ import { TopBar, type TabKey } from './components/TopBar';
 import { TrafficView } from './components/TrafficView';
 import { GlassButton, GlassCard } from './components/liquid-glass';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
-import { useSlide } from './motion';
+import { authSweepColors, useSlide } from './motion';
 import { useTheme } from './theme';
 import type { AuthState, OverviewSnapshot, RequestView } from './types';
 
@@ -27,6 +29,7 @@ function readHashTab(): TabKey {
 export function App() {
   const { theme, preference, setTheme, toggleTheme } = useTheme();
   const [auth, setAuth] = useState<AuthState | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [shutdownDone, setShutdownDone] = useState(false);
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
@@ -53,6 +56,9 @@ export function App() {
   }, []);
 
   const markUnauthorized = useCallback(() => {
+    setLoggingOut(false);
+    setSelectedRequest(null);
+    setAddOpen(false);
     setSnapshot(null);
     setConnected(false);
     setAuth(prev => (prev ? { ...prev, authenticated: false, username: undefined, csrf_token: undefined } : null));
@@ -92,7 +98,7 @@ export function App() {
   }, [markUnauthorized]);
 
   useEffect(() => {
-    if (!auth?.authenticated || shutdownDone) return;
+    if (!auth?.authenticated || shutdownDone || loggingOut) return;
     let closed = false;
     let source: EventSource | null = null;
     let retryTimer: number | undefined;
@@ -118,6 +124,7 @@ export function App() {
         if (!closed) {
           retryTimer = window.setTimeout(() => {
             void api.me().then(state => {
+              if (closed) return;
               setAuth(state);
               if (state.authenticated) connect();
             }).catch(() => {
@@ -135,7 +142,7 @@ export function App() {
       source?.close();
       setConnected(false);
     };
-  }, [auth?.authenticated, shutdownDone]);
+  }, [auth?.authenticated, shutdownDone, loggingOut]);
 
   const handleApiError = (err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -255,8 +262,20 @@ export function App() {
   };
 
   const handleLogout = async () => {
-    try { await api.logout(); } finally {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await sweepAction({
+        at: { x: innerWidth / 2, y: innerHeight / 2 },
+        from: 'center',
+        colors: authSweepColors,
+        tune: { look: 'band', gather: 130, hold: 0, strike: 0, snap: 0, run: 740, wake: 140, line: 12, dots: 0.18 },
+        work: api.logout(),
+        change: () => flushSync(markUnauthorized),
+      });
+    } catch {
       markUnauthorized();
+      toast.warning('無法確認伺服器是否已登出，請檢查連線。');
     }
   };
 
@@ -325,7 +344,7 @@ export function App() {
           }}
         />
       ) : (
-        <div className="relative h-dvh w-full overflow-hidden">
+        <div inert={loggingOut} className="relative h-dvh w-full overflow-hidden">
           <TopBar
             tab={tab}
             onTabChange={handleTabChange}

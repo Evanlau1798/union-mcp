@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 
+export const authSweepColors = ['#0055cc', '#007AFF', '#5aa9ff', '#e0efff'];
+
 export function useSlide(position: number, kind: 'page' | 'section' = 'page') {
   const panel = useRef<HTMLDivElement>(null);
   const previous = useRef(position);

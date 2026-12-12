@@ -208,3 +208,13 @@ button:disabled {opacity:.55}
 .detail-body {
   transition:height 240ms cubic-bezier(.2,.72,.2,1);
 }
+.login-help {
+  display:grid;
+  grid-template-rows:1fr;
+  transition:grid-template-rows 180ms ease-out, margin-top 180ms ease-out;
+}
+.login-help[inert] {
+  visibility:hidden;
+  grid-template-rows:0fr;
+  margin-top:-1rem;
+}

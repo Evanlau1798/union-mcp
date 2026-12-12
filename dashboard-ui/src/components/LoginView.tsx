@@ -12,6 +12,8 @@ import {
   ViewOffSlashIcon,
 } from '@hugeicons/core-free-icons';
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { authSweepColors } from '../motion';
 import { api, ApiError } from '@/api';
 import { GlassActionButton, GlassButton, GlassCard } from '@/components/liquid-glass';
 import { GlassInput } from '@/components/liquid-glass/glass-input';
@@ -19,7 +21,6 @@ import { toast } from '@/components/liquid-glass/glass-toast';
 import type { ThemeMode } from '@/theme';
 import type { AuthState } from '@/types';
 
-const BLUE_SWEEP = ['#0055cc', '#007AFF', '#5aa9ff', '#e0efff'];
 const FALLBACK_INIT_COMMAND = 'node dist/dashboard.js init-auth';
 
 type Props = {
@@ -33,6 +34,7 @@ type Props = {
 export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onRecheck }: Props) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
@@ -61,11 +63,17 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
       setError('請輸入管理員帳號與密碼');
       throw new Error('Missing credentials');
     }
+    // The glass renderer captures the form synchronously as soon as onAction returns.
+    flushSync(() => {
+      setSubmitting(true);
+      setShowPassword(false);
+    });
     try {
       const res = await api.login(username.trim(), password);
       setPassword('');
       return res;
     } catch (err) {
+      setSubmitting(false);
       if (err instanceof ApiError && err.retryAfterMs && err.retryAfterMs > 0) {
         setLockoutSeconds(Math.ceil(err.retryAfterMs / 1000));
       }
@@ -212,6 +220,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                   管理員帳號
                 </label>
                 <GlassInput
+                  readOnly={submitting}
                   id="dash-username"
                   size="lg"
                   name="username"
@@ -233,6 +242,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                   管理員密碼
                 </label>
                 <GlassInput
+                  readOnly={submitting}
                   id="dash-password"
                   size="lg"
                   name="password"
@@ -249,6 +259,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                   end={
                     <button
                       type="button"
+                      disabled={submitting}
                       tabIndex={0}
                       aria-label={showPassword ? '隱藏密碼' : '顯示密碼'}
                       title={showPassword ? '隱藏密碼' : '顯示密碼'}
@@ -298,13 +309,11 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                   pendingLabel="驗證中"
                   successLabel="已登入"
                   errorLabel="重試"
-                  onAction={async () => {
-                    const res = await handleLogin();
-                    return res;
-                  }}
+                  onAction={handleLogin}
                   sweep={{
                     from: 'center',
-                    colors: BLUE_SWEEP,
+                    colors: authSweepColors,
+                    tune: { gather: 330, hold: 0, strike: 0.48, snap: 180 },
                     change: () => onAuthenticated(username.trim()),
                   }}
                 >
@@ -313,21 +322,25 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                 <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
               </div>
 
-              <div className="flex flex-col items-center gap-1.5 border-t border-black/[0.07] pt-3.5 text-center text-[11px] text-[#6E6E73] dark:border-white/[0.08] dark:text-[#98989D]">
-                {location.protocol === 'https:' ? (
-                  <span>請先在主機核對憑證指紋，再登入控制台。</span>
-                ) : <>
-                <span>忘記帳密？點擊下方指令複製後於終端機執行重設</span>
-                <GlassButton size="sm" pull={false} material="tinted"
-                  type="button"
-                  className="reset-command w-full min-w-0 rounded-2xl font-mono"
-                  onClick={() => void copyCommand(initCommand)}
-                  title="點擊複製重設指令"
-                >
-                  <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
-                  <code className="min-w-0 flex-1 text-left whitespace-pre-wrap wrap-anywhere">{initCommand}</code>
-                </GlassButton>
-                </>}
+              <div className="login-help" inert={submitting}>
+                <div className="min-h-0 overflow-hidden">
+                  <div className="flex flex-col items-center gap-1.5 border-t border-black/[0.07] pt-3.5 text-center text-[11px] text-[#6E6E73] dark:border-white/[0.08] dark:text-[#98989D]">
+                    {location.protocol === 'https:' ? (
+                      <span>請先在主機核對憑證指紋，再登入控制台。</span>
+                    ) : <>
+                      <span>忘記帳密？點擊下方指令複製後於終端機執行重設</span>
+                      <GlassButton size="sm" pull={false} material="tinted"
+                        type="button"
+                        className="reset-command w-full min-w-0 rounded-2xl font-mono"
+                        onClick={() => void copyCommand(initCommand)}
+                        title="點擊複製重設指令"
+                      >
+                        <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
+                        <code className="min-w-0 flex-1 text-left whitespace-pre-wrap wrap-anywhere">{initCommand}</code>
+                      </GlassButton>
+                    </>}
+                  </div>
+                </div>
               </div>
             </form>
           )}

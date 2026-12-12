@@ -43,6 +43,23 @@ const render = () => flushSync(() => root.render(<ThemeControls>
 </ThemeControls>));
 
 Object.assign(window, { dashboardTest: {
+  async mountAuth() {
+    const { App } = await import('../src/App');
+    const state = { attempts: 0, logouts: 0 };
+    Object.assign(window, { authTest: state, EventSource: class extends EventTarget { close() {} } });
+    api.me = async () => ({
+      authenticated: false, configured: true, lockout_remaining_ms: 0,
+      init_command: 'node "' + 'folder/'.repeat(14) + 'dashboard.js" init-auth',
+    });
+    api.login = async username => {
+      state.attempts++;
+      await new Promise(resolve => setTimeout(resolve, 350));
+      if (state.attempts === 1) throw new ApiError(401, 'INVALID', 'fixture login failed');
+      return { authenticated: true, username, csrf_token: 'fixture' };
+    };
+    api.logout = async () => { state.logouts++; };
+    flushSync(() => root.render(<App />));
+  },
   mount(ids = ['live-one'], header = false) {
     flushSync(() => root.unmount());
     root = createRoot(document.getElementById('root')!);

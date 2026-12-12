@@ -22,6 +22,10 @@ checks actual Liquid Glass sweeps in both directions, preserved form state,
 rapid theme requests, reduced-motion/API fallbacks and delayed callbacks after
 unmount. It navigates to the same isolated fixture and restores media emulation.
 
+`runAuthMotionRegressions(page)` from `test/dashboard-auth-motion.browser.mjs`
+checks login help collapse and recovery, duplicate submission, interrupted sign-out
+and reduced motion. It uses a simulated session and event stream in the fixture.
+
 Coverage includes both theme directions, long channel labels, live stream updates,
 filtered polling, stale results/errors, slow requests, retries, authentication
 expiry and recovery from stalled HTTP requests. The fixture HTML is a Vite-only
