@@ -61,9 +61,14 @@ test(
     assert.equal((await change(enable, { ...headers, cookie })).status, 403);
     assert.equal((await change({ ...enable, password: 'wrong' })).status, 403);
     assert.equal((await change({ ...enable, address: '0.0.0.0' })).status, 400);
+    for (const auto_close_minutes of [0, null, '30', 'forever', 1441]) {
+      assert.equal((await change({ ...enable, auto_close_minutes })).status, 400);
+    }
+    const before = Date.now();
     const start = await change(enable);
     assert.equal(start.status, 200);
     const info = await start.json();
+    assert.ok(info.until >= before + 8 * 3600000 && info.until <= Date.now() + 8 * 3600000);
     assert.equal(info.url, 'https://' + address + ':' + server.port);
     const remote = (path, body, extra = {}) =>
       new Promise((resolve, reject) => {
@@ -112,7 +117,16 @@ test(
     assert.equal((await change({ enabled: false })).status, 200);
     await closed;
     await assert.rejects(remote('/api/auth/me'), { code: 'ECONNREFUSED' });
-    assert.equal((await change(enable)).status, 200);
+    const timed = await change({ ...enable, auto_close_minutes: 30 });
+    assert.equal(timed.status, 200);
+    const { until } = await timed.json();
+    assert.ok(until - Date.now() > 29 * 60000 && until - Date.now() <= 30 * 60000);
+    assert.equal((await read()).until, until);
+    await change({ enabled: false });
+    const open = await change({ ...enable, auto_close_minutes: 'never' });
+    assert.equal(open.status, 200);
+    assert.equal((await open.json()).until, null);
+    assert.equal((await read()).until, null);
     assert.equal((await remote('/api/overview', null, mobile)).status, 401);
     profile = 'other';
     assert.equal((await read()).enabled, false);
@@ -146,15 +160,36 @@ test(
     t.after(() => lan.close());
     const delay = (await import('node:timers/promises')).setTimeout;
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    for (const cause of ['expiry', 'network']) {
-      const { url } = await lan.change(network.address);
+    for (const cause of ['expiry', 'network', 'manual']) {
+      const { url, fingerprint } = await lan.change(network.address, cause === 'expiry' ? 30 : 'never');
       const response = await new Promise((resolve, reject) => {
         request(url, { rejectUnauthorized: false, agent: false }, resolve).on('error', reject).end();
       });
       response.resume();
       const closed = new Promise((resolve) => response.once('close', () => resolve(true)));
-      if (cause === 'expiry') t.mock.timers.tick(8 * 3600000);
-      else changed();
+      if (cause === 'expiry') {
+        t.mock.timers.tick(30 * 60000 - 1);
+        assert.equal((await lan.status()).enabled, true);
+        t.mock.timers.tick(1);
+      } else {
+        t.mock.timers.tick(2 * 86400000);
+        assert.equal((await lan.status()).enabled, true);
+        if (cause === 'network') changed();
+        else {
+          t.mock.timers.tick(18 * 86400000);
+          const end = Date.now() + 10000;
+          while ((await lan.status()).fingerprint === fingerprint && Date.now() < end) await delay(50);
+          const renewed = await lan.status();
+          assert.equal(renewed.enabled, true);
+          assert.notEqual(renewed.fingerprint, fingerprint);
+          const fresh = await new Promise((resolve, reject) => {
+            request(url, { rejectUnauthorized: false, agent: false }, resolve).on('error', reject).end();
+          });
+          assert.equal(fresh.socket.getPeerCertificate().fingerprint256, renewed.fingerprint);
+          fresh.destroy();
+          await lan.change();
+        }
+      }
       assert.equal(await Promise.race([closed, delay(500, false)]), true, cause + ' left a live stream');
     }
   },

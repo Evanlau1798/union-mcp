@@ -32,11 +32,11 @@ Open [the local dashboard](http://127.0.0.1:28330) and sign in. If you change th
 
 LAN access is optional and off by default. Use a trusted Windows **Private** network. The phone needs a route to the selected PC address from the same IPv4 subnet. The MCP server stays on loopback.
 
-1. On the PC, open **設定 → 區域網路 → 允許區網連入**. Choose the adapter connected to your trusted network and confirm the dashboard password.
+1. On the PC, open **設定 → 區域網路 → 允許區網連入**. Choose the adapter connected to your trusted network. Under **自動關閉**, select 30 minutes, 1, 2, 4, 8 (default) or 24 hours, or **永不** (no timer). Confirm the dashboard password.
 2. Open the exact HTTPS address shown on the PC in the phone's browser. The listener uses the dashboard port on that one address. The PC keeps its original local URL.
-3. Compare the certificate's **SHA-256 fingerprint** in the phone's browser with the one in Settings on the PC. Each activation creates a new self-signed certificate. If the fingerprint is different or the browser cannot show it, stop before entering credentials. Do not install a trusted root or disable browser security.
+3. Compare the certificate's **SHA-256 fingerprint** in the phone's browser with the one in Settings on the PC. Each activation creates a new self-signed certificate. With **永不**, the certificate rotates every 20 days. Recheck the current fingerprint on the PC when the certificate changes. If the fingerprint is different or the browser cannot show it, stop before entering credentials. Do not install a trusted root or disable browser security.
 4. Sign in with the dashboard account. Anyone with these credentials can view saved images and manage services. Only a local dashboard session can change LAN access.
-5. Turn the switch off on the PC to disconnect all LAN clients. Access also ends after eight hours or when the dashboard restarts. Windows network events such as an address or profile category change can close sharing early, even on another adapter. A background check also stops sharing if the selected address, prefix or private profile changes or cannot be verified.
+5. Turn the switch off on the PC to disconnect all LAN clients. Timed access ends at the displayed time. Restarting the dashboard ends sharing even with **永不**. The next activation defaults to 8 hours. Windows network events such as an address or profile category change can close sharing early, even on another adapter. A background check also stops sharing if the selected address, prefix or private profile changes or cannot be verified.
 
 <img src="images/dashboard-mobile.png" width="320" alt="Mobile overview with a floating five-tab navigation bar">
 

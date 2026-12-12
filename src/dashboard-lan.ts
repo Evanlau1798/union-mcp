@@ -10,7 +10,9 @@ import { UnionError } from './errors.js';
 export type LanInterface = { address: string; prefix: number; name: string; profile: string };
 const shell = promisify(execFile);
 const exe = 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
-const lifetime = 8 * 3600000;
+export const lanDurations = [30, 60, 120, 240, 480, 1440, 'never'] as const;
+type LanDuration = (typeof lanDurations)[number];
+const day = 86400000;
 async function powershell(command: string) {
   const { stdout } = await shell(
     exe,
@@ -50,7 +52,7 @@ export function sameSubnet({ address, prefix }: LanInterface, peer: string) {
   return number(address) >>> (32 - prefix) === number(peer) >>> (32 - prefix);
 }
 
-async function certificate(ip: string) {
+async function certificate(ip: string, indefinite: boolean) {
   if (!isIPv4(ip)) throw Error('Invalid interface');
   // No trust store or certificate files. The private key lives only for this listener.
   const result = await powershell(`
@@ -61,7 +63,7 @@ async function certificate(ip: string) {
     $san.AddIpAddress([ipaddress]::Parse('${ip}'))
     $req.CertificateExtensions.Add($san.Build())
     $now = [DateTimeOffset]::UtcNow
-    $cert = $req.CreateSelfSigned($now.AddMinutes(-5),$now.AddDays(1))
+    $cert = $req.CreateSelfSigned($now.AddMinutes(-5),$now.AddDays(${indefinite ? 30 : 2}))
     $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData)
     @{ pfx=[Convert]::ToBase64String($cert.Export('Pfx','')); fingerprint=[BitConverter]::ToString($hash).Replace('-',':') } | ConvertTo-Json -Compress`);
   return { pfx: Buffer.from(result.pfx, 'base64'), fingerprint: String(result.fingerprint) };
@@ -112,7 +114,7 @@ function watchNetwork(revoke: () => void): Promise<() => void> {
 }
 
 export class DashboardLan {
-  private active?: { server: Server; network: LanInterface; fingerprint: string; until: number; dispose: () => void };
+  private active?: { server: Server; network: LanInterface; fingerprint: string; until: number | null; dispose: () => void };
   private readonly sockets = new Set<Socket>();
   private busy = false;
   private closed = false;
@@ -154,7 +156,7 @@ export class DashboardLan {
     if (
       current &&
       current === this.active &&
-      (Date.now() >= current.until ||
+      ((current.until !== null && Date.now() >= current.until) ||
         !interfaces.some(
           (n) => n.address === current.network.address && n.prefix === current.network.prefix && n.profile === current.network.profile,
         ))
@@ -173,7 +175,7 @@ export class DashboardLan {
     };
   }
 
-  async change(address?: string) {
+  async change(address?: string, duration: LanDuration = 480) {
     if (this.busy || this.closed) throw new UnionError('CHANNEL_BUSY', '區網設定正在更新。');
     this.busy = true;
     let cancelWatch: (() => void) | undefined;
@@ -192,7 +194,8 @@ export class DashboardLan {
         if (this.active?.network === network) this.stop();
       };
       cancelWatch = await this.watch(revoke);
-      const { pfx, fingerprint } = await certificate(address);
+      const lifetime = duration === 'never' ? null : duration * 60000;
+      const { pfx, fingerprint } = await certificate(address, lifetime === null);
       const confirmed = await this.networks();
       if (!confirmed.some((n) => n.address === address && n.profile === network.profile && n.prefix === network.prefix)) revoke();
       if (this.closed || revoked) throw Error('Network changed');
@@ -203,7 +206,7 @@ export class DashboardLan {
         (req, res) => {
           if (
             this.active?.server !== server ||
-            Date.now() >= this.active.until ||
+            (this.active.until !== null && Date.now() >= this.active.until) ||
             req.headers.host !== host ||
             (req.headers.origin !== undefined && req.headers.origin !== 'https://' + host)
           ) {
@@ -236,7 +239,20 @@ export class DashboardLan {
         server.close();
         throw Error('Dashboard closed');
       }
-      const deadline = setTimeout(revoke, lifetime);
+      // An untimed listener outlives the ephemeral certificate. Rotate the
+      // in-memory key before expiry without interrupting existing connections.
+      const renew = async () => {
+        try {
+          const next = await certificate(address, true);
+          if (this.active?.server !== server) return;
+          server.setSecureContext({ pfx: next.pfx, passphrase: '', minVersion: 'TLSv1.2' });
+          this.active.fingerprint = next.fingerprint;
+          timer = setTimeout(renew, 20 * day);
+        } catch {
+          if (this.active?.server === server) this.stop();
+        }
+      };
+      let timer = lifetime === null ? setTimeout(renew, 20 * day) : setTimeout(revoke, lifetime);
       const verify = setInterval(() => {
         void this.status().catch(() => {});
       }, 30000);
@@ -245,9 +261,9 @@ export class DashboardLan {
         server,
         network,
         fingerprint,
-        until: Date.now() + lifetime,
+        until: lifetime === null ? null : Date.now() + lifetime,
         dispose: () => {
-          clearTimeout(deadline);
+          clearTimeout(timer);
           clearInterval(verify);
           unwatch();
         },

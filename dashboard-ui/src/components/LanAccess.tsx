@@ -11,9 +11,16 @@ import {
 } from './liquid-glass/glass-dialog';
 import { toast } from './liquid-glass/glass-toast';
 
+const autoCloseOptions = [
+  { value: '30', label: '30 分鐘後' },
+  ...[1, 2, 4, 8, 24].map(hours => ({ value: String(hours * 60), label: `${hours} 小時後` })),
+  { value: 'never', label: '永不' },
+];
+
 export function LanAccess() {
   const [status, setStatus] = useState<LanStatus>();
   const [address, choose] = useState('');
+  const [duration, setDuration] = useState('480');
   const [password, setPassword] = useState('');
   const [error, report] = useState('');
   const [busy, setBusy] = useState(false);
@@ -47,6 +54,7 @@ export function LanAccess() {
   function dialog(show: boolean) {
     setPassword('');
     report('');
+    if (show) setDuration('480');
     setOpen(show);
   }
 
@@ -54,7 +62,10 @@ export function LanAccess() {
     if (busy) return;
     setBusy(true);
     try {
-      const next = await api.lan(enable ? { enabled: true, address, password } : { enabled: false });
+      const next = await api.lan(enable ? {
+        enabled: true, address, password,
+        auto_close_minutes: duration === 'never' ? 'never' : Number(duration),
+      } : { enabled: false });
       setStatus(next);
       dialog(false);
       toast.success(next.enabled ? '已開啟區網連入' : '已關閉區網連入');
@@ -113,7 +124,7 @@ export function LanAccess() {
               <section className="space-y-2 px-4 py-4 text-xs">
                 <p>請先在手機核對憑證 SHA-256 指紋，再輸入帳密。</p>
                 <code className="block break-all muted">{status.fingerprint}</code>
-                <p>將於 {new Date(status.until!).toLocaleString()} 或控制台重啟時關閉。</p>
+                <p>{status.until === null ? '自動關閉：永不' : status.until ? `將於 ${new Date(status.until).toLocaleString()} 關閉` : null}</p>
                 <details>
                   <summary className="cursor-pointer">手機無法連線？</summary>
                   <p className="mt-2">
@@ -156,7 +167,7 @@ export function LanAccess() {
         <GlassDialogContent tint={0.94}>
           <GlassDialogTitle>允許區網裝置連入？</GlassDialogTitle>
           <GlassDialogDescription>
-            登入者可查看圖片與流量、管理服務。請只選擇可信任的私人網路。8 小時後或重啟控制台時自動關閉。
+            僅限信任的私人網路。登入者可查看圖片與流量、管理服務。重啟控制台或網路變更時仍會關閉。
           </GlassDialogDescription>
           <form
             className="space-y-4"
@@ -174,6 +185,17 @@ export function LanAccess() {
               options={status?.interfaces?.map((n) => ({ value: n.address, label: n.name + ' · ' + n.address })) ?? []}
               onValueChange={(v) => {
                 if (v) choose(v);
+              }}
+            />
+            <GlassSelect
+              material="tinted"
+              label="自動關閉"
+              value={duration}
+              tempo="quick"
+              disabled={busy}
+              options={autoCloseOptions}
+              onValueChange={(value) => {
+                if (value) setDuration(value);
               }}
             />
             <GlassInput

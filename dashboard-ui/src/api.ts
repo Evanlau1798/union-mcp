@@ -98,11 +98,11 @@ export type LanStatus = {
   port: number;
   url?: string;
   fingerprint?: string;
-  until?: number;
+  until?: number | null;
 };
 
 export const api = {
-  lan: (change?: {enabled:true; address:string; password:string} | {enabled:false}) =>
+  lan: (change?: {enabled:true; address:string; password:string; auto_close_minutes:number | 'never'} | {enabled:false}) =>
     request<LanStatus>('/api/lan', change ? {method:'POST', body:JSON.stringify(change)} : {}),
   monitoring:(policy?:Policy|'clear',password?:string)=>request<Policy&{used:number}>('/api/monitoring'+(policy==='clear'?'/clear':''),policy?{method:policy==='clear'?'POST':'PATCH',body:JSON.stringify({password,...(policy==='clear'?{}:policy)})}:{}),
   images:(id:string)=>request<{images:{ordinal:number;direction:string;mime:string;bytes:number}[]}>('/api/requests/'+encodeURIComponent(id)+'/images'),

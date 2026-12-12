@@ -1,4 +1,4 @@
-import type {DashboardLan} from './dashboard-lan.js';
+import {lanDurations, type DashboardLan} from './dashboard-lan.js';
 import {policySchema} from './dashboard-media.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import path from 'node:path';
@@ -128,11 +128,11 @@ export function createDashboardRoutes(deps:Dependencies){
       if (method === 'GET') { sendJson(res, 200, await deps.lan.status()); return; }
       if (method === 'POST') {
         const body = z.discriminatedUnion('enabled', [
-          z.object({enabled:z.literal(true), address:z.ipv4(), password:z.string().max(256)}).strict(),
+          z.object({enabled:z.literal(true), address:z.ipv4(), password:z.string().max(256), auto_close_minutes:z.literal(lanDurations).optional()}).strict(),
           z.object({enabled:z.literal(false)}).strict(),
         ]).parse(await readJsonBody(req));
         if (body.enabled && !confirmPassword(body)) return;
-        sendJson(res, 200, await deps.lan.change(body.enabled ? body.address : undefined));
+        sendJson(res, 200, await (body.enabled ? deps.lan.change(body.address, body.auto_close_minutes) : deps.lan.change()));
         return;
       }
     }
