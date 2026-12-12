@@ -9,7 +9,7 @@ import type { OverviewSnapshot, RequestView } from '@/types';
 import { ChannelPicker } from './ChannelPicker';
 import { GlassButton, GlassSelect, GlassInput } from './liquid-glass';
 
-const searchOptics = { shadow: 0.25 };
+const searchOptics = { shadow: 0.25, cursorLight: false };
 const statuses = [
   ['', '全部'],
   ['running', '執行中'],

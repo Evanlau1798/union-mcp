@@ -24,6 +24,44 @@ type Props = {
   onReadHistory?: () => void;
 };
 
+// All rows use the same single-line layout at each breakpoint. Measure an
+// actual row so density, zoom and mobile typography also apply to the spacers.
+function useActivityWindow(list: React.RefObject<HTMLDivElement | null>, count: number) {
+  const [range, setRange] = useState({ start: 0, size: 32, height: 59 });
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (!box || count <= 48) return;
+    let observer: ResizeObserver;
+    let measured: HTMLElement | null = null;
+    function update() {
+      const row = box!.querySelector<HTMLElement>('.data-row');
+      if (!row) return;
+      if (row !== measured) {
+        if (measured) observer.unobserve(measured);
+        observer.observe(row);
+        measured = row;
+      }
+      const height = row.getBoundingClientRect().height;
+      if (!height) return;
+      const size = Math.ceil(box!.clientHeight / height) + 20;
+      const start = Math.max(0, Math.min(count - size, Math.floor(box!.scrollTop / height) - 10));
+      setRange(prev => prev.start === start && prev.size === size && prev.height === height
+        ? prev : {start, size, height});
+    }
+    observer = new ResizeObserver(update);
+    observer.observe(box);
+    box.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      box.removeEventListener('scroll', update);
+    };
+  }, [list, count, range.start]);
+  const start = count <= 48 ? 0 : Math.min(range.start, Math.max(0, count - range.size));
+  const end = count <= 48 ? count : Math.min(count, start + range.size);
+  return { start, end, before: start * range.height, after: (count - end) * range.height };
+}
+
 function isFull(row?: Activity): row is RequestView {
   return !!row && 'args_preview' in row;
 }
@@ -145,20 +183,22 @@ export function ActivityTable(props: Props) {
       return () => cancelAnimationFrame(frame);
     }
   }, [selected]);
+  const windowed = useActivityWindow(list, rows.length);
   return (
     <div className="activity-table flex min-h-0 min-w-0 flex-1 flex-col" data-ticking={ticking}>
       <div className="activity-line activity-head muted">
         <span className="max-[719px]:hidden">時間</span><span className="max-[719px]:hidden">工具與通道</span>
         <span>執行內容</span><span className="text-right max-[719px]:hidden">工作目錄</span><span className="text-right">執行時間</span>
       </div>
-      <div className="activity-scroll min-h-0 flex-1 overflow-y-auto" ref={list} tabIndex={-1}
+      <div data-glass-skip="" className="activity-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]" ref={list} tabIndex={-1}
         onScroll={e => {
           visit.listScroll = e.currentTarget.scrollTop;
           if (visit.listScroll > 5) onReadHistory?.();
         }}>
         {!rows.length && <div role="status" className="muted grid min-h-32 place-items-center text-sm">{loading ? '載入中…' : empty}</div>}
         <ActivityClock timestamp={timestamp} ticking={ticking && (background.size > 0 || rows.some(r => r.status === 'running'))}>
-          {rows.map(row => {
+          {windowed.before > 0 && <div aria-hidden style={{height:windowed.before}} />}
+          {rows.slice(windowed.start, windowed.end).map(row => {
             const channel = channels.get(row.channel_id);
             const job = row.operation_id && background.size
               ? background.get(taskKey(row.backend_instance, row.operation_id, row.request_id)) : undefined;
@@ -171,6 +211,7 @@ export function ActivityTable(props: Props) {
               start={task ? Math.min(task.startedAt, row.started_at) : row.started_at}
               cwd={task?.cwd} command={task?.background && row.seq ? undefined : task?.command} />;
           })}
+          {windowed.after > 0 && <div aria-hidden style={{height:windowed.after}} />}
         </ActivityClock>
       </div>
       <Inspection {...props} />

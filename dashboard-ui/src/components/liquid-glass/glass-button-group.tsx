@@ -144,7 +144,8 @@ const TOUCH_HOLD = 1200
 
 // The glass sizes its shadow by its height. A stack is several items tall: bring the shadow
 // back to about one item's.
-const STACKED = { shadowOffset: 0.35, shadowSoftness: 0.35 }
+const steady = { cursorLight: false }
+const STACKED = { ...steady, shadowOffset: 0.35, shadowSoftness: 0.35 }
 
 // Tinted glass with no `bg-*` class of your own is white, in light and dark.
 const WHITE = 'bg-white text-neutral-900'
@@ -197,7 +198,7 @@ export function GlassButtonGroup({
       {...rest}
     >
       {/* The glass layer must be the host's first child. */}
-      {popup ? <GlassPopupAnchor key={appearance} popup={popup} /> : <GlassLayer key={appearance} material={material} tint={tint} optics={vertical ? STACKED : undefined} />}
+      {popup ? <GlassPopupAnchor key={appearance} popup={popup} /> : <GlassLayer key={appearance} material={material} tint={tint} optics={vertical ? STACKED : steady} />}
       <GroupContext.Provider value={{ size, vertical }}>{children}</GroupContext.Provider>
     </Frame>
   )

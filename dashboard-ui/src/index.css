@@ -32,7 +32,8 @@ input:-webkit-autofill {
   caret-color: var(--dashboard-control-text);
 }
 
-[data-slot="dialog-backdrop"]:not([data-open]) {
+/* The SDK clears ending-style one frame before removing the popover. */
+:is([data-slot="dialog-backdrop"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="alert-dialog-backdrop"]):not([data-open]) {
   opacity: 0 !important;
   pointer-events: none;
 }

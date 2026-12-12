@@ -126,7 +126,7 @@ function Picture({
         </div>
       )}
         <div className="flex flex-wrap items-center gap-1">
-          <GlassTabs
+          <GlassTabs staticOptions
             size="sm"
             className="detail-tabs"
             aria-label="圖片縮放"
@@ -211,7 +211,7 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
     ['時間', new Date(r.started_at).toLocaleString()],
     ['回傳大小', r.response_bytes + ' B'],
   ].filter(([, value]) => value);
-  const text = json(section === '請求' ? r.args_preview : r.result_preview);
+  const text = section === '請求' ? json(r.args_preview) : section === '回應' ? json(r.result_preview) : '';
   const content = (
     <div className="space-y-4 text-sm leading-relaxed [overflow-wrap:anywhere]">
       <section>

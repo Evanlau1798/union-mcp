@@ -56,6 +56,8 @@ const sizes: Record<GlassButtonSize, string> = {
 }
 
 // The look before the glass draws (first paint, and the permanent look without WebGL2).
+// Keep the rim stable on frequent telemetry refreshes. Press and pull remain interactive.
+const stableRim = { cursorLight: false }
 const fallback: Record<GlassMaterial, string> = {
   // Text follows the glass's own tone once it draws, so it reads on any backdrop.
   clear:
@@ -86,7 +88,7 @@ export function GlassButton({
   // The glass layer must be the host's first child.
   const content = (label: ReactNode) => (
     <>
-      <GlassLayer key={appearance} material={material} tint={tint} pull={pull} />
+      <GlassLayer key={appearance} optics={stableRim} material={material} tint={tint} pull={pull} />
       {/* A label or an icon that changes comes in out of a blur, as in every glass button (GlassSwap). */}
       {icon && iconPosition === 'start' && <GlassSwap>{icon}</GlassSwap>}
       <GlassSwap>{label}</GlassSwap>

@@ -158,7 +158,7 @@ export function OverviewView({
 
         <section aria-label="關鍵運作指標" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {metrics.map(item => (
-            <GlassCard key={item.label} material="tinted" className="panel relative rounded-2xl">
+            <GlassCard nativeBackdrop key={item.label} material="tinted" className="panel relative rounded-2xl">
               <button type="button" onClick={item.onClick} className="metric flex w-full cursor-pointer flex-col gap-1 rounded-2xl p-4 text-left sm:p-5">
                 <span className="flex w-full items-center gap-2 text-[13px] font-medium">
                   <HugeiconsIcon icon={item.icon} className="size-[18px] text-blue-600 dark:text-blue-400"/>{item.label}

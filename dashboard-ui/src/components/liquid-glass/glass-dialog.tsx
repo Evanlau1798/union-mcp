@@ -203,6 +203,7 @@ export function GlassDialogContent({ children, className = '', dim = DIM, tint =
         }}
         render={
           <GlassCard
+            nativeBackdrop={!optics}
             tint={tint}
             blur={blur}
             optics={glass}
