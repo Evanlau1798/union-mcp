@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import * as z from 'zod/v4';
+import { desktopGuides as guides } from './contracts.js';
 import { desktopCommand, type WindowObservation } from './desktop-actions.js';
 import { type DesktopCaptureMode, type DesktopControlRequest, type DesktopDelivery, type DesktopProvider, type DesktopRequest, type DesktopWindow } from './desktop-contracts.js';
 import { drawSetOfMarks, readCalibratedDesktopImage } from './desktop-marks.js';
@@ -12,7 +13,6 @@ import { UnionError } from './errors.js';
 import { type ContextState, type HostState } from './host-state.js';
 import { type OperationRecord } from './store.js';
 
-const guides = ['guide:desktop', 'guide:native-exec', 'guide:mcp'];
 const tool = 'computer_use.control';
 const maxObservations = 512;
 const observationLifetime = 120000;
@@ -100,7 +100,7 @@ export class HostDesktop {
     return pending;
   }
 
-  private async acquire(context: ContextState, provider: DesktopProvider, scope: number) {
+  private async acquire(context: ContextState, provider: DesktopProvider, scope: number, inline = false) {
     const key = this.bindingKey(context.id, provider);
     const { id } = identifyDesktop(this.providers[provider], provider);
     const primaryId = provider === 'agent-desktop' ? id : identifyDesktop(this.providers['agent-desktop']).id;
@@ -133,7 +133,8 @@ export class HostDesktop {
     }
     this.state.docs.synchronize(current);
     this.bindings.set(key, binding);
-    return { context_id: context.id, provider, provider_instance_id: id, provider_version: providerVersions[provider], namespace, doc_ids: binding.docIds };
+    return { context_id: context.id, provider, provider_instance_id: id, provider_version: providerVersions[provider], namespace, doc_ids: binding.docIds,
+      ...(inline && this.state.docs.inlineDocuments(current, binding.docIds)) };
   }
 
   private assertAvailable(signal: AbortSignal): void {
@@ -149,7 +150,7 @@ export class HostDesktop {
     if (this.state.beforeStart) await this.state.beforeStart();
     context = this.recheck(context.id, scope, guides);
     this.assertAvailable(signal);
-    if (request.action === 'guide') return this.acquire(context, request.provider, scope);
+    if (request.action === 'guide') return this.acquire(context, request.provider, scope, request.inline);
     const binding = this.bindings.get(this.bindingKey(context.id, request.provider));
     if (!binding || binding.id !== request.provider_instance_id) {
       throw new UnionError('DESKTOP_PROVIDER_CHANGED', 'Acquire the exact pinned desktop guide in this context.');

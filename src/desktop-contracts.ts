@@ -20,7 +20,7 @@ const exactlyOnePoint = (value: { element?: number; coordinate?: [number, number
   (value.element === undefined) !== (value.coordinate === undefined);
 
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('guide'), context_id, provider }).strict(),
+  z.object({ action: z.literal('guide'), context_id, provider, inline: z.boolean().optional() }).strict(),
   z.object({ ...target, action: z.literal('list_apps') }).strict(),
   z.object({ ...target, action: z.literal('list_windows') }).strict(),
   z.object({ ...target, action: z.literal('wait'), seconds: z.number().min(0).max(30) }).strict(),
@@ -45,7 +45,7 @@ const schema = z.discriminatedUnion('action', [
 ]);
 
 export const desktopTool = {
-  description: 'Acquire only the selected desktop provider guide; list apps/windows, wait or capture a window in som/vision/ax mode (compact elements by default, detail:full for the tree); or click/double_click/right_click/middle_click, drag, scroll, type, set_value, key, focus_app or set_window_frame on an exact window observation. set_window_frame uses desktop coordinates from capture.window_frame (visible frame), which can differ from window.bounds (outer frame). Input can modify application data or trigger external actions. Background and foreground delivery are explicit. Background AX clicks are supported by the supplemental provider; background pixel gestures are refused before dispatch. set_value uses native units; Slider postcondition reports independent native RangeValue readback separately from uncertain delivery. Requires exact provider identity, current observation and operation ID for input.',
+  description: 'Acquire only the selected desktop provider guide (inline=true for full text); list apps/windows, wait or capture a window in som/vision/ax mode (compact elements by default, detail:full for the tree); or click/double_click/right_click/middle_click, drag, scroll, type, set_value, key, focus_app or set_window_frame on an exact window observation. set_window_frame uses desktop coordinates from capture.window_frame (visible frame), which can differ from window.bounds (outer frame). Input can modify application data or trigger external actions. Background and foreground delivery are explicit. Background AX clicks are supported by the supplemental provider; background pixel gestures are refused before dispatch. set_value uses native units; Slider postcondition reports independent native RangeValue readback separately from uncertain delivery. Requires exact provider identity, current observation and operation ID for input.',
   schema, readOnly: false, destructive: true,
 };
 export type DesktopRequest = z.infer<typeof schema>;

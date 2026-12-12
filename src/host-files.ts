@@ -14,6 +14,26 @@ export class HostFiles {
     const context = this.state.getContext(request.context_id);
     if (request.source.kind === 'document') return this.state.docs.readDocument(context, request);
 
+    if (request.source.kind === 'files') {
+      const items = [];
+      const paths = request.source.paths;
+      let remaining = Math.min(40960, this.state.documentPageBytes);
+      for (const [index, path] of paths.entries()) {
+        try {
+          const page = await this.read({
+            context_id: context.id, source: { kind: 'file', path },
+            max_bytes: Math.floor(remaining / (paths.length - index)),
+          });
+          remaining -= Number(page.byte_end);
+          items.push(page);
+        } catch (error) {
+          if (!(error instanceof UnionError)) throw error;
+          items.push({ path, error: { code: error.code, message: error.message, details: error.details } });
+        }
+      }
+      return { context_id: context.id, all_succeeded: items.every(item => !('error' in item)), items };
+    }
+
     const input = request.source.path;
     const token = 'cursor' in request ? request.cursor : undefined;
     let cursor: Cursor | undefined, captured: FileSnapshot | undefined;
@@ -66,7 +86,8 @@ export class HostFiles {
       this.state.snapshots.set(snapshot.id, snapshot);
       start = range.start;
     }
-    const end = pageEnd(snapshot.body, start, snapshot.end, this.state.pageBytes);
+    const bytes = 'max_bytes' in request ? request.max_bytes : undefined;
+    const end = pageEnd(snapshot.body, start, snapshot.end, Math.min(bytes ?? this.state.pageBytes, this.state.documentPageBytes));
     const eof = end === snapshot.end;
     const next = eof ? null : this.state.nextCursor(current, 'file', snapshot.id, target, end, snapshot.end, snapshot.expiresAt);
     return {

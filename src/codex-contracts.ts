@@ -31,7 +31,7 @@ export const codexQueryTools = {
     readOnly: true, destructive: false,
   },
   codex_read: {
-    description: 'Read public messages and subagent IDs from the exact local thread with native history cursors.',
+    description: 'Read public messages and subagent IDs from the exact local thread with native history cursors. Reuse the included thread status and latest turn.',
     schema: z.object({
       ...target, cursor, turn_limit: z.number().int().min(1).max(10).default(2),
       item_cursor: cursor, turn_id: z.string().min(1).max(512).optional(),
@@ -75,7 +75,7 @@ export const codexControlTools = {
     schema: z.object(controlTarget).strict(), readOnly: false, destructive: true,
   },
   codex_watch: {
-    description: 'Start an owned observation job for one exact native Codex turn. Canceling the watch only stops observing.',
+    description: 'Start an owned observation job for one exact native Codex turn. Use job status with wait_ms for the result. Canceling the watch only stops observing.',
     schema: z.object({
       ...controlTarget, native_turn_id: z.string().min(1).max(512), timeout_ms: z.number().int().min(1000).max(3600000).default(60000),
     }).strict(), readOnly: false, destructive: false,

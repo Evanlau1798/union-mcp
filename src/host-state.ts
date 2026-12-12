@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { type ContextRequest } from './contracts.js';
+import { startupGuides, type ToolName, type ContextRequest } from './contracts.js';
 import { type DesktopProviderOptions } from './desktop-provider.js';
 import { type CodexDaemonOptions } from './codex-daemon.js';
 import { type CodexDesktopOptions } from './codex-desktop.js';
@@ -224,7 +224,12 @@ export class HostState {
         manifestRevision: '', state: 'active', expiresAt: this.now() + this.ttlMs, scopeRevision: 0,
       };
       this.docs.synchronize(context);
-      const bundle = request.include_guides && this.docs.startupDocuments(context, request.include_guides);
+      const guides = request.for_tools?.flatMap(name => {
+        if (!Object.hasOwn(startupGuides, name)) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool name.', { name });
+        return startupGuides[name as ToolName];
+      });
+      const bundle = (guides || request.include_guides) &&
+        this.docs.startupDocuments(context, [...(guides ?? []), ...(request.include_guides ?? [])]);
       const response = { ...this.docs.describe(context), ...bundle };
       this.contexts.set(context.id, context);
       return response;

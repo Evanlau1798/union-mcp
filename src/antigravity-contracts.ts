@@ -26,7 +26,7 @@ export const antigravityTools = {
     schema: status, readOnly: true, destructive: false, openWorld: false,
   },
   antigravity_read: {
-    description: 'Read only persisted public user/assistant text from one exact Antigravity conversation and source after reading guide:antigravity. Page newest steps with before_step; complete a long message using its next_action before moving to older steps. Excludes thinking, configurations and raw tool output. No session control or app/RPC connection.',
+    description: 'Read only persisted public user/assistant text from one exact Antigravity conversation and source after reading guide:antigravity. Reuse included conversation metadata. Page newest steps with before_step; complete a long message using its next_action before moving to older steps. Excludes thinking, configurations and raw tool output. No session control or app/RPC connection.',
     schema: read, readOnly: true, destructive: false, openWorld: false,
   },
 } as const;

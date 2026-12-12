@@ -261,8 +261,8 @@ export class UnionHost implements ObservableHost {
           if (cancelled) return cancelled;
         }
         let native = job;
-        if (job.action === 'status' && job.wait_ms > 0) {
-          const jobId = job.job_id ?? (job.operation_id ? store.getOperation(owner, job.operation_id)?.job_id : undefined);
+        if ((job.action === 'status' || job.action === 'read') && job.wait_ms > 0) {
+          const jobId = job.action === 'read' ? job.job_id : job.job_id ?? (job.operation_id ? store.getOperation(owner, job.operation_id)?.job_id : undefined);
           const queued = jobId ? this.browser.waitQueued(jobId, job.wait_ms) : undefined;
           if (queued) {
             await queued;
@@ -272,6 +272,7 @@ export class UnionHost implements ObservableHost {
         const ret = await this.jobs.job(native);
         const op = typeof ret.operation_id === 'string' ? store.getOperation(owner, ret.operation_id)
           : job.job_id ? store.getOperation(owner, store.getJob(owner, job.job_id)?.operation_id ?? '') : undefined;
+        if (job.action === 'read' && op?.error) return { ...ret, error: op.error };
         if (op?.tool === 'browser_use.run') {
           if (job.action === 'status') return this.browser.receipt(op);
           if (job.action === 'cancel') return { ...ret, round_state: op.result?.round_state, automatic_retry_safe: false };
@@ -312,9 +313,13 @@ export class UnionHost implements ObservableHost {
   private discover(request: DiscoverRequest): Record<string, unknown> {
     const context = this.state.getContext(request.context_id);
     const query = request.query?.toLocaleLowerCase() ?? '';
+    if (request.ids && (request.id !== undefined || request.query !== undefined ||
+        !['tools', 'schema'].includes(request.kind) || request.ids.some(name => !Object.hasOwn(toolDefinitions, name)))) {
+      throw new UnionError('INVALID_ARGUMENT', 'Use ids alone with tools or schema and exact tool names.');
+    }
     if (request.kind === 'skills') return this.state.docs.discoverSkills(context, request, query);
     if (request.kind === 'servers') return this.mcp.discover(request, query);
-    const tools = Object.entries(toolDefinitions).filter(([name, definition]) => (!request.id || request.id === name) && `${name} ${definition.description}`.toLocaleLowerCase().includes(query))
+    const tools = Object.entries(toolDefinitions).filter(([name, definition]) => (!request.ids || request.ids.includes(name)) && (!request.id || request.id === name) && `${name} ${definition.description}`.toLocaleLowerCase().includes(query))
       .map(([name, definition]) => ({ name, description: definition.description, inputSchema: z.toJSONSchema(definition.schema, { io: 'input' }), annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true } }));
     return { kind: request.kind, catalog_revision: 'union-mcp-0.7.0', tools };
   }

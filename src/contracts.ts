@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import { browserTool } from './browser-contracts.js';
+import { browserGuides, browserTool } from './browser-contracts.js';
 import { desktopTool } from './desktop-contracts.js';
 import { codexControlTools, codexQueryTools } from './codex-contracts.js';
 import { antigravityTools } from './antigravity-contracts.js';
@@ -8,6 +8,7 @@ const id = z.string().min(1).max(512);
 const nativePath = z.string().min(1).max(32767);
 const contextSchema = z.union([
   z.object({ action: z.literal('open'), task: z.string().min(1).max(8192), cwd: nativePath, targets: z.array(nativePath).max(32).optional(),
+    for_tools: z.array(id).min(1).max(22).optional().describe('Exact tools planned for this task. Bundle their static guides and required rules.'),
     include_guides: z.array(id).max(16).optional().describe('Bundle full required documents plus these guide IDs. Use [] for rules only or ["guide:browser"] for Ego.'),
   }).strict(),
   z.object({ action: z.literal('status'), context_id: id }).strict(),
@@ -15,10 +16,13 @@ const contextSchema = z.union([
 ]);
 const docSource = z.object({ kind: z.literal('document'), doc_id: id }).strict();
 const fileSource = z.object({ kind: z.literal('file'), path: nativePath }).strict();
+const pageSize = z.number().int().min(4).max(40960).optional();
+const waitMs = z.number().int().min(0).max(30000).default(0);
 const readSchema = z.union([
-  z.object({ context_id: id, source: docSource, cursor: id.optional(), max_bytes: z.number().int().min(4).max(40960).optional() }).strict(),
-  z.object({ context_id: id, source: fileSource, offset: z.number().int().positive().optional(), limit: z.number().int().positive().max(10000).optional() }).strict(),
-  z.object({ context_id: id, source: fileSource, cursor: id }).strict(),
+  z.object({ context_id: id, source: z.object({ kind: z.literal('files'), paths: z.array(nativePath).min(1).max(8) }).strict() }).strict(),
+  z.object({ context_id: id, source: docSource, cursor: id.optional(), max_bytes: pageSize }).strict(),
+  z.object({ context_id: id, source: fileSource, max_bytes: pageSize, offset: z.number().int().positive().optional(), limit: z.number().int().positive().max(10000).optional() }).strict(),
+  z.object({ context_id: id, source: fileSource, max_bytes: pageSize, cursor: id }).strict(),
 ]);
 const searchSchema = z.object({
   context_id: id,
@@ -79,10 +83,10 @@ const jobSchema = z.union([
     action: z.literal('status'),
     job_id: id.optional(),
     operation_id: id.optional(),
-    wait_ms: z.number().int().min(0).max(30000).default(0),
+    wait_ms: waitMs,
   }).strict(),
   z.object({
-    action: z.literal('read'),
+    action: z.literal('read'), wait_ms: waitMs, max_bytes: pageSize,
     job_id: id,
     stream: z.enum(['combined', 'stdout', 'stderr']).default('combined'),
     cursor: id.optional(),
@@ -112,7 +116,7 @@ const mcpSchema = z.union([
     }).strict()).min(1).max(16),
   }).strict(),
   z.object({
-    action: z.literal('connect'),
+    action: z.literal('connect'), inline: z.boolean().optional(),
     context_id: id,
     server_id: id,
     instance_id: id.default('default'),
@@ -174,13 +178,13 @@ export const toolDefinitions = {
   browser_use: browserTool,
   computer_use: desktopTool,
   context: {
-    description: 'Open, inspect, or refresh a task in the native host. On open prefer include_guides:[] for full rules or ["guide:browser"] for Ego including native execution. Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
+    description: 'Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone. Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
     schema: contextSchema,
     readOnly: false,
     destructive: false,
   },
   read: {
-    description: 'Read a manifest document to EOF using its returned cursor (max_bytes can reduce the default 40 KiB page), or read a native UTF-8 file after all applicable rules were delivered. File cursors cannot be combined with offset/limit.',
+    description: 'Read a manifest document to EOF using its returned cursor (max_bytes can reduce the default 40 KiB page), or read a native UTF-8 file after all applicable rules were delivered. Use kind=files with paths for up to 8 first pages (check each item), or max_bytes up to 40960 for a single file. File cursors cannot be combined with offset/limit.',
     schema: readSchema,
     readOnly: true,
     destructive: false,
@@ -204,31 +208,32 @@ export const toolDefinitions = {
     destructive: true,
   },
   run: {
-    description: 'Execute a user-authorized native program (exact executable + argv) or discovered shell command (shell_id), with native OS permissions and possible filesystem, process and network effects. Supports oneshot, interactive and service lifetimes. Read core, project rules and guide:native-exec first. Requires a stable operation_id; query the original receipt after an unknown outcome instead of resending.',
+    description: 'Execute a user-authorized native program (exact executable + argv) or discovered shell command (shell_id), with native OS permissions and possible filesystem, process and network effects. Supports oneshot, interactive and service lifetimes. Read core, project rules and guide:native-exec first. Set yield_time_ms to wait for a short command. If output.preview_complete, reuse the combined preview. Requires a stable operation_id; query the original receipt after an unknown outcome instead of resending.',
     schema: runSchema,
     readOnly: false,
     destructive: true,
   },
   job: {
-    description: 'Inspect a durable job receipt, read immutable spooled output, cancel owned work, or send gated stdin input to an interactive process. Status/read are observational; cancel can terminate an owned process tree, and input can trigger arbitrary actions in that program. Canceling a watch only ends observation. Use the original job_id or operation_id after an unknown result.',
+    description: 'Inspect a durable job receipt, read immutable spooled output, cancel owned work, or send gated stdin input to an interactive process. Status/read accept wait_ms up to 30000. Read returns status and up to max_bytes (4–40960). Status/read are observational; cancel can terminate an owned process tree, and input can trigger arbitrary actions in that program. Canceling a watch only ends observation. Use the original job_id or operation_id after an unknown result.',
     schema: jobSchema,
     readOnly: false,
     destructive: true,
   },
   discover: {
-    description: 'Inspect local tool metadata, schemas, skill metadata catalog, or imported/connected MCP server previews without launching providers or executing commands.',
+    description: 'Inspect local tool metadata, schemas (use ids to select several tools), skill metadata catalog, or imported/connected MCP server previews without launching providers or executing commands.',
     schema: z.object({
       context_id: id,
       kind: z.enum(['tools', 'schema', 'skills', 'servers']),
       query: z.string().max(1024).optional(),
       id: id.optional(),
+      ids: z.array(id).min(1).max(22).optional(),
       refresh: z.boolean().default(false),
     }).strict(),
     readOnly: true,
     destructive: false,
   },
   mcp: {
-    description: 'Preview MCP configuration without execution; connect, refresh or close configured downstream MCP servers; call their tools, read resources or get prompts. Connections can start configured server processes. Downstream tool calls can modify local files, Unity projects, applications or remote services and follow the acquired downstream schema. Requires exact server_id, instance_id, project and catalog_revision binding plus the applicable guides and server instructions.',
+    description: 'Preview MCP configuration without execution; connect, refresh or close configured downstream MCP servers; call their tools, read resources or get prompts. Use inline=true on connect to receive server instructions. Connections can start configured server processes. Downstream tool calls can modify local files, Unity projects, applications or remote services and follow the acquired downstream schema. Requires exact server_id, instance_id, project and catalog_revision binding plus the applicable guides and server instructions.',
     schema: mcpSchema,
     readOnly: false,
     destructive: true,
@@ -242,6 +247,18 @@ export const toolDefinitions = {
 } as const;
 
 export type ToolName = keyof typeof toolDefinitions;
+
+export const desktopGuides = ['guide:desktop', 'guide:native-exec', 'guide:mcp'];
+export const downstreamGuides = ['guide:mcp', 'guide:native-exec'];
+const codex = ['guide:codex'], antigravity = ['guide:antigravity'];
+export const startupGuides: Record<ToolName, string[]> = {
+  context: [], read: [], search: [], write: [], edit: [], discover: [], task_close: [],
+  run: ['guide:native-exec'], job: [], mcp: downstreamGuides,
+  browser_use: browserGuides, computer_use: desktopGuides,
+  codex_list: codex, codex_read: codex, codex_status: codex, codex_send: codex,
+  codex_resume: codex, codex_stop: codex, codex_watch: codex,
+  antigravity_list: antigravity, antigravity_read: antigravity, antigravity_status: antigravity,
+};
 export type ContextRequest = z.infer<typeof contextSchema>;
 export type ReadRequest = z.infer<typeof readSchema>;
 export type SearchRequest = z.infer<typeof searchSchema>;

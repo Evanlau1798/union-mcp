@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { type RunRequest } from './contracts.js';
@@ -63,6 +64,9 @@ export function formatJobReceipt(state: HostState, job: JobRecord): Record<strin
     output: {
       output_id: job.output_id,
       preview: preview.text,
+      preview_complete: ['completed', 'failed', 'timed_out', 'cancelled'].includes(job.status)
+        && job.dispatch_state === 'completed' && !preview.truncated
+        && preview.total_bytes === job.stream_bytes.combined && existsSync(job.spool_files.combined),
       total_bytes: preview.total_bytes,
       stdout_bytes: job.stream_bytes.stdout,
       stderr_bytes: job.stream_bytes.stderr,
@@ -267,6 +271,7 @@ export class HostRun {
           try { this.state.store.appendOutput(job.job_id, stream, chunk); }
           catch {
             outputFailed = true;
+            job.stream_truncated = { combined: true, stdout: true, stderr: true };
             if (child.pid) void terminateProcessTree(child.pid);
           }
         };

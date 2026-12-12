@@ -1,5 +1,5 @@
 import { isInputRequiredResult, type InputRequiredResult } from '@modelcontextprotocol/client';
-import { type DiscoverRequest, type McpRequest } from './contracts.js';
+import { downstreamGuides as executionGuides, type DiscoverRequest, type McpRequest } from './contracts.js';
 import { sha256 } from './documents.js';
 import { UnionError } from './errors.js';
 import { type ContextState, type HostState } from './host-state.js';
@@ -11,7 +11,6 @@ import { type OperationRecord } from './store.js';
 type Invocation = Extract<McpRequest, { action: 'call' | 'read_resource' | 'get_prompt' }>;
 type RetainedOutput = { body: Record<string, unknown>; size: number; expiresAt: number };
 const mcpGuide = ['guide:mcp'];
-const executionGuides = ['guide:mcp', 'guide:native-exec'];
 
 function describeConnection(conn: ManagedConnection): Record<string, unknown> {
   const { key: _key, client: _client, transport: _transport, instructions: _instructions, ...summary } = conn;
@@ -171,14 +170,16 @@ export class HostMcp {
         if (cwd !== projectRoot) this.checkReady(current, cwd, executionGuides);
         this.registerInstructions(current, conn);
         this.state.docs.synchronize(current);
+        const doc = conn.instructions_doc_id;
+        const bundle = request.inline ? this.state.docs.inlineDocuments(current, doc ? [doc] : []) : undefined;
+        return {
+          context_id: context.id, action: 'connect', ...describeConnection(conn), ...bundle,
+          instructions_delivered: doc === null || bundle?.pending_document_ids.length === 0,
+        };
       } catch (error) {
         await this.manager.close(conn.server_id, conn.instance_id);
         throw error;
       }
-      return {
-        context_id: context.id, action: 'connect', ...describeConnection(conn),
-        instructions_delivered: conn.instructions_doc_id === null,
-      };
     }
     if (request.action === 'close') {
       const instanceId = this.instanceId(request.server_id, request.instance_id);

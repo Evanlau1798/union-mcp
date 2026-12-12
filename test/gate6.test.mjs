@@ -11,7 +11,8 @@ import {fixture,bind,observation,readDoc,windowA,windowB,exact,waitFor,editValue
 test('selected supplemental guide excludes primary guides', {skip:process.platform!=='win32'}, async t=>{
   const f=await fixture(t);
   for(const doc of ['guide:desktop','guide:native-exec','guide:mcp'])await readDoc(f.host,f.context_id,doc);
-  const guide=await f.host.call('computer_use',{action:'guide',context_id:f.context_id,provider:'cua-driver'});
+  const guide=await f.host.call('computer_use',{action:'guide',context_id:f.context_id,provider:'cua-driver',inline:true});
+  assert.deepEqual(guide.inline_documents.map(d => d.text), ['# Exact installed supplemental guide']);
   assert.equal(guide.doc_ids.length,1);
   assert.doesNotMatch(await readFile(f.calls,'utf8'),/desktop_skills_get/);
 });

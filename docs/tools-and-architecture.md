@@ -15,7 +15,7 @@ sequenceDiagram
     participant Docs as Harness & Project Rules
     participant Store as Durable Store (SQLite Lock)
 
-    Agent->>Host: context(action="open", task, cwd, targets?, include_guides?)
+    Agent->>Host: context(action="open", task, cwd, targets?, for_tools?, include_guides?)
     Host->>Docs: Load harness/manifest.json + ancestor AGENTS(.override).md (SHA-256)
     Host-->>Agent: context_id, host_environment, required_documents, inline_documents?
 
@@ -36,6 +36,8 @@ sequenceDiagram
 
 ### Fewer round trips
 
+See the [22-tool round-trip review](tool-round-trips.md) for examples, measured startup counts and checks to retain.
+
 For a browser task, request the full initial reading in two calls. Keep both responses in the agent's context.
 
 1. Call `context(action="open", task=..., cwd=..., include_guides=["guide:browser"])`. Read the complete `inline_documents` in order. The bundle includes the core, applicable project rules, browser guide and native execution guide.
@@ -43,7 +45,7 @@ For a browser task, request the full initial reading in two calls. Keep both res
 
 Each response includes only whole documents up to a combined 40 KiB of UTF-8 body data by default. Each entry carries the same text, SHA-256 revision, byte range, snapshot and EOF fields as a document read. For either call, fetch every ID in `pending_document_ids` with `read` to EOF before continuing. If the client clips a response, request the affected document again from byte zero with a smaller `max_bytes`. Never infer the omitted text from a completion flag.
 
-For other tasks, use `include_guides=[]` for just the required documents, or list the relevant static guide IDs. Omitting the field retains the metadata-only opening. The installed guide is still acquired separately against the verified executable. No provider runs as part of opening a context.
+For any task, specify exact names with `for_tools` to bundle the static guides for those tools. You can also use `include_guides=[]` for just the required documents, or list the relevant static guide IDs. Omitting both fields retains the metadata-only opening. The installed guide is still acquired separately against the verified executable. No provider runs as part of opening a context.
 
 ### Standard Operational Sequence
 
@@ -63,9 +65,9 @@ Catalog revision: `union-mcp-0.7.0` (9 read-only tools, 13 write/action tools).
 
 | Tool | Read-Only | Actions / Key Inputs | Behavior |
 |---|---|---|---|
-| `context` | No | `open` (`task`, `cwd`, `targets?`, `include_guides?`), `status` (`context_id`), `refresh` (`context_id`, `cwd?`, `targets?`) | Manages task scope, rule discovery, and freshness. Does not launch external providers or version probes. |
-| `read` | Yes | `source: { kind: "document", doc_id }` (+ `cursor?`, `max_bytes?`) OR `source: { kind: "file", path }` (+ `offset`/`limit` OR `cursor`) | Strict one-of union. File cursors cannot be combined with `offset`/`limit`. File reads use immutable UTF-8 snapshots preserving BOM and never advance document coverage. `eof` marks range end; `file_eof` marks end of file; `sha256` always hashes the full snapshot. |
-| `discover` | Yes | `kind`: `tools`, `schema`, `skills`, `servers` (+ `query?`, `id?`, `refresh?`) | Returns local metadata, schemas, skill catalogs, or imported MCP previews without launching providers. Does not mutate the fixed public tool list. |
+| `context` | No | `open` (`task`, `cwd`, `targets?`, `for_tools?`, `include_guides?`), `status` (`context_id`), `refresh` (`context_id`, `cwd?`, `targets?`) | Manages task scope, rule discovery, and freshness. Does not launch external providers or version probes. |
+| `read` | Yes | `source: { kind: "document", doc_id }` (+ `cursor?`, `max_bytes?`) OR `source: { kind: "file", path }` (+ `max_bytes?`, `offset`/`limit` OR `cursor`) OR `source: { kind: "files", paths }` for up to 8 first pages | Strict one-of union. File cursors cannot be combined with `offset`/`limit`. File reads use immutable UTF-8 snapshots preserving BOM and never advance document coverage. `eof` marks range end; `file_eof` marks end of file; `sha256` always hashes the full snapshot. |
+| `discover` | Yes | `kind`: `tools`, `schema`, `skills`, `servers` (+ `query?`, `id?`, `ids?` for tools/schema, `refresh?`) | Returns local metadata, schemas, skill catalogs, or imported MCP previews without launching providers. Does not mutate the fixed public tool list. |
 | `task_close` | No | `context_id`, `owned_jobs`: `retain` (default) \| `cancel` | Idempotently releases snapshots and context-owned desktop providers. Never deletes user files. With `owned_jobs: "cancel"`, requests cancellation on owned jobs and reports per-job dispositions. |
 
 ### Native Files and Process Execution
@@ -76,13 +78,13 @@ Catalog revision: `union-mcp-0.7.0` (9 read-only tools, 13 write/action tools).
 | `write` | No | `context_id`, `operation_id`, `path`, `content`, `expected_sha256?`, `create_only`, `mkdir_parents` | Atomically writes UTF-8 files with durable `operation_id` deduplication and optional optimistic concurrency via `expected_sha256`. |
 | `edit` | No | `context_id`, `operation_id`, `path`, `old_string`, `new_string`, `replace_all`, `expected_sha256?` | Exact UTF-8 text replacement with `operation_id` deduplication and optional `expected_sha256` conflict protection. |
 | `run` | No | `context_id`, `operation_id`, `cwd?`, `execution` (`program` with `executable`/`args`/`show_window?` OR `command` with `shell_id`/`command`), `env_overrides?`, `lifetime` (`oneshot` \| `interactive` \| `service`), `stdin?`, `tty`, `yield_time_ms`, `execution_deadline_ms?` | Executes exact native programs or discovered shells (`powershell-7`, `windows-powershell`, or POSIX `native-sh`). Never guesses Linux path mappings, alters `PATH`, or injects `ExecutionPolicy Bypass`. |
-| `job` | No | `status` (`job_id?` / `operation_id?`, `wait_ms`), `read` (`job_id`, `stream`: `combined`/`stdout`/`stderr`, `cursor?`), `cancel` (`job_id`), `input` (`context_id`, `operation_id`, `job_id`, `process_generation`, `backend_instance`, `text`, `close_stdin`) | Inspects durable receipts, reads immutable output spools with non-destructive cursors, cancels owned process trees, or sends gated `stdin` input to interactive jobs. |
+| `job` | No | `status` (`job_id?` / `operation_id?`, `wait_ms`), `read` (`job_id`, `stream`: `combined`/`stdout`/`stderr`, `cursor?`, `wait_ms?`, `max_bytes?`), `cancel` (`job_id`), `input` (`context_id`, `operation_id`, `job_id`, `process_generation`, `backend_instance`, `text`, `close_stdin`) | Inspects durable receipts, reads immutable output spools with non-destructive cursors, cancels owned process trees, or sends gated `stdin` input to interactive jobs. |
 
 ### Downstream MCP Integration
 
 | Tool | Read-Only | Actions | Behavior |
 |---|---|---|---|
-| `mcp` | No | `import`, `connect`, `refresh`, `call`, `read_resource`, `get_prompt`, `close` | `import` previews JSON/TOML configs with zero execution and redacts credentials. `connect` supports stdio and loopback Streamable HTTP with `legacy`, `pin_2026_07_28`, or `auto` protocol modes. Calls require exact `server_id`, `instance_id`, `catalog_revision`, and project binding (for Unity/project-bound servers). |
+| `mcp` | No | `import`, `connect`, `refresh`, `call`, `read_resource`, `get_prompt`, `close` | `import` previews JSON/TOML configs with zero execution and redacts credentials. `connect` accepts `inline: true` for server instructions and supports stdio and loopback Streamable HTTP with `legacy`, `pin_2026_07_28`, or `auto` protocol modes. Calls require exact `server_id`, `instance_id`, `catalog_revision`, and project binding (for Unity/project-bound servers). |
 
 ### Codex Session Management (Optional)
 
@@ -101,7 +103,7 @@ Catalog revision: `union-mcp-0.7.0` (9 read-only tools, 13 write/action tools).
 | Tool | Read-Only | Actions | Behavior |
 |---|---|---|---|
 | `browser_use` | No | `guide`, `run` | Acquires the installed Ego Browser usage guide (`ego-browser.exe skill`), then executes SES-locked JavaScript (`lockdown()`) against an explicit new or existing Ego TaskSpace (`continue`, `claim`, `resume`) with `provider_instance_id` and `operation_id`. |
-| `computer_use` | No | `guide`, `list_apps`, `list_windows`, `wait`, `capture` (`som` / `vision` / `ax`, `detail`: `compact` \| `full`), `click`, `double_click`, `right_click`, `middle_click`, `drag`, `scroll`, `type`, `set_value`, `key`, `focus_app`, `set_window_frame` | Operates pinned `agent-desktop` (`1.3.1`) and optional supplemental `cua-driver` (`0.70.7`). Background and foreground delivery are explicit; unsupported background pixel gestures are refused rather than silently escalating to foreground. Foreground input is serialized via named pipe across brokers. |
+| `computer_use` | No | `guide`, `list_apps`, `list_windows`, `wait`, `capture` (`som` / `vision` / `ax`, `detail`: `compact` \| `full`), `click`, `double_click`, `right_click`, `middle_click`, `drag`, `scroll`, `type`, `set_value`, `key`, `focus_app`, `set_window_frame` | Use `inline: true` on `guide` for installed text. Operates pinned `agent-desktop` (`1.3.1`) and optional supplemental `cua-driver` (`0.70.7`). Background and foreground delivery are explicit; unsupported background pixel gestures are refused rather than silently escalating to foreground. Foreground input is serialized via named pipe across brokers. |
 
 ### Antigravity History (Read-Only)
 
@@ -153,7 +155,7 @@ Defaults defined in `src/host-state.ts`, `src/http-server.ts`, and `src/contract
 | Limit | Default Value | Scope |
 |---|---|---|
 | Document page or inline bundle | `40 KiB` | UTF-8 body bytes. For a smaller document page, pass `max_bytes` from 4 to 40960. |
-| File read page size | `4 KiB` (`4096` bytes) | Per `read` call |
+| Single file or job output page | `4 KiB` (`4096` bytes) | `max_bytes` accepts 4 to 40960. Batch file reads share 40 KiB by default. |
 | Retained in-memory document + file snapshots | `16 MiB` | Combined across all active contexts (content buffer cap, not total Node heap) |
 | Active contexts per host | `64` | Per host instance |
 | Context idle TTL & file snapshot TTL | `15 minutes` | Sliding for active contexts; fixed for file snapshots |

@@ -47,6 +47,19 @@ export class HostJobs {
     }
   }
 
+  private async wait(jobId: string, ms: number): Promise<JobRecord> {
+    const store = this.state.store;
+    if (ms > 0 && store.getJob(this.state.owner, jobId)) {
+      const queued = this.run.waitQueued(jobId, ms);
+      const live = this.run.liveProcesses.get(jobId);
+      if (queued) await queued;
+      else if (live) await raceWithTimeout(live.done, ms);
+    }
+    const job = store.getJob(this.state.owner, jobId);
+    if (!job) throw new UnionError('JOB_NOT_FOUND', 'The requested job does not exist for this owner.');
+    return job;
+  }
+
   async job(request: JobRequest): Promise<Record<string, unknown>> {
     if (request.action === 'status') {
       if (!request.job_id && !request.operation_id) {
@@ -89,13 +102,7 @@ export class HostJobs {
           expires_at: job.expires_at,
         });
       }
-      const live = this.run.liveProcesses.get(job.job_id);
-      if (request.wait_ms > 0) {
-        const queued = this.run.waitQueued(job.job_id, request.wait_ms);
-        if (queued) await queued;
-        else if (live) await raceWithTimeout(live.done, request.wait_ms);
-      }
-      job = this.state.store.getJob(this.state.owner, job.job_id)!;
+      job = await this.wait(job.job_id, request.wait_ms);
       this.state.store.flushJob(job.job_id);
       return formatJobReceipt(this.state, job);
     }
@@ -104,15 +111,16 @@ export class HostJobs {
       const start = request.cursor
         ? this.getOutputCursor(request.cursor, request.job_id, request.stream).position
         : 0;
+      const job = await this.wait(request.job_id, request.wait_ms);
       const page = this.state.store.readOutputPage(
         this.state.owner,
         request.job_id,
         request.stream,
         start,
-        this.state.pageBytes,
+        Math.min(request.max_bytes ?? this.state.pageBytes, this.state.documentPageBytes),
         (jobId, stream, nextByte) => this.nextOutputCursor(jobId, stream, nextByte),
       );
-      return { job_id: request.job_id, ...page };
+      return { job_id: job.job_id, status: job.status, dispatch_state: job.dispatch_state, exit_code: job.exit_code, ...page };
     }
 
     if (request.action === 'cancel') {

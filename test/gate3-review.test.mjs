@@ -127,8 +127,9 @@ async function setup(t, { wire = false, modern = false, hostEnv = false } = {}) 
 
 test('a second context can read the current instruction revision and must reread after another context reconnects', async t => {
   const fx = await setup(t);
-  const first = await fx.connect(fx.context);
-  await fx.read(fx.context, first.instructions_doc_id);
+  const first = await fx.connect(fx.context, {inline:true});
+  assert.equal(first.instructions_delivered, true);
+  assert.equal(first.inline_documents[0].text, 'Original instructions.');
   const secondContext = await fx.ready();
   await assert.rejects(fx.call('mcp', fx.argsFor(first, secondContext, 'before-reading')),
     error => ['READ_REQUIRED', 'DOCUMENT_STALE'].includes(error.code)
