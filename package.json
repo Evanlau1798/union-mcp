@@ -1,6 +1,6 @@
 {
   "name": "union-mcp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Native local MCP host with mandatory document delivery, durable receipts, and optional browser, desktop, Codex, and Antigravity integrations",

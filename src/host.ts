@@ -321,7 +321,7 @@ export class UnionHost implements ObservableHost {
     if (request.kind === 'servers') return this.mcp.discover(request, query);
     const tools = Object.entries(toolDefinitions).filter(([name, definition]) => (!request.ids || request.ids.includes(name)) && (!request.id || request.id === name) && `${name} ${definition.description}`.toLocaleLowerCase().includes(query))
       .map(([name, definition]) => ({ name, description: definition.description, inputSchema: z.toJSONSchema(definition.schema, { io: 'input' }), annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true } }));
-    return { kind: request.kind, catalog_revision: 'union-mcp-1.0.0', tools };
+    return { kind: request.kind, catalog_revision: 'union-mcp-1.0.1', tools };
   }
 
 }
