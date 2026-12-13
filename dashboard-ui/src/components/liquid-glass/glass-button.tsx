@@ -104,7 +104,7 @@ export function GlassButton({
     )
   }
   return (
-    <Button data-glass-host="" data-glass-tempo={tempo} type={type} className={`${classes} ${className}`} {...rest}>
+    <Button data-glass-host="" data-glass-tone={material === 'clear' ? appearance : undefined} data-glass-tempo={tempo} type={type} className={`${classes} ${className}`} {...rest}>
       {content(children)}
     </Button>
   )

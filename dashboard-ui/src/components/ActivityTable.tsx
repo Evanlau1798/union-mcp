@@ -48,10 +48,11 @@ function useActivityWindow(list: React.RefObject<HTMLDivElement | null>, count: 
       setRange(prev => prev.start === start && prev.size === size && prev.height === height
         ? prev : {start, size, height});
     }
+    // ResizeObserver delivers the initial measurement after layout. Reading
+    // the row here forces a synchronous layout on every Activity reveal.
     observer = new ResizeObserver(update);
     observer.observe(box);
     box.addEventListener('scroll', update, { passive: true });
-    update();
     return () => {
       observer.disconnect();
       box.removeEventListener('scroll', update);

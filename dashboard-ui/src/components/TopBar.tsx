@@ -137,9 +137,9 @@ export function TopBar({
   return (
     <>
       <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 sm:px-6 md:pt-3.5 md:pb-2">
-        <div className="mx-auto hidden max-w-[1760px] flex-wrap items-center justify-between gap-3 md:grid md:grid-cols-[1fr_auto_1fr]">
+        <div className="mx-auto max-w-[1760px] items-center justify-between gap-3 md:grid md:grid-cols-[1fr_auto_1fr]">
           <div
-            className="pointer-events-auto w-fit order-1 flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
+            className="pointer-events-auto w-fit hidden md:flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
             title={
               frozen
                 ? '全域急停凍結中'
@@ -160,7 +160,7 @@ export function TopBar({
             ) : null}
           </div>
 
-          <div className="pointer-events-auto order-3 flex basis-full justify-center md:order-none md:basis-auto">
+          <nav ref={mobileNav} aria-label="主導覽" className="fixed inset-x-0 bottom-0 flex justify-center px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">
             <GlassTabs
               aria-label="主導覽"
               size="md"
@@ -169,9 +169,9 @@ export function TopBar({
               onValueChange={val => onTabChange(val as TabKey)}
               staticOptions options={tabs}
             />
-          </div>
+          </nav>
 
-          <div className="pointer-events-auto justify-self-end order-2 shrink-0 md:order-none">
+          <div className="pointer-events-auto hidden justify-self-end md:block">
             <GlassButtonGroup aria-label="控制台動作" size="md" material="clear" tint={0.4} className="text-[#1D1D1F] dark:text-[#F5F5F7]">
               <GlassButtonGroupItem
                 aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
@@ -231,12 +231,6 @@ export function TopBar({
           </div>
         ) : null}
       </header>
-
-      <nav ref={mobileNav} aria-label="行動版主導覽" className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:hidden">
-        <GlassTabs aria-label="主導覽" size="md" value={tab} onValueChange={value=>onTabChange(value as TabKey)}
-          className="max-w-full [&_[role=radio]]:px-2"
-          staticOptions options={tabs}/>
-      </nav>
 
       <GlassDialog alert controller={confirmUnfreeze.controller}>
         <GlassDialogContent>

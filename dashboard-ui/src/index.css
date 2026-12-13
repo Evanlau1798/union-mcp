@@ -109,7 +109,7 @@ form [data-glass-host]:has(> input) {
   border: 1px solid var(--edge);
 }
 
-header [role=radiogroup] svg, nav [role=radiogroup] svg {width:20px;height:20px}
+nav [role=radiogroup] svg {width:20px;height:20px}
 @media (max-width: 767px) {
   nav [role=radiogroup] svg {width:22px;height:22px}
   nav [role="radiogroup"] { width: min(100%, 430px); }
@@ -123,19 +123,20 @@ header [role=radiogroup] svg, nav [role=radiogroup] svg {width:20px;height:20px}
 :root { --glass-alpha:71%; --accent:light-dark(#075fce,#71b5ff); }
 body { background:light-dark(#f2f4f9,#111217);color:var(--dashboard-control-text); }
 .panel { border-radius:19px;box-shadow:0 3px 14px #10183905,inset 0 1px light-dark(#ffffffb0,#ffffff05); }
-.glass-tools, header [role=radiogroup],nav [role=radiogroup] {
+.glass-tools, nav [role=radiogroup] {
  background:linear-gradient(150deg,#ffffff0d,transparent),color-mix(in srgb,var(--panel) var(--glass-alpha),transparent);
  backdrop-filter:saturate(165%) blur(24px);
  box-shadow:inset 0 1px 1px light-dark(white,#ffffff24),0 3px 14px #0b12370a,0 0 0 1px var(--edge);
 }
-header [role=radiogroup],nav [role=radiogroup]{border-radius:999px}
-nav[aria-label="行動版主導覽"] {
-  pointer-events:none;
-  transition:transform 240ms cubic-bezier(.2,.72,.2,1),opacity 160ms ease;
-}
-nav[aria-label="行動版主導覽"][data-hidden] {transform:translateY(100%);opacity:0}
-nav[aria-label="行動版主導覽"]:not([data-hidden]) [role=radiogroup] {pointer-events:auto}
-@media (max-width:767px) {
+nav [role=radiogroup]{border-radius:999px}
+@media (width < 48rem) {
+  header nav {
+    overflow:clip;
+    pointer-events:none;
+    transition:transform 240ms cubic-bezier(.2,.72,.2,1),opacity 160ms ease;
+  }
+  header nav[data-hidden] {transform:translateY(100%);opacity:0}
+  header nav:not([data-hidden]) [role=radiogroup] {pointer-events:auto}
   /* Keep the top gutter inside the scroller so rows can reach the viewport edge. */
   main:has([data-current] .page-scroll) {padding-top:calc(var(--nav-offset) - 14px)}
   main .page-scroll {padding-top:14px;scroll-padding-top:14px;padding-bottom:calc(var(--bottom-nav-offset) + 1rem);scroll-padding-bottom:var(--bottom-nav-offset)}
@@ -185,7 +186,7 @@ button:disabled {opacity:.55}
 [data-reduced=true] *,[data-reduced=true] *::before,[data-reduced=true] *::after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}}
 /* Keep the renderer's overscan out of scrollable content. */
-.panel[data-glass-host],nav[aria-label="行動版主導覽"],[role=dialog] form [data-glass-host]:has(>input){overflow:clip}
+.panel[data-glass-host],[role=dialog] form [data-glass-host]:has(>input){overflow:clip}
 [data-reduced=true] [role=radiogroup] canvas {visibility:hidden}
 [data-reduced=true] [role=radiogroup] [data-glass-highlight]{opacity:1!important}
 @media(prefers-reduced-motion:reduce){
