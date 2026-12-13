@@ -84,7 +84,7 @@ The Windows tray menu opens the dashboard, lists active sessions and restarts th
 
 ## Security and retention
 
-- Dashboard accounts have no default password or web registration. The default credential file is `.artifacts/dashboard/auth.json` and stores a salted scrypt hash. Five consecutive failures trigger a five-minute lockout.
+- Dashboard accounts have no default password or web registration. The default credential file is `.artifacts/dashboard/auth.json` and stores a salted scrypt hash. Five consecutive failures from the same network source for the same username trigger a randomized lockout of at least five minutes; inactive failure counters expire after five minutes. Password confirmation for an established session has a separate throttle.
 - Sessions use HttpOnly, SameSite=Strict cookies. LAN cookies also require HTTPS. Local and LAN sessions are separate. Mutations check the host, origin and fetch metadata. Authenticated mutations require the session's CSRF token.
 - The dashboard masks sensitive keys and known token patterns. Avoid putting secrets in command text. Windows DPAPI protects stored tunnel credentials. Finished telemetry is pruned after seven days or when history exceeds 10,000 records.
 - **Images can contain private screen contents.** PNG, JPEG and WebP capture is enabled by default. The local database encrypts images with AES-256-GCM and protects the key with Windows CurrentUser DPAPI. Images load through authenticated, non-cacheable requests and stay out of text previews and live events.

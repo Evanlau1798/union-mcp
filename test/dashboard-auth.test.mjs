@@ -11,7 +11,7 @@ import {
   writeAuthFile,
 } from '../dist/dashboard-auth.js';
 
-test('DashboardAuthManager enforces scrypt credentials, lockout after 5 failures, and session expiry', async (t) => {
+test('DashboardAuthManager enforces scrypt credentials, scoped lockout after 5 failures, and session expiry', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'union-dash-auth-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -25,23 +25,25 @@ test('DashboardAuthManager enforces scrypt credentials, lockout after 5 failures
   assert.equal(auth.isConfigured(), true);
 
   for (let i = 0; i < 4; i++) {
-    const fail = auth.login('admin', 'wrong-pass');
+    const fail = auth.login('admin', 'wrong-pass', 'client-a');
     assert.equal(fail.ok, false);
     assert.equal(fail.status, 401);
   }
-  const locked = auth.login('admin', 'wrong-pass');
+  const locked = auth.login('admin', 'wrong-pass', 'client-a');
   assert.equal(locked.ok, false);
   assert.equal(locked.status, 429);
   assert.equal(locked.code, 'AUTH_LOCKED');
+  assert.ok(locked.retryAfterMs >= 5 * 60 * 1000);
+  assert.ok(locked.retryAfterMs <= 5 * 60 * 1000 + 30 * 1000);
 
   // Even correct password is rejected while locked
-  const duringLock = auth.login('admin', 'StrongPass#2026');
+  const duringLock = auth.login('admin', 'StrongPass#2026', 'client-a');
   assert.equal(duringLock.ok, false);
   assert.equal(duringLock.code, 'AUTH_LOCKED');
 
-  // Advance past 5 min lockout
-  now += 5 * 60 * 1000 + 10;
-  const ok = auth.login('admin', 'StrongPass#2026');
+  // Advance past the 5 min lockout and its maximum random jitter.
+  now += 5 * 60 * 1000 + 30 * 1000 + 10;
+  const ok = auth.login('admin', 'StrongPass#2026', 'client-a');
   assert.equal(ok.ok, true);
   assert.match(ok.setCookie, /HttpOnly/);
   assert.match(ok.setCookie, /SameSite=Strict/);
@@ -53,6 +55,45 @@ test('DashboardAuthManager enforces scrypt credentials, lockout after 5 failures
   // Idle timeout expires session
   now += 8 * 60 * 60 * 1000 + 1;
   assert.equal(auth.getSession(fakeReq), null);
+});
+
+test('DashboardAuthManager isolates login throttles by source and username from session reauthentication', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'union-dash-auth-scope-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const authPath = path.join(dir, 'auth.json');
+  writeAuthFile(authPath, 'admin', 'StrongPass#2026');
+  const auth = new DashboardAuthManager(authPath);
+  const established = auth.login('admin', 'StrongPass#2026', 'legitimate-client');
+  assert.equal(established.ok, true);
+
+  let attackerResult;
+  for (let i = 0; i < 5; i++) attackerResult = auth.login('admin', 'wrong-pass', 'attacker-client');
+  assert.equal(attackerResult.code, 'AUTH_LOCKED');
+  assert.ok(auth.getLockoutRemainingMs('attacker-client') > 0);
+  assert.equal(auth.login('admin', 'StrongPass#2026', 'other-client').ok, true);
+  assert.equal(auth.reauthenticate(established.session, 'StrongPass#2026').ok, true);
+
+  let otherUsernameResult;
+  for (let i = 0; i < 5; i++) otherUsernameResult = auth.login('not-admin', 'wrong-pass', 'legitimate-client');
+  assert.equal(otherUsernameResult.code, 'AUTH_LOCKED');
+  assert.equal(auth.getLockoutRemainingMs('legitimate-client'), 0);
+  assert.equal(auth.login('admin', 'StrongPass#2026', 'legitimate-client').ok, true);
+});
+
+test('DashboardAuthManager expires partial login failure counters', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'union-dash-auth-expiry-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const authPath = path.join(dir, 'auth.json');
+  let now = 1_700_000_000_000;
+  writeAuthFile(authPath, 'admin', 'StrongPass#2026', now);
+  const auth = new DashboardAuthManager(authPath, { now: () => now });
+  for (let i = 0; i < 4; i++) {
+    assert.equal(auth.login('admin', 'wrong-pass', 'client-a').status, 401);
+  }
+  now += 5 * 60 * 1000 + 1;
+  assert.equal(auth.login('admin', 'wrong-pass', 'client-a').status, 401);
 });
 
 test('verifyMutationHeaders blocks DNS rebinding, cross-origin, cross-site, and invalid CSRF tokens', () => {
