@@ -48,10 +48,11 @@ const toolName = (r: Identity) => r.action ? r.tool + '.' + r.action : r.tool;
 
 // The request can finish while its job is still queued or running. History-only
 // timeline rows omit previews, so they can confirm only that the request returned.
-export function jobOutcome(r: Pick<RequestRecord, 'tool' | 'action' | 'status'> & { result_preview?: string | null }) {
-  if (r.status !== 'completed' || !(r.tool === 'run' || (r.tool === 'browser_use' && r.action === 'run'))) return;
-  let state: unknown;
-  if (r.result_preview && r.result_preview.length <= 65536) {
+export function jobOutcome(r: Pick<RequestRecord, 'tool' | 'action' | 'status' | 'job_status'> & { result_preview?: string | null }) {
+  if (!(r.tool === 'run' || (r.tool === 'browser_use' && r.action === 'run'))) return;
+  let state: unknown = r.job_status;
+  if (!state && r.status !== 'completed') return;
+  if (!state && r.result_preview && r.result_preview.length <= 65536) {
     try {
       const receipt = JSON.parse(r.result_preview);
       state = receipt?.status ?? receipt?.round_state;

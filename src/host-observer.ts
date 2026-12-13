@@ -1,4 +1,5 @@
 import type {ImageBlock} from './dashboard-media.js';
+import { dispatchedJob } from './telemetry-jobs.js';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -95,6 +96,7 @@ export class HostObserver {
   private onShutdown?: () => void;
   private timer?: ReturnType<typeof setInterval>;
   private tickCount = 0;
+  private activeJobCount = 0;
   private ticking = false;
   private closed = false;
   private httpInFlight = 0;
@@ -154,12 +156,11 @@ export class HostObserver {
       const control = this.store.getControlStatus(this.channelId);
       this.lastGlobalFreeze = control.global_freeze;
       this.lastChannelPaused = control.channel_paused;
+      if (this.host) this.store.recoverJobTiming(this.channelId, this.host);
     });
     this.syncSnapshot();
     if (this.pollIntervalMs > 0) {
-      this.timer = setInterval(() => {
-        void this.pollTick();
-      }, this.pollIntervalMs);
+      this.timer = setInterval(() => void this.pollTick(), this.pollIntervalMs);
       this.timer.unref?.();
     }
   }
@@ -310,7 +311,9 @@ export class HostObserver {
     const images:ImageBlock[]=[];
     const resultRedacted = redactPreview(payloadToRedact,undefined,images);
     this.safe(() => {
+      const tracksJobs = this.host?.inspectJob && (token.tool === 'run' || token.tool === 'browser_use');
       this.store.recordRequestFinish({
+        pendingJobId: tracksJobs && status === 'completed' && outcome.ok ? dispatchedJob(outcome.data) : undefined,
         request_id: token.requestId,
         status,
         error_code: errorCode,
@@ -372,7 +375,8 @@ export class HostObserver {
       channel_id: this.channelId,
     }));
     this.safe(() => {
-      this.store.syncInstanceSnapshot(instance, { contexts, jobs, downstream });
+      this.store.syncInstanceSnapshot(instance, { contexts, jobs, downstream }, this.host);
+      this.activeJobCount = jobs.length;
     });
   }
 
@@ -381,7 +385,7 @@ export class HostObserver {
     this.ticking = true;
     try {
       const snap = this.host.inspectRuntimeSnapshot();
-      let shouldSync = false;
+      let shouldSync = snap.jobs.length !== this.activeJobCount;
 
       let status;
       try {
@@ -469,11 +473,10 @@ export class HostObserver {
 
   close(): void {
     if (this.closed) return;
+    this.syncSnapshot();
     this.closed = true;
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = undefined;
-    }
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
     const snap = this.host?.inspectRuntimeSnapshot();
     if (snap) {
       this.safe(() => this.store.markInstanceOffline(snap.backendInstance));

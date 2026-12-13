@@ -201,7 +201,7 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
   const status = observedOnly ? '結果未回報' : liveTask ? stageNames[liveTask.stage] : outcome ?? requestStatus[r.status].label;
   if (observedOnly) summary.response = '已離開運行清單，結果未回報';
   else if (liveTask) summary.response = status;
-  else if (outcome && summary.response === '已完成') summary.response = outcome;
+  else if (outcome && (r.job_status || summary.response === '已完成')) summary.response = outcome;
   const start = liveTask ? Math.min(liveTask.startedAt, r.started_at) : r.started_at;
   const elapsed = liveTask || r.status === 'running' ? timestamp - start : r.duration_ms;
   const info = [
@@ -209,6 +209,7 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
     ['Operation ID', r.operation_id],
     ['Request ID', r.request_id],
     ['時間', new Date(r.started_at).toLocaleString()],
+    ['首次回應耗時', r.first_response_ms == null ? null : activityDuration(r.first_response_ms)],
     ['回傳大小', r.response_bytes + ' B'],
   ].filter(([, value]) => value);
   const text = section === '請求' ? json(r.args_preview) : section === '回應' ? json(r.result_preview) : '';

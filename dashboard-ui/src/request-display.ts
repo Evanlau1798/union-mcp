@@ -15,5 +15,5 @@ export function channelColor(ch?:ChannelView){
 }
 export const toolLabel=(r:Pick<Activity,'tool'|'action'>)=>r.action?r.tool+'.'+r.action:r.tool;
 export const isSlow=(r:Activity,ch:ChannelView|undefined,threshold=2000,now=Date.now())=>
- (r.duration_ms??now-r.started_at)>=(ch?.config.monitoring?.slow_ms??threshold);
+ (r.duration_ms??(r.status==='running'?now-r.started_at:0))>=(ch?.config.monitoring?.slow_ms??threshold);
 export const failed=(r:Activity)=>!['completed','running'].includes(r.status);

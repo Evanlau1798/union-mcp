@@ -6,6 +6,7 @@ import {redactStoredPreview} from './telemetry-display-redact.js';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { migrateJobTiming } from './telemetry-jobs.js';
 
 const DEFAULT_MAX_REQUESTS = 10_000;
 const DEFAULT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -40,6 +41,7 @@ export class TelemetryDatabase {
     mkdirSync(path.dirname(this.dbPath), { recursive: true });
     this.db = new DatabaseSync(this.dbPath);
     this.initialize();
+    this.withTransaction(() => migrateJobTiming(this.db));
     this.db.function('display_redacted',value=>redactStoredPreview(String(value))??'');
     this.media=new DashboardMedia(this.db,this.now);
   }
@@ -232,6 +234,8 @@ export class TelemetryDatabase {
   recordRequestFinish(input: RequestFinishInput): void {
     this.db.prepare(`
       UPDATE requests SET
+        job_id = ?,
+        first_response_ms = ?,
         status = ?,
         error_code = ?,
         finished_at = ?,
@@ -241,10 +245,12 @@ export class TelemetryDatabase {
         has_images = max(has_images,?)
       WHERE request_id = ?
     `).run(
-      input.status,
+      input.pendingJobId ?? null,
+      input.pendingJobId ? input.duration_ms : null,
+      input.pendingJobId ? 'running' : input.status,
       input.error_code,
-      input.finished_at,
-      input.duration_ms,
+      input.pendingJobId ? null : input.finished_at,
+      input.pendingJobId ? null : input.duration_ms,
       input.result_preview,
       input.response_bytes,
       input.has_images ? 1 : 0,
@@ -292,7 +298,8 @@ export class TelemetryDatabase {
       params.push(filter.since);
     }
     if(filter.slow){
-      const elapsed = filter.activity ? `CASE WHEN duration_ms IS NULL OR ${background} THEN ?-started_at ELSE duration_ms END` : 'coalesce(duration_ms,?-started_at)';
+      const active = filter.activity ? `status='running' OR ${background}` : "status='running'";
+      const elapsed = `CASE WHEN ${active} THEN ?-started_at ELSE duration_ms END`;
       clauses.push(`${elapsed}>=coalesce((SELECT json_extract(config_json,'$.monitoring.slow_ms') FROM channels c WHERE c.channel_id=requests.channel_id),?)`);
       params.push(this.now(),this.media.policy().slow_ms);
     }
@@ -310,7 +317,7 @@ export class TelemetryDatabase {
     const {where,params}=this.requestWhere(filter);
     const limit = Math.max(1, Math.min(filter.timeline?2000:500,Math.floor(filter.limit ?? 100)));
     const order = filter.afterSeq !== undefined ? 'ORDER BY seq ASC' : 'ORDER BY seq DESC';
-    const rows = this.db.prepare(`SELECT ${filter.timeline?'seq,request_id,channel_id,channel_name,backend_instance,transport,operation_id,tool,action,started_at,finished_at,duration_ms,status,error_code,has_images':'*'} FROM requests ${where} ${order} LIMIT ?`).all(...params, limit) as Record<string, unknown>[];
+    const rows = this.db.prepare(`SELECT ${filter.timeline?'seq,request_id,channel_id,channel_name,backend_instance,transport,operation_id,tool,action,started_at,finished_at,duration_ms,status,job_status,error_code,has_images':'*'} FROM requests ${where} ${order} LIMIT ?`).all(...params, limit) as Record<string, unknown>[];
     return rows.map(row => this.mapRequest(row));
   }
 
@@ -366,11 +373,21 @@ export class TelemetryDatabase {
       started_at: Number(row.started_at),
       finished_at: typeof row.finished_at === 'number' ? row.finished_at : null,
       duration_ms: typeof row.duration_ms === 'number' ? row.duration_ms : null,
+      first_response_ms: typeof row.first_response_ms === 'number' ? row.first_response_ms : null,
+      job_status: typeof row.job_status === 'string' ? row.job_status : null,
       args_preview: String(row.args_preview ?? '{}'),
       result_preview: typeof row.result_preview === 'string' ? row.result_preview : null,
       response_bytes: Number(row.response_bytes ?? 0),
       has_images: Boolean(row.has_images),
     };
+  }
+
+  protected abortRequests(backend: string, code: string, timestamp: number): void {
+    this.db.prepare(`
+      UPDATE requests SET status='aborted', error_code=COALESCE(error_code, ?), finished_at=?,
+        duration_ms=CASE WHEN job_id IS NULL THEN MAX(0, ? - started_at) END
+      WHERE backend_instance=? AND status='running'
+    `).run(code, timestamp, timestamp, backend);
   }
 
   prune(options: {
@@ -402,8 +419,7 @@ export class TelemetryDatabase {
           this.db.prepare('DELETE FROM active_contexts WHERE backend_instance = ?').run(id);
           this.db.prepare('DELETE FROM active_jobs WHERE backend_instance = ?').run(id);
           this.db.prepare('DELETE FROM downstream_connections WHERE backend_instance = ?').run(id);
-          this.db.prepare("UPDATE requests SET status = 'aborted', error_code = COALESCE(error_code, 'INSTANCE_LOST'), finished_at = ?, duration_ms = MAX(0, ? - started_at) WHERE backend_instance = ? AND status = 'running'")
-            .run(timestamp, timestamp, id);
+          this.abortRequests(id, 'INSTANCE_LOST', timestamp);
           markedOffline++;
         }
       }

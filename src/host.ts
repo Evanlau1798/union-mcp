@@ -81,6 +81,10 @@ export class UnionHost implements ObservableHost {
     this.observer?.close();
   }
 
+  inspectJob(jobId: string) {
+    return this.state.store.getJob(this.state.owner, jobId);
+  }
+
   inspectRuntimeSnapshot(): RuntimeSnapshot {
     this.state.sweep();
     const contexts = [...this.state.contexts.values()].map(ctx => {

@@ -1,5 +1,7 @@
 import {randomBytes} from 'node:crypto';
 import {TelemetryDatabase} from './telemetry-database.js';
+import { recoverJobs, settleJobs } from './telemetry-jobs.js';
+import type { ObservableHost } from './telemetry-types.js';
 export type * from './telemetry-types.js';
 import type {ChannelKind,TransportKind,InstanceStatus,ControlCommandAction,ControlStateRecord,ControlStatus,ChannelRecord,ChannelUpsertInput,ControlCommandRecord,InstanceMetrics,InstanceRecord,ActiveContextRow,ActiveJobRow,DownstreamConnectionRow} from './telemetry-types.js';
 function parseJson<T>(raw: unknown, fallback: T): T {
@@ -233,9 +235,12 @@ export class TelemetryStore extends TelemetryDatabase {
       this.db.prepare('DELETE FROM active_contexts WHERE backend_instance = ?').run(backendInstance);
       this.db.prepare('DELETE FROM active_jobs WHERE backend_instance = ?').run(backendInstance);
       this.db.prepare('DELETE FROM downstream_connections WHERE backend_instance = ?').run(backendInstance);
-      this.db.prepare("UPDATE requests SET status = 'aborted', error_code = COALESCE(error_code, 'INSTANCE_OFFLINE'), finished_at = ?, duration_ms = MAX(0, ? - started_at) WHERE backend_instance = ? AND status = 'running'")
-        .run(timestamp, timestamp, backendInstance);
+      this.abortRequests(backendInstance, 'INSTANCE_OFFLINE', timestamp);
     });
+  }
+
+  recoverJobTiming(channel: string, host: ObservableHost): void {
+    if (host.inspectJob) recoverJobs(this.db, channel, host.inspectJob.bind(host));
   }
 
   syncInstanceSnapshot(
@@ -245,8 +250,10 @@ export class TelemetryStore extends TelemetryDatabase {
       jobs: ActiveJobRow[];
       downstream: DownstreamConnectionRow[];
     },
+    host?: ObservableHost,
   ): void {
     this.withTransaction(() => {
+      if (host?.inspectJob) settleJobs(this.db, instance.backend_instance, host.inspectJob.bind(host));
       this.upsertInstance(instance);
       this.db.prepare('DELETE FROM active_contexts WHERE backend_instance = ?').run(instance.backend_instance);
       const insertCtx = this.db.prepare(`

@@ -145,6 +145,8 @@ export type RequestRecord = {
   error_code: string | null;
   started_at: number;
   finished_at: number | null;
+  first_response_ms?: number | null;
+  job_status?: string | null;
   duration_ms: number | null;
   args_preview: string;
   result_preview: string | null;
@@ -175,6 +177,7 @@ export type RequestStartInput = {
 };
 
 export type RequestFinishInput = {
+  pendingJobId?: string;
   request_id: string;
   status: RequestStatus;
   error_code: string | null;
@@ -254,6 +257,7 @@ export type RuntimeSnapshot = {
 };
 
 export type ObservableHost = {
+  inspectJob?(jobId: string): Readonly<import('./store.js').JobRecord> | undefined;
   inspectRuntimeSnapshot(): RuntimeSnapshot;
   adminCancelJob(jobId: string): Promise<Record<string, unknown>>;
   adminCloseContext(contextId: string, cancelOwnedJobs?: boolean): Promise<Record<string, unknown>>;

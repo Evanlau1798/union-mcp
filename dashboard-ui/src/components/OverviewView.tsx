@@ -296,7 +296,7 @@ export function OverviewView({
                         </div>
                       </div>
                       <div className="shrink-0 text-right font-mono text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">
-                        <div>{req.duration_ms !== null ? `${req.duration_ms} ms` : '執行中'}</div>
+                        <div>{req.duration_ms !== null ? `${req.duration_ms} ms` : st.label}</div>
                         <div className="text-xs text-[#86868B] dark:text-[#8E8E93]">{formatTime(req.started_at)}</div>
                       </div>
                     </button>

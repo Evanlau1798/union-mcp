@@ -3,7 +3,7 @@ import { activityDuration, buildConnectionView, mergeActivities, timelineGroups 
 import { useNavigation, useVisitState } from '@/navigation';
 import { api } from '@/api';
 import type { Activity, OverviewSnapshot, ChannelView } from '@/types';
-import { channelColor, failed, formatTime, isSlow, toolLabel } from '@/request-display';
+import { channelColor, failed, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
 import { ActivityTable } from './ActivityTable';
 import { ChannelPicker } from './ChannelPicker';
 import { GlassButton, GlassSelect } from './liquid-glass';
@@ -41,7 +41,7 @@ function Lane({
         const label = multi
           ? events.length + ' 筆活動'
           : toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
-            (queued.has(item.request_id) ? '排隊中' : item.duration_ms === null ? '執行中' : activityDuration(item.duration_ms));
+            (queued.has(item.request_id) ? '排隊中' : item.duration_ms === null ? requestStatus[item.status].label : activityDuration(item.duration_ms));
         return (
           <button
             key={item.request_id}
