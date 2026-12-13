@@ -1,5 +1,4 @@
 import { GlassAppearance } from './components/liquid-glass/appearance';
-import { PagePaint } from './components/liquid-glass/page-paint';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
 import { useCallback, useEffect, useState } from 'react';
@@ -11,6 +10,7 @@ import { ChannelsView } from './components/ChannelsView';
 import { LoginView } from './components/LoginView';
 import { OverviewView } from './components/OverviewView';
 import { SessionsView } from './components/SessionsView';
+import { SettingsPage } from './components/SettingsPage';
 import { SettingsView } from './components/SettingsView';
 import { NavigationContext, tabs, useDashboardNavigation } from './navigation';
 import { TopBar } from './components/TopBar';
@@ -368,7 +368,7 @@ export function App() {
                 </div>
               </div>
             ) : <>
-              <TablePage name="overview" navigation={navigation} panel={page}>
+              <TablePage name="overview" navigation={navigation}>
                 <OverviewView
                   snapshot={snapshot}
                   onSelectRequest={request => handleTabChange('traffic', {request})}
@@ -378,48 +378,45 @@ export function App() {
                   onOpenSessions={() => handleTabChange('sessions')}
                 />
               </TablePage>
-              <TablePage name="traffic" navigation={navigation} panel={page}>
+              <TablePage name="traffic" navigation={navigation}>
                 <TrafficView snapshot={snapshot} connected={connected}
                   onUnauthorized={markUnauthorized}
                 />
               </TablePage>
-              <TablePage name="sessions" navigation={navigation} panel={page}>
+              <TablePage name="sessions" navigation={navigation}>
                 <SessionsView snapshot={snapshot} connected={connected} />
               </TablePage>
-              {(tab === 'channels' || tab === 'settings') && (
+              {tab === 'channels' && (
                 <div className="h-full" data-current="">
-                  <PagePaint page={tab} panel={page}>
-                    {tab === 'channels' ? (
-                      <ChannelsView
-                        channels={snapshot.channels}
-                        instances={snapshot.instances}
-                        onNavigate={(channel,tab) => handleTabChange(tab, {channel})}
-                        onPause={handleTogglePause}
-                        onOpenAdd={() => setAddOpen(true)}
-                        onImportAutostart={handleImportAutostart}
-                        onEditChannel={handleEditChannel}
-                        onServiceAction={handleServiceAction}
-                        onDeleteChannel={handleDeleteChannel}
-                        onOpenSettings={() => handleTabChange('settings')}
-                      />
-                    ) : (
-                      <SettingsView
-                        auth={auth}
-                        onLogout={handleLogout}
-                        theme={preference}
-                        onThemeChange={setTheme}
-                        snapshot={snapshot}
-                        onToggleFreeze={handleToggleFreeze}
-                        onToggleChannelPause={handleTogglePause}
-                        onCloseContext={handleCloseContext}
-                        onCancelJob={handleCancelJob}
-                        onDisconnectMcp={handleDisconnectMcp}
-                        onSystemShutdown={handleSystemShutdown}
-                      />
-                    )}
-                  </PagePaint>
+                  <ChannelsView
+                    channels={snapshot.channels}
+                    instances={snapshot.instances}
+                    onNavigate={(channel,tab) => handleTabChange(tab, {channel})}
+                    onPause={handleTogglePause}
+                    onOpenAdd={() => setAddOpen(true)}
+                    onImportAutostart={handleImportAutostart}
+                    onEditChannel={handleEditChannel}
+                    onServiceAction={handleServiceAction}
+                    onDeleteChannel={handleDeleteChannel}
+                    onOpenSettings={() => handleTabChange('settings')}
+                  />
                 </div>
               )}
+              <SettingsPage active={tab === 'settings'}>
+                <SettingsView
+                  auth={auth}
+                  onLogout={handleLogout}
+                  theme={preference}
+                  onThemeChange={setTheme}
+                  snapshot={snapshot}
+                  onToggleFreeze={handleToggleFreeze}
+                  onToggleChannelPause={handleTogglePause}
+                  onCloseContext={handleCloseContext}
+                  onCancelJob={handleCancelJob}
+                  onDisconnectMcp={handleDisconnectMcp}
+                  onSystemShutdown={handleSystemShutdown}
+                />
+              </SettingsPage>
             </>}
             </div>
           </main>

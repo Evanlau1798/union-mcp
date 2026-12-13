@@ -159,7 +159,7 @@ export function SettingsView({
             </div>
 
           </div>
-          <Preferences/>
+          <Preferences initial={snapshot.monitoring} />
         </section>
         <section className="flex min-w-0 flex-col gap-2">
           <LanAccess />

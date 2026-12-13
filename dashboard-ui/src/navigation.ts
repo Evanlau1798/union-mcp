@@ -19,6 +19,7 @@ type Visit = {
 };
 type Entry = { visit: Visit; index: number; selected?: Activity };
 type Navigation = {
+  hidden?: boolean;
   entry: Entry;
   inspect: (item: Activity) => void;
   close: () => void;

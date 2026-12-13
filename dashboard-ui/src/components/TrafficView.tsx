@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Activity, useEffect, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Search01Icon, FilterIcon } from '@hugeicons/core-free-icons';
 import { api, ApiError } from '@/api';
@@ -21,7 +21,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
   connected: boolean;
   onUnauthorized: () => void;
 }) {
-  const { entry: { visit } } = useNavigation();
+  const { entry: { visit }, hidden } = useNavigation();
   const [channelId, channel] = useVisitState('channel', visit.channel ?? '');
   const [search, query] = useVisitState('search', visit.tool ?? '');
   const [status, setStatus] = useVisitState('status', '');
@@ -53,6 +53,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
     ),
   ].sort();
   useEffect(() => {
+    if (hidden) return;
     let stopped = false,
       timer: number;
     const controller = new AbortController();
@@ -85,7 +86,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [criteria, before, paused, onUnauthorized, refreshId]);
+  }, [hidden, criteria, before, paused, onUnauthorized, refreshId]);
   function change(action: () => void) {
     visit.listScroll = 0;
     action();
@@ -115,7 +116,8 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
         </div>
         <div className="glass-tools space-y-2">
           <div className="traffic-search flex min-w-0 items-center gap-2">
-            <ChannelPicker label="篩選通道" channels={channels} value={channelId} onChange={(id) => change(() => channel(id))} />
+            {/* Dispose popups when leaving, even on browser history navigation. */}
+            {!hidden && <ChannelPicker label="篩選通道" channels={channels} value={channelId} onChange={(id) => change(() => channel(id))} />}
             <GlassInput
               type="search"
               aria-label="搜尋流量"
@@ -141,7 +143,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
               <span className="hidden sm:inline">篩選</span>
             </GlassButton>
           </div>
-          {more && (
+          {more && !hidden && (
             <div className="flex flex-wrap gap-2">
               <GlassSelect
                 label="工具"
@@ -231,10 +233,12 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
         </div>
         <section className="panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {error && <p role="alert" className="p-3 text-sm text-red-500">{error}</p>}
-            <ActivityTable rows={items} tasks={tasks} recent={liveRequests} channels={names}
-              threshold={live.monitoring?.slow_ms} timestamp={live.timestamp} ticking={connected && !paused && !before}
-              loading={loading} empty="沒有符合條件的請求"
-              onReadHistory={() => { if (!before && !paused) pause(snapshot); }} />
+            <Activity mode={hidden ? 'hidden' : 'visible'}>
+              <ActivityTable rows={items} tasks={tasks} recent={liveRequests} channels={names}
+                threshold={live.monitoring?.slow_ms} timestamp={live.timestamp} ticking={connected && !paused && !before}
+                loading={loading} empty="沒有符合條件的請求"
+                onReadHistory={() => { if (!before && !paused) pause(snapshot); }} />
+            </Activity>
             {(before || items.length === 100) && (
               <div className="flex items-center justify-between border-t border-[var(--edge)] px-4 py-2 text-xs">
                 <GlassButton

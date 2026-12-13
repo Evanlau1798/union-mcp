@@ -13,11 +13,13 @@ import {
 } from './liquid-glass/glass-dialog';
 import { toast } from './liquid-glass/glass-toast';
 
-export function Preferences() {
+export function Preferences({ initial }: { initial?: Policy }) {
   const [prefs, set] = useState(readPreferences);
-  const [policy, update] = useState<Policy>(),
-    [used, usage] = useState(0),
+  // Keep the controls in place until the server confirms the editable values and usage.
+  const [verified, update] = useState<Policy>(),
+    [used, usage] = useState<number>(),
     [dirty, edit] = useState(false);
+  const policy = verified ?? initial;
   const [mode, confirm] = useState(''),
     [password, pass] = useState(''),
     [busy, wait] = useState(false),
@@ -48,7 +50,7 @@ export function Preferences() {
     };
   }, []);
   function patch(values: Partial<Policy>) {
-    if (policy) {
+    if (policy && used !== undefined) {
       update({ ...policy, ...values });
       edit(true);
     }
@@ -108,6 +110,7 @@ export function Preferences() {
               clearable={false}
               type="number"
               className="number-field w-28"
+              disabled={used === undefined}
               min="1"
               max="3600000"
               value={String(policy.slow_ms)}
@@ -119,9 +122,10 @@ export function Preferences() {
       <h2 className="mt-3 px-1">圖片與儲存</h2>
       {policy && (
         <div className="panel settings-group">
-          <Switch label="收集圖片" size="sm" labelSide="left" checked={policy.enabled} onChange={(checked) => patch({ enabled: checked })} />
+          <Switch disabled={used === undefined} label="收集圖片" size="sm" labelSide="left" checked={policy.enabled} onChange={(checked) => patch({ enabled: checked })} />
           <GlassSelect
             label="保留時間"
+            disabled={used === undefined}
             tempo="quick"
             value={String(policy.hours)}
             options={[1, 6, 12, 24].map((n) => ({ value: String(n), label: n + ' 小時' }))}
@@ -131,6 +135,7 @@ export function Preferences() {
           />
           <GlassSelect
             label="容量上限"
+            disabled={used === undefined}
             tempo="quick"
             value={String(policy.capacity_mb)}
             options={[64, 128, 256, 512, 1024, 2048].map((n) => ({ value: String(n), label: n + ' MB' }))}
@@ -139,8 +144,8 @@ export function Preferences() {
             }}
           />
           <div>
-            <span className="muted text-xs">本機加密 · 已使用 {(used / 1048576).toFixed(2)} MB</span>
-            <GlassButton size="sm" material="tinted" className="chip danger" onClick={() => dialog('clear')}>
+            <span className="muted text-xs">本機加密 · {used === undefined ? '用量待確認' : `已使用 ${(used / 1048576).toFixed(2)} MB`}</span>
+            <GlassButton size="sm" material="tinted" className="chip danger" disabled={used === undefined} onClick={() => dialog('clear')}>
               立即清除
             </GlassButton>
           </div>

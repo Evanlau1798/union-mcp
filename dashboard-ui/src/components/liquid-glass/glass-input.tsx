@@ -1,7 +1,6 @@
 'use client'
 
 import { useGlassAppearance } from './appearance'
-import { useGlassPaint } from './page-paint'
 
 // GlassInput — a text field of liquid glass whose clear button is a droplet of it.
 //
@@ -194,7 +193,6 @@ export function GlassInput({
   ...rest
 }: GlassInputProps) {
   const appearance = useGlassAppearance()
-  const { ready } = useGlassPaint()
   const s = sizes[size]
   const glass = useMemo<GlassOptics>(() => ({ ...OPTICS, ...optics, dark: { ...OPTICS.dark, ...optics?.dark } }), [optics])
   const [own] = useState(createInputController)
@@ -259,7 +257,7 @@ export function GlassInput({
       className={`group/glass relative inline-flex shrink-0 cursor-text items-center gap-2 rounded-full has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-40 ${s.text} ${s.icon} ${width} ${fallback[material]} ${className}`}
     >
       {/* The glass layer must be the host's first child. Still under the pointer, as a field is. */}
-      <GlassLayer key={appearance} disabled={!ready} material={material} tint={tint} blur={blur} swell={false} droplet={clearable ? (out ? 'apart' : 'merged') : 'none'} optics={glass} />
+      <GlassLayer key={appearance} material={material} tint={tint} blur={blur} swell={false} droplet={clearable ? (out ? 'apart' : 'merged') : 'none'} optics={glass} />
       {start && <span className="flex shrink-0 items-center whitespace-nowrap opacity-60 select-none">{start}</span>}
       <Input
         controller={field}
