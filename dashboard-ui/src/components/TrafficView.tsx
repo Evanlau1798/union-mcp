@@ -33,10 +33,13 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
   const [pages, setPages] = useVisitState<number[]>('pages', []);
   const [paused, pause] = useState<OverviewSnapshot | null>(() => visit.listScroll > 5 ? snapshot : null);
   const [refreshId, reload] = useState(0);
-  const [items, setItems] = useState<RequestView[]>([]), [total, count] = useState(0);
+  const [loaded, setItems] = useState<RequestView[] | null>(null);
+  const [total, count] = useState<number | null>(null);
   const [error, report] = useState(''), [loading, load] = useState(true);
   const live = paused ?? snapshot;
   const {channels, recent_requests: liveRequests = []} = live;
+  const unfiltered = !channelId && !search && !status && !images && !slow && !minutes && !tool && !pages.length;
+  const items = loaded ?? (unfiltered ? liveRequests : []);
   const tasks = buildConnectionView(live, live.timestamp).tasks;
   const criteria = JSON.stringify({ channelId, status, search: search.trim(), tool, slow, images, minutes });
   const before = pages.at(-1);
@@ -88,6 +91,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
     action();
     reload((n) => n + 1);
     load(true);
+    count(null);
     setItems([]);
     setPages([]);
   }
@@ -104,7 +108,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
       <div className="mx-auto flex h-full max-w-[1760px] flex-col gap-3">
         <div className="page-head">
           <h1>流量</h1>
-          <span className="muted text-xs">符合 {total.toLocaleString()} 筆</span>
+          <span className="muted text-xs">{loading ? '更新中…' : total === null ? '' : `符合 ${total.toLocaleString()} 筆`}</span>
           <GlassButton size="sm" onClick={() => (paused || before ? latest() : pause(snapshot))}>
             {paused || before ? '回到最新' : '暫停更新'}
           </GlassButton>
@@ -249,7 +253,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
                   pull={false}
                   material="tinted"
                   className="chip link"
-                  disabled={items.length < 100 || (pages.length + 1) * 100 >= total}
+                  disabled={total === null || items.length < 100 || (pages.length + 1) * 100 >= total}
                   onClick={() => page([...pages, items.at(-1)!.seq])}
                 >
                   下一頁

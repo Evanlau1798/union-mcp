@@ -1,6 +1,7 @@
 'use client'
 
 import { useGlassAppearance } from './appearance'
+import { useGlassPaint } from './page-paint'
 
 // GlassButton — a button made of liquid glass. It swells under the pointer and grows when pressed.
 // A pointer that holds it and drags away pulls it after itself, stretched like gel (`pull={false}`
@@ -80,6 +81,7 @@ export function GlassButton({
   ...rest
 }: GlassButtonProps) {
   const appearance = useGlassAppearance()
+  const { ready } = useGlassPaint()
   // A pill unless you bring your own corners: any `rounded-*` class replaces `rounded-full`
   // (the stylesheet's order, not the class order, would otherwise decide which one wins).
   const own = asChild ? `${(Children.only(children) as ReactElement<{ className?: string }>).props.className ?? ''} ${className}` : className
@@ -88,7 +90,7 @@ export function GlassButton({
   // The glass layer must be the host's first child.
   const content = (label: ReactNode) => (
     <>
-      <GlassLayer key={appearance} optics={stableRim} material={material} tint={tint} pull={pull} />
+      <GlassLayer key={appearance} disabled={!ready} optics={stableRim} material={material} tint={tint} pull={pull} />
       {/* A label or an icon that changes comes in out of a blur, as in every glass button (GlassSwap). */}
       {icon && iconPosition === 'start' && <GlassSwap>{icon}</GlassSwap>}
       <GlassSwap>{label}</GlassSwap>

@@ -27,10 +27,10 @@ type Props = {
 // All rows use the same single-line layout at each breakpoint. Measure an
 // actual row so density, zoom and mobile typography also apply to the spacers.
 function useActivityWindow(list: React.RefObject<HTMLDivElement | null>, count: number) {
-  const [range, setRange] = useState({ start: 0, size: 32, height: 59 });
+  const [range, setRange] = useState({ start: 0, size: 16, height: 59 });
   useLayoutEffect(() => {
     const box = list.current;
-    if (!box || count <= 48) return;
+    if (!box || count <= 16) return;
     let observer: ResizeObserver;
     let measured: HTMLElement | null = null;
     function update() {
@@ -43,8 +43,8 @@ function useActivityWindow(list: React.RefObject<HTMLDivElement | null>, count: 
       }
       const height = row.getBoundingClientRect().height;
       if (!height) return;
-      const size = Math.ceil(box!.clientHeight / height) + 20;
-      const start = Math.max(0, Math.min(count - size, Math.floor(box!.scrollTop / height) - 10));
+      const size = Math.ceil(box!.clientHeight / height) + 8;
+      const start = Math.max(0, Math.min(count - size, Math.floor(box!.scrollTop / height) - 4));
       setRange(prev => prev.start === start && prev.size === size && prev.height === height
         ? prev : {start, size, height});
     }
@@ -57,8 +57,8 @@ function useActivityWindow(list: React.RefObject<HTMLDivElement | null>, count: 
       box.removeEventListener('scroll', update);
     };
   }, [list, count, range.start]);
-  const start = count <= 48 ? 0 : Math.min(range.start, Math.max(0, count - range.size));
-  const end = count <= 48 ? count : Math.min(count, start + range.size);
+  const start = count <= 16 ? 0 : Math.min(range.start, Math.max(0, count - range.size));
+  const end = count <= 16 ? count : Math.min(count, start + range.size);
   return { start, end, before: start * range.height, after: (count - end) * range.height };
 }
 

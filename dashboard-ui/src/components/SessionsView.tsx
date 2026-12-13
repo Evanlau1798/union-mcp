@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { activityDuration, buildConnectionView, mergeActivities, timelineGroups } from '../../../src/dashboard-connections';
 import { useNavigation, useVisitState } from '@/navigation';
 import { api } from '@/api';
@@ -69,7 +69,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
   const { entry: { visit }, inspect } = useNavigation();
   const [frozen, freeze] = useState<OverviewSnapshot | null>(null);
   const live = frozen ?? snapshot;
-  const [defaults] = useState(readPreferences);
+  const [defaults, setDefaults] = useState(readPreferences);
   const [minutes, range] = useVisitState('minutes', defaults.minutes);
   const [channel, filter] = useVisitState('channel', visit.channel ?? '');
   const [polls, expand] = useVisitState('polls', defaults.polls);
@@ -81,6 +81,16 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
     [error, report] = useState('');
   const [cluster, group] = useState<Activity[] | null>(null);
   const [historyTime, syncTime] = useState(0);
+  // Activity reconnects effects on reveal. Keep the user's filters unless
+  // the corresponding default was explicitly changed in Settings.
+  useLayoutEffect(() => {
+    const next = readPreferences();
+    if (next.minutes === defaults.minutes && next.polls === defaults.polls) return;
+    if (next.minutes !== defaults.minutes) range(next.minutes);
+    if (next.polls !== defaults.polls) expand(next.polls);
+    group(null);
+    setDefaults(next);
+  }, [defaults, range, expand]);
   const now = Math.max(live.timestamp, historyTime), from = now - minutes * 60000;
   const view = buildConnectionView(live, now);
   const names = new Map(live.channels.map((ch) => [ch.channel_id, ch]));

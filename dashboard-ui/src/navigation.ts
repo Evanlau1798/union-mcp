@@ -9,6 +9,7 @@ function readTab() {
 }
 
 type Visit = {
+  id: string;
   tab: TabKey;
   channel?: string;
   tool?: string;
@@ -30,7 +31,15 @@ export const useNavigation = () => useContext(NavigationContext)!;
 // Only an opaque key and a relative position reach browser history. Filters,
 // search text and inspected requests are local to this authenticated session.
 const createVisit = (tab: TabKey, channel?: string, tool?: string): Visit =>
-  ({ tab, channel, tool, filters: new Map(), scroll: 0, listScroll: 0 });
+  ({ id: crypto.randomUUID(), tab, channel, tool, filters: new Map(), scroll: 0, listScroll: 0 });
+
+const createHomes = () => ({
+  overview: createVisit('overview'), traffic: createVisit('traffic'), sessions: createVisit('sessions'),
+});
+
+function defaultVisit(tab: TabKey, homes: ReturnType<typeof createHomes>) {
+  return tab === 'overview' || tab === 'traffic' || tab === 'sessions' ? homes[tab] : createVisit(tab);
+}
 
 export function useVisitState<T>(key: string, initial: T) {
   const { entry: { visit } } = useNavigation();
@@ -40,7 +49,8 @@ export function useVisitState<T>(key: string, initial: T) {
 }
 
 export function useDashboardNavigation(ready: boolean) {
-  const [entry, setEntry] = useState<Entry>(() => ({ visit: createVisit(readTab()), index: 0 }));
+  const [homes, setHomes] = useState(createHomes);
+  const [entry, setEntry] = useState<Entry>(() => ({ visit: defaultVisit(readTab(), homes), index: 0 }));
   const active = useRef(entry);
   const entries = useRef(new Map<string, Entry>());
   const guard = useRef<(() => void) | null>(null);
@@ -77,7 +87,7 @@ export function useDashboardNavigation(ready: boolean) {
 
   useLayoutEffect(() => {
     if (!ready) return;
-    const page = document.querySelector<HTMLElement>('main .page-scroll');
+    const page = document.querySelector<HTMLElement>('main [data-current] .page-scroll');
     if (!page) return;
     const visit = entry.visit;
     page.scrollTop = visit.scroll;
@@ -94,13 +104,15 @@ export function useDashboardNavigation(ready: boolean) {
   }, []);
   const navigate = useCallback((tab: TabKey, target?: {channel?: string; tool?: string; request?: Activity}) => {
     if (active.current.visit.tab === tab) return;
-    const visit = createVisit(tab, target?.channel, target?.tool);
+    const visit = target ? createVisit(tab, target.channel, target.tool) : defaultVisit(tab, homes);
     write({ visit, index: active.current.index + 1 });
     if (target?.request) inspect(target.request);
-  }, [inspect, write]);
+  }, [homes, inspect, write]);
   const clearVisits = useCallback(() => {
     entries.current.clear();
-    write({ visit: createVisit(readTab()), index: active.current.index }, true);
+    const fresh = createHomes();
+    setHomes(fresh);
+    write({ visit: defaultVisit(readTab(), fresh), index: active.current.index }, true);
   }, [write]);
-  return { entry, navigate, guard, close, inspect, clearVisits };
+  return { entry, homes, navigate, guard, close, inspect, clearVisits };
 }

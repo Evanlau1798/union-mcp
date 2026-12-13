@@ -1,6 +1,7 @@
 'use client'
 
 import { useGlassAppearance } from './appearance'
+import { useGlassPaint } from './page-paint'
 
 // GlassSelect — a select whose list is one body of liquid glass with its trigger: it swells out
 // of the whole button, holds on by a neck that thins and snaps, and closes by the same motion
@@ -37,6 +38,7 @@ export type GlassSelectProps = {
 
 export function GlassSelect({ label, hideLabel = false, options, value, defaultValue, onValueChange, placeholder, disabled, name, tempo, className = '' }: GlassSelectProps) {
   const appearance = useGlassAppearance()
+  const { ready, activate } = useGlassPaint()
   const popup = useGlassPopup({ matchWidth: true, tempo })
   const [selection, setSelection] = useState(defaultValue)
   const selectedLabel = options.find(o => o.value === (value !== undefined ? value : selection))?.label
@@ -59,10 +61,12 @@ export function GlassSelect({ label, hideLabel = false, options, value, defaultV
       <div className={`flex min-w-0 flex-col gap-2 ${className}`}>
         <SelectLabel className={hideLabel ? 'sr-only' : 'text-sm font-medium text-neutral-900 dark:text-white'}>{label}</SelectLabel>
         <SelectTrigger
+          onFocus={activate}
+          onPointerDownCapture={activate}
           data-glass-host=""
           className="flex h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-black/10 bg-white/60 pr-2.5 pl-3.5 text-[13px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"
         >
-          <GlassPopupAnchor key={appearance} popup={popup} />
+          {ready && <GlassPopupAnchor key={appearance} popup={popup} />}
           <span className="min-w-0 flex-1 truncate text-left" title={typeof selectedLabel === 'string' ? selectedLabel : undefined}>
             <SelectValue />
           </span>

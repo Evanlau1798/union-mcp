@@ -137,7 +137,7 @@ nav[aria-label="行動版主導覽"][data-hidden] {transform:translateY(100%);op
 nav[aria-label="行動版主導覽"]:not([data-hidden]) [role=radiogroup] {pointer-events:auto}
 @media (max-width:767px) {
   /* Keep the top gutter inside the scroller so rows can reach the viewport edge. */
-  main:has(.page-scroll) {padding-top:calc(var(--nav-offset) - 14px)}
+  main:has([data-current] .page-scroll) {padding-top:calc(var(--nav-offset) - 14px)}
   main .page-scroll {padding-top:14px;scroll-padding-top:14px;padding-bottom:calc(var(--bottom-nav-offset) + 1rem);scroll-padding-bottom:var(--bottom-nav-offset)}
 }
 .glass-tools{border-radius:20px;padding:10px}
