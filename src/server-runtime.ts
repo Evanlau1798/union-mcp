@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import * as z from 'zod/v4';
 import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
 import { toolDefinitions, type ToolName } from './contracts.js';
+import { browserPreviews } from './browser-preview.js';
 import { UnionError } from './errors.js';
 import { UnionHost, type UnionHostOptions } from './host.js';
 import { imageResourceUri, imageToolNames, registerImageResource } from './image-ui.js';
@@ -69,7 +70,8 @@ export function createServer(host: UnionHost, requestSignal?: AbortSignal): McpS
           const { content, ...receipt } = data;
           const blocks = content as CallToolResult['content'];
           if (name === 'job' && (args as { action: string }).action === 'image' && !data.isError) return { content: blocks };
-          return { content: [{ type: 'text', text: JSON.stringify(receipt) }, ...blocks],
+          const attachments = name === 'browser_use' || name === 'job' ? browserPreviews(blocks, receipt) : blocks;
+          return { content: [{ type: 'text', text: JSON.stringify(receipt) }, ...attachments],
             isError: data.isError === true || providerError, structuredContent: receipt };
         }
         return { content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data, ...(providerError ? { isError: true } : {}) };
