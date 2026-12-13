@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage } from 'node:http';
 import path from 'node:path';
@@ -15,6 +15,12 @@ const IDLE_TTL_MS = 8 * 60 * 60 * 1000;
 const ABSOLUTE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 5 * 60 * 1000;
+const LOCKOUT_JITTER_MS = 30 * 1000;
+const FAILURE_WINDOW_MS = 5 * 60 * 1000;
+const MAX_LOGIN_FAILURE_BUCKETS = 512;
+const MAX_NAMES_PER_SOURCE = 8;
+const MAX_REAUTH_FAILURE_BUCKETS = MAX_SESSIONS;
+const DEFAULT_AUTH_SOURCE = 'local';
 
 const authFileSchema = z.object({
   version: z.literal(1),
@@ -153,12 +159,13 @@ export function verifyMutationHeaders(
 }
 
 type AuthFailure={ok:false;status:number;code:string;message:string;retryAfterMs?:number};
+type AuthFailureState={failedAttempts:number;lockedUntil:number;expiresAt:number};
 
 export class DashboardAuthManager {
   private readonly sessions = new Map<string, DashboardSession>();
+  private readonly loginFailures = new Map<string, AuthFailureState>();
+  private readonly reauthFailures = new Map<string, AuthFailureState>();
   private readonly now: () => number;
-  private failedAttempts = 0;
-  private lockedUntil = 0;
 
   constructor(private readonly authPath: string, options: { now?: () => number } = {}) {
     this.now = options.now ?? Date.now;
@@ -172,20 +179,50 @@ export class DashboardAuthManager {
     }
   }
 
-  getLockoutRemainingMs(): number {
-    const remaining = this.lockedUntil - this.now();
+  getLockoutRemainingMs(source = DEFAULT_AUTH_SOURCE): number {
+    const now = this.now();
+    this.sweepFailureStates(this.loginFailures, now);
+    let record:AuthFileRecord|null;
+    try{record=readAuthFile(this.authPath);}catch{return 0;}
+    if(!record)return 0;
+    const remaining = this.lockedUntil(this.loginFailures, this.loginFailureKey(source,record.username), source) - now;
     return remaining > 0 ? remaining : 0;
   }
 
-  private checkCredentials(username:string,password:string):{ok:true;record:AuthFileRecord}|AuthFailure {
+  private lockedUntil(failures: Map<string, AuthFailureState>, key: string, source?: string): number {
+    const existing = failures.get(key);
+    if (existing || source === undefined) return existing?.lockedUntil ?? 0;
+    // Limit distinct names without blocking other clients or established sessions.
+    const prefix = this.loginSourcePrefix(source);
+    let count = 0;
+    let earliest = Infinity;
+    for (const [name, state] of failures) {
+      if (!name.startsWith(prefix)) continue;
+      count++;
+      earliest = Math.min(earliest, state.expiresAt);
+    }
+    return count >= MAX_NAMES_PER_SOURCE ? earliest : 0;
+  }
+
+  private checkCredentials(
+    username:string,
+    password:string,
+    failures:Map<string,AuthFailureState>,
+    failureKey:string,
+    maxBuckets:number,
+    source?:string,
+  ):{ok:true;record:AuthFileRecord}|AuthFailure {
     const now = this.now();
-    if (now < this.lockedUntil) {
+    this.sweepFailureStates(failures, now);
+    const existing = failures.get(failureKey);
+    const until = this.lockedUntil(failures, failureKey, source);
+    if (now < until) {
       return {
         ok: false,
         status: 429,
         code: 'AUTH_LOCKED',
         message: 'Too many failed login attempts; temporarily locked.',
-        retryAfterMs: this.lockedUntil - now,
+        retryAfterMs: until - now,
       };
     }
     let record: AuthFileRecord | null;
@@ -208,18 +245,27 @@ export class DashboardAuthManager {
       };
     }
     if (typeof username !== 'string' || typeof password !== 'string' || !verifyPassword(username, password, record)) {
-      this.failedAttempts++;
-      if (this.failedAttempts >= MAX_FAILED_ATTEMPTS) {
-        this.lockedUntil = now + LOCKOUT_MS;
-        this.failedAttempts = 0;
+      const failedAttempts = (existing?.failedAttempts ?? 0) + 1;
+      if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+        const retryAfterMs = LOCKOUT_MS + randomInt(LOCKOUT_JITTER_MS + 1);
+        this.setFailureState(failures, failureKey, {
+          failedAttempts: 0,
+          lockedUntil: now + retryAfterMs,
+          expiresAt: now + retryAfterMs,
+        }, maxBuckets);
         return {
           ok: false,
           status: 429,
           code: 'AUTH_LOCKED',
           message: 'Too many failed login attempts; temporarily locked.',
-          retryAfterMs: LOCKOUT_MS,
+          retryAfterMs,
         };
       }
+      this.setFailureState(failures, failureKey, {
+        failedAttempts,
+        lockedUntil: 0,
+        expiresAt: now + FAILURE_WINDOW_MS,
+      }, maxBuckets);
       return {
         ok: false,
         status: 401,
@@ -228,18 +274,33 @@ export class DashboardAuthManager {
       };
     }
 
-
-    this.failedAttempts=0;this.lockedUntil=0;return {ok:true,record};
+    failures.delete(failureKey);
+    return {ok:true,record};
   }
 
   reauthenticate(session:DashboardSession,password:string):{ok:true}|AuthFailure {
     if(this.sessions.get(session.sessionId)!==session)return {ok:false,status:403,code:'REAUTH_FAILED',message:'Session is no longer valid.'};
-    const result=this.checkCredentials(session.username,password);
+    const result=this.checkCredentials(
+      session.username,
+      password,
+      this.reauthFailures,
+      session.sessionId,
+      MAX_REAUTH_FAILURE_BUCKETS,
+    );
     return result.ok?{ok:true}:{...result,status:result.status===401?403:result.status};
   }
 
-  login(username:string,password:string):{ok:true;session:DashboardSession;setCookie:string}|AuthFailure {
-    const result=this.checkCredentials(username,password);if(!result.ok)return result;
+  login(username:string,password:string,source=DEFAULT_AUTH_SOURCE):{ok:true;session:DashboardSession;setCookie:string}|AuthFailure {
+    const failureKey=this.loginFailureKey(source,username);
+    const result=this.checkCredentials(
+      username,
+      password,
+      this.loginFailures,
+      failureKey,
+      MAX_LOGIN_FAILURE_BUCKETS,
+      source,
+    );
+    if(!result.ok)return result;
     const {record}=result;const now=this.now();
     this.sweepSessions();
     while (this.sessions.size >= MAX_SESSIONS) {
@@ -297,5 +358,36 @@ export class DashboardAuthManager {
         this.sessions.delete(id);
       }
     }
+  }
+
+  private sweepFailureStates(failures:Map<string,AuthFailureState>,now:number):void {
+    for (const [key, state] of failures) {
+      if (now >= state.expiresAt) failures.delete(key);
+    }
+  }
+
+  private loginSourcePrefix(source: string): string {
+    return `${source.length}:${source}:`;
+  }
+
+  private loginFailureKey(source:string,username:string):string {
+    return this.loginSourcePrefix(source) + username;
+  }
+
+  private setFailureState(
+    failures:Map<string,AuthFailureState>,
+    key:string,
+    state:AuthFailureState,
+    maxBuckets:number,
+  ):void {
+    failures.delete(key);
+    // Evict before insertion so the newly recorded failure cannot evict itself.
+    if (failures.size >= maxBuckets) {
+      const now = this.now();
+      const unlocked = [...failures].find(([, candidate]) => candidate.lockedUntil <= now);
+      const victim = unlocked?.[0] ?? failures.keys().next().value;
+      if (victim !== undefined) failures.delete(victim);
+    }
+    failures.set(key,state);
   }
 }
