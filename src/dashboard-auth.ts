@@ -18,6 +18,7 @@ const LOCKOUT_MS = 5 * 60 * 1000;
 const LOCKOUT_JITTER_MS = 30 * 1000;
 const FAILURE_WINDOW_MS = 5 * 60 * 1000;
 const MAX_LOGIN_FAILURE_BUCKETS = 512;
+const MAX_NAMES_PER_SOURCE = 8;
 const MAX_REAUTH_FAILURE_BUCKETS = MAX_SESSIONS;
 const DEFAULT_AUTH_SOURCE = 'local';
 
@@ -184,9 +185,23 @@ export class DashboardAuthManager {
     let record:AuthFileRecord|null;
     try{record=readAuthFile(this.authPath);}catch{return 0;}
     if(!record)return 0;
-    const state=this.loginFailures.get(this.loginFailureKey(source,record.username));
-    const remaining=(state?.lockedUntil??0)-now;
+    const remaining = this.lockedUntil(this.loginFailures, this.loginFailureKey(source,record.username), source) - now;
     return remaining > 0 ? remaining : 0;
+  }
+
+  private lockedUntil(failures: Map<string, AuthFailureState>, key: string, source?: string): number {
+    const existing = failures.get(key);
+    if (existing || source === undefined) return existing?.lockedUntil ?? 0;
+    // Limit distinct names without blocking other clients or established sessions.
+    const prefix = this.loginSourcePrefix(source);
+    let count = 0;
+    let earliest = Infinity;
+    for (const [name, state] of failures) {
+      if (!name.startsWith(prefix)) continue;
+      count++;
+      earliest = Math.min(earliest, state.expiresAt);
+    }
+    return count >= MAX_NAMES_PER_SOURCE ? earliest : 0;
   }
 
   private checkCredentials(
@@ -195,17 +210,19 @@ export class DashboardAuthManager {
     failures:Map<string,AuthFailureState>,
     failureKey:string,
     maxBuckets:number,
+    source?:string,
   ):{ok:true;record:AuthFileRecord}|AuthFailure {
     const now = this.now();
     this.sweepFailureStates(failures, now);
     const existing = failures.get(failureKey);
-    if (existing && now < existing.lockedUntil) {
+    const until = this.lockedUntil(failures, failureKey, source);
+    if (now < until) {
       return {
         ok: false,
         status: 429,
         code: 'AUTH_LOCKED',
         message: 'Too many failed login attempts; temporarily locked.',
-        retryAfterMs: existing.lockedUntil - now,
+        retryAfterMs: until - now,
       };
     }
     let record: AuthFileRecord | null;
@@ -281,6 +298,7 @@ export class DashboardAuthManager {
       this.loginFailures,
       failureKey,
       MAX_LOGIN_FAILURE_BUCKETS,
+      source,
     );
     if(!result.ok)return result;
     const {record}=result;const now=this.now();
@@ -348,8 +366,12 @@ export class DashboardAuthManager {
     }
   }
 
+  private loginSourcePrefix(source: string): string {
+    return `${source.length}:${source}:`;
+  }
+
   private loginFailureKey(source:string,username:string):string {
-    return `${source.length}:${source}:${username.length}:${username}`;
+    return this.loginSourcePrefix(source) + username;
   }
 
   private setFailureState(
@@ -359,13 +381,13 @@ export class DashboardAuthManager {
     maxBuckets:number,
   ):void {
     failures.delete(key);
-    failures.set(key,state);
-    while(failures.size>maxBuckets){
-      const now=this.now();
-      const unlocked=[...failures].find(([,candidate])=>candidate.lockedUntil<=now)?.[0];
-      const evictionKey=unlocked??failures.keys().next().value;
-      if(evictionKey===undefined)break;
-      failures.delete(evictionKey);
+    // Evict before insertion so the newly recorded failure cannot evict itself.
+    if (failures.size >= maxBuckets) {
+      const now = this.now();
+      const unlocked = [...failures].find(([, candidate]) => candidate.lockedUntil <= now);
+      const victim = unlocked?.[0] ?? failures.keys().next().value;
+      if (victim !== undefined) failures.delete(victim);
     }
+    failures.set(key,state);
   }
 }

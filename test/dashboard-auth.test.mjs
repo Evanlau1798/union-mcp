@@ -81,6 +81,43 @@ test('DashboardAuthManager isolates login throttles by source and username from 
   assert.equal(auth.login('admin', 'StrongPass#2026', 'legitimate-client').ok, true);
 });
 
+test('many names from one source cannot exhaust counters or disable throttling for new logins', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'union-dash-auth-limit-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const authPath = path.join(dir, 'auth.json');
+  writeAuthFile(authPath, 'admin', 'StrongPass#2026');
+  let now = Date.now();
+  const auth = new DashboardAuthManager(authPath, { now: () => now });
+  for (let i = 0; i < 8; i++) auth.login('name-' + i, 'wrong-pass', 'noisy');
+  assert.equal(auth.login('another', 'wrong-pass', 'noisy').status, 429);
+  assert.equal(auth.login('admin', 'StrongPass#2026', 'independent').ok, true);
+  now += 5 * 60 * 1000 + 1;
+  assert.equal(auth.login('admin', 'StrongPass#2026', 'noisy').ok, true);
+});
+
+test('a full set of locked sources still tracks failures for the next source', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'union-dash-auth-capacity-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const authPath = path.join(dir, 'auth.json');
+  writeAuthFile(authPath, 'admin', 'StrongPass#2026');
+  const auth = new DashboardAuthManager(authPath, { now: () => 0 });
+  // Seed full capacity without performing thousands of password derivations.
+  for (let i = 0; i < 512; i++) {
+    auth.loginFailures.set('locked-' + i, { failedAttempts: 0, lockedUntil: 10000, expiresAt: 10000 });
+  }
+  for (let i = 0; i < 4; i++) assert.equal(auth.login('admin', 'wrong-pass', 'new').status, 401);
+  assert.equal(auth.login('admin', 'wrong-pass', 'new').status, 429);
+  assert.equal(auth.login('admin', 'StrongPass#2026', 'new').status, 429);
+  assert.equal(auth.login('admin', 'StrongPass#2026', 'independent').ok, true);
+  assert.equal(auth.loginFailures.size, 512);
+  // With a partial counter available, keep older locks intact.
+  auth.login('admin', 'wrong-pass', 'partial');
+  const oldestLock = auth.loginFailures.keys().next().value;
+  auth.login('admin', 'wrong-pass', 'other');
+  assert.ok(auth.loginFailures.has(oldestLock));
+  assert.equal(auth.loginFailures.size, 512);
+});
+
 test('DashboardAuthManager expires partial login failure counters', async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), 'union-dash-auth-expiry-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
