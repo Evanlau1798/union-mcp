@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,realpath,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {writeAuthFile} from '../dist/dashboard-auth.js';
@@ -45,7 +45,7 @@ test('approved local tunnel executable is pinned before optional startup',async 
  assert.equal(created.status,201);assert.ok(!(await created.text()).includes('SyntheticPassword'));
  const services=JSON.parse(await readFile(path.join(f.artifacts,'services.json'),'utf8')).services;
  const service=services.find(item=>item.name==='openai-tunnel-pinned-tunnel');
- assert.equal(service.executable,path.resolve(executable));assert.equal(service.executable_sha256,createHash('sha256').update(bytes).digest('hex'));assert.deepEqual(f.calls,['start:openai-tunnel-pinned-tunnel']);
+ assert.equal(service.executable,await realpath(executable));assert.equal(service.executable_sha256,createHash('sha256').update(bytes).digest('hex'));assert.deepEqual(f.calls,['start:openai-tunnel-pinned-tunnel']);
 });
 
 test('channel configuration changes require current password, share lockout and never expose it',async t=>{

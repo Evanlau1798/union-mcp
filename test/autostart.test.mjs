@@ -125,7 +125,7 @@ setInterval(()=>{},1000);
   await t.test('invalid later entry is rejected before any earlier entry starts', async () => {
     const invalid = { ...services[0], name: 'never-start', arguments: [fixture, 'never-start', records], identity_arguments: [fixture, 'never-start'] };
     await writeFile(configFile, JSON.stringify({ services: [invalid, { ...services[1], executable: 'relative.exe' }] }));
-    await assert.rejects(run(), error => error.stderr.includes('absolute'));
+    await assert.rejects(run(), error => error.stderr.includes('local drive paths'));
     assert.equal((await rows()).length, 4);
   });
   await t.test('UNC executables are rejected before any service starts', async () => {
@@ -221,7 +221,10 @@ setInterval(()=>{},1000);
     const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
     const wrapper = path.join(folder, 'listener-wrapper.ps1');
     await writeFile(wrapper, `\ufeff& ${psQuote(process.execPath)} ${psQuote(fixture)} listener ${psQuote(records)} --listen ${port}\nexit $LASTEXITCODE\n`);
-    const service = { ...services[0], name: 'listener', executable: powershell, arguments: ['-NoProfile', '-File', wrapper], identity_arguments: ['-File', wrapper], ready_port: port, stdout: path.join(folder, 'listener.stdout'), stderr: path.join(folder, 'listener.stderr') };
+    const service = { ...services[0], name: 'listener', executable: powershell,
+      executable_sha256: createHash('sha256').update(await readFile(powershell)).digest('hex'),
+      arguments: ['-NoProfile', '-File', wrapper], identity_arguments: ['-File', wrapper],
+      ready_port: port, stdout: path.join(folder, 'listener.stdout'), stderr: path.join(folder, 'listener.stderr') };
     await writeFile(configFile, JSON.stringify({ services: [service] }));
     const started = JSON.parse((await run()).stdout).services[0];
     const child = (await rows()).find(row => row.name === 'listener');
