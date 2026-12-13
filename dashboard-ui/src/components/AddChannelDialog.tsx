@@ -63,6 +63,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const [tunnelId, setTunnelId] = useState('');
   const [openaiExe, setOpenaiExe] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
+  const [password, setPassword] = useState('');
 
   const [createdSnippet, setCreatedSnippet] = useState<string | null>(null);
   const [createdName, setCreatedName] = useState('');
@@ -85,6 +86,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     setTunnelId('');
     setOpenaiExe('');
     setOpenaiKey('');
+    setPassword('');
     setError(null);
     setCreatedSnippet(null);
     setCreatedName('');
@@ -93,7 +95,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   useLayoutEffect(()=>{if(open)resetForm();},[open]);
 
   const handleClose = (nextOpen: boolean) => {
-    if (!nextOpen) {setCfToken('');setOpenaiKey('');}
+    if (!nextOpen) {setCfToken('');setOpenaiKey('');setPassword('');}
     onOpenChange(nextOpen);
   };
 
@@ -146,9 +148,10 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
         };
       }
 
-      const res = await api.createChannel(payload);
+      const res = await api.createChannel(payload, password);
       setCfToken('');
       setOpenaiKey('');
+      setPassword('');
       onCreated(res.channel);
       toast.success(`已建立通道 ${res.channel.name}`);
 
@@ -161,6 +164,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '建立通道失敗，請檢查欄位內容');
     } finally {
+      setPassword('');
       setSubmitting(false);
     }
   };
@@ -408,6 +412,21 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   <Switch size="sm" label="建立後立即啟動" color="#34C759" checked={startNow} onChange={setStartNow} />
                 </div>
               ) : null}
+
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel htmlFor="ch-password" label="控制台密碼" hint="再次輸入以確認建立通道" required />
+                <GlassInput {...fieldStyle}
+                  id="ch-password"
+                  size="md"
+                  required
+                  type="password"
+                  autoComplete="current-password"
+                  clearLabel="清除"
+                  value={password}
+                  onValueChange={setPassword}
+                  className="w-full"
+                />
+              </div>
 
               {error ? (
                 <div

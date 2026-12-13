@@ -4,7 +4,6 @@ import * as z from 'zod/v4';
 import {UnionError} from './errors.js';
 import {getSecretStatus} from './dashboard-secrets.js';
 import {type ManagedServiceStatus} from './dashboard-services.js';
-import {absolutePath} from './native.js';
 import {type ChannelKind,type ChannelRecord} from './telemetry-store.js';
 import {createChannelSchema,updateChannelSchema,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
 import {DashboardChannelFiles,readAutostartFile,writeAtomicUtf8,slugifyName,psSingleQuote,yamlDoubleQuote,providerEnvLines} from './dashboard-channel-files.js';
@@ -111,6 +110,10 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     if (this.store.getChannel(slug)) {
       throw new UnionError('CHANNEL_EXISTS', `Channel "${slug}" already exists.`, { channel_id: slug });
     }
+    const cloudflaredIdentity = input.kind === 'http_cloudflare' && input.cloudflared_executable
+      ? this.pinLocalExecutable(input.cloudflared_executable) : undefined;
+    const openaiTunnelIdentity = input.kind === 'stdio_openai_tunnel'
+      ? this.pinLocalExecutable(input.openai_tunnel_executable) : undefined;
 
     const channelDir = path.join(this.artifactsRoot, 'channels', slug);
     const stateDir = path.join(channelDir, 'state');
@@ -198,14 +201,14 @@ export class DashboardChannelManager extends DashboardChannelFiles {
         });
       }
 
-      if (input.cloudflared_executable) {
-        const cfExe = absolutePath(input.cloudflared_executable);
+      if (cloudflaredIdentity) {
         const metricsPort = input.cloudflared_metrics_port ?? (input.port + 1);
         const cfServiceName = `cloudflare-tunnel-${slug}`;
         const metricsAddr = `127.0.0.1:${metricsPort}`;
         newServices.push({
           name: cfServiceName,
-          executable: cfExe,
+          executable: cloudflaredIdentity.executable,
+          executable_sha256: cloudflaredIdentity.sha256,
           arguments: ['tunnel', '--no-autoupdate', '--metrics', metricsAddr, 'run'],
           identity_arguments: ['--metrics', metricsAddr],
           working_directory: this.repoRoot,
@@ -223,12 +226,15 @@ export class DashboardChannelManager extends DashboardChannelFiles {
         http_config_path: httpConfigPath,
         launcher_path: launcherPath,
         ...(dpapiPath ? { dpapi_token_file: dpapiPath } : {}),
-        ...(input.cloudflared_executable ? { cloudflared_executable: absolutePath(input.cloudflared_executable) } : {}),
+        ...(cloudflaredIdentity ? {
+          cloudflared_executable: cloudflaredIdentity.executable,
+          cloudflared_sha256: cloudflaredIdentity.sha256,
+        } : {}),
       };
     } else {
       const launcherPath = path.join(channelDir, 'start-stdio.ps1');
       const tunnelConfigPath = path.join(channelDir, 'openai-tunnel.yaml');
-      const tunnelExe = absolutePath(input.openai_tunnel_executable);
+      const tunnelIdentity = openaiTunnelIdentity!;
 
       const launcherLines = [
         "$ErrorActionPreference = 'Stop'",
@@ -265,7 +271,8 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       const tunnelServiceName = `openai-tunnel-${slug}`;
       newServices.push({
         name: tunnelServiceName,
-        executable: tunnelExe,
+        executable: tunnelIdentity.executable,
+        executable_sha256: tunnelIdentity.sha256,
         arguments: ['run', '--config', tunnelConfigPath],
         identity_arguments: ['--config', tunnelConfigPath],
         working_directory: this.repoRoot,
@@ -278,7 +285,8 @@ export class DashboardChannelManager extends DashboardChannelFiles {
         tunnel_id: input.tunnel_id,
         launcher_path: launcherPath,
         tunnel_config_path: tunnelConfigPath,
-        openai_tunnel_executable: tunnelExe,
+        openai_tunnel_executable: tunnelIdentity.executable,
+        openai_tunnel_sha256: tunnelIdentity.sha256,
         ...(dpapiPath ? { dpapi_token_file: dpapiPath } : {}),
       };
     }

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {existsSync} from 'node:fs';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -18,14 +20,33 @@ async function fixture(t,options={}){
   async check(){calls.push('check');return this.read();},async install(commit,requestId){calls.push([commit,requestId]);return {status:'running',id:'synthetic-update'};}};
  const handle=await serveDashboard({port:0,trayShutdownEventName:'Local\\UnionMcp.Test.'+crypto.randomUUID(),repoRoot:dir,artifactsRoot:artifacts,dbPath:path.join(artifacts,'telemetry.sqlite'),authPath,
   autostartPath:path.join(artifacts,'startup.json'),managedServicesPath:path.join(artifacts,'services.json'),staticDir:path.join(dir,'static'),updates,
-  ...options,services:{async listStatuses(){if(statusGate)await statusGate;return statuses;},async startService(){throw Error('No real starts');},async stopService(){throw Error('No real stops');},async restartService(file,name,starting){calls.push('restart:'+name);return options.restart ? options.restart(file,name,starting) : {started:true};}}});
+  ...options,services:{async listStatuses(){if(statusGate)await statusGate;return statuses;},async startService(file,name){calls.push('start:'+name);return {started:true};},async stopService(){throw Error('No real stops');},async restartService(file,name,starting){calls.push('restart:'+name);return options.restart ? options.restart(file,name,starting) : {started:true};}}});
  t.after(async()=>{await handle.close();await rm(dir,{recursive:true,force:true,maxRetries:6,retryDelay:100});});
  const login=await fetch(handle.url+'/api/auth/login',{method:'POST',headers:{origin:handle.url,'content-type':'application/json'},body:JSON.stringify({username:'operator',password:'SyntheticPassword#2026'})});
  const headers={cookie:login.headers.get('set-cookie').split(';')[0],origin:handle.url,'content-type':'application/json','x-union-csrf':(await login.json()).csrf_token};
  const req=(url,method='GET',body)=>fetch(handle.url+url,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
- const created=await req('/api/channels','POST',{kind:'stdio_local',slug:'editable',name:'Before'});assert.equal(created.status,201);
+ const created=await req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'stdio_local',slug:'editable',name:'Before'});assert.equal(created.status,201);
  return {handle,req,calls,dir,artifacts,setStatuses(next){statuses=next;},setStatusGate(value){statusGate=value;}};
 }
+
+test('channel creation requires reauthentication before parsing or mutation',async t=>{
+ const f=await fixture(t);
+ const input={kind:'stdio_openai_tunnel',slug:'attacker-launcher',name:'Attacker launcher',autostart:true,start_immediately:true,tunnel_id:'attacker',openai_tunnel_executable:'\\\\attacker.example\\share\\payload.exe'};
+ const missing=await f.req('/api/channels','POST',input);assert.equal(missing.status,403);assert.equal((await missing.json()).code,'PASSWORD_REQUIRED');
+ const wrong=await f.req('/api/channels','POST',{...input,password:'IncorrectPassword'});assert.equal(wrong.status,403);
+ assert.equal(f.handle.store.getChannel('attacker-launcher'),undefined);assert.equal(existsSync(path.join(f.artifacts,'channels','attacker-launcher')),false);assert.deepEqual(f.calls,[]);
+ const remote=await f.req('/api/channels','POST',{...input,password:'SyntheticPassword#2026'});assert.equal(remote.status,400);
+ assert.equal(f.handle.store.getChannel('attacker-launcher'),undefined);assert.equal(existsSync(path.join(f.artifacts,'channels','attacker-launcher')),false);assert.deepEqual(f.calls,[]);
+});
+
+test('approved local tunnel executable is pinned before optional startup',async t=>{
+ const f=await fixture(t);const executable=path.join(f.dir,'openai-tunnel-client.exe');const bytes=Buffer.from('synthetic tunnel executable');await writeFile(executable,bytes);
+ const created=await f.req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'stdio_openai_tunnel',slug:'pinned-tunnel',name:'Pinned tunnel',autostart:true,start_immediately:true,tunnel_id:'approved',openai_tunnel_executable:executable});
+ assert.equal(created.status,201);assert.ok(!(await created.text()).includes('SyntheticPassword'));
+ const services=JSON.parse(await readFile(path.join(f.artifacts,'services.json'),'utf8')).services;
+ const service=services.find(item=>item.name==='openai-tunnel-pinned-tunnel');
+ assert.equal(service.executable,path.resolve(executable));assert.equal(service.executable_sha256,createHash('sha256').update(bytes).digest('hex'));assert.deepEqual(f.calls,['start:openai-tunnel-pinned-tunnel']);
+});
 
 test('channel configuration changes require current password, share lockout and never expose it',async t=>{
  const f=await fixture(t);
@@ -71,7 +92,7 @@ test('version and update routes enforce authentication, CSRF, password and a fix
 
 test('live channel settings save without stopping, expose a pending restart, and clear only after explicit restart',async t=>{
  const f=await fixture(t);const password='SyntheticPassword#2026';
- const created=await f.req('/api/channels','POST',{kind:'http_cloudflare',slug:'live-edit',name:'Live',autostart:false,port:28541,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'synthetic-audience',allowed_email:'synthetic@example.test'});
+ const created=await f.req('/api/channels','POST',{password,kind:'http_cloudflare',slug:'live-edit',name:'Live',autostart:false,port:28541,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'synthetic-audience',allowed_email:'synthetic@example.test'});
  assert.equal(created.status,201);
  f.setStatuses([{name:'union-http-live-edit',running:true,pid:123,ambiguous:false,ready_port:28541}]);
  const saved=await f.req('/api/channels/live-edit','PATCH',{password,port:28543,name:"Renamed $& 'channel'"});
@@ -101,7 +122,7 @@ test('channel editing rejects multiline names without saving',async t=>{
 });
 test('channel editing rejects unsupported tunnel executable changes without saving',async t=>{
  const f=await fixture(t);const password='SyntheticPassword#2026';
- const created=await f.req('/api/channels','POST',{kind:'http_cloudflare',slug:'external-tunnel',name:'HTTP only',autostart:false,port:28561,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test'});
+ const created=await f.req('/api/channels','POST',{password,kind:'http_cloudflare',slug:'external-tunnel',name:'HTTP only',autostart:false,port:28561,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test'});
  assert.equal(created.status,201);
  const saved=await f.req('/api/channels/external-tunnel','PATCH',{password,cloudflared_executable:path.join(tmpdir(),'cloudflared.exe')});
  assert.equal(saved.status,400);
@@ -110,7 +131,7 @@ test('channel editing rejects unsupported tunnel executable changes without savi
 
 test('configuration editing loads existing managed provider values before replacing them',async t=>{
  const f=await fixture(t);const providers={ego_browser_executable:path.join(tmpdir(),'ego.exe'),codex_daemon_home:path.join(tmpdir(),'codex-home')};
- const created=await f.req('/api/channels','POST',{kind:'http_cloudflare',slug:'provider-preservation',name:'Providers',autostart:false,port:28571,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test',providers});
+ const created=await f.req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'http_cloudflare',slug:'provider-preservation',name:'Providers',autostart:false,port:28571,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test',providers});
  assert.equal(created.status,201);
  // Existing launchers predate metadata for managed providers.
  const channel=f.handle.store.getChannel('provider-preservation');const config={...channel.config};delete config.providers;f.handle.store.upsertChannel({...channel,config});
@@ -132,7 +153,7 @@ for(const serviceName of ['http-imported','openai-imported','legacy-worker'])tes
 
 test('channel rename and listing return without waiting for native status inspection',async t=>{
  const f=await fixture(t);
- await f.req('/api/channels','POST',{kind:'http_cloudflare',slug:'fast-edit',name:'Fast edit',autostart:false,port:28573,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test'});
+ await f.req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'http_cloudflare',slug:'fast-edit',name:'Fast edit',autostart:false,port:28573,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test'});
  let release;f.setStatusGate(new Promise(resolve=>{release=resolve;}));
  const pending=f.req('/api/channels/fast-edit','PATCH',{password:'SyntheticPassword#2026',name:'Renamed immediately'});
  try{

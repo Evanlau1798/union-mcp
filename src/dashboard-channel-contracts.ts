@@ -89,6 +89,7 @@ export type UpdateChannelInput = z.infer<typeof updateChannelSchema>;
 export type AutostartServiceEntry = {
   name: string;
   executable: string;
+  executable_sha256?: string;
   arguments: string[];
   identity_arguments: string[];
   working_directory: string;

@@ -89,7 +89,7 @@ test('Dashboard server enforces loopback auth/CSRF, manages channels, dispatches
   const createLocal = await fetch(`${handle.url}/api/channels`, {
     method: 'POST',
     headers: authHeaders,
-    body: JSON.stringify({ kind: 'stdio_local', name: 'Cursor Work', slug: 'cursor-work' }),
+    body: JSON.stringify({ password: 'OperatorPass#2026', kind: 'stdio_local', name: 'Cursor Work', slug: 'cursor-work' }),
   });
   assert.equal(createLocal.status, 201);
   const localBody = await createLocal.json();
@@ -102,6 +102,7 @@ test('Dashboard server enforces loopback auth/CSRF, manages channels, dispatches
     method: 'POST',
     headers: authHeaders,
     body: JSON.stringify({
+      password: 'OperatorPass#2026',
       kind: 'http_cloudflare',
       name: 'Gemini Home',
       slug: 'gemini-home',
