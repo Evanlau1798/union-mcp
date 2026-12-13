@@ -254,6 +254,7 @@ export class UnionHost implements ObservableHost {
       case 'run': return this.runs.run(parsed as RunRequest);
       case 'job': {
         const job = parsed as JobRequest;
+        if (job.action === 'image') return this.browser.image(job.job_id, job.index);
         if (this.codex.watches.handles(job)) return this.codex.watches.job(job);
         const { owner, store } = this.state;
         if (job.action === 'cancel') {

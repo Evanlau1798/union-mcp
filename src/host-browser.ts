@@ -194,8 +194,7 @@ export class HostBrowser {
         store.updateJob(job.job_id, {
           status: didCancel ? 'cancelled' : refusal.code === 'EGO_QUEUE_TIMEOUT' ? 'timed_out' : 'failed',
           dispatch_state: 'failed', cancel_requested: didCancel, cancel_acknowledged: didCancel,
-        });
-        store.updateOperation(owner, operationId, { dispatch_state: 'failed', result: { ...metadata, round_state: 'not-sent', error_code: refusal.code } });
+        }, { ...metadata, round_state: 'not-sent', error_code: refusal.code });
       } finally {
         if (!running) { retireQueue(); release(); }
         notifyDone();
@@ -282,17 +281,17 @@ export class HostBrowser {
         store.updateJob(job.job_id, {
           status: job.cancel_requested ? 'cancelled' : live.timedOut ? 'timed_out' : round === 'completed' ? 'completed' : round === 'not-sent' ? 'failed' : 'unknown',
           dispatch_state, stop_observed: job.cancel_requested && child.pid !== undefined, exit_code: code, signal,
+        }, {
+          ...record.result, round_state: round, ...value?.result, images: imageMetadata,
+          ...(round === 'completed' ? { next_operation_id: this.state.id('ego') } : {}),
+          ...(value?.missing ? { attachments_missing: value.missing } : {}),
+          ...(!child.pid ? { error_code: 'EGO_WRAPPER_NOT_STARTED' } : {}),
         });
-        store.updateOperation(owner, operationId, {
-          dispatch_state, result: {
-            ...record.result, round_state: round, ...value?.result, images: imageMetadata,
-            ...(round === 'completed' ? { next_operation_id: this.state.id('ego') } : {}),
-            ...(value?.missing ? { attachments_missing: value.missing } : {}),
-            ...(!child.pid ? { error_code: 'EGO_WRAPPER_NOT_STARTED' } : {}),
-          },
-        });
-      } catch {
-        // The durable dispatch remains available for recovery.
+      } catch (error) {
+        // Retry only the snapshot, never the native round. Keep both halves together in memory.
+        if (['EBUSY', 'EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+          try { store.flushJob(job.job_id); } catch { /* A status lookup can flush the same receipt later. */ }
+        }
       } finally {
         removeRound(directory);
         release();
@@ -336,6 +335,16 @@ export class HostBrowser {
     }
     this.images.set(jobId, { size, blocks });
     this.imageBytes += size;
+  }
+
+  image(jobId: string, index: number): Record<string, unknown> {
+    const { store, owner } = this.state;
+    const job = store.getJob(owner, jobId);
+    if (!job) throw new UnionError('JOB_NOT_FOUND', 'No matching job exists for this owner.');
+    if (store.isJobOutputExpired(job)) throw new UnionError('OUTPUT_EXPIRED', 'This screenshot has expired.');
+    const block = this.images.get(jobId)?.blocks[index];
+    if (!block) throw new UnionError('IMAGE_UNAVAILABLE', 'No retained PNG at this index. Check the original job status without repeating the operation.');
+    return { content: [block] };
   }
 
   receipt(record: OperationRecord): Record<string, unknown> {

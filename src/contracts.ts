@@ -79,6 +79,7 @@ const runSchema = z.object({
   execution_deadline_ms: z.number().int().min(100).max(3600000).optional(),
 }).strict();
 const jobSchema = z.union([
+  z.object({ action: z.literal('image'), job_id: id, index: z.number().int().min(0).max(3).default(0) }).strict(),
   z.object({
     action: z.literal('status'),
     job_id: id.optional(),
@@ -214,7 +215,7 @@ export const toolDefinitions = {
     destructive: true,
   },
   job: {
-    description: 'Inspect a durable job receipt, read immutable spooled output, cancel owned work, or send gated stdin input to an interactive process. Status/read accept wait_ms up to 30000. Read returns status and up to max_bytes (4–40960). Status/read are observational; cancel can terminate an owned process tree, and input can trigger arbitrary actions in that program. Canceling a watch only ends observation. Use the original job_id or operation_id after an unknown result.',
+    description: 'Inspect a durable job receipt, read immutable spooled output, cancel owned work, or send gated stdin input to an interactive process. Status/read accept wait_ms up to 30000. Read returns status and up to max_bytes (4–40960). Use image with the original Ego job_id and zero-based index for a retained PNG alone, without rerunning a browser action. Status/read/image are observational; cancel can terminate an owned process tree, and input can trigger arbitrary actions in that program. Canceling a watch only ends observation. Use the original job_id or operation_id after an unknown result.',
     schema: jobSchema,
     readOnly: false,
     destructive: true,

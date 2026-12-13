@@ -60,7 +60,7 @@ export class HostJobs {
     return job;
   }
 
-  async job(request: JobRequest): Promise<Record<string, unknown>> {
+  async job(request: Exclude<JobRequest, { action: 'image' }>): Promise<Record<string, unknown>> {
     if (request.action === 'status') {
       if (!request.job_id && !request.operation_id) {
         throw new UnionError('INVALID_ARGUMENT', 'Provide either job_id or operation_id for job status.');

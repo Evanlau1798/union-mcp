@@ -134,14 +134,12 @@ test('Ego uses fixed guide acquisition, requires complete delivery, and refuses 
   await writeFile(installed, installedGuide.replace(footer, ''));
   await assert.rejects(host.call('browser_use', guide), { code: 'EGO_GUIDE_INCOMPLETE' });
 });
-
 async function prepare(host, context_id) {
   for (const doc of ['guide:browser', 'guide:native-exec']) await readDoc(host, context_id, doc);
   const guide = await host.call('browser_use', { action: 'guide', context_id });
   await readDoc(host, context_id, guide.doc_id);
   return { action: 'run', context_id, provider_instance_id: guide.provider_instance_id, operation_id: guide.next_operation_id, yield_time_ms: 30000 };
 }
-
 test('Ego round retains UTF-8 output and typed images and replays only its original receipt', { skip: process.platform !== 'win32' }, async t => {
   const { host, context_id, calls } = await fixture(t);
   const req = { ...await prepare(host, context_id), operation_id: 'round-a', target: { kind: 'new', name: 'Task A' },
@@ -164,6 +162,10 @@ test('Ego round retains UTF-8 output and typed images and replays only its origi
   assert.doesNotMatch(diagnostic.text,/中文😀/);
   const duplicate = await host.call('browser_use', { ...req, source: 'throw new Error("must not run")' });
   assert.equal(duplicate.deduplicated, true);
+  const image = {action:'image',job_id:result.job_id};
+  assert.deepEqual((await host.call('job',image)).content,result.content);
+  await assert.rejects(host.call('job',{...image,index:1}),{code:'IMAGE_UNAVAILABLE'});
+  await assert.rejects(host.call('job',{...image,job_id:'missing'}),{code:'JOB_NOT_FOUND'});
   assert.equal(duplicate.job_id, result.job_id);
   assert.equal(typeof result.next_operation_id, 'string');
   assert.notEqual(result.next_operation_id, req.operation_id);
@@ -451,7 +453,6 @@ test('an invalid native error field does not discard the acquired binding', {ski
   assert.equal(recovered.round_state,'completed');
   assert.equal(recovered.space_id,73);
 });
-
 test('a failed job admission leaves neither a ghost reservation nor a queued child', {skip:process.platform!=='win32'}, async t=>{
   const {host,context_id,root,calls}=await fixture(t);
   const base=await prepare(host,context_id);
@@ -475,4 +476,24 @@ test('a failed job admission leaves neither a ghost reservation nor a queued chi
   await assert.rejects(host.call('job',{action:'status',operation_id:request.operation_id}),{code:'JOB_NOT_FOUND'});
   assert.deepEqual(await readdir(spool),[]);
   assert.equal((await host.call('browser_use',request)).round_state,'completed');
+});
+test('delayed Ego image settlement survives a transient final write failure without replay', {skip:process.platform!=='win32'}, async t=>{
+  const {host,context_id,calls,root}=await fixture(t);
+  const base=await prepare(host,context_id), file=host.state.store.stateFile;
+  const write=file.write; let failed=false;
+  file.write=function(text){
+    if(!failed && Object.values(JSON.parse(text).jobs).some(job=>job.status==='completed')){
+      failed=true; throw Object.assign(new Error('Temporary file lock'),{code:'EBUSY'});
+    }
+    return write.call(this,text);
+  };
+  const job=await host.call('browser_use',{...base,yield_time_ms:0,target:{kind:'new',name:'Vision'},
+    source:'await captureImage(task.page("p1"));'});
+  const result=await host.call('job',{action:'status',job_id:job.job_id,wait_ms:15000});
+  assert.deepEqual([failed,result.round_state,result.space_id,result.attachments_available,result.content[0].type],
+    [true,'completed',1,true,'image']);
+  const saved=JSON.parse(await readFile(path.join(root,'union-state','state.json'),'utf8'));
+  assert.equal(Object.values(saved.operations)[0].result.next_operation_id,result.next_operation_id);
+  assert.ok(result.next_operation_id);
+  assert.equal(await readFile(calls,'utf8'),'skill\nnodejs\n');
 });

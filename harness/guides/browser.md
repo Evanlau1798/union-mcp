@@ -8,7 +8,7 @@ This capability operates genuine Ego Browser and preserves TaskSpace, Profile, p
 
 For the first new round, copy the guide response’s `next_operation_id` exactly into `operation_id`. For each subsequent new round, including finish, use the preceding completed round’s `next_operation_id`. Never derive IDs from a task name, path or URL. Repeating a task in another context requires fresh IDs. If the outcome is uncertain, inspect the original ID with `job(action="status")`. Never switch IDs to replay an uncertain operation.
 
-Copy `provider_instance_id` from the completed acquisition. Call `run` with an `operation_id`, `source`, and a `target` of `{kind:"new",name:...}` or `{kind:"existing",space_id:...}`. The existing target accepts `access:"claim"` for a user-owned retained Space or `access:"resume"` after an authorized handoff. The script receives the verified `task`. To attach a PNG, call `await captureImage(page)` with a Page from that TaskSpace. Download artifacts needed later must be saved within the same Ego round as described by the installed guide.
+Copy `provider_instance_id` from the completed acquisition. Call `run` with an `operation_id`, `source`, and a `target` of `{kind:"new",name:...}` or `{kind:"existing",space_id:...}`. The existing target accepts `access:"claim"` for a user-owned retained Space or `access:"resume"` after an authorized handoff. The script receives the verified `task`. To attach a PNG, call `await captureImage(page)` with a Page from that TaskSpace. Use a dedicated capture round when a later click could fail. For a capture that may take a few seconds, set `yield_time_ms:15000`. If still queued or running, call `job(action="status",job_id=...,wait_ms=15000)` for the original result. Download artifacts needed later must be saved within the same Ego round as described by the installed guide.
 
 #### Provider and Runtime
 
@@ -42,7 +42,11 @@ Use `task.tabs()` and `task.adopt()` to work with an unmanaged tab from this Spa
 
 Preserve stdout, stderr, the original error type, any available source line/column, and whether the operation was already dispatched. A timeout or worker exit does not prove the page was untouched. Verify state using the original operation or job receipt and the same TaskSpace; never resend side effects such as submit, delete, or send.
 
-Use `job` for status, bounded waiting, output pages, and cancellation. The `ego_wrapper_only` scope stops the local CLI child. An unknown native outcome requires observing the original Space before any follow-up action. Browser screenshots are returned as typed PNG blocks and long stdout or stderr is paged via `job(action="read")`. Attachment metadata states whether the retained image bytes are still available.[B4][]
+Use `job` for status, bounded waiting, output pages, and cancellation. The `ego_wrapper_only` scope stops the local CLI child. An unknown native outcome requires observing the original Space before any follow-up action. Browser screenshots are returned as typed PNG blocks and long stdout or stderr is paged via `job(action="read")`.[B4][]
+
+Inspect the image blocks in the completed result directly. `attachments_available` indicates local retention only. If you see only metadata, use `job(action="image",job_id=...,index=0)` for the PNG alone (zero-based index in the returned images list). If your client lacks that action, request the original job status once. Never re-run the browser source or read text streams to recover pixels. Report a visual result only if you actually see the image. Even if the client cannot show it, use the completed receipt to finish your Space before closing the context.
+
+If an element is covered, inspect a fresh snapshot and the visible obstruction before trying another interaction. Do not force clicks or replay an uncertain action. For dynamic pages, catch a blocked click in the round, log its diagnostic and capture the current page so the round can return the Space identity for observation and cleanup. A caught click error is still a failed click.
 
 [B1]: https://github.com/citrolabs/ego-lite/blob/56589ea8b98fd3b17a5d2316bfd8ff7b803d3293/package/ego-browser/README.md
 [B2]: https://github.com/citrolabs/ego-lite/blob/56589ea8b98fd3b17a5d2316bfd8ff7b803d3293/docs/local-runtime-development.md

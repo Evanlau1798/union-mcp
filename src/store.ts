@@ -349,11 +349,11 @@ export class DurableStore {
 
   updateJob(
     jobId: string,
-    patch: Partial<Pick<
-      JobRecord,
+    patch: Partial<Pick<JobRecord,
       'pid' | 'status' | 'dispatch_state' | 'exit_code' | 'signal' | 'stdin_writable'
       | 'cancel_requested' | 'cancel_acknowledged' | 'stop_observed' | 'expires_at'
     >>,
+    operationResult?: Record<string, unknown>,
   ): JobRecord {
     const job = this.jobs.get(jobId);
     if (!job) throw new UnionError('JOB_NOT_FOUND', 'The requested job record does not exist.');
@@ -362,10 +362,10 @@ export class DurableStore {
     if (wasActive && job.status !== 'running' && job.status !== 'queued') {
       job.expires_at = job.updated_at + this.retentionMs;
     }
-    this.persist();
+    if (operationResult) this.updateOperation(job.owner, job.operation_id, { dispatch_state: job.dispatch_state, result: operationResult });
+    else this.persist();
     return job;
   }
-
   getJob(owner: string, jobId: string): JobRecord | undefined {
     const job = this.jobs.get(jobId);
     if (!job || job.owner !== owner) return undefined;

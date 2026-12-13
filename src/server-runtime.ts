@@ -68,6 +68,7 @@ export function createServer(host: UnionHost, requestSignal?: AbortSignal): McpS
         if ((name === 'mcp' || name === 'browser_use' || name === 'computer_use' || name === 'job') && Array.isArray(data.content)) {
           const { content, ...receipt } = data;
           const blocks = content as CallToolResult['content'];
+          if (name === 'job' && (args as { action: string }).action === 'image' && !data.isError) return { content: blocks };
           return { content: [{ type: 'text', text: JSON.stringify(receipt) }, ...blocks],
             isError: data.isError === true || providerError, structuredContent: receipt };
         }
