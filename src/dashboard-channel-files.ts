@@ -1,9 +1,10 @@
 import {randomBytes} from 'node:crypto';
-import {existsSync,mkdirSync,readFileSync,renameSync,unlinkSync,writeFileSync,realpathSync} from 'node:fs';
+import {existsSync,lstatSync,mkdirSync,readFileSync,renameSync,statSync,unlinkSync,writeFileSync,realpathSync} from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod/v4';
-import {absolutePath,isWithin} from './native.js';
+import {absolutePath,canonicalPath,isWithin} from './native.js';
 import {UnionError} from './errors.js';
+import {hashFileStreaming} from './spool.js';
 import {writeDpapiSecret} from './dashboard-secrets.js';
 import type {ServiceController} from './dashboard-services.js';
 import type {ChannelRecord,TelemetryStore} from './telemetry-store.js';
@@ -86,6 +87,30 @@ export function providerEnvRecord(providers?: z.infer<typeof optionalProvidersSc
 
 
 export class DashboardChannelFiles {
+  protected pinLocalExecutable(input:string):{executable:string;sha256:string}{
+    const logical=absolutePath(input);
+    const remote=(value:string):boolean=>process.platform==='win32'&&/^[\\/]{2}/.test(value);
+    if(remote(logical))throw new UnionError('INVALID_PATH','Managed service executables must use a local drive path.');
+    let executable:string;
+    try{
+      for(let current=logical;;current=path.dirname(current)){
+        if(lstatSync(current).isSymbolicLink())throw new Error('reparse');
+        const parent=path.dirname(current);if(parent===current)break;
+      }
+      executable=canonicalPath(logical);
+      if(remote(executable))throw new Error('remote');
+      const before=statSync(executable,{bigint:true});
+      if(!before.isFile())throw new Error('not-file');
+      const sha256=hashFileStreaming(executable);
+      const after=statSync(executable,{bigint:true});
+      if(before.dev!==after.dev||before.ino!==after.ino||before.size!==after.size||before.mtimeNs!==after.mtimeNs||before.ctimeNs!==after.ctimeNs)throw new Error('changed');
+      return {executable,sha256};
+    }catch(error){
+      if(error instanceof UnionError)throw error;
+      throw new UnionError('INVALID_PATH','Managed service executables must be stable local files without reparse points.');
+    }
+  }
+
   protected async configurationTransaction<T>(channel:ChannelRecord,work:()=>Promise<T>):Promise<T>{
     const directory=path.join(this.artifactsRoot,'channels',channel.channel_id);
     const candidates=[this.managedServicesPath,this.autostartPath,
@@ -137,8 +162,6 @@ export class DashboardChannelFiles {
     const http=['port','public_url','issuer','audience','allowed_email','cloudflared_executable'];
     const openai=['tunnel_id','openai_tunnel_executable'];
     if(Object.keys(patch).some(key=>(existing.kind!=='http_cloudflare'&&http.includes(key))||(existing.kind!=='stdio_openai_tunnel'&&openai.includes(key))))throw new UnionError('INVALID_ARGUMENT','Setting does not apply to this channel type.');
-    if(patch.cloudflared_executable)absolutePath(patch.cloudflared_executable);
-    if(patch.openai_tunnel_executable)absolutePath(patch.openai_tunnel_executable);
     for(const [key,value] of Object.entries(patch.providers??{}))if(/_(root|home|executable)$/.test(key)&&typeof value==='string')absolutePath(value);
     if(!changing&&patch.name===undefined)return config;
     if(patch.port!==undefined&&this.store.listChannels().some(c=>c.channel_id!==existing.channel_id&&c.config.port===patch.port))throw new UnionError('PORT_CONFLICT','Port is assigned to another channel.');
@@ -148,6 +171,10 @@ export class DashboardChannelFiles {
     const serviceFiles=[this.managedServicesPath,this.autostartPath].filter(existsSync);
     const configs=serviceFiles.map(file=>({file,cfg:readAutostartFile(file)}));
     if(patch.cloudflared_executable&&!configs.some(({cfg})=>cfg.services.some(entry=>this.getServiceNames(existing).includes(entry.name)&&entry.name.includes('cloudflare'))))throw new UnionError('INVALID_ARGUMENT','This channel has no managed Cloudflare service; its executable is managed externally.');
+    const cloudflared=patch.cloudflared_executable?this.pinLocalExecutable(patch.cloudflared_executable):undefined;
+    const openaiTunnel=patch.openai_tunnel_executable?this.pinLocalExecutable(patch.openai_tunnel_executable):undefined;
+    if(cloudflared){config.cloudflared_executable=cloudflared.executable;config.cloudflared_sha256=cloudflared.sha256;}
+    if(openaiTunnel){config.openai_tunnel_executable=openaiTunnel.executable;config.openai_tunnel_sha256=openaiTunnel.sha256;}
     if(changing&&existing.kind==='http_cloudflare'&&typeof config.http_config_path!=='string')throw new UnionError('INVALID_ARGUMENT','Imported runtime settings are managed by their original launcher.');
     if(existing.managed&&existing.kind==='http_cloudflare'&&typeof config.http_config_path==='string'){
       const file=this.ownedFile(String(config.http_config_path),existing.channel_id);
@@ -156,14 +183,14 @@ export class DashboardChannelFiles {
       writes.set(file,JSON.stringify(cfg,null,2)+'\n');
       for(const entry of configs.flatMap(c=>c.cfg.services)){
         if(entry.name===existing.service_name&&patch.port!==undefined)entry.ready_port=patch.port;
-        if(this.getServiceNames(existing).includes(entry.name)&&entry.name.includes('cloudflare')&&patch.cloudflared_executable)entry.executable=absolutePath(patch.cloudflared_executable);
+        if(this.getServiceNames(existing).includes(entry.name)&&entry.name.includes('cloudflare')&&cloudflared){entry.executable=cloudflared.executable;entry.executable_sha256=cloudflared.sha256;}
       }
     }
     if(existing.managed&&existing.kind==='stdio_openai_tunnel'&&patch.tunnel_id){
       const file=this.ownedFile(String(config.tunnel_config_path),existing.channel_id);
       const content=readFileSync(file,'utf8').replace(/^(\s*tunnel_id:)\s*.*$/m,(_,prefix)=>`${prefix} ${yamlDoubleQuote(patch.tunnel_id!)}`);writes.set(file,content);
     }
-    if(patch.openai_tunnel_executable)for(const entry of configs.flatMap(c=>c.cfg.services))if(this.getServiceNames(existing).includes(entry.name))entry.executable=absolutePath(patch.openai_tunnel_executable);
+    if(openaiTunnel)for(const entry of configs.flatMap(c=>c.cfg.services))if(this.getServiceNames(existing).includes(entry.name)){entry.executable=openaiTunnel.executable;entry.executable_sha256=openaiTunnel.sha256;}
     if(existing.managed&&typeof config.launcher_path==='string'){
       const file=this.ownedFile(config.launcher_path,existing.channel_id);
       let content=readFileSync(file,'utf8');

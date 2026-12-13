@@ -383,7 +383,9 @@ export function createDashboardRoutes(deps:Dependencies){
 
     if (pathname === '/api/channels' && method === 'POST') {
       const body = await readJsonBody(req);
-      const created = await mutateChannel(()=>channels.createChannel(body));
+      if(!confirmPassword(body))return;
+      const {password:_,...input}=body as Record<string,unknown>;
+      const created = await mutateChannel(()=>channels.createChannel(input));
       deps.invalidateServices();
       sendJson(res, 201, created);
       deps.broadcast();
