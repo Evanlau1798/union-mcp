@@ -10,6 +10,22 @@ For the first new round, copy the guide response’s `next_operation_id` exactly
 
 Copy `provider_instance_id` from the completed acquisition. Call `run` with an `operation_id`, `source`, and a `target` of `{kind:"new",name:...}` or `{kind:"existing",space_id:...}`. The existing target accepts `access:"claim"` for a user-owned retained Space or `access:"resume"` after an authorized handoff. The script receives the verified `task`. To attach a PNG, call `await captureImage(page)` with a Page from that TaskSpace. Use a dedicated capture round when a later click could fail. For a capture that may take a few seconds, set `yield_time_ms:15000`. If still queued or running, call `job(action="status",job_id=...,wait_ms=15000)` for the original result. Download artifacts needed later must be saved within the same Ego round as described by the installed guide.
 
+#### Viewing screenshots
+
+Handle images in the same tool invocation that obtains the result (`browser_use`, `job(status)`, or `job(image)`). In ChatGPT Web, **`result.content_items` can contain the PNG even when `result.content` is only a string**. Inspect both before reporting missing pixels. When the calling environment provides `image()`, use this on the full tool result, outside the Ego source:
+
+```js
+for (const items of [result.content_items, result.content]) {
+  if (!Array.isArray(items)) continue;
+  const images = items.filter(item => item.type === "image");
+  if (!images.length) continue;
+  for (const item of images) image(item);
+  break;
+}
+```
+
+Keep the text receipt for Space and operation IDs. Never log the raw result or base64. If your host renders native images automatically, inspect them directly.
+
 #### Provider and Runtime
 
 Plain Node, Codex's `node_repl`, Chrome/IAB/mcpapps, and Ego's embedded Node runtime are not the same capability. Only a provider whose provenance, native `ego` bindings, and TaskSpace behavior have been verified may be labeled as Ego. Never infer equivalence merely because another browser is Chromium-based or supports CDP.
@@ -44,7 +60,7 @@ Preserve stdout, stderr, the original error type, any available source line/colu
 
 Use `job` for status, bounded waiting, output pages, and cancellation. The `ego_wrapper_only` scope stops the local CLI child. An unknown native outcome requires observing the original Space before any follow-up action. Browser screenshots are returned as typed PNG blocks and long stdout or stderr is paged via `job(action="read")`.[B4][]
 
-Inspect the image blocks in the completed result directly. Large screenshots may be resized for inline viewing. `images` describes the originals. `image_previews` lists changed blocks by index with the delivered dimensions and hashes. Use page locators, not preview pixel coordinates, to interact. `attachments_available` indicates local retention only. If you see only metadata, use `job(action="image",job_id=...,index=0)` for the PNG alone (zero-based index in the returned images list). If your client lacks that action, request the original job status once. Never re-run the browser source or read text streams to recover pixels. Report a visual result only if you actually see the image. Even if the client cannot show it, use the completed receipt to finish your Space before closing the context.
+`attachments_available` indicates local retention only. If you see only metadata, use `job(action="image",job_id=...,index=0)` for the PNG alone (zero-based index in the returned images list). If your client lacks that action, request the original job status once. Never re-run the browser source or read text streams to recover pixels. Report a visual result only if you actually see the image. Even if the client cannot show it, use the completed receipt to finish your Space before closing the context.
 
 If an element is covered, inspect a fresh snapshot and the visible obstruction before trying another interaction. Do not force clicks or replay an uncertain action. For dynamic pages, catch a blocked click in the round, log its diagnostic and capture the current page so the round can return the Space identity for observation and cleanup. A caught click error is still a failed click.
 

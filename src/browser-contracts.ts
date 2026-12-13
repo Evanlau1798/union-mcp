@@ -18,8 +18,10 @@ const schema = z.discriminatedUnion('action', [
   }).strict(),
 ]);
 
+export const imageHandling = 'For screenshots inspect result.content_items (ChatGPT Web) and result.content (MCP). Pass each type=image block to image(block) when available, outside the Ego script. Never print base64.';
+
 export const browserTool = {
-  description: 'For Ego, open context with include_guides:["guide:browser"], then request action="guide" with inline:true and read the complete installed guide returned in inline_documents. Use read for pending_document_ids. Run to execute user-authorized JavaScript through the supported task/Page API on one explicit TaskSpace. Browser work can read signed-in pages, navigate, fill forms, click, upload/download files, capture images and submit changes to remote services. Requires the installed guide, exact provider identity and operation ID. Native programs use run; browser source is limited to the supported TaskSpace interface.',
+  description: 'For Ego, open context with include_guides:["guide:browser"], then request action="guide" with inline:true and read the complete installed guide returned in inline_documents. Use read for pending_document_ids. Run to execute user-authorized JavaScript through the supported task/Page API on one explicit TaskSpace. Browser work can read signed-in pages, navigate, fill forms, click, upload/download files, capture images and submit changes to remote services. Requires the installed guide, exact provider identity and operation ID. Native programs use run; browser source is limited to the supported TaskSpace interface. ' + imageHandling,
   schema, readOnly: false, destructive: true,
 };
 export type BrowserRequest = z.infer<typeof schema>;

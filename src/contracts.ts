@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import { browserGuides, browserTool } from './browser-contracts.js';
+import { browserGuides, browserTool, imageHandling } from './browser-contracts.js';
 import { desktopTool } from './desktop-contracts.js';
 import { codexControlTools, codexQueryTools } from './codex-contracts.js';
 import { antigravityTools } from './antigravity-contracts.js';
@@ -215,7 +215,7 @@ export const toolDefinitions = {
     destructive: true,
   },
   job: {
-    description: 'Inspect a durable job receipt, read immutable spooled output, cancel owned work, or send gated stdin input to an interactive process. Status/read accept wait_ms up to 30000. Read returns status and up to max_bytes (4–40960). Use image with the original Ego job_id and zero-based index for a retained PNG alone, without rerunning a browser action. Status/read/image are observational; cancel can terminate an owned process tree, and input can trigger arbitrary actions in that program. Canceling a watch only ends observation. Use the original job_id or operation_id after an unknown result.',
+    description: 'Inspect a durable job receipt, read immutable spooled output, cancel owned work, or send gated stdin input to an interactive process. Status/read accept wait_ms up to 30000. Read returns status and up to max_bytes (4–40960). Use image with the original Ego job_id and zero-based index for a retained PNG alone, without rerunning a browser action. Status/read/image are observational; cancel can terminate an owned process tree, and input can trigger arbitrary actions in that program. Canceling a watch only ends observation. Use the original job_id or operation_id after an unknown result. ' + imageHandling,
     schema: jobSchema,
     readOnly: false,
     destructive: true,

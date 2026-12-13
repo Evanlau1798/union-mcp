@@ -29,13 +29,9 @@ test('all content results expose a text receipt while preserving provider blocks
   }
 });
 
-test('Ego delivers bounded visual previews on run and status, while image recovers the exact original', async t => {
+test('Ego run, status and image deliver full PNG pixels matching the original receipt', async t => {
   const screenshot = new PNG({width:640,height:360});
   randomFillSync(screenshot.data);
-  for (let i=0;i<screenshot.data.length;i+=4) {
-    if (i < screenshot.data.length/2) screenshot.data.set([128,32,76],i);
-    screenshot.data[i+3]=255;
-  }
   const raw=PNG.sync.write(screenshot);
   const hash=b=>createHash('sha256').update(b).digest('hex');
   const original={type:'image',mimeType:'image/png',data:raw.toString('base64')};
@@ -53,13 +49,8 @@ test('Ego delivers bounded visual previews on run and status, while image recove
     const res=await client.callTool({name,arguments:args});
     const images=res.content.filter(b=>b.type==='image').map(b=>Buffer.from(b.data,'base64'));
     assert.equal(images.length,2);
-    assert.ok(images[0].length+images[1].length<=180*1024,'large PNGs must fit the combined inline budget');
-    const preview=PNG.sync.read(images[0]);
-    assert.deepEqual([...preview.data.subarray(0,4)],[128,32,76,255]);
+    assert.deepEqual(images.map(hash),[metadata.sha256,metadata.sha256]);
     assert.deepEqual(res.structuredContent.images,[metadata,metadata]);
-    assert.equal(res.structuredContent.image_previews[0].sha256,hash(images[0]));
-    assert.equal(res.structuredContent.image_previews[0].width,preview.width);
-    assert.equal(res.structuredContent.image_previews[0].original_width,640);
     assert.deepEqual(JSON.parse(res.content[0].text),res.structuredContent);
   }
   const res=await client.callTool({name:'job',arguments:{action:'image',job_id:'vision'}});

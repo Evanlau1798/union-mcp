@@ -3,7 +3,7 @@ import { closeSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as z from 'zod/v4';
-import { browserGuides as guides, type BrowserRequest, type BrowserRunRequest } from './browser-contracts.js';
+import { browserGuides as guides, imageHandling, type BrowserRequest, type BrowserRunRequest } from './browser-contracts.js';
 import { sha256 } from './documents.js';
 import { acquireEgoGuide, type EgoBrowserOptions, egoIdentity, egoRoundSource } from './ego-provider.js';
 import { UnionError } from './errors.js';
@@ -356,7 +356,7 @@ export class HostBrowser {
       ...(job ? formatJobReceipt(this.state, job) : {}), ...metadata, dispatch_state: record.dispatch_state,
       ...(record.dispatch_state === 'unknown' ? { round_state: 'unknown' } : {}),
       ...(count ? { attachments_available: blocks.length === count } : {}),
-      ...(blocks.length ? { content: blocks } : {}),
+      ...(blocks.length ? { content: blocks, image_hint: imageHandling } : {}),
     };
   }
 
