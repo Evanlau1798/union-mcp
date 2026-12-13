@@ -197,10 +197,10 @@ export const api = {
     });
   },
 
-  createChannel(payload: Record<string, unknown>): Promise<{ channel: ChannelView }> {
+  createChannel(payload: Record<string, unknown>, password: string): Promise<{ channel: ChannelView }> {
     return request('/api/channels', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, password }),
     });
   },
 

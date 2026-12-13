@@ -12,6 +12,32 @@ function Absolute-Path([string]$Value) {
     return [IO.Path]::GetFullPath($Value)
 }
 
+function Local-Executable([string]$Value) {
+    if ($Value -notmatch '^[A-Za-z]:[\\/]') { throw 'Service executables must use local drive paths.' }
+    $full = [IO.Path]::GetFullPath($Value)
+    if (($full -replace '^[A-Za-z]:', '').Contains(':')) { throw 'Executable alternate streams are not allowed.' }
+    if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($full)).DriveType -eq [IO.DriveType]::Network) { throw 'Service executables cannot use mapped network drives.' }
+    $part = $full
+    while ($part) {
+        if ([IO.File]::Exists($part) -or [IO.Directory]::Exists($part)) {
+            if (([IO.File]::GetAttributes($part) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Reparse points are not allowed in executable paths.' }
+        }
+        $part = [IO.Path]::GetDirectoryName($part)
+    }
+    return $full
+}
+
+function Assert-ExecutableDigest($Service) {
+    if (-not $Service.PSObject.Properties['executable_sha256']) { return }
+    $expected = [string]$Service.executable_sha256
+    if ($expected -notmatch '^[0-9a-fA-F]{64}$') { throw 'Executable SHA-256 must contain 64 hexadecimal characters.' }
+    $stream = [IO.File]::OpenRead($Service.executable)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $actual = ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '') }
+    finally { $sha.Dispose(); $stream.Dispose() }
+    if (-not [StringComparer]::OrdinalIgnoreCase.Equals($actual, $expected)) { throw "Executable digest does not match the approved SHA-256: $($Service.name)." }
+}
+
 function Same-Argument([string]$Left, [string]$Right) {
     if ($Left -match '^(?:[A-Za-z]:[\\/]|\\\\)' -and $Right -match '^(?:[A-Za-z]:[\\/]|\\\\)') {
         return [StringComparer]::OrdinalIgnoreCase.Equals((Absolute-Path $Left), (Absolute-Path $Right))
@@ -115,8 +141,10 @@ public static class UnionStartupArguments {
     foreach ($service in $config.services) {
         if ($service.name -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$' -or $names.ContainsKey($service.name)) { throw 'Service names must be unique identifiers.' }
         $names[$service.name] = $true
-        foreach ($key in @('executable', 'working_directory', 'stdout', 'stderr')) { $service.$key = Absolute-Path $service.$key }
+        $service.executable = Local-Executable $service.executable
+        foreach ($key in @('working_directory', 'stdout', 'stderr')) { $service.$key = Absolute-Path $service.$key }
         if (-not [IO.File]::Exists($service.executable) -or -not [IO.Directory]::Exists($service.working_directory)) { throw 'Executable and working directory must exist.' }
+        Assert-ExecutableDigest $service
         $protected[$service.executable] = $true
         foreach ($key in @('stdout', 'stderr')) {
             if (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($service.$key))) { throw 'Log parent directories must exist.' }
@@ -200,6 +228,8 @@ public static class UnionStartupArguments {
         $state = 'already_running'
         if ($matches.Count -eq 0) {
             if ($listeners.Count) { throw "Port is already occupied for service $($service.name)." }
+            $service.executable = Local-Executable $service.executable
+            Assert-ExecutableDigest $service
             $dpapiVar = if ($service.PSObject.Properties['dpapi_env_var'] -and $service.dpapi_env_var) { [string]$service.dpapi_env_var } else { 'TUNNEL_TOKEN' }
             $previous = [Environment]::GetEnvironmentVariable($dpapiVar, 'Process')
             $secure = $null

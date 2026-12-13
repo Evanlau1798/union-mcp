@@ -47,6 +47,13 @@ type Dependencies={lan:DashboardLan;auth:DashboardAuthManager;store:TelemetrySto
 export function createDashboardRoutes(deps:Dependencies){
  const {store,channels,sseClients}=deps;
  const boot_id=crypto.randomUUID();
+ const socketAuthSources=new WeakMap<IncomingMessage['socket'],string>();
+ const authSourceFor=(req:IncomingMessage):string=>{
+   if(req.socket.remoteAddress)return req.socket.remoteAddress;
+   let source=socketAuthSources.get(req.socket);
+   if(!source){source=`socket:${crypto.randomUUID()}`;socketAuthSources.set(req.socket,source);}
+   return source;
+ };
  let channelBusy=false;
  let lifecycleBusy=false;
  let restart: RestartProgress | null = null;
@@ -56,6 +63,7 @@ export function createDashboardRoutes(deps:Dependencies){
  };
   return async (req: IncomingMessage, res: ServerResponse, url: URL, remote?: DashboardAuthManager): Promise<void> => {
     const auth = remote ?? deps.auth;
+    const authSource = authSourceFor(req);
     const httpsHost = remote ? req.headers.host : undefined;
     const cookie = (value: string) => remote ? value + '; Secure' : value;
     const boundPort = deps.port();
@@ -71,7 +79,7 @@ export function createDashboardRoutes(deps:Dependencies){
       sendJson(res, 200, {
         configured, boot_id,
         authenticated: Boolean(session),
-        lockout_remaining_ms: auth.getLockoutRemainingMs(),
+        lockout_remaining_ms: auth.getLockoutRemainingMs(authSource),
         ...(remote && !session ? {} : {project_root: resolvedRoot, init_command: initCommand}),
         ...(session ? { username: session.username, csrf_token: session.csrfToken } : {}),
       });
@@ -85,7 +93,7 @@ export function createDashboardRoutes(deps:Dependencies){
         return;
       }
       const body = loginSchema.parse(await readJsonBody(req));
-      const result = auth.login(body.username, body.password);
+      const result = auth.login(body.username, body.password, authSource);
       if (!result.ok) {
         sendJson(res, result.status, {
           code: result.code,
@@ -383,7 +391,9 @@ export function createDashboardRoutes(deps:Dependencies){
 
     if (pathname === '/api/channels' && method === 'POST') {
       const body = await readJsonBody(req);
-      const created = await mutateChannel(()=>channels.createChannel(body));
+      if(!confirmPassword(body))return;
+      const {password:_,...input}=body as Record<string,unknown>;
+      const created = await mutateChannel(()=>channels.createChannel(input));
       deps.invalidateServices();
       sendJson(res, 201, created);
       deps.broadcast();

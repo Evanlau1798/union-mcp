@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { openSync, closeSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, writeFile, link, symlink } from 'node:fs/promises';
@@ -80,8 +81,9 @@ setInterval(()=>{},1000);
     for (const pid of knownPids) await stop(pid);
   });
   await exec(powershell, ['-NoProfile', '-Command', `$s=ConvertTo-SecureString -String 'SYNTHETIC-ONLY-AUTOSTART-TOKEN' -AsPlainText -Force; try { [IO.File]::WriteAllText(${psQuote(secretFile)},(ConvertFrom-SecureString $s)) } finally { $s.Dispose() }`], psOptions);
+  const executableSha256 = createHash('sha256').update(await readFile(process.execPath)).digest('hex');
   const services = ['http-fixture', 'tunnel-fixture'].map(name => ({
-    name, executable: absolute(process.execPath), arguments: [fixture, name, records, ...tricky],
+    name, executable: absolute(process.execPath), executable_sha256: executableSha256, arguments: [fixture, name, records, ...tricky],
     identity_arguments: [fixture, name], working_directory: work,
     stdout: path.join(folder, name + '.stdout'), stderr: path.join(folder, name + '.stderr'),
     ...(name === 'tunnel-fixture' ? { dpapi_token_file: secretFile } : {}),
@@ -123,7 +125,19 @@ setInterval(()=>{},1000);
   await t.test('invalid later entry is rejected before any earlier entry starts', async () => {
     const invalid = { ...services[0], name: 'never-start', arguments: [fixture, 'never-start', records], identity_arguments: [fixture, 'never-start'] };
     await writeFile(configFile, JSON.stringify({ services: [invalid, { ...services[1], executable: 'relative.exe' }] }));
-    await assert.rejects(run(), error => error.stderr.includes('absolute'));
+    await assert.rejects(run(), error => error.stderr.includes('local drive paths'));
+    assert.equal((await rows()).length, 4);
+  });
+  await t.test('UNC executables are rejected before any service starts', async () => {
+    const invalid = { ...services[0], name: 'remote-executable', executable: '\\\\attacker.example\\share\\payload.exe', arguments: [fixture, 'remote-executable', records], identity_arguments: [fixture, 'remote-executable'] };
+    await writeFile(configFile, JSON.stringify({ services: [services[0], invalid] }));
+    await assert.rejects(run(), error => error.stderr.includes('local drive paths'));
+    assert.equal((await rows()).length, 4);
+  });
+  await t.test('digest mismatches are rejected before any service starts', async () => {
+    const invalid = { ...services[0], name: 'digest-mismatch', executable_sha256: '0'.repeat(64), arguments: [fixture, 'digest-mismatch', records], identity_arguments: [fixture, 'digest-mismatch'] };
+    await writeFile(configFile, JSON.stringify({ services: [services[0], invalid] }));
+    await assert.rejects(run(), error => error.stderr.includes('approved SHA-256'));
     assert.equal((await rows()).length, 4);
   });
   await t.test('missing protected credential never launches the service or leaks its content', async () => {
@@ -207,7 +221,10 @@ setInterval(()=>{},1000);
     const port = reserve.address().port; await new Promise(resolve => reserve.close(resolve));
     const wrapper = path.join(folder, 'listener-wrapper.ps1');
     await writeFile(wrapper, `\ufeff& ${psQuote(process.execPath)} ${psQuote(fixture)} listener ${psQuote(records)} --listen ${port}\nexit $LASTEXITCODE\n`);
-    const service = { ...services[0], name: 'listener', executable: powershell, arguments: ['-NoProfile', '-File', wrapper], identity_arguments: ['-File', wrapper], ready_port: port, stdout: path.join(folder, 'listener.stdout'), stderr: path.join(folder, 'listener.stderr') };
+    const service = { ...services[0], name: 'listener', executable: powershell,
+      executable_sha256: createHash('sha256').update(await readFile(powershell)).digest('hex'),
+      arguments: ['-NoProfile', '-File', wrapper], identity_arguments: ['-File', wrapper],
+      ready_port: port, stdout: path.join(folder, 'listener.stdout'), stderr: path.join(folder, 'listener.stderr') };
     await writeFile(configFile, JSON.stringify({ services: [service] }));
     const started = JSON.parse((await run()).stdout).services[0];
     const child = (await rows()).find(row => row.name === 'listener');
