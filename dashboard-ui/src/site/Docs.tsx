@@ -9,7 +9,7 @@ const groups:Record<string,string>={
   introduction:t('Getting started','開始使用','开始使用','はじめに'),
   stdio:t('Connections','通道設定','通道设置','接続方法'),
   overview:t('Dashboard','控制台','控制台','ダッシュボード'),
-  updates:t('Support','疑難排解','故障排除','サポート'),
+  updates:t('Support','更新與疑難排解','更新与故障排查','更新とトラブル対処'),
 };
 function inline(line:string) {
   return line.split(/(https?:\/\/[^\s）]+|\x60[^\x60]+\x60)/g).map((value,key)=>{
@@ -55,7 +55,7 @@ export function Docs(){
     <article>
       <div className="chapters"><GlassSelect label={t('Section','章節','章节','章')} hideLabel value={slugs[i]}
         options={titles.map((label,k)=>({label,value:slugs[k]}))} onValueChange={v=>{if(v)location.hash=v;}}/></div>
-      <div className="doc-head"><span>{t('Documentation','使用文件','使用文档','資料')}　/　{titles[i]}</span>
+      <div className="doc-head"><span>{t('Documentation','使用手冊','使用手册','マニュアル')}　/　{titles[i]}</span>
         <GlassButton size="sm" disabled={!content} onClick={async()=>{
           try{await navigator.clipboard.writeText((i?'# ':'')+content);setCopied(true);}
           catch{location.assign('/docs/'+slugs[i]+lang+'.md');}
@@ -73,7 +73,7 @@ export function Docs(){
       <a href={'/llms-full'+lang+'.txt'}>llms-full.txt ↗</a>
       <h2>{t('Resources','其他資源','其他资源','参考資料')}</h2>
       <a href={link('guide')}>{t('Visual guide','圖文教學','图文教程','図解ガイド')} →</a>
-      <a href="https://github.com/Evanlau1798/union-mcp/issues">{t('GitHub issues','GitHub 問題回報','GitHub 问题反馈','GitHub の課題')} ↗</a>
+      <a href="https://github.com/Evanlau1798/union-mcp/issues">{t('GitHub issues','在 GitHub 回報問題','在 GitHub 反馈问题','GitHub で問題を報告')} ↗</a>
     </aside>
   </div>;
 }

@@ -13,7 +13,7 @@ import './site.css';
 
 const github='https://github.com/Evanlau1798/union-mcp';
 const command='irm https://union-mcp.evanlau1798.com/install | iex';
-const docs=t('Agent instructions','Agent 設定文件','智能体配置文档','エージェント用ガイド');
+const docs=t('Agent instructions','AI 助理設定指南','AI 助手配置指南','AI エージェント向けガイド');
 const dashboard=t('Dashboard','控制台','控制台','ダッシュボード');
 
 function Install() {
@@ -31,23 +31,23 @@ function Install() {
 
 function Dashboard({offline}:{offline:boolean}){
   return <article>
-    <h1 aria-live="polite">{offline?t('Open on this PC','在這部電腦開啟','在这台电脑上打开','この PC で開く')
-      :t('Looking for Union MCP…','正在尋找本機控制台…','正在查找本地控制台…','Union MCP を検索中…')}</h1>
+    <h1 aria-live="polite">{offline?t('Open on this PC','連不上這台電腦的控制台','无法连接本机控制台','ダッシュボードに接続できません')
+      :t('Looking for Union MCP…','正在連線到本機控制台…','正在连接本机控制台…','この PC のダッシュボードに接続しています…')}</h1>
     {offline&&<>
       <p>{t('The browser could not reach the dashboard. Allow local network access or try the direct link. On a phone, use the private HTTPS link from Settings on your PC.',
-        '瀏覽器無法連上控制台。請允許存取本機網路或嘗試直接開啟。手機請使用電腦設定內的私人 HTTPS 網址。',
-        '浏览器无法连接控制台。请允许访问本地网络或尝试直接打开。手机请使用电脑设置中的私有 HTTPS 网址。',
-        'ブラウザから接続できません。ローカルネットワークへのアクセスを許可するか、直接開いてください。スマートフォンでは PC の設定にあるプライベート HTTPS リンクを使います。')}</p>
+        '請允許瀏覽器存取區域網路，或在安裝 Union MCP 的電腦上直接開啟下方網址。如果你用的是手機，請改用電腦上控制台「設定」裡的區網 HTTPS 網址。',
+        '请允许浏览器访问本地网络，或在安装了 Union MCP 的电脑上直接打开下方网址。如果你用的是手机，请使用电脑上控制台「设置」里显示的局域网 HTTPS 地址。',
+        'ブラウザでローカルネットワークへのアクセスを許可するか、Union MCP をインストールした PC で下のリンクを開いてください。スマートフォンからは、PC のダッシュボードの「設定」に表示される LAN 用の HTTPS アドレスを使います。')}</p>
       <p>{t('Already installed? Check the dashboard in Union MCP.exe and confirm locally if it needs to restart.',
-        '已安裝的話，請用 Union MCP.exe 檢查控制台。若需要重新啟動，請在本機確認。',
-        '如果已安装，请用 Union MCP.exe 检查控制台。如需重启，请在本地确认。',
-        'インストール済みなら Union MCP.exe で状態を確認し、必要に応じて PC 上で再起動を承認してください。')}</p>
+        '已經安裝了嗎？按「檢查並修復」開啟 Union MCP.exe。如果需要重新啟動控制台，電腦上會跳出確認視窗。',
+        '已经安装了 Union MCP？点击「检查并修复」打开 Union MCP.exe。如果需要重启控制台，请在电脑上确认。',
+        'インストール済みの場合は「確認と修復」から Union MCP.exe を開きます。ダッシュボードの再起動が必要な場合は、PC に確認画面が表示されます。')}</p>
       <div className="actions">
         <GlassButton asChild><a href="union-mcp://repair">{t('Check and repair','檢查並修復','检查并修复','確認と修復')}</a></GlassButton>
         <a href={local}>127.0.0.1:28330 ↗</a>
         <a href={link('docs')+'#repair'}>{t('Troubleshoot','疑難排解','故障排除','トラブルシューティング')} →</a>
       </div>
-      <h2>{t('First time here?','尚未安裝？','尚未安装？','初めてですか？')}</h2><Install/>
+      <h2>{t('First time here?','還沒安裝？','尚未安装？','まだインストールしていない場合')}</h2><Install/>
     </>}
   </article>;
 }
@@ -59,9 +59,9 @@ function Home(){
       <div className="intro">
         <h1>{t('Intelligence,','多個 AI，','多个 AI，','複数の AI を、')} <span>{t('United.','一個入口。','一个入口。','ひとつに。')}</span></h1>
         <p>{t('Connect ChatGPT, Gemini and local AI clients to your PC through one open-source web harness.',
-          '用一個開源 Web Harness，將 ChatGPT、Gemini 和本機 AI 客戶端連到你的電腦。',
-          '用一个开源 Web Harness，将 ChatGPT、Gemini 和本地 AI 客户端连接到你的电脑。',
-          'オープンソースの Web ハーネスで ChatGPT、Gemini、ローカルの AI クライアントをお使いの PC に接続。')}</p>
+          '透過開源的 Union MCP，讓 ChatGPT、Gemini 和本機 AI 工具共用同一台電腦。打開控制台，就能看到每個 AI 執行了哪些指令。',
+          '用开源的 Union MCP 把 ChatGPT、Gemini 和本地 AI 工具连到同一台电脑。在控制台里，你可以看到每个 AI 执行了哪些命令。',
+          'Union MCP は、ChatGPT や Gemini、ローカルの AI ツールを 1 台の PC につなぐオープンソースのソフトウェアです。各 AI が実行したコマンドを、ひとつの画面で確認できます。')}</p>
         <Install/>
       </div>
       <div className="stage">
@@ -71,7 +71,7 @@ function Home(){
       </div>
     </div>
     <Showcase/>
-    <div className="start"><GlassButton asChild size="lg"><a href={link('guide')}>{t('Connect a service','連接服務','连接服务','サービスを接続')} →</a></GlassButton></div>
+    <div className="start"><GlassButton asChild size="lg"><a href={link('guide')}>{t('Connect a service','開始設定連線','开始配置连接','接続方法を見る')} →</a></GlassButton></div>
   </>;
 }
 
@@ -114,7 +114,7 @@ function App(){
     <header>
       <a className="brand" href={link('')}><img width="32" height="32" src="/union.svg" alt=""/>Union MCP</a>
       <a href={link('guide')}>{t('Guide','教學','教程','ガイド')}</a>
-      <a href={link('docs')}>{t('Docs','文件','文档','資料')}</a>
+      <a href={link('docs')}>{t('Docs','文件','文档','マニュアル')}</a>
       <GlassButton className="theme-toggle" material="clear" size="md" tint={0.4}
         aria-label={toggle} title={toggle} onClick={toggleTheme}>
         <HugeiconsIcon icon={dark?Sun03Icon:Moon02Icon}/>

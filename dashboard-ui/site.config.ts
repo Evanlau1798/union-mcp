@@ -11,16 +11,42 @@ const guides = [
   { suffix: '.ja', name: '日本語', all: 'ガイド全文', chapters: '目次' },
 ];
 
+const host='https://union-mcp.evanlau1798.com';
+const pages = {
+  '': ['Union MCP — Intelligence, United.',
+    'Connect ChatGPT, Gemini and local AI clients to one Windows PC. Monitor requests and manage connections in one open-source dashboard.'],
+  guide: ['Connect your first AI with Union MCP',
+    'Install Union MCP on Windows, connect ChatGPT, Gemini or a desktop client, and check your first tool call.'],
+  docs: ['Union MCP — Documentation',
+    'Find setup instructions for local stdio and secure tunnels, dashboard features, updates and troubleshooting. Includes Markdown guides for AI agents.'],
+  dashboard: ['Union MCP — Open Dashboard',
+    'Open the Union MCP dashboard on this PC to check activity and manage channels, or troubleshoot a connection.'],
+};
+
+function pageHtml(html:string, route:string) {
+  if (!Object.hasOwn(pages,route)) route='';
+  const [title,description]=pages[route as keyof typeof pages];
+  if (/[&"<>]/.test(title+description)) throw Error('Page metadata must be safe for HTML attributes');
+  return html.replaceAll('__TITLE__',title).replaceAll('__DESCRIPTION__',description)
+    .replaceAll('__URL__',host+'/'+(route?route+'/':''));
+}
+
 export default defineConfig({
   root: 'site',
   resolve: dashboard.resolve,
   plugins: [dashboard.plugins, {
     name: 'union-pages',
+    transformIndexHtml(html,ctx) {
+      if(ctx.server) return pageHtml(html,new URL(ctx.originalUrl ?? '/',host).pathname.split('/')[1]);
+    },
     writeBundle({ dir: out }) {
       if (!out) throw Error('Pages requires an output directory');
-      for (const route of ['guide','docs','dashboard']) {
+      const html=readFileSync(resolve(out,'index.html'),'utf8');
+      const card=readFileSync(resolve(out,'union-mcp-card.jpg'));
+      if (!card.length || card.length > 300_000) throw Error('Expected a sharing image up to 300 KB');
+      for (const route of Object.keys(pages)) {
         mkdirSync(resolve(out,route),{recursive:true});
-        copyFileSync(resolve(out,'index.html'),resolve(out,route,'index.html'));
+        writeFileSync(resolve(out,route,'index.html'),pageHtml(html,route));
       }
       copyFileSync('public/union.svg',resolve(out,'union.svg'));
       // Pages serves /install as octet-stream. Windows PowerShell 5.1 decodes that as Latin-1.
@@ -32,7 +58,6 @@ export default defineConfig({
         });
       if(/[^\x00-\x7F]/.test(installer))throw Error('Non-ASCII installer text outside a string');
       writeFileSync(resolve(out,'install'),installer);
-      const host='https://union-mcp.evanlau1798.com';
       const alternatives = guides.map(({ suffix, name }) => '- ['+name+']('+host+'/docs'+suffix+'.md)');
       for (const {suffix: language, all, chapters} of guides) {
         const full=readFileSync('../docs/connect'+language+'.md','utf8').replaceAll('\r\n','\n');

@@ -25,8 +25,8 @@ Choose local stdio, name the channel and save. Copy its generated command, args 
 ## Cloudflare Tunnel for HTTP clients
 
 1. Use a domain you control and a dedicated hostname such as mcp.example.com. In Cloudflare Zero Trust create a self-hosted Access application for that hostname. Set an Allow policy limited to the intended email identity. Do not use Bypass. Enable the Access OAuth integration required for MCP and configure your identity provider.
-2. Record the exact Access issuer (https://TEAM.cloudflareaccess.com), application audience (AUD) and account email. Configure a named cloudflared tunnel with the public hostname mapped to http://127.0.0.1:28329, never dashboard port 28330. Keep Access enabled before publishing the route.
-3. Add an HTTP Cloudflare channel. Enter the public origin https://mcp.example.com without a slash or path, issuer, AUD, email and port. Select cloudflared.exe. Have the user enter the connector token locally. Save and start the channel.
+2. Record the exact Access issuer (`https://TEAM.cloudflareaccess.com`), application audience (AUD) and account email. Configure a named cloudflared tunnel with the public hostname mapped to http://127.0.0.1:28329, never dashboard port 28330. Keep Access enabled before publishing the route.
+3. Choose Remote HTTP. Enter the public origin https://mcp.example.com without a slash or path, issuer, AUD and email. Set Local port to match the tunnel destination (28329 in this example). Select cloudflared.exe. Have the user enter the connector token locally. Save and start the channel.
 4. Check for an Access challenge or refusal without credentials. Stop if anonymous MCP requests succeed. The client endpoint is https://mcp.example.com/mcp. Check the exact host, RS256 issuer, audience, email and clock if authorized requests fail.
 
 ## Gemini

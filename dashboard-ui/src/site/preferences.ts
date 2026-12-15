@@ -46,24 +46,13 @@ export function switchLanguage(value:string|null) {
 
 export function setMetadata() {
   const title = ({
-    guide:t('Connect a service','連接服務','连接服务','サービスを接続'),
-    docs:t('Agent documentation','Agent 設定文件','智能体配置文档','エージェント用ガイド'),
+    guide:t('Connect a service','連線教學','连接教程','接続ガイド'),
+    docs:t('Documentation','使用手冊','使用手册','マニュアル'),
     dashboard:t('Open dashboard','開啟控制台','打开控制台','ダッシュボードを開く')
   } as Record<string,string>)[route] ?? t('Intelligence, United.','多個 AI，一個入口。','多个 AI，一个入口。','複数の AI を、ひとつに。');
-  const description=t(
-    'Connect ChatGPT, Gemini and local AI clients to one Windows PC with an open-source web harness.',
-    '用開源 Web Harness 將 ChatGPT、Gemini 與本機 AI 客戶端連到同一台 Windows 電腦。',
-    '用开源 Web Harness 将 ChatGPT、Gemini 与本地 AI 客户端连接到同一台 Windows 电脑。',
-    'オープンソースの Web ハーネスで ChatGPT、Gemini、ローカルの AI クライアントを 1 台の Windows PC に接続。');
-  document.title='Union MCP — '+title;
+  if(locale!=='en')document.title='Union MCP — '+title;
   document.documentElement.lang=locale;
   const base='https://union-mcp.evanlau1798.com';
-  const entries={'description':description,'og:title':document.title,'og:description':description,
-    'og:locale':t('en_US','zh_TW','zh_CN','ja_JP'),'og:url':base+link(route,locale),'og:image':base+media('overview')+'.jpg'};
-  for(const [name,content] of Object.entries(entries)){
-    const meta=document.querySelector<HTMLMetaElement>('meta[name="'+name+'"],meta[property="'+name+'"]')!;
-    meta.content=content;
-  }
   for(const {value} of [...languages,{value:'x-default'}] as const){
     const alternate=document.createElement('link');
     alternate.rel='alternate';
