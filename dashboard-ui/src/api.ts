@@ -197,6 +197,8 @@ export const api = {
     });
   },
 
+  tunnelClients:()=>request<{openai:string|null;cloudflared:string|null}>('/api/tunnel-clients'),
+  installTunnel:(client:string,password:string)=>request<{path:string}>('/api/tunnel-clients',{method:'POST',body:JSON.stringify({client,password})}),
   createChannel(payload: Record<string, unknown>, password: string): Promise<{ channel: ChannelView }> {
     return request('/api/channels', {
       method: 'POST',

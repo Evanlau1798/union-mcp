@@ -383,6 +383,17 @@ export function createDashboardRoutes(deps:Dependencies){
       return;
     }
 
+    if (pathname === '/api/tunnel-clients') {
+      if (remote) { sendJson(res,403,{code:'LOCAL_ONLY',message:'請在主機安裝用戶端。'});return; }
+      if (method === 'GET') { sendJson(res,200,channels.tunnelClients());return; }
+      if (method === 'POST') {
+        const body=z.object({client:z.enum(['cloudflared','openai']),password:z.string().max(256)}).strict().parse(await readJsonBody(req));
+        if (!confirmPassword(body)) return;
+        try {sendJson(res,200,{path:await channels.installTunnel(body.client)});}
+        catch {sendJson(res,502,{code:'INSTALL_FAILED',message:'下載或驗證失敗，請檢查網路，或手動指定官方用戶端。'});}
+        return;
+      }
+    }
     if (pathname === '/api/channels' && method === 'GET') {
       const overview = await deps.overview();
       sendJson(res, 200, {channels:overview.channels,services:overview.services});

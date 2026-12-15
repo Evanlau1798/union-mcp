@@ -2,7 +2,7 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
 import { useLayoutEffect, useState } from 'react';
 import { api, ApiError } from '@/api';
-import { GlassTabs } from '@/components/liquid-glass';
+import { GlassButton, GlassTabs } from '@/components/liquid-glass';
 import { Switch } from '@/components/liquid-glass/controls/Switch';
 import {
   GlassDialog,
@@ -57,7 +57,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const [issuer, setIssuer] = useState('');
   const [audience, setAudience] = useState('');
   const [allowedEmail, setAllowedEmail] = useState('');
-  const [cfExe, setCfExe] = useState(DEFAULT_CF_EXE);
+  const [cfExe, setCfExe] = useState('');
   const [cfToken, setCfToken] = useState('');
 
   const [tunnelId, setTunnelId] = useState('');
@@ -81,7 +81,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     setIssuer('');
     setAudience('');
     setAllowedEmail('');
-    setCfExe(DEFAULT_CF_EXE);
+    setCfExe('');
     setCfToken('');
     setTunnelId('');
     setOpenaiExe('');
@@ -92,7 +92,34 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     setCreatedName('');
   };
 
-  useLayoutEffect(()=>{if(open)resetForm();},[open]);
+  const [canInstall,setCanInstall]=useState(false);
+  const [installing,setInstalling]=useState(false);
+  const missing = kind==='http_cloudflare' && !cfExe ? 'cloudflared' : kind==='stdio_openai_tunnel' && !openaiExe ? 'openai' : null;
+  useLayoutEffect(()=>{
+    if(!open)return;
+    resetForm();
+    setCanInstall(false);
+    let active=true;
+    void api.tunnelClients().then(found=>{
+      if(!active)return;
+      setCfExe(current=>current||found.cloudflared||'');
+      setOpenaiExe(current=>current||found.openai||'');
+      setCanInstall(true);
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[open]);
+
+  async function installClient(){
+    if(!missing || installing)return;
+    setInstalling(true);
+    setError(null);
+    try {
+      const result=await api.installTunnel(missing,password);
+      (missing==='cloudflared'?setCfExe:setOpenaiExe)(current=>current||result.path);
+      toast.success('已安裝並驗證用戶端');
+    } catch(err){setError(err instanceof ApiError?err.message:'安裝失敗，請手動指定用戶端路徑');}
+    finally {setInstalling(false);setPassword('');}
+  }
 
   const handleClose = (nextOpen: boolean) => {
     if (!nextOpen) {setCfToken('');setOpenaiKey('');setPassword('');}
@@ -330,7 +357,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-cf-exe" label="cloudflared.exe 路徑" hint="選填，保留預設或填實際路徑" />
+                    <FieldLabel htmlFor="ch-cf-exe" label="cloudflared.exe 路徑" hint="選填，可手動指定路徑" />
                     <GlassInput {...fieldStyle}
                       id="ch-cf-exe"
                       size="md"
@@ -428,6 +455,10 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                 />
               </div>
 
+              {canInstall && missing && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>找不到 {missing==='cloudflared'?'cloudflared':'OpenAI Tunnel'}。輸入密碼後從官方 GitHub 安裝？</span>
+                <GlassButton type="button" disabled={!password || installing || submitting} onClick={installClient}>{installing?'驗證中…':'下載並安裝'}</GlassButton>
+              </div>}
               {error ? (
                 <div
                   role="alert"
@@ -441,7 +472,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
 
             <GlassDialogFooter className="shrink-0">
               <GlassDialogClose>取消</GlassDialogClose>
-              <GlassDialogClose type="submit" variant="solid" disabled={submitting}>
+              <GlassDialogClose type="submit" variant="solid" disabled={submitting || installing}>
                 {submitting ? '建立中...' : '建立通道'}
               </GlassDialogClose>
             </GlassDialogFooter>

@@ -1,3 +1,4 @@
+import { findTunnel, installTunnel } from './dashboard-tunnels.js';
 import {existsSync,mkdirSync,readFileSync} from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod/v4';
@@ -11,6 +12,15 @@ export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type Upd
 const POWERSHELL='C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 
 export class DashboardChannelManager extends DashboardChannelFiles {
+  tunnelClients() {
+    const known = [this.autostartPath,this.managedServicesPath].flatMap(file=>readAutostartFile(file).services.map(entry=>entry.executable));
+    return {cloudflared:findTunnel(this.artifactsRoot,'cloudflared',known),openai:findTunnel(this.artifactsRoot,'openai',known)};
+  }
+
+  installTunnel(client:'cloudflared'|'openai') {
+    return installTunnel(this.artifactsRoot,client);
+  }
+
   async listChannelViews(inspectServices=true): Promise<{ channels: DashboardChannelView[]; services: ManagedServiceStatus[] }> {
     const statusMap = new Map<string, ManagedServiceStatus>();
     const paths = new Set([this.managedServicesPath, this.autostartPath]);
