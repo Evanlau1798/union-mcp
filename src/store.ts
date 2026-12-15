@@ -1,3 +1,4 @@
+import { JobIndex } from './job-index.js';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import {
@@ -5,7 +6,6 @@ import {
   existsSync,
   mkdirSync,
   statSync,
-  unlinkSync,
 } from 'node:fs';
 import path from 'node:path';
 import { pageEnd } from './documents.js';
@@ -105,6 +105,7 @@ export class DurableStore {
   private readonly retentionMs: number;
   private readonly now: () => number;
   private readonly operations = new Map<string, OperationRecord>();
+  private readonly index = new JobIndex();
   private readonly jobs = new Map<string, JobRecord>();
   private readonly hashCache = new Map<string, CachedHash>();
 
@@ -213,6 +214,7 @@ export class DurableStore {
         }
       }
       this.jobs.set(jobId, job);
+      this.index.track(job);
     }
     if (dirty) this.persist();
   }
@@ -285,6 +287,7 @@ export class DurableStore {
       }
       throw error;
     }
+    if (job) this.index.track(job);
     return { record, job };
   }
 
@@ -310,6 +313,7 @@ export class DurableStore {
       removeSpoolFiles(Object.values(job.spool_files));
       throw error;
     }
+    this.index.track(job);
     return job;
   }
 
@@ -362,6 +366,7 @@ export class DurableStore {
     if (wasActive && job.status !== 'running' && job.status !== 'queued') {
       job.expires_at = job.updated_at + this.retentionMs;
     }
+    this.index.track(job);
     if (operationResult) this.updateOperation(job.owner, job.operation_id, { dispatch_state: job.dispatch_state, result: operationResult });
     else this.persist();
     return job;
@@ -377,9 +382,7 @@ export class DurableStore {
   }
 
   listActiveJobs(owner: string): JobRecord[] {
-    return [...this.jobs.values()].filter(
-      job => job.owner === owner && (job.status === 'running' || job.status === 'queued'),
-    );
+    return [...this.index.active].filter(job => job.owner === owner);
   }
 
   appendOutput(jobId: string, stream: 'stdout' | 'stderr', chunk: Buffer): void {
@@ -485,16 +488,9 @@ export class DurableStore {
   }
 
   cleanupExpiredSpools(): void {
-    for (const job of this.jobs.values()) {
-      if (this.isJobOutputExpired(job)) {
-        for (const stream of ['combined', 'stdout', 'stderr'] as const) {
-          const file = job.spool_files[stream];
-          if (existsSync(file)) {
-            try { unlinkSync(file); } catch { /* Best-effort cleanup of expired spool files. */ }
-          }
-          this.hashCache.delete(this.streamCacheKey(job.job_id, stream));
-        }
-      }
-    }
+    this.index.clean(this.now(), job => {
+      for (const stream of ['combined', 'stdout', 'stderr'] as const)
+        this.hashCache.delete(this.streamCacheKey(job.job_id, stream));
+    });
   }
 }

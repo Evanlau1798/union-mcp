@@ -328,9 +328,9 @@ export class HostObserver {
     this.syncSnapshot();
   }
 
-  syncSnapshot(): void {
+  syncSnapshot(snapshot?: RuntimeSnapshot): void {
     if (this.closed || !this.host) return;
-    const snap = this.host.inspectRuntimeSnapshot();
+    const snap = snapshot ?? this.host.inspectRuntimeSnapshot();
     const timestamp = this.now();
     const instance: InstanceRecord = {
       backend_instance: snap.backendInstance,
@@ -387,6 +387,7 @@ export class HostObserver {
       const snap = this.host.inspectRuntimeSnapshot();
       let shouldSync = snap.jobs.length !== this.activeJobCount;
 
+      let changed = false;
       let status;
       try {
         status = this.store.getControlStatus(this.channelId);
@@ -402,6 +403,7 @@ export class HostObserver {
         this.lastChannelPaused = status.channel_paused;
         if (newlyBlocked) {
           await this.host.emergencyFreeze();
+          changed = true;
           shouldSync = true;
         } else if (stateFlipped) {
           shouldSync = true;
@@ -421,7 +423,7 @@ export class HostObserver {
 
       this.tickCount++;
       if (shouldSync || this.tickCount % this.heartbeatEveryTicks === 0) {
-        this.syncSnapshot();
+        this.syncSnapshot(changed || commands.length ? undefined : snap);
       }
     } finally {
       this.ticking = false;
