@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GlassButton } from '../components/liquid-glass/glass-button';
 import { GlassAppearance } from '../components/liquid-glass/appearance';
+import { Docs } from './Docs';
 import './site.css';
 
 const github = 'https://github.com/Evanlau1798/union-mcp';
@@ -68,15 +69,6 @@ function Guide(){
   </article>;
 }
 
-function Docs(){
-  const [guide,setGuide] = useState('');
-  useEffect(()=>{ void fetch('/docs.md').then(r=>r.ok?r.text():'').then(setGuide).catch(()=>{}); },[]);
-  return <article><h1>{t('Agent guide','Agent 設定指南')}</h1>
-    <a href="/docs.md">Markdown ↗</a>
-    {guide.split('\n').map((s,i)=>s.startsWith('## ') ? <h2 key={i}>{s.slice(3)}</h2> : s && !s.startsWith('# ') ? <p key={i}>{s.replaceAll('`','')}</p> : null)}
-  </article>;
-}
-
 function Home(){
   return <>
     <div className="hero">
@@ -98,11 +90,11 @@ function Home(){
 function App(){
   return <GlassAppearance.Provider value="light">
     <header><a className="brand" href={link('')}><img width="32" height="32" src="/union.svg" alt=""/>Union MCP</a>
-      <a href={link('guide')}>{t('Guide','教學')}</a><a className="wide" href={link('docs')}>Docs</a>
-      <a href={zh?'?lang=en':'?lang=zh-TW'}>{t('繁中','EN')}</a>
+      <a href={link('guide')}>{t('Guide','教學')}</a><a className="wide" href={link('docs')}>{t("Docs","文件")}</a>
+      <a href={(zh?'?lang=en':'?lang=zh-TW')+location.hash}>{t('繁中','EN')}</a>
       <GlassButton asChild size="sm"><a href={link('dashboard')}>{t('Dashboard','控制台')} ↗</a></GlassButton>
     </header>
-    <main>{route==='dashboard'?<Dashboard/>:route==='guide'?<Guide/>:route==='docs'?<Docs/>:<Home/>}</main>
+    <main>{route==='dashboard'?<Dashboard/>:route==='guide'?<Guide/>:route==='docs'?<Docs zh={zh}/>:<Home/>}</main>
     <footer><a href={github}>GitHub ↗</a><a href={link('docs')}>Agent docs</a><a href={github+'/blob/main/LICENSE'}>Apache 2.0</a></footer>
   </GlassAppearance.Provider>;
 }

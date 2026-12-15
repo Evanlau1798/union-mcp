@@ -1,5 +1,5 @@
 import dashboard from './vite.config';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
@@ -18,7 +18,26 @@ export default defineConfig({
         copyFileSync(resolve('../docs/images',file),resolve(out,file));
       }
       copyFileSync('public/union.svg',resolve(out,'union.svg'));
-      copyFileSync('../docs/connect.md',resolve(out,'docs.md'));
+      const host='https://union-mcp.evanlau1798.com';
+      for (const language of ['', '.zh-TW']) {
+        const full=readFileSync('../docs/connect'+language+'.md','utf8').replaceAll('\r\n','\n');
+        const sections=full.split(/^## /m);
+        const slugs=['introduction','install','stdio','chatgpt','cloudflare','gemini','verification'];
+        if(sections.length!==slugs.length)throw Error('Check the connection guide section links');
+        const links=sections.map((section,i)=>{
+          const file='/docs/'+slugs[i]+language+'.md';
+          const title=section.split('\n')[0].replace(/^# /,'');
+          writeFileSync(out+file,(i?'# ':'')+section.trim()+'\n');
+          return '['+title+']('+host+file+')';
+        });
+        writeFileSync(resolve(out,'docs'+language+'.md'),full);
+        writeFileSync(resolve(out,'llms-full'+language+'.txt'),full);
+        writeFileSync(resolve(out,'llms'+language+'.txt'),[
+          '# Union MCP','','> One web harness for connecting AI services to a Windows PC. Never put passwords or tokens in chat.','','## Setup','',
+          '- [All instructions]('+host+'/llms-full'+language+'.txt)',
+          ...links.map(link=>'- '+link),'','## Optional','','- [English]('+host+'/docs.md)','- [繁體中文]('+host+'/docs.zh-TW.md)',''
+        ].join('\n'));
+      }
     }
   }],
   build: { outDir: out, emptyOutDir:true }
