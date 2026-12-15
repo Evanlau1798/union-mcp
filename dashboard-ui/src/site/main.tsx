@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
+import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupSeparator } from '../components/liquid-glass/glass-button-group';
 import { GlassButton } from '../components/liquid-glass/glass-button';
 import { GlassSelect } from '../components/liquid-glass/glass-select';
 import { GlassAppearance } from '../components/liquid-glass/appearance';
 import { Docs } from './Docs';
 import { Showcase } from './Showcase';
-import { languages, link, local, locale, media, route, setMetadata, switchLanguage, t, themes, useAppearance } from './preferences';
+import { automatic, languages, link, local, media, route, selectedLanguage, setMetadata, switchLanguage, t, useAppearance } from './preferences';
 import './site.css';
 
 const github='https://github.com/Evanlau1798/union-mcp';
@@ -111,21 +114,59 @@ function Home(){
   </>;
 }
 
+function Footer(){
+  return <footer>
+    <div className="identity">
+      <a className="brand" href={link('')}><img width="36" height="36" src="/union.svg" alt=""/>Union MCP</a>
+      <a href="https://evanlau1798.com/">Evan Lau ↗</a>
+    </div>
+    <nav aria-label={t('Resources','資源','资源','リソース')}>
+      <strong>{t('Resources','資源','资源','リソース')}</strong>
+      <a href={link('guide')}>{t('Setup guide','設定教學','设置教程','設定ガイド')}</a>
+      <a href={link('docs')}>{docs}</a>
+      <a href={link('docs')+'#repair'}>{t('Troubleshoot','疑難排解','故障排除','トラブルシューティング')}</a>
+    </nav>
+    <nav aria-label={t('Project','專案','项目','プロジェクト')}>
+      <strong>{t('Project','專案','项目','プロジェクト')}</strong>
+      <a href={github}>GitHub ↗</a>
+      <a href={github+'/releases'}>{t('Releases','版本紀錄','版本记录','リリース')}</a>
+      <a href={github+'/issues'}>{t('Report an issue','回報問題','反馈问题','問題を報告')}</a>
+    </nav>
+    <div className="language">
+        <GlassSelect label={t('Language','語言','语言','言語')} hideLabel value={selectedLanguage??'auto'}
+          options={[{value:'auto',label:t('System','跟隨系統','跟随系统','システム設定')},...languages]} onValueChange={switchLanguage}/>
+    </div>
+    <div className="legal">
+      <a href={github+'/blob/main/NOTICE'}>© 2026 Evanlau1798 · Union MCP</a>
+      <a href={github+'/blob/main/LICENSE'}>Apache 2.0</a>
+      <a href={github+'/blob/main/TRADEMARK.md'}>{t('Brand policy','商標政策','商标政策','商標ポリシー')}</a>
+    </div>
+  </footer>;
+}
+
 function App(){
   const {choice,change,appearance,offline}=useAppearance();
+  const dark=appearance==='dark';
+  const toggle=dark?t('Switch to light mode','切換為淺色模式','切换为浅色模式','ライトモードに切り替え')
+    :t('Switch to dark mode','切換為深色模式','切换为深色模式','ダークモードに切り替え');
   return <GlassAppearance.Provider value={appearance}>
     <header>
       <a className="brand" href={link('')}><img width="32" height="32" src="/union.svg" alt=""/>Union MCP</a>
       <a href={link('guide')}>{t('Guide','教學','教程','ガイド')}</a>
       <a href={link('docs')}>{t('Docs','文件','文档','資料')}</a>
       <div className="preferences">
-        <GlassSelect label={t('Language','語言','语言','言語')} hideLabel value={locale} options={[...languages]} onValueChange={switchLanguage}/>
-        <GlassSelect label={t('Appearance','外觀','外观','外観')} hideLabel value={choice} options={[...themes]} onValueChange={change}/>
+        <GlassButtonGroup aria-label={t('Appearance','外觀','外观','外観')} size="md" material="clear" tint={0.4}>
+          <GlassButtonGroupItem aria-label={toggle} title={toggle} onClick={()=>change(dark?'light':'dark')}>
+            <HugeiconsIcon icon={dark?Sun03Icon:Moon02Icon}/>
+          </GlassButtonGroupItem>
+          <GlassButtonGroupSeparator/>
+          <GlassButtonGroupItem aria-pressed={choice==='auto'} onClick={()=>change('auto')}>{automatic}</GlassButtonGroupItem>
+        </GlassButtonGroup>
       </div>
       <GlassButton asChild size="sm"><a href={link('dashboard')}>{dashboard} ↗</a></GlassButton>
     </header>
     <main>{route==='dashboard'?<Dashboard offline={offline}/>:route==='guide'?<Guide/>:route==='docs'?<Docs/>:<Home/>}</main>
-    <footer><a href={github}>GitHub ↗</a><a href={link('docs')}>{docs}</a><a href={github+'/blob/main/LICENSE'}>Apache 2.0</a></footer>
+    <Footer/>
   </GlassAppearance.Provider>;
 }
 setMetadata();

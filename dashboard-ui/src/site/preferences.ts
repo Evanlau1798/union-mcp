@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 
+import { browserLocale } from '../browser-locale';
+
 export const languages = [
   {value:'en',label:'English'}, {value:'zh-TW',label:'繁體中文'},
   {value:'zh-CN',label:'简体中文'}, {value:'ja',label:'日本語'},
@@ -15,17 +17,22 @@ function language(value:string|null) {
   return languages.find(l=>l.value===value)?.value;
 }
 export const route = location.pathname.split('/')[1];
-export const locale = language(new URLSearchParams(location.search).get('lang')) ?? language(read('lang')) ?? 'en';
+export const selectedLanguage = language(new URLSearchParams(location.search).get('lang')) ?? language(read('lang'));
+export const locale = selectedLanguage ?? browserLocale(navigator.language);
+if(!selectedLanguage)window.addEventListener('languagechange',()=>{
+  if(browserLocale(navigator.language)!==locale)location.reload();
+});
 export const t = (en:string,tw:string,cn:string,ja:string) => ({en,'zh-TW':tw,'zh-CN':cn,ja})[locale];
 export const media = (page:string) => '/media/'+(locale==='zh-CN'?'zh-TW':locale)+'/'+page;
-export const link = (page:string,lang:Language=locale) => '/'+(page?page+'/':'')+'?lang='+lang;
+export const link = (page:string,lang:Language|undefined=selectedLanguage) => '/'+(page?page+'/':'')+(lang?'?lang='+lang:'');
 
 export function switchLanguage(value:string|null) {
   const lang=language(value);
-  if(!lang)return;
-  save('lang',lang);
+  if(!lang&&value!=='auto')return;
+  save('lang',lang??'auto');
   const url=new URL(location.href);
-  url.searchParams.set('lang',lang);
+  if(lang)url.searchParams.set('lang',lang);
+  else url.searchParams.delete('lang');
   location.assign(url);
 }
 
@@ -44,7 +51,7 @@ export function setMetadata() {
   document.documentElement.lang=locale;
   const base='https://union-mcp.evanlau1798.com';
   const entries={'description':description,'og:title':document.title,'og:description':description,
-    'og:locale':t('en_US','zh_TW','zh_CN','ja_JP'),'og:url':base+link(route),'og:image':base+media('overview')+'.jpg'};
+    'og:locale':t('en_US','zh_TW','zh_CN','ja_JP'),'og:url':base+link(route,locale),'og:image':base+media('overview')+'.jpg'};
   for(const [name,content] of Object.entries(entries)){
     const meta=document.querySelector<HTMLMetaElement>('meta[name="'+name+'"],meta[property="'+name+'"]')!;
     meta.content=content;
@@ -59,16 +66,15 @@ export function setMetadata() {
 }
 
 export const local='http://127.0.0.1:28330';
-export const themes=[
-  {value:'auto',label:t('Automatic','自動','自动','自動')},
-  {value:'light',label:t('Light','淺色','浅色','ライト')},
-  {value:'dark',label:t('Dark','深色','深色','ダーク')},
-] as const;
+export const automatic=t('Automatic','自動','自动','自動');
 const scheme=matchMedia('(prefers-color-scheme: dark)');
 const system=():"light"|"dark"=>scheme.matches?'dark':'light';
-const theme=(value:string|null)=>themes.find(t=>t.value===value)?.value;
+type Choice='auto'|'light'|'dark';
 export function useAppearance() {
-  const [choice,setChoice]=useState(()=>theme(read('theme'))??'auto');
+  const [choice,setChoice]=useState<Choice>(()=>{
+    const saved=read('theme');
+    return saved==='dark'||saved==='light'?saved:'auto';
+  });
   const [os,setOs]=useState(system);
   const [dashboard,setDashboard]=useState<'light'|'dark'>();
   const [offline,setOffline]=useState(false);
@@ -108,13 +114,11 @@ export function useAppearance() {
     })();
     return ()=>{ disposed=true;clearTimeout(timeout);controller.abort(); };
   },[discover]);
-  function change(value:string|null){
-    const next=theme(value);
-    if(next){
-      save('theme',next);
-      setDashboard(undefined);
-      setChoice(next);
-    }
+  function change(next:Choice){
+    if(choice===next)return;
+    save('theme',next);
+    setDashboard(undefined);
+    setChoice(next);
   }
   return {choice,change,appearance,offline};
 }

@@ -1,10 +1,11 @@
+import { browserLocale, type Locale } from './browser-locale';
 import { useSyncExternalStore } from 'react';
 import general from './locales/console';
 import monitoring from './locales/monitoring';
 
 const messages = { ...general, ...monitoring };
 export type Message = keyof typeof messages;
-export type Locale = 'en' | 'zh-TW' | 'zh-CN' | 'ja';
+export type { Locale } from './browser-locale';
 export type Language = Locale | 'system';
 export type LanguageState = { language: Language; resolved: Locale };
 const columns = { en: 0, 'zh-CN': 1, ja: 2 } as const;
@@ -17,15 +18,6 @@ type Checked<T extends Record<string, readonly [string, string, string]>> = {
   [K in keyof T & string]: readonly [Matches<K,T[K][0]>, Matches<K,T[K][1]>, Matches<K,T[K][2]>]
 };
 const catalog: Checked<typeof messages> = messages;
-
-export function browserLocale(language: string): Locale {
-  try {
-    const tag = new Intl.Locale(language);
-    if (tag.language === 'zh') return tag.maximize().script === 'Hant' ? 'zh-TW' : 'zh-CN';
-    if (tag.language === 'ja') return 'ja';
-  } catch { /* Ignore unknown browser locales. */ }
-  return 'en';
-}
 
 function browserState(): LanguageState {
   return { language: 'system', resolved: browserLocale(navigator.language) };

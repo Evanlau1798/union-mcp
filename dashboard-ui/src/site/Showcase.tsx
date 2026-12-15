@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { link, media, t } from './preferences';
 
 const demos=[
@@ -36,6 +36,14 @@ const demos=[
 
 function Demo({slug,label}:{slug:string;label:string}){
   const ref=useRef<HTMLVideoElement>(null);
+  const [playing,setPlaying]=useState(false);
+  function toggle(){
+    const video=ref.current!;
+    if(video.paused){
+      if(!video.src)video.src=media(slug)+'.mp4';
+      void video.play().catch(()=>setPlaying(false));
+    }else video.pause();
+  }
   useEffect(()=>{
     const video=ref.current!;
     const manual=matchMedia('(prefers-reduced-motion: reduce), (max-width: 700px), (pointer: coarse)');
@@ -76,7 +84,12 @@ function Demo({slug,label}:{slug:string;label:string}){
       video.pause();
     };
   },[slug]);
-  return <video ref={ref} aria-label={label} controls muted loop playsInline preload="none" poster={media(slug)+'.jpg'}/>;
+  const action=playing?t('Pause','暫停','暂停','一時停止'):t('Play','播放','播放','再生');
+  return <button type="button" className="demo" aria-label={action+' · '+label} onClick={toggle}>
+    <video ref={ref} muted loop playsInline preload="none" poster={media(slug)+'.jpg'}
+      onPlaying={()=>setPlaying(true)} onPause={()=>setPlaying(false)} aria-hidden="true"/>
+    {!playing&&<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>}
+  </button>;
 }
 
 export function Showcase(){
