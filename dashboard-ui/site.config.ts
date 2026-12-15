@@ -18,6 +18,7 @@ export default defineConfig({
         copyFileSync(resolve('../docs/images',file),resolve(out,file));
       }
       copyFileSync('public/union.svg',resolve(out,'union.svg'));
+      copyFileSync('../scripts/install.ps1',resolve(out,'install'));
       const host='https://union-mcp.evanlau1798.com';
       for (const language of ['', '.zh-TW']) {
         const full=readFileSync('../docs/connect'+language+'.md','utf8').replaceAll('\r\n','\n');

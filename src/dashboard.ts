@@ -116,7 +116,7 @@ async function runInitAuth(args: string[]): Promise<void> {
       return;
     }
   }
-  const record = writeAuthFile(cfg.authPath, username, password);
+  const record = writeAuthFile(cfg.authPath, username, password, Date.now(), args.includes('--create-only'));
   console.log(JSON.stringify({ configured: true, username: record.username, auth_path: cfg.authPath }));
 }
 

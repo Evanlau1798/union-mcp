@@ -1,5 +1,5 @@
 import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage } from 'node:http';
 import path from 'node:path';
 import * as z from 'zod/v4';
@@ -73,13 +73,14 @@ export function createAuthRecord(username: string, password: string, now = Date.
   };
 }
 
-export function writeAuthFile(authPath: string, username: string, password: string, now = Date.now()): AuthFileRecord {
+export function writeAuthFile(authPath: string, username: string, password: string, now = Date.now(), createOnly=false): AuthFileRecord {
   const record = createAuthRecord(username, password, now);
   mkdirSync(path.dirname(authPath), { recursive: true });
   const temp = `${authPath}.${randomBytes(8).toString('hex')}.tmp`;
   try {
     writeFileSync(temp, JSON.stringify(record, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flush: true });
-    renameSync(temp, authPath);
+    if (createOnly) linkSync(temp, authPath);
+    else renameSync(temp, authPath);
   } finally {
     try { unlinkSync(temp); } catch { /* Consumed by rename. */ }
   }
