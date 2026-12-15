@@ -48,3 +48,15 @@ test('same-SHA interrupted drafts resume and published releases are not duplicat
 test('non-main, mismatched, prerelease or unsafe inputs are rejected without API access',async()=>{
  for(const changes of [{ref:'refs/heads/dev'},{version:'0.8.0'},{tag:'v0.7.0-beta.1'},{tag:'v0.7.0;echo unsafe'},{commit:'not-sha'}]){let calls=0;await assert.rejects(publishRelease({...input,...changes},async()=>{calls++;return {};}));assert.equal(calls,0);}
 });
+test('an incomplete or changed package cannot publish the draft',async()=>{
+ const f=fixture();
+ await assert.rejects(publishRelease(input,f.api,async()=>{throw Error('asset mismatch');}),/asset mismatch/);
+ assert.ok(!f.calls.some(c=>c.method==='PATCH'));
+});
+test('the attested ruleset time is identical across GitHub UTC offsets',async()=>{
+ const updated_at='2026-12-11T00:00:50.048Z';
+ const same=fixture({ruleOverride:{...rule,updated_at:'2026-12-11T08:00:50.048+08:00'}});
+ assert.equal((await publishRelease({...input,policy:{...policy,updated_at}},same.api)).status,'published');
+ const changed=fixture({ruleOverride:{...rule,updated_at:'2026-12-11T08:00:50.049+08:00'}});
+ await assert.rejects(publishRelease({...input,policy:{...policy,updated_at}},changed.api));
+});

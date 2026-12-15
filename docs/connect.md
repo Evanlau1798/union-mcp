@@ -31,6 +31,8 @@ Choose local stdio, name the channel and save. Copy its generated command, args 
 
 Complete the Cloudflare section. In Gemini Settings → Connected apps add a custom app pointing to https://mcp.example.com/mcp. Authorize the intended identity through Access. Start a new chat in Auto mode, select the app and verify tools. After upgrades refresh schemas where available. Keep the existing connector until a replacement passes the same checks.
 
+If Gemini reports a rejected redirect, use Copy redirect URI in Gemini. Add that exact callback to the application's Managed OAuth allowed list. Keep the Access identity policy. If automatic registration still fails, use the OAuth server's registration endpoint from its verified metadata to register only that callback. Enter the resulting client ID and secret directly in Gemini's advanced settings. Never send the secret through a model. Confirm the exact MCP hostname, last synchronization and the tool list before retiring an old connection.
+
 ## Verification and cleanup
 
 Ask the client to open a Union MCP context, report the available tool names and close that context without reading files or writing data. Check the matching channel and timestamps under Traffic. A tunnel process alone does not establish an authenticated session. Report which steps passed and redact hostnames and user identities in shared evidence.

@@ -22,6 +22,18 @@ Agents must read the required project rules and guides before protected operatio
 > [!WARNING]
 > Union MCP runs with your Windows account permissions and provides no OS sandbox. Keep the MCP HTTP server bound to `127.0.0.1`. Never expose it directly to the internet. Use an [authenticated tunnel](docs/web-mcp-setup.md) for web clients. See the [security guide](SECURITY.md).
 
+## Install on Windows x64
+
+Download the [Windows release](https://github.com/Evanlau1798/union-mcp/releases/latest), extract the ZIP into a writable folder under your user profile and run **Union MCP.exe**. The terminal asks you to set up the dashboard account. Sign in at [127.0.0.1:28330](http://127.0.0.1:28330). Keep the `data` folder private and back it up before moving the installation.
+
+For a guided install, inspect [install.ps1](scripts/install.ps1) before running the command in 64-bit PowerShell.
+
+```powershell
+irm https://union-mcp.evanlau1798.com/install | iex
+```
+
+[Setup guide](docs/connect.md) · [Agent reference](https://union-mcp.evanlau1798.com/llms.txt) · [Source installation and recovery](docs/updates.md)
+
 ## Quick start (local stdio)
 
 Start on the PC you want the agent to access. You need Windows 10 or 11, Git and Node.js `^22.13.0` or `>=23.4.0`.

@@ -22,6 +22,18 @@ Agent 必須先讀完指定的專案規則與指南，才能執行受保護的�
 > [!WARNING]
 > Union MCP 使用你的 Windows 帳號權限執行，不提供作業系統沙箱。MCP 的 HTTP 服務只應綁定 `127.0.0.1`，切勿直接對外網開放。網頁端請使用[具身分驗證的通道](docs/web-mcp-setup.md)。詳見[安全指南](SECURITY.md)。
 
+## 在 Windows x64 安裝
+
+下載 [Windows 版本](https://github.com/Evanlau1798/union-mcp/releases/latest)，解壓到使用者可寫入的私人資料夾，雙擊 **Union MCP.exe**。在終端機設定帳號和密碼，再前往 [本機控制台](http://127.0.0.1:28330) 登入。移動安裝目錄前，請先備份並妥善保管 `data` 資料夾。
+
+也可以先檢閱 [安裝腳本](scripts/install.ps1)，再用 64 位元 PowerShell 執行下列指令。
+
+```powershell
+irm https://union-mcp.evanlau1798.com/install | iex
+```
+
+[通道設定](docs/connect.zh-TW.md) · [Agent 文件](https://union-mcp.evanlau1798.com/llms.zh-TW.txt) · [升級與回復](docs/updates.md)
+
 ## 快速開始（本機 stdio）
 
 請在要讓 Agent 存取的電腦上操作。你需要 Windows 10 或 11、Git，以及 Node.js `^22.13.0` 或 `>=23.4.0`。

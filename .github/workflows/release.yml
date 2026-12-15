@@ -17,14 +17,15 @@ jobs:
   publish:
     needs: verify
     runs-on: windows-latest
-    timeout-minutes: 10
+    if: github.ref == 'refs/heads/main'
+    environment: windows-release
+    timeout-minutes: 20
     permissions:
       contents: write
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       RELEASE_SHA: ${{ github.sha }}
       GH_REPO: ${{ github.repository }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -37,5 +38,15 @@ jobs:
         run: |
           $head = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -cne $env:RELEASE_SHA) { throw 'Checkout does not match the verified commit.' }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix dashboard-ui ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm run dashboard:build
+      - name: Package and sign Windows x64
+        env:
+          UNION_SIGNING_KEY: ${{ secrets.UNION_SIGNING_KEY }}
+        run: node scripts/package-windows.mjs
       - name: Publish from a protected exact tag, resuming safely after interruption
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/publish-release.mjs

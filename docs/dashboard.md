@@ -10,6 +10,8 @@ Monitor HTTP and stdio hosts from one browser. The dashboard reads their shared 
 
 ## Install on Windows
 
+On Windows x64, extract the [ZIP](https://github.com/Evanlau1798/union-mcp/releases/latest) to a writable folder and start **Union MCP.exe**. Set the local account in the terminal. See the [connection guide](connect.md) to add channels. The commands below are for source checkouts.
+
 From the repository root, build the server, tray icon and UI. See the [quick start](../README.md#quick-start-local-stdio) for prerequisites.
 
 ```powershell

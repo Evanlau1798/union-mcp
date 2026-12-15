@@ -32,6 +32,8 @@ jobs:
       - run: npm --prefix dashboard-ui run typecheck
       - run: npm run build
       - run: npm run dashboard:build
+      - run: npm --prefix dashboard-ui run site
+      - run: node scripts/package-windows.mjs --preview
       - name: Core and backend regressions
         run: npm test
       - name: Serialized native Windows operation regressions
