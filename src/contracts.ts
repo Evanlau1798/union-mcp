@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import * as z from 'zod/v4';
 import { browserGuides, browserTool, imageHandling } from './browser-contracts.js';
 import { desktopTool } from './desktop-contracts.js';
@@ -171,6 +172,8 @@ const mcpSchema = z.union([
     instance_id: id.optional(),
   }).strict(),
 ]);
+
+export const packageVersion: string = createRequire(import.meta.url)('../package.json').version;
 
 export const toolDefinitions = {
   ...antigravityTools,

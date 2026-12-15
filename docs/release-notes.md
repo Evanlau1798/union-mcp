@@ -1,19 +1,27 @@
-## Union MCP 1.2.0
+## Union MCP 1.2.1
 
-### Windows x64
+### Upgrading from v1.2.0 with OpenAI Tunnel
 
-- Extract **Union-MCP-win-x64.zip** in a private, writable directory and run **Union MCP.exe**. The runtime is included. Set your username and password in the first-run terminal, then sign in to the local dashboard.
-- The dashboard looks for installed OpenAI and Cloudflare Tunnel clients and offers to download verified Windows binaries after local confirmation.
-- The new dashboard updater verifies signed packages, checks managed services and can restore the previous launch settings after a failed switch.
+If a previous conversion rolled back, check that the old services are healthy. The v1.2.0 updater can lose Windows path separators when writing the Tunnel command. Use the corrected updater in this release for the first switch.
 
-### Monitoring and access
+1. Back up the existing data folder. Wait for jobs to finish and leave the original dashboard running.
+2. Extract **Union-MCP-win-x64.zip** to a separate folder. Open PowerShell there, alongside **Union MCP.exe**.
+3. Replace the example path with the absolute path to your existing `union-update.json` and run the command locally.
 
-- Finished jobs with expired output no longer trigger repeated disk checks every second. Existing receipts and the history format are preserved.
-- Dashboard updates preserve permanent LAN access on the same verified private network. Timed sharing still ends. Check the new certificate fingerprint before signing back in.
-- New setup guides include bilingual Markdown and agent-readable indexes. The project now uses Apache 2.0 with a separate brand policy. Third-party licenses remain in effect.
+```powershell
+& '.\runtime\node.exe' '.\runtime\scripts\update.mjs' 'C:\union-mcp\.artifacts\union-update.json' --migrate
+```
 
-### Upgrading from v1.1.1
+The updater checks the latest signed release and restarts the registered services. Sign back in and check each connection. If the previous result is unknown, check the [recovery guide](https://github.com/Evanlau1798/union-mcp/blob/v1.2.1/docs/updates.md) before retrying.
 
-Allow the existing updater to compile once. Sign back in, check for updates and choose **轉換為免編譯版**. Expect a short interruption. The first upgrade from v1.1.1 cannot transfer an active LAN session. Re-enable it on the PC. Refresh standalone stdio client paths if they reference an earlier version.
+### What's new
 
-[English instructions](https://github.com/Evanlau1798/union-mcp/blob/v1.2.0/docs/connect.md) · [繁體中文設定指南](https://github.com/Evanlau1798/union-mcp/blob/v1.2.0/docs/connect.zh-TW.md)
+- Choose English, Traditional Chinese, Simplified Chinese, Japanese or the Windows display language in Settings. Signed-in dashboards share the same preference.
+- Open the [dashboard](https://union-mcp.evanlau1798.com/dashboard/) from the Windows tray. If it stops responding, the local launcher can check it and ask before restarting it. Other MCP channels can keep running.
+- Reset your account from PowerShell with the installed **Union MCP.exe** and `init-auth`. The login page shows the command for your installation.
+- The [website](https://union-mcp.evanlau1798.com/) includes five recorded walkthroughs per video language, light and dark themes and [four-language setup guides](https://union-mcp.evanlau1798.com/docs/). Simplified Chinese pages use Traditional Chinese recordings.
+- Failed updates retain the original failure stage after rollback. Both new and migrated OpenAI channels preserve Windows paths containing spaces.
+
+For a new installation, extract the Windows x64 ZIP and run **Union MCP.exe**. The ZIP includes Node.js.
+
+[繁體中文](https://union-mcp.evanlau1798.com/docs/?lang=zh-TW#updates) · [简体中文](https://union-mcp.evanlau1798.com/docs/?lang=zh-CN#updates) · [日本語](https://union-mcp.evanlau1798.com/docs/?lang=ja#updates)

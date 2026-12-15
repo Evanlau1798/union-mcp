@@ -4,7 +4,7 @@ import { AntigravityReader } from './antigravity-reader.js';
 import { type BrowserRequest } from './browser-contracts.js';
 import { type DesktopRequest } from './desktop-contracts.js';
 import { type CodexListRequest, type CodexReadRequest, type CodexSendRequest, type CodexStatusInput, type CodexStopRequest, type CodexWatchRequest } from './codex-contracts.js';
-import { toolDefinitions, type ContextRequest, type DiscoverRequest, type EditRequest, type JobRequest, type McpRequest, type ReadRequest, type RunRequest, type SearchRequest, type TaskCloseRequest, type ToolName, type WriteRequest } from './contracts.js';
+import { packageVersion, toolDefinitions, type ContextRequest, type DiscoverRequest, type EditRequest, type JobRequest, type McpRequest, type ReadRequest, type RunRequest, type SearchRequest, type TaskCloseRequest, type ToolName, type WriteRequest } from './contracts.js';
 import { UnionError } from './errors.js';
 import { HostBrowser } from './host-browser.js';
 import { HostCodex } from './host-codex.js';
@@ -326,7 +326,7 @@ export class UnionHost implements ObservableHost {
     if (request.kind === 'servers') return this.mcp.discover(request, query);
     const tools = Object.entries(toolDefinitions).filter(([name, definition]) => (!request.ids || request.ids.includes(name)) && (!request.id || request.id === name) && `${name} ${definition.description}`.toLocaleLowerCase().includes(query))
       .map(([name, definition]) => ({ name, description: definition.description, inputSchema: z.toJSONSchema(definition.schema, { io: 'input' }), annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true } }));
-    return { kind: request.kind, catalog_revision: 'union-mcp-1.2.0', tools };
+    return { kind: request.kind, catalog_revision: 'union-mcp-' + packageVersion, tools };
   }
 
 }

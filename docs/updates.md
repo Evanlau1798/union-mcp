@@ -2,13 +2,29 @@
 
 ## Windows packages from v1.2.0
 
-The Windows x64 ZIP includes Node and runtime dependencies. Extract it into a private writable directory. Keep the folder in place once you have registered services. Settings, credentials and logs are in `data` for new installations. Running the executable registers the fixed `union-mcp://dashboard` link for the current Windows user. The launcher does not request administrator privileges.
+The Windows x64 ZIP includes Node and runtime dependencies. Extract it into a private writable directory. Keep the folder in place once you have registered services. Settings, credentials and logs are in `data` for new installations. The v1.2.1 launcher supports `union-mcp://dashboard` and `union-mcp://repair` for the current Windows user. See [dashboard recovery](dashboard.md#dashboard-recovery).
 
 Existing v1.1.1 installations first build the release once with the old updater. In the updated dashboard, check for updates again and choose **轉換為免編譯版**. This preserves the original data directory and startup registrations. A custom launcher containing PowerShell expressions must be converted to literal environment settings first. After an update, refresh any standalone stdio client whose configuration still points to an earlier Node or server path. External clients control their own restarts.
 
 The dashboard verifies the published tag, signed manifest and archive digest, checks idle state and maintenance leases, then switches managed processes and verifies health. Keep the original directories until the new runtime and all clients are working. After an unconfirmed interruption, do not retry or remove locks until service ownership, the version pointer and transaction backups have been reconciled. Only dashboard updates started on v1.2.0 or newer transfer permanent LAN access, subject to network revalidation.
 
 The release workflow uses a main-only `windows-release` environment. Set `UNION_SIGNING_KEY` there to a base64 PKCS#8 RSA private key matching the public key in the installer and verifier. Never put the private key in the repository. A key change needs a trusted bridge release before rotation. CI builds unsigned previews only.
+
+## Migrating v1.2.0 with OpenAI Tunnel
+
+The v1.2.0 updater can strip backslashes from Windows paths in the tunnel configuration. If you use OpenAI Tunnel with a source installation, use the corrected updater below instead of retrying the old conversion button.
+
+1. Wait for active and queued jobs to finish. If the last attempt reported `rolled_back`, verify that the previous services are healthy. If the outcome is unknown or recovery failed, stop and reconcile the transaction before continuing. Keep the original data directory, service configuration and backups.
+2. Download **Union-MCP-win-x64.zip** from the [official v1.2.1 release](https://github.com/Evanlau1798/union-mcp/releases/tag/v1.2.1). Extract it into a separate temporary directory. Leave the original installation untouched. Do not launch the extracted app.
+3. Leave the original dashboard running. Open PowerShell in the extracted root, alongside `Union MCP.exe`. Replace the sample path below with the absolute path to the **existing** `union-update.json`. For a source checkout, look in the original repository's `.artifacts` directory. Run this locally, outside the MCP service being updated.
+
+```powershell
+& '.\runtime\node.exe' '.\runtime\scripts\update.mjs' 'C:\union-mcp\.artifacts\union-update.json' --migrate
+```
+
+The temporary updater verifies the latest stable package, stops the verified managed processes including the dashboard and installs the package under the original data directory. The release may be newer than the updater itself. Rollback protection applies during the switch.
+
+4. Sign back in, verify the installed version and run a read-only operation through each channel. Update stale standalone stdio paths if necessary. Keep the old directories and backups until the new services pass these checks.
 
 ## Source checkout and CLI updates
 

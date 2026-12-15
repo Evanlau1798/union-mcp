@@ -30,6 +30,16 @@ Choose one startup method.
 
 Open [the local dashboard](http://127.0.0.1:28330) and sign in. If you change the [dashboard port](configuration.md), use that port instead. To reset a forgotten password, run the command shown on the PC's login page against the same installation and configuration. Restart the dashboard to end existing sessions.
 
+## Dashboard recovery
+
+The Windows tray opens [the official dashboard page](https://union-mcp.evanlau1798.com/dashboard). If local network permission is blocked, open [the local URL](http://127.0.0.1:28330) on the PC or use your configured port. If the dashboard is unresponsive, choose the repair option on the official page and allow `union-mcp://repair` to open the registered application. Confirm the dashboard-only restart locally. Wait for any active update to finish first. Resolve port conflicts and unknown process ownership without stopping unrelated processes.
+
+For a password reset with the v1.2.1 launcher, open PowerShell in the folder containing the stable `Union MCP.exe` shown on the login page. This is normally `%LOCALAPPDATA%\Union MCP` for a PowerShell installation or `.artifacts\updates\portable` under the original repository after source migration. Run the following command and enter the credentials at the local prompt.
+
+```powershell
+& '.\Union MCP.exe' init-auth
+```
+
 ## Connect a phone
 
 LAN access is optional and off by default. Use a trusted Windows **Private** network. The phone needs a route to the selected PC address from the same IPv4 subnet. The MCP server stays on loopback.
@@ -82,7 +92,7 @@ Both tables show the time, tool and channel, command, working directory and dura
 - **設定 → 進階設定 → 全部重啟** asks for the dashboard password, then restarts running services identified by the Union update configuration and dashboard-managed channels. It skips stopped services, shared Cloudflare infrastructure, the tray and local stdio processes owned by other apps. The progress dialog shows the current service, completed steps and elapsed time. Refreshing the same tab resumes tracking. The dashboard restarts last. Active requests or queued work can block a restart. A failed service restart leaves the dashboard available for inspection. Sign in again and re-enable LAN access on the PC if needed.
 - **版本與更新** shows one Union MCP version. Expand **建置資訊** for individual revisions and any mismatch. [Updates](updates.md) use a checked stable GitHub Release, a pinned commit, an isolated build, idle checks and startup rollback. Select **更新 Union MCP**, verify the release and confirm with your dashboard password. The progress dialog stays open during installation. The dashboard restarts after the services pass readiness checks. Sign back in on the same tab to see release notes once the installed builds match. Enable LAN access again on the PC if needed. Resolve any unknown outcome before retrying.
 
-The Windows tray menu opens the dashboard, lists active sessions and restarts the dashboard independently of MCP channels. Both restart controls reuse the installed launcher. Building a different checkout does not change the dashboard path in `dashboard/start-dashboard.ps1`. Use the unified updater to switch the installed build. Shut down the dashboard and tray from the authenticated advanced settings. Relaunch from the Start Menu or run `npm.cmd run tray:launch`.
+The Windows tray menu opens the dashboard and lists active sessions. For a dashboard-only restart, follow [dashboard recovery](#dashboard-recovery). Use the unified updater to switch the installed build. Shut down the dashboard and tray from the authenticated advanced settings. Relaunch from the installed launcher or run `npm.cmd run tray:launch` from a source checkout.
 
 ## Security and retention
 
