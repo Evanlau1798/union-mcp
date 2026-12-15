@@ -4,7 +4,7 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
 import { GlassButton } from '../components/liquid-glass/glass-button';
 import { GlassSelect } from '../components/liquid-glass/glass-select';
-import { GlassAppearance } from '../components/liquid-glass/appearance';
+import { GlassAppearance, useGlassAppearance } from '../components/liquid-glass/appearance';
 import { Guide } from './Guide';
 import { Docs } from './Docs';
 import { Showcase } from './Showcase';
@@ -53,6 +53,7 @@ function Dashboard({offline}:{offline:boolean}){
 }
 
 function Home(){
+  const appearance=useGlassAppearance();
   return <>
     <div className="hero">
       <div className="intro">
@@ -63,7 +64,11 @@ function Home(){
           'オープンソースの Web ハーネスで ChatGPT、Gemini、ローカルの AI クライアントをお使いの PC に接続。')}</p>
         <Install/>
       </div>
-      <div className="stage"><img src={media('overview')+'.jpg'} fetchPriority="high" alt={'Union MCP '+dashboard}/></div>
+      <div className="stage">
+        {(['dark','light'] as const).map(mode=><img key={mode} width="1440" height="900"
+          src={media('overview',mode)+'.jpg'} fetchPriority={mode===appearance?'high':'low'}
+          aria-hidden={mode!==appearance} alt={'Union MCP '+dashboard}/>)}
+      </div>
     </div>
     <Showcase/>
     <div className="start"><GlassButton asChild size="lg"><a href={link('guide')}>{t('Connect a service','連接服務','连接服务','サービスを接続')} →</a></GlassButton></div>

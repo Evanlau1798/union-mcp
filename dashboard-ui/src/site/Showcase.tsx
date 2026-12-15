@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { link, media, t } from './preferences';
+import { link, t, useMedia } from './preferences';
 
 const demos=[
   ['overview', t('Overview','總覽','总览','概要'),
@@ -34,7 +34,7 @@ const demos=[
       '画像の保存期間と容量を指定。表示言語の変更、ローカルネットワークからのアクセス管理、更新の確認もできます。')],
 ];
 
-function Demo({slug,label}:{slug:string;label:string}){
+function Demo({src,label}:{src:string;label:string}){
   const ref=useRef<HTMLVideoElement>(null);
   useEffect(()=>{
     const video=ref.current!;
@@ -45,7 +45,7 @@ function Demo({slug,label}:{slug:string;label:string}){
         video.pause();
         return;
       }
-      if(!video.src)video.src=media(slug)+'.mp4';
+      if(!video.src)video.src=src+'.mp4';
       void video.play().catch(()=>{ /* Keep the poster when autoplay is unavailable. */ });
     }
     const observer=new IntersectionObserver(([entry])=>{
@@ -61,12 +61,13 @@ function Demo({slug,label}:{slug:string;label:string}){
       document.removeEventListener('visibilitychange',update);
       video.pause();
     };
-  },[slug]);
+  },[src]);
   return <video ref={ref} className="demo" aria-label={label} muted loop playsInline
-    disablePictureInPicture disableRemotePlayback preload="none" poster={media(slug)+'.jpg'}/>;
+    disablePictureInPicture disableRemotePlayback preload="none" poster={src+'.jpg'}/>;
 }
 
 export function Showcase(){
+  const media=useMedia();
   const [stills,setStills]=useState(()=>
     (navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData===true);
   return <>{demos.map(([slug,label,title,body])=><article className="feature" id={slug} key={slug}>
@@ -76,7 +77,7 @@ export function Showcase(){
       <p>{body}</p>
       <a href={link('docs')+'#'+slug}>{t('Explore '+label,'查看'+label,'查看'+label,label+'の使い方')} →</a>
     </div>
-    {stills?<img className="demo" src={media(slug)+'.jpg'} alt={label} loading="lazy"/>:<Demo slug={slug} label={label}/>}
+    {stills?<img className="demo" src={media(slug)+'.jpg'} alt={label} loading="lazy"/>:<Demo key={media(slug)} src={media(slug)} label={label}/>}
   </article>)}
     <button type="button" className="mx-auto block cursor-pointer text-sm underline underline-offset-4 motion-reduce:hidden"
       onClick={()=>setStills(!stills)}>

@@ -3,7 +3,7 @@ import { GlassButton } from '../components/liquid-glass/glass-button';
 import { GlassSelect } from '../components/liquid-glass/glass-select';
 
 import { slugs } from '../../site-guide';
-import { locale, link, media, t } from './preferences';
+import { locale, link, t, useMedia } from './preferences';
 
 const groups:Record<string,string>={
   introduction:t('Getting started','開始使用','开始使用','はじめに'),
@@ -22,6 +22,7 @@ function inline(line:string) {
 }
 
 export function Docs(){
+  const media=useMedia();
   const lang=locale==='en'?'':'.'+locale;
   const [sections,setSections]=useState<string[]>([]);
   const [failed,setFailed]=useState(false);

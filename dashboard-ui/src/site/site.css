@@ -38,7 +38,9 @@ p{font-size:clamp(17px,1.6vw,23px);line-height:1.48;color:#414963;letter-spacing
 code{font-size:15px;overflow-wrap:anywhere;user-select:all}
 small{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;color:#4c5268;font-size:14px}
 small a,article>a:not([data-glass-host]){color:#164ba2;font-weight:600}
-.stage{width:min(88%,1170px);perspective:1550px;margin:58px auto 0}
+.stage{display:grid;width:min(88%,1170px);perspective:1550px;margin:58px auto 0}
+.stage img{grid-area:1/1}
+.stage img[aria-hidden=true]{visibility:hidden}
 .stage img,article img{border:1px solid #fff;border-radius:clamp(12px,2vw,28px);box-shadow:0 30px 78px -24px #2544755c;display:block;width:100%}
 @media(prefers-reduced-motion:no-preference) and (min-width:800px){
  @supports(animation-timeline:scroll()){

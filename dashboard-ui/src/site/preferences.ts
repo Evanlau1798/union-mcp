@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { applyTheme, turnTheme, type ThemeMode } from '../theme';
+import { useGlassAppearance } from '../components/liquid-glass/appearance';
 import { browserLocale } from '../browser-locale';
 
 export const languages = [
@@ -24,7 +25,13 @@ if(!selectedLanguage)window.addEventListener('languagechange',()=>{
   if(browserLocale(navigator.language)!==locale)location.reload();
 });
 export const t = (en:string,tw:string,cn:string,ja:string) => ({en,'zh-TW':tw,'zh-CN':cn,ja})[locale];
-export const media = (page:string) => '/media/'+(locale==='zh-CN'?'zh-TW':locale)+'/'+page;
+export const media = (page:string,theme?:ThemeMode) =>
+  '/media/'+(theme==='light'?'light/':'')+(locale==='zh-CN'?'zh-TW':locale)+'/'+page;
+
+export function useMedia(){
+  const theme=useGlassAppearance();
+  return (page:string)=>media(page,theme);
+}
 export const link = (page:string,lang:Language|undefined=selectedLanguage) => '/'+(page?page+'/':'')+(lang?'?lang='+lang:'');
 
 export function switchLanguage(value:string|null) {

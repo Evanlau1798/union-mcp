@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GlassButton } from '../components/liquid-glass/glass-button';
 import { GlassTabs } from '../components/liquid-glass/glass-tabs';
-import { link, media, t } from './preferences';
+import { link, t, useMedia } from './preferences';
 
 function ClientOptions(){
   const clients=[
@@ -33,6 +33,7 @@ function ClientOptions(){
 }
 
 export function Guide({install}:{install:ReactNode}){
+  const media=useMedia();
   const steps=[
     {
       title:t('Install Union MCP','安裝 Union MCP','安装 Union MCP','Union MCP をインストール'),
