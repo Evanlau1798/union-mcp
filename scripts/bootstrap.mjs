@@ -50,7 +50,7 @@ function launch(){
       if(result.status===1)console.log('Please try again. Close this window to cancel.');
     }while(!existsSync(auth));
   }
-  const opts={windowsHide:true,timeout:120000,cwd:runtime};
+  const opts={stdio:'ignore',windowsHide:true,timeout:120000,cwd:runtime};
   const file=path.join(root,'Union MCP.exe');
   const reg=(sub,...args)=>execFileSync('C:/Windows/System32/reg.exe',['add','HKCU\\Software\\Classes\\union-mcp'+sub,...args,'/f'],opts);
   execFileSync(ps,['-NoProfile','-NonInteractive','-File','scripts/start-services.ps1','-ConfigPath',startup],opts);

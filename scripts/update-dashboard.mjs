@@ -9,7 +9,7 @@ const manager = fileURLToPath(new URL('./manage-service.ps1', import.meta.url));
 const name = 'union-dashboard';
 const same = (a,b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
-async function verify(service, entry) {
+export async function verify(service, entry) {
   const base = 'http://127.0.0.1:' + service.ready_port;
   const get = async route => {
     const response = await fetch(base + route, { redirect:'error', signal:AbortSignal.timeout(5000) });

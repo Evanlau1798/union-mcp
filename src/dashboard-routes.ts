@@ -1,3 +1,4 @@
+import {psSingleQuote} from './dashboard-channel-files.js';
 import type { ReportRestart, RestartProgress } from './dashboard-restart.js';
 import {lanDurations, type DashboardLan} from './dashboard-lan.js';
 import {policySchema} from './dashboard-media.js';
@@ -75,7 +76,7 @@ export function createDashboardRoutes(deps:Dependencies){
       const session = auth.getSession(req);
       const configured = auth.isConfigured();
       const resolvedRoot = path.resolve(deps.repoRoot);
-      const initCommand = `node "${path.join(resolvedRoot, 'dist', 'dashboard.js')}" init-auth`;
+      const initCommand = `& ${psSingleQuote(process.execPath)} ${psSingleQuote(path.join(resolvedRoot, 'dist', 'dashboard.js'))} init-auth --auth-path ${psSingleQuote(auth.authPath)}`;
       sendJson(res, 200, {
         configured, boot_id,
         authenticated: Boolean(session),

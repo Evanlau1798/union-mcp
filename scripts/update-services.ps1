@@ -47,8 +47,13 @@ try {
     $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     if($Mode -eq 'Private'){
         $directory=Plain $DirectoryPath
-        $allowed=(Plain (Join-Path $config.repository '.artifacts\updates'))+[IO.Path]::DirectorySeparatorChar
-        if(!$directory.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase)){throw 'Private release directory is outside the update root.'}
+        $data = [IO.Path]::GetDirectoryName((Plain $ConfigPath))
+        $versions = if ($config.portable_root) { Join-Path $config.portable_root 'versions' } else { Join-Path $data 'updates\portable\versions' }
+        $parent = [IO.Path]::GetDirectoryName($directory)
+        $id = [IO.Path]::GetFileName($directory)
+        $portable = $id -cmatch '^[a-f0-9]{40}$' -and (Same $parent (Plain $versions))
+        $source = $config.repository -and $id -cmatch '^[a-f0-9]{24}$' -and (Same $parent (Plain (Join-Path $config.repository '.artifacts\updates')))
+        if (!$portable -and !$source) { throw 'Private release directory is outside the update root.' }
         $acl=New-Object Security.AccessControl.DirectorySecurity
         $acl.SetAccessRuleProtection($true,$false)
         foreach($identity in @($sid,'S-1-5-18')){

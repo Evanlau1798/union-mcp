@@ -64,7 +64,15 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
   let published;
   let runDirectory, startupConfig, dashboard;
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', PSModulePath: path.join(path.dirname(ps), 'Modules') };
-  const command = (file, args, cwd) => exec(file, args, { cwd, env, windowsHide: true, timeout: 180000, maxBuffer: 8 * 1024 * 1024 });
+  const command = (file, args, cwd) => {
+    const buildEnv={...env};
+    // cmd.exe drops PATH beyond 8191 characters after npm adds its bin directories.
+    if (file===configuration.node_executable) {
+      const key=Object.keys(buildEnv).find(name=>name.toUpperCase()==='PATH') ?? 'Path';
+      buildEnv[key]=[path.dirname(file),path.dirname(configuration.git_executable),'C:/Windows/System32','C:/Windows',path.dirname(ps)].join(path.delimiter);
+    }
+    return exec(file,args,{cwd,env:buildEnv,windowsHide:true,timeout:180000,maxBuffer:8*1024*1024});
+  };
   async function powershell(file, args, timeoutMs = 45000) {
     const output = path.join(runDirectory, `native-${++nativeCounter}.stdout`), error = output + '.stderr';
     const out = openSync(output, 'wx'), err = openSync(error, 'wx');let code;
@@ -136,6 +144,13 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     if(expectedReleaseCommit!==undefined&&(!commitPattern.test(expectedReleaseCommit)||localCommit!==undefined))throw Error('Invalid release commit selection.');
     configFile = await plain(configFile, true);
     configuration = JSON.parse(await readFile(configFile, 'utf8'));
+    if (expectedReleaseCommit && process.send) {
+      const {portableUpdate}=await import('./portable-update.mjs');
+      return await portableUpdate({
+        configFile,configuration,expectedReleaseCommit,plain,smoke,powershell,progress,
+        prepare:dir=>{runDirectory=dir;},idle,drain,leases,
+      });
+    }
     for (const field of ['repository', 'node_executable', 'git_executable', 'startup_config']) configuration[field] = await plain(configuration[field], field !== 'repository');
     if (!Array.isArray(configuration.targets) || !configuration.targets.length || configuration.targets.length > 8 ||
         (configuration.ready_timeout_ms !== undefined && (!Number.isInteger(configuration.ready_timeout_ms) || configuration.ready_timeout_ms < 1000 || configuration.ready_timeout_ms > 120000))) throw new Error('Invalid updater configuration.');
@@ -246,7 +261,12 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
       }
       await dashboard?.stopCandidate();
       await control('Stop');
-      for (const original of originals) if (!(await readFile(original.path)).equals(original.bytes)) await replace(original.path, original.bytes);
+      for (const original of originals) {
+        const live=await readFile(original.path);
+        if (live.equals(original.bytes)) continue;
+        if (!live.equals(original.next)) throw Error('Launcher changed during rollback.');
+        await replace(original.path, original.bytes);
+      }
       await start();const services = await healthy(previous);
       await dashboard?.recover();
       return report({ status: 'rolled_back', stage, entry: previous, services, message: 'The update failed; original launchers and runtime are running again.' });

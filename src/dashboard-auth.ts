@@ -168,7 +168,7 @@ export class DashboardAuthManager {
   private readonly reauthFailures = new Map<string, AuthFailureState>();
   private readonly now: () => number;
 
-  constructor(private readonly authPath: string, options: { now?: () => number } = {}) {
+  constructor(readonly authPath: string, options: { now?: () => number } = {}) {
     this.now = options.now ?? Date.now;
   }
 

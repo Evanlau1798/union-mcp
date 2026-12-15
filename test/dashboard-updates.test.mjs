@@ -218,3 +218,20 @@ test('replaying a lost installation response cannot re-run a failed update', asy
   await tick();
   assert.equal(runs, 2);
 });
+test('current source install offers signed migration once, then reads portable identity even without channels',async t=>{
+ const f=await fixture(t);
+ const file=path.join(f.artifactsRoot,'union-update.json');
+ const launcher=path.join(f.root,'server.ps1');
+ await writeFile(launcher,"& 'node' '"+path.join(f.root,'dist','server.js')+"'");
+ const current={...f.options.checker.snapshot,status:'current',latest_commit:a,latest_release:'v0.7.0'};
+ f.options.checker.snapshot=current;
+ await writeFile(file,JSON.stringify({targets:[{launcher}],startup_config:path.join(f.artifactsRoot,'startup.json'),repository:f.root}));
+ const service=new DashboardUpdateService(f.options);
+ assert.equal(service.read().can_migrate,true);
+ assert.equal(service.read().can_install,true);
+ await writeFile(file,JSON.stringify({portable_root:f.root,node_executable:path.join(f.root,'node.exe'),targets:[]}));
+ const portable=new DashboardUpdateService(f.options).read();
+ assert.equal(portable.can_migrate,false);
+ assert.equal(portable.can_install,false);
+ assert.equal(portable.service_version,'0.7.0');
+});

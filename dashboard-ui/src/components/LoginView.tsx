@@ -83,14 +83,11 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
   };
 
   const initCommand = auth.init_command || FALLBACK_INIT_COMMAND;
-  const cdNpmCommand = auth.project_root
-    ? `cd "${auth.project_root}"; npm.cmd run dashboard:init-auth`
-    : 'npm.cmd run dashboard:init-auth';
 
   const copyCommand = async (text = initCommand) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success('已複製指令，可直接貼到終端機執行');
+      toast.success('已複製指令，可直接貼到 PowerShell 執行');
     } catch {
       toast.error('無法存取剪貼簿，請手動選取指令複製');
     }
@@ -162,7 +159,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                 <li className="flex flex-col gap-2">
                   <div className="flex items-center gap-2 font-medium">
                     <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#F2F2F7] font-mono text-[11px] text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#98989D]">1</span>
-                    <span>開啟任意終端機（無須切換目錄），貼上並執行：</span>
+                    <span>開啟 PowerShell（無須切換目錄），貼上並執行：</span>
                   </div>
                   <div className="flex items-start justify-between gap-2 rounded-2xl bg-[#F2F2F7] px-3.5 py-2.5 font-mono text-xs text-[#1D1D1F] dark:bg-[#161618] dark:text-[#F5F5F7]">
                     <div className="flex min-w-0 items-start gap-2 pt-0.5">
@@ -179,9 +176,6 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                       <HugeiconsIcon icon={Copy01Icon} className="size-4" />
                     </GlassButton>
                   </div>
-                  <p className="pl-7 text-[11px] leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                    或於 PowerShell 執行：<code className="select-all break-all font-mono text-[#1D1D1F] dark:text-[#F5F5F7]">{cdNpmCommand}</code>
-                  </p>
                 </li>
 
                 <li className="flex items-start gap-2">

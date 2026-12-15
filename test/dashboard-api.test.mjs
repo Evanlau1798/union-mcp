@@ -48,6 +48,10 @@ test('Dashboard server enforces loopback auth/CSRF, manages channels, dispatches
     await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
   });
 
+  const setup = await (await fetch(handle.url+'/api/auth/me')).json();
+  assert.ok(setup.init_command.includes(process.execPath));
+  assert.ok(setup.init_command.includes(authPath));
+
   const official = 'https://union-mcp.evanlau1798.com';
   for (const origin of [official, official+'.invalid', 'null']) {
     const response = await fetch(handle.url+'/api/discovery',{headers:{Origin:origin}});
@@ -126,6 +130,9 @@ test('Dashboard server enforces loopback auth/CSRF, manages channels, dispatches
   });
   const httpBody = await createHttp.json();
   assert.equal(createHttp.status, 201, JSON.stringify(httpBody));
+  const httpRegistration=JSON.parse(readFileSync(managedServicesPath)).services.find(row=>row.name==='union-http-gemini-home');
+  assert.equal(httpRegistration.executable,process.execPath);
+  assert.equal(path.basename(httpRegistration.arguments[0]),'profile.mjs');
   assert.equal(JSON.stringify(httpBody).includes(rawSecret), false);
   assert.equal(httpBody.channel.secret_status.configured, true);
   assert.equal(existsSync(autostartPath), true);

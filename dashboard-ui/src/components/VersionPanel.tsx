@@ -111,7 +111,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             className="chip primary"
             onClick={confirm}
           >
-            更新 Union MCP
+            {version.can_migrate ? '轉換為免編譯版' : '更新 Union MCP'}
           </GlassButton>
         )}
         {job && !['updated', 'current'].includes(job.status) && (
@@ -189,9 +189,9 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             </>
           ) : dialog === 'confirm' ? (
             <>
-              <GlassDialogTitle>更新 Union MCP 至 {target}？</GlassDialogTitle>
+              <GlassDialogTitle>{version?.can_migrate ? '轉換為免編譯版' : '更新 Union MCP 至'} {target}？</GlassDialogTitle>
               <GlassDialogDescription>
-                控制台與 MCP 服務會一起更新。連線將短暫中斷，更新後需重新登入。「永不」會在原私人網路恢復連入，限時連入將關閉。
+                {version?.can_migrate?'保留帳密與紀錄，改用已簽署的 Windows 發行包。':'控制台與 MCP 服務會一起更新。'}連線將短暫中斷，更新後需重新登入。「永不」會在原私人網路恢復連入，限時連入將關閉。
               </GlassDialogDescription>
               <form
                 onSubmit={(event) => {

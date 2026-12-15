@@ -9,7 +9,7 @@ import {type ChannelKind,type ChannelRecord} from './telemetry-store.js';
 import {createChannelSchema,updateChannelSchema,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
 import {DashboardChannelFiles,readAutostartFile,writeAtomicUtf8,slugifyName,psSingleQuote,yamlDoubleQuote,providerEnvLines} from './dashboard-channel-files.js';
 export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type UpdateChannelInput,type ChannelManagerOptions,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
-const POWERSHELL='C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
+
 
 export class DashboardChannelManager extends DashboardChannelFiles {
   tunnelClients() {
@@ -193,9 +193,9 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       const httpServiceName = `union-http-${slug}`;
       newServices.push({
         name: httpServiceName,
-        executable: POWERSHELL,
-        arguments: ['-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', launcherPath],
-        identity_arguments: ['-File', launcherPath],
+        executable: this.nodeExecutable,
+        arguments: [path.join(this.repoRoot,'scripts/profile.mjs'), launcherPath, this.serverEntry],
+        identity_arguments: [launcherPath, this.serverEntry],
         working_directory: this.repoRoot,
         stdout: path.join(logsDir, 'http.out.log'),
         stderr: path.join(logsDir, 'http.err.log'),
@@ -259,7 +259,8 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       ];
       writeAtomicUtf8(launcherPath, launcherLines.join('\r\n') + '\r\n');
 
-      const commandString = `${POWERSHELL} -NoProfile -ExecutionPolicy RemoteSigned -File ${launcherPath}`;
+      const commandString = [this.nodeExecutable,path.join(this.repoRoot,'scripts/profile.mjs'),launcherPath,this.serverEntry]
+        .map(value=>'"'+value+'"').join(' ');
       const yaml = [
         'control_plane:',
         `  tunnel_id: ${yamlDoubleQuote(input.tunnel_id)}`,

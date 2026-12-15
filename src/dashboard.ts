@@ -74,21 +74,23 @@ function promptHidden(question: string): Promise<string> {
     stdin.resume();
     stdin.setEncoding('utf8');
     let value = '';
-    const onData = (ch: string) => {
-      if (ch === '\r' || ch === '\n') {
-        stdin.removeListener('data', onData);
-        stdin.setRawMode(Boolean(wasRaw));
-        stdin.pause();
-        process.stdout.write('\n');
-        resolve(value);
-      } else if (ch === '\u0003') {
-        stdin.setRawMode(Boolean(wasRaw));
-        process.stdout.write('\n');
-        process.exit(1);
-      } else if (ch === '\u007f' || ch === '\b') {
-        value = value.slice(0, -1);
-      } else {
-        value += ch;
+    const onData = (chunk: string) => {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n') {
+          stdin.removeListener('data', onData);
+          stdin.setRawMode(Boolean(wasRaw));
+          stdin.pause();
+          process.stdout.write('\n');
+          resolve(value);
+          return;
+        }
+        if (ch === '\u0003') {
+          stdin.setRawMode(Boolean(wasRaw));
+          process.stdout.write('\n');
+          process.exit(130);
+        }
+        if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1);
+        else value += ch;
       }
     };
     stdin.on('data', onData);
@@ -97,6 +99,8 @@ function promptHidden(question: string): Promise<string> {
 
 async function runInitAuth(args: string[]): Promise<void> {
   const cfg = loadConfig();
+  const target = args.indexOf('--auth-path');
+  if (target>=0) cfg.authPath=absolutePath(args[target+1] ?? '');
   let username = '';
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--username' && args[i + 1]) {

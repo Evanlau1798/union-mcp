@@ -26,6 +26,7 @@ export type DashboardVersion = {
   dirty: boolean;
   check: UpdateStatus;
   can_install: boolean;
+  can_migrate?: boolean;
   job: DashboardUpdateJob | null;
   release_notes?: string;
 };
@@ -55,7 +56,14 @@ function diagnostics(value: DashboardUpdateJob) {
 function serviceBuild(config: string): ReturnType<typeof installedBuild> & { version: string | null } {
   const unknown = { commit: null, version: null };
   try {
-    const { targets } = JSON.parse(readFileSync(config, 'utf8'));
+    const { targets, portable_root, node_executable } = JSON.parse(readFileSync(config, 'utf8'));
+    if (portable_root && path.isAbsolute(node_executable) && targets?.length===0) {
+      const root=path.dirname(node_executable);
+      const stamp=installedBuild(pathToFileURL(path.join(root,'dist/build-info.json')));
+      const {version}=JSON.parse(readFileSync(path.join(root,'package.json'),'utf8'));
+      if (!stamp.commit || typeof version!=='string' || !/^\d+\.\d+\.\d+$/.test(version)) return unknown;
+      return {...stamp,version};
+    }
     if (!Array.isArray(targets) || !targets.length || targets.length > 8) return unknown;
     const builds = targets.map(({ launcher }) => {
       const entries = [...readFileSync(launcher, 'utf8').matchAll(/^& '(?:[^']|'')+' '((?:[^']|'')+)'\r?$/gm)];
@@ -158,8 +166,17 @@ export class DashboardUpdateService implements DashboardUpdates {
         /* No progress yet. */
       }
     }
+    let migration=false;
+    if (this.checker.snapshot.status==='current' && this.checker.snapshot.latest_release && this.installed.commit &&
+        this.installed.commit===this.build.commit && this.installed.commit===this.checker.snapshot.latest_commit && !this.build.dirty) {
+      try {
+        const config=JSON.parse(readFileSync(this.config,'utf8'));
+        migration=!!config.repository && !!config.startup_config && !config.portable_root;
+      } catch { /* Not a managed source installation. */ }
+    }
     return {
       ...this.build,
+      can_migrate:migration,
       versions_match: this.installed.commit && this.build.commit
         ? !this.build.dirty && this.installed.commit === this.build.commit && this.installed.version === this.build.version : null,
       release_notes: notesFor && notesFor === this.job?.request_id && this.job.status === 'updated'
@@ -168,7 +185,7 @@ export class DashboardUpdateService implements DashboardUpdates {
       check: this.checker.snapshot,
       can_install:
         existsSync(this.config) &&
-        (this.checker.snapshot.status === 'available' ||
+        (migration || this.checker.snapshot.status === 'available' ||
           (this.checker.snapshot.status === 'current' && !this.build.dirty && !!this.build.commit &&
            this.installed.commit === this.checker.snapshot.latest_commit && this.installed.commit !== this.build.commit &&
            this.installed.ancestors?.includes(this.build.commit) === true)) &&
