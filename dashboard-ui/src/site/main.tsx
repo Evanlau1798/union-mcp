@@ -91,7 +91,7 @@ function App(){
   return <GlassAppearance.Provider value="light">
     <header><a className="brand" href={link('')}><img width="32" height="32" src="/union.svg" alt=""/>Union MCP</a>
       <a href={link('guide')}>{t('Guide','教學')}</a><a className="wide" href={link('docs')}>{t("Docs","文件")}</a>
-      <a href={(zh?'?lang=en':'?lang=zh-TW')+location.hash}>{t('繁中','EN')}</a>
+      <a href={zh?'?lang=en':'?lang=zh-TW'} onClick={e=>{e.currentTarget.hash=location.hash;}}>{t('繁中','EN')}</a>
       <GlassButton asChild size="sm"><a href={link('dashboard')}>{t('Dashboard','控制台')} ↗</a></GlassButton>
     </header>
     <main>{route==='dashboard'?<Dashboard/>:route==='guide'?<Guide/>:route==='docs'?<Docs zh={zh}/>:<Home/>}</main>
