@@ -16,7 +16,6 @@ namespace UnionMcpTray
 {
     internal sealed partial class TrayApplicationContext : ApplicationContext
     {
-        private const string PowerShellExe = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
         private readonly TrayOptions _options;
         private readonly NotifyIcon _notifyIcon;
         private readonly System.Windows.Forms.Timer _pollTimer;
@@ -27,13 +26,13 @@ namespace UnionMcpTray
 
         private TraySnapshot _snapshot = new TraySnapshot();
         private string _lastVisualKey = string.Empty;
-        private volatile bool _busyAction = false;
         private volatile bool _disposed = false;
         private bool _menuOpen = false;
 
         public TrayApplicationContext(TrayOptions options)
         {
             _options = options;
+            _language = Language(options.StatusFile);
 
             _hostWindow = new HiddenMenuHostForm();
             if (_hostWindow.Handle == IntPtr.Zero)
@@ -118,6 +117,7 @@ namespace UnionMcpTray
             Action selectedAction = null;
             try
             {
+                _language = Language(_options.StatusFile);
                 RefreshSnapshot();
                 UpdateIconAndTooltip();
                 NativeWin32.TryFlushMenuThemes();
@@ -129,20 +129,20 @@ namespace UnionMcpTray
                 uint nextId = 100;
 
                 string headerText;
-                if (!_snapshot.Online) headerText = "Union MCP · Dashboard 未啟動";
-                else if (_snapshot.GlobalFreeze) headerText = "Union MCP · 全域急停凍結中";
-                else headerText = string.Format("Union MCP · 在線（{0} Session · {1} 執行中）", _snapshot.ActiveSessions.Count, _snapshot.InFlightTools);
+                if (!_snapshot.Online) headerText = "Union MCP · " + T("Dashboard offline","控制台離線","控制台离线","ダッシュボード停止中");
+                else if (_snapshot.GlobalFreeze) headerText = "Union MCP · " + T("Frozen","全域急停中","已全局暂停","全体を一時停止中");
+                else headerText = string.Format("Union MCP · " + T("{0} sessions · {1} running","工作階段 {0} · 執行中 {1}","会话 {0} · 运行中 {1}","セッション {0} · 実行中 {1}"), _snapshot.ActiveSessions.Count, _snapshot.InFlightTools);
 
                 AppendDisabledItem(hMenu, nextId++, headerText);
                 NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_SEPARATOR, UIntPtr.Zero, null);
 
                 if (!_snapshot.Online)
                 {
-                    AppendDisabledItem(hMenu, nextId++, "點擊下方「開啟 Dashboard」將自動補啟");
+                    AppendDisabledItem(hMenu, nextId++, T("Open dashboard to troubleshoot","開啟控制台以排除問題","打开控制台以排查问题","ダッシュボードを開いて問題を確認"));
                 }
                 else if (_snapshot.ActiveSessions.Count == 0)
                 {
-                    AppendDisabledItem(hMenu, nextId++, "目前無運作中 Session");
+                    AppendDisabledItem(hMenu, nextId++, T("No active sessions","沒有使用中的工作階段","没有活动会话","アクティブなセッションなし"));
                 }
                 else
                 {
@@ -152,36 +152,28 @@ namespace UnionMcpTray
                         var s = _snapshot.ActiveSessions[i];
                         string channel = string.IsNullOrEmpty(s.ChannelName) ? "MCP" : s.ChannelName;
                         string task = Clip(string.IsNullOrEmpty(s.Task) ? s.ContextId : s.Task, 34);
-                        string suffix = s.RunningJobs > 0 ? string.Format(" · {0} Job", s.RunningJobs) : string.Empty;
+                        string suffix = s.RunningJobs > 0 ? string.Format(T(" · Jobs {0}"," · 工作 {0}"," · 任务 {0}"," · ジョブ {0}"), s.RunningJobs) : string.Empty;
                         string label = string.Format("[{0}] {1}{2}", channel, task, suffix);
                         uint itemId = nextId++;
                         NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_STRING, new UIntPtr(itemId), EscapeMenuText(label));
-                        actions[itemId] = () => OpenDashboardAsync("#sessions");
+                        actions[itemId] = OpenDashboard;
                     }
                     if (_snapshot.ActiveSessions.Count > limit)
                     {
                         uint moreId = nextId++;
-                        string moreLabel = string.Format("尚有 {0} 個 Session（開啟 Dashboard 檢視）", _snapshot.ActiveSessions.Count - limit);
+                        string moreLabel = string.Format(T("{0} more sessions","另有 {0} 個工作階段","另有 {0} 个会话","ほか {0} セッション"), _snapshot.ActiveSessions.Count - limit);
                         NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_STRING, new UIntPtr(moreId), EscapeMenuText(moreLabel));
-                        actions[moreId] = () => OpenDashboardAsync("#sessions");
+                        actions[moreId] = OpenDashboard;
                     }
                 }
 
                 NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_SEPARATOR, UIntPtr.Zero, null);
 
                 uint openId = nextId++;
-                NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_STRING, new UIntPtr(openId), "開啟 Dashboard");
+                NativeWin32.AppendMenuW(hMenu, NativeWin32.MF_STRING, new UIntPtr(openId), T("Open dashboard","開啟控制台","打开控制台","ダッシュボードを開く"));
                 NativeWin32.SetMenuDefaultItem(hMenu, openId, 0);
-                actions[openId] = () => OpenDashboardAsync(string.Empty);
+                actions[openId] = OpenDashboard;
 
-                uint restartId = nextId++;
-                bool canRestart = !_busyAction && !string.IsNullOrEmpty(_options.ConfigPath) && !string.IsNullOrEmpty(_options.ScriptsDir);
-                uint restartFlags = canRestart ? NativeWin32.MF_STRING : (NativeWin32.MF_STRING | NativeWin32.MF_DISABLED | NativeWin32.MF_GRAYED);
-                NativeWin32.AppendMenuW(hMenu, restartFlags, new UIntPtr(restartId), _busyAction ? "重啟 Dashboard 中..." : "重啟 Dashboard");
-                if (canRestart)
-                {
-                    actions[restartId] = () => RestartDashboardAsync();
-                }
                 // Intentionally no Exit item: shutdown is handled exclusively through authenticated Web UI.
 
                 NativeWin32.POINT pt;
@@ -349,19 +341,19 @@ namespace UnionMcpTray
             string tip;
             if (!_snapshot.Online)
             {
-                tip = "Union MCP - Dashboard 未啟動";
+                tip = "Union MCP - " + T("Dashboard offline","控制台離線","控制台离线","ダッシュボード停止中");
             }
             else if (_snapshot.GlobalFreeze)
             {
-                tip = "Union MCP - 全域急停中";
+                tip = "Union MCP - " + T("Frozen","全域急停中","已全局暂停","全体を一時停止中");
             }
             else if (count > 0 || _snapshot.InFlightTools > 0)
             {
-                tip = string.Format("Union MCP - {0} Session / {1} 執行中", count, _snapshot.InFlightTools);
+                tip = string.Format("Union MCP - " + T("{0} sessions / {1} running","工作階段 {0} / 執行中 {1}","会话 {0} / 运行中 {1}","セッション {0} / 実行中 {1}"), count, _snapshot.InFlightTools);
             }
             else
             {
-                tip = string.Format("Union MCP - 在線 ({0} 通道)", _snapshot.OnlineChannels);
+                tip = string.Format("Union MCP - " + T("{0} channels online","{0} 個通道在線","{0} 个通道在线","オンライン {0} チャンネル"), _snapshot.OnlineChannels);
             }
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             if (_notifyIcon.Text != tip) _notifyIcon.Text = tip;

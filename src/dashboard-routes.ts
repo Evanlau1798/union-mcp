@@ -2,8 +2,10 @@ import {psSingleQuote} from './dashboard-channel-files.js';
 import type { ReportRestart, RestartProgress } from './dashboard-restart.js';
 import {lanDurations, type DashboardLan} from './dashboard-lan.js';
 import {policySchema} from './dashboard-media.js';
+import {dashboardLanguage,saveSiteTheme} from './dashboard-preferences.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import path from 'node:path';
+import {existsSync} from 'node:fs';
 import * as z from 'zod/v4';
 import {verifyMutationHeaders,type DashboardAuthManager} from './dashboard-auth.js';
 import type {DashboardChannelManager} from './dashboard-channels.js';
@@ -76,7 +78,12 @@ export function createDashboardRoutes(deps:Dependencies){
       const session = auth.getSession(req);
       const configured = auth.isConfigured();
       const resolvedRoot = path.resolve(deps.repoRoot);
-      const initCommand = `& ${psSingleQuote(process.execPath)} ${psSingleQuote(path.join(resolvedRoot, 'dist', 'dashboard.js'))} init-auth --auth-path ${psSingleQuote(auth.authPath)}`;
+      const parent = path.dirname(resolvedRoot);
+      const versioned = /^[a-f0-9]{40}$/.test(path.basename(parent)) && path.basename(path.dirname(parent)) === 'versions';
+      const launcher = path.resolve(parent, versioned ? '../..' : '.', 'Union MCP.exe');
+      const initCommand = path.basename(resolvedRoot) === 'runtime' && existsSync(launcher)
+        ? `& ${psSingleQuote(launcher)} init-auth`
+        : `& ${psSingleQuote(process.execPath)} ${psSingleQuote(path.join(resolvedRoot, 'dist', 'dashboard.js'))} init-auth --auth-path ${psSingleQuote(auth.authPath)}`;
       sendJson(res, 200, {
         configured, boot_id,
         authenticated: Boolean(session),
@@ -123,6 +130,23 @@ export function createDashboardRoutes(deps:Dependencies){
         sendJson(res, check.status, { code: check.code, message: check.message });
         return;
       }
+    }
+
+    if (pathname === '/api/language' && (method === 'GET' || method === 'PUT')) {
+      const value = await dashboardLanguage(auth.authPath, isMutation ? await readJsonBody(req) : undefined);
+      if (isMutation) {
+        const event = `event: language\ndata: ${JSON.stringify(value)}\n\n`;
+        for (const client of sseClients) {
+          if (!client.writableEnded && !client.destroyed) client.write(event);
+        }
+      }
+      sendJson(res, 200, value);
+      return;
+    }
+    if (pathname === '/api/site-theme' && method === 'PUT') {
+      if (remote) sendJson(res, 403, {code:'LOCAL_ONLY', message:'Change the website theme on the host computer.'});
+      else sendJson(res, 200, saveSiteTheme(auth.authPath, await readJsonBody(req)));
+      return;
     }
 
     const confirmPassword=(body:unknown):boolean=>{

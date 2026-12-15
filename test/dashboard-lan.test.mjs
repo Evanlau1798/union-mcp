@@ -85,12 +85,12 @@ test(
       assert.equal(denied.headers.get('location'), null);
       assert.equal(await denied.text(), '');
     }
-    const remote = (path, body, extra = {}) =>
+    const remote = (path, body, extra = {}, method = body ? 'POST' : 'GET') =>
       new Promise((resolve, reject) => {
         const req = request(
           info.url + path,
           {
-            method: body ? 'POST' : 'GET',
+            method,
             rejectUnauthorized: false,
             agent: false,
             headers: { origin: info.url, 'content-type': 'application/json', ...extra },
@@ -123,6 +123,11 @@ test(
     assert.match(secure, /; Secure/);
     const mobile = { cookie: secure.split(';')[0], 'x-union-csrf': JSON.parse(logged.text).csrf_token };
     assert.equal((await remote('/api/overview', null, mobile)).status, 200);
+    assert.equal((await remote('/api/discovery', null, {origin:'https://union-mcp.evanlau1798.com'})).status,403);
+    assert.equal((await remote('/api/site-theme', {theme:'dark'}, mobile, 'PUT')).status,403);
+    assert.equal((await remote('/api/language', {language:'ja'}, mobile, 'PUT')).status,200);
+    const shared = await fetch(server.url+'/api/language', {headers:local});
+    assert.deepEqual(await shared.json(),{language:'ja',resolved:'ja'});
     assert.equal((await remote('/api/lan', enable, mobile)).status, 403);
     assert.equal((await remote('/api/auth/logout', {}, { cookie: mobile.cookie })).status, 403);
     const stream = await remote('/api/stream', null, mobile);

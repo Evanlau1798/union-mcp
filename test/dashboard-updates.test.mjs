@@ -235,3 +235,15 @@ test('current source install offers signed migration once, then reads portable i
  assert.equal(portable.can_install,false);
  assert.equal(portable.service_version,'0.7.0');
 });
+test('a restarted dashboard preserves the original service failure after rollback',async t=>{
+  const f=await fixture(t);
+  const dir=path.join(f.artifactsRoot,'dashboard'),id='1'.repeat(24);
+  await mkdir(dir);
+  await writeFile(path.join(dir,'update-job.json'),JSON.stringify({id,status:'running',started_at:new Date().toISOString()}));
+  await writeFile(path.join(dir,'update-'+id+'.log'),JSON.stringify({status:'rolled_back',stage:'health',reason:'tunnel_failed',message:'local details'}));
+  const job=new DashboardUpdateService(f.options).read().job;
+  assert.equal(job.status,'rolled_back');
+  assert.equal(job.stage,'health');
+  assert.equal(job.reason,'tunnel_failed');
+  assert.ok(!JSON.stringify(job).includes('local details'));
+});

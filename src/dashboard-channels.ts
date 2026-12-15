@@ -1,3 +1,4 @@
+import {tunnelCommand} from './tunnel-command.js';
 import { findTunnel, installTunnel } from './dashboard-tunnels.js';
 import {existsSync,mkdirSync,readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -259,8 +260,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       ];
       writeAtomicUtf8(launcherPath, launcherLines.join('\r\n') + '\r\n');
 
-      const commandString = [this.nodeExecutable,path.join(this.repoRoot,'scripts/profile.mjs'),launcherPath,this.serverEntry]
-        .map(value=>'"'+value+'"').join(' ');
+      const commandString = tunnelCommand([this.nodeExecutable,path.join(this.repoRoot,'scripts/profile.mjs'),launcherPath,this.serverEntry]);
       const yaml = [
         'control_plane:',
         `  tunnel_id: ${yamlDoubleQuote(input.tunnel_id)}`,

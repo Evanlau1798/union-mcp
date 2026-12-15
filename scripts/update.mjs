@@ -56,7 +56,7 @@ async function smoke(node, entry, state) {
   } finally { clearTimeout(timer); await client.close(); }
 }
 
-export async function updateInstallation(configFile, localCommit, expectedReleaseCommit) {
+export async function updateInstallation(configFile, localCommit, expectedReleaseCommit, migrate=false) {
   let stage = 'configuration', release, lock, lockPath, changed = false, configuration, previous, candidate;
   let nativeCounter = 0;
   const originals = [];
@@ -144,10 +144,10 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     if(expectedReleaseCommit!==undefined&&(!commitPattern.test(expectedReleaseCommit)||localCommit!==undefined))throw Error('Invalid release commit selection.');
     configFile = await plain(configFile, true);
     configuration = JSON.parse(await readFile(configFile, 'utf8'));
-    if (expectedReleaseCommit && process.send) {
+    if (migrate || (expectedReleaseCommit && process.send)) {
       const {portableUpdate}=await import('./portable-update.mjs');
       return await portableUpdate({
-        configFile,configuration,expectedReleaseCommit,plain,smoke,powershell,progress,
+        configFile,configuration,expectedReleaseCommit,migrate,plain,smoke,powershell,progress,
         prepare:dir=>{runDirectory=dir;},idle,drain,leases,
       });
     }
@@ -282,9 +282,10 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
-  const valid = args.length === 1 || (args.length === 3 && ['--commit','--release-commit'].includes(args[1]));
-  const result = valid ? await updateInstallation(args[0],args[1]==='--commit'?args[2]:undefined,args[1]==='--release-commit'?args[2]:undefined)
-    : { status: 'failed', stage: 'configuration', message: 'Use update.mjs config.json [--commit FULL_LOCAL_SHA | --release-commit EXPECTED_RELEASE_SHA].' };
+  const migrate = args.length===2 && args[1]==='--migrate' && !process.send;
+  const valid = migrate || args.length === 1 || (args.length === 3 && ['--commit','--release-commit'].includes(args[1]));
+  const result = valid ? await updateInstallation(args[0],args[1]==='--commit'?args[2]:undefined,args[1]==='--release-commit'?args[2]:undefined,migrate)
+    : { status: 'failed', stage: 'configuration', message: 'Use update.mjs config.json [--migrate | --commit FULL_LOCAL_SHA | --release-commit EXPECTED_RELEASE_SHA].' };
   console.log(JSON.stringify(result));
   if (!['updated', 'current'].includes(result.status)) process.exitCode = 1;
 }

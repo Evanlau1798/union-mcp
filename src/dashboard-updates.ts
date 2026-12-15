@@ -45,7 +45,7 @@ type Options = {
 };
 
 const stages = ['configuration', 'preflight', 'release', 'local_commit', 'prepare', 'drain', 'switch', 'startup', 'health', 'dashboard_build', 'dashboard_switch', 'rollback'];
-const reasons = ['active_work', 'invalid_state', 'release_changed', 'invalid_build', 'update_locked'];
+const reasons = ['active_work', 'invalid_state', 'release_changed', 'invalid_build', 'update_locked', 'tunnel_failed', 'service_identity', 'startup_failed', 'health_failed', 'launcher_failed'];
 function diagnostics(value: DashboardUpdateJob) {
   return {
     stage: stages.includes(value.stage ?? '') ? value.stage : undefined,

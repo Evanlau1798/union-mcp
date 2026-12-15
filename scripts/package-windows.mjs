@@ -36,7 +36,7 @@ const npm=path.join(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli
 run(process.execPath,[npm,'ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],runtime);
 const icon=path.join(base,'union.ico');
 run('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',['-NoProfile','-NonInteractive','-File','scripts/build-tray-icon.ps1','-Source',path.resolve('dashboard-ui/public/union.svg'),'-Output',icon]);
-run('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/target:winexe','/optimize+','/r:System.Windows.Forms.dll','/win32icon:'+icon,'/out:'+path.join(root,'Union MCP.exe'),path.resolve('scripts/UnionLauncher.cs')]);
+run('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/target:winexe','/codepage:65001','/optimize+','/r:System.Windows.Forms.dll','/win32icon:'+icon,'/out:'+path.join(root,'Union MCP.exe'),path.resolve('scripts/UnionLauncher.cs')]);
 run(path.join(runtime,'node.exe'),['scripts/bootstrap.mjs','--check'],runtime);
 run(tar,['-a','-cf',path.join(base,archive),'Union MCP.exe','runtime'],root);
 const zip=readFileSync(path.join(base,archive));

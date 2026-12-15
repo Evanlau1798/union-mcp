@@ -2,149 +2,52 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Threading;
-using System.Windows.Forms;
+using System.Globalization;
+using System.Web.Script.Serialization;
 
 namespace UnionMcpTray
 {
     internal sealed partial class TrayApplicationContext
     {
-        private void OpenDashboardAsync(string hash)
+        internal const string DashboardSite = "https://union-mcp.evanlau1798.com/dashboard";
+
+        internal static void OpenDashboard()
         {
-            string targetUrl = string.IsNullOrEmpty(hash)
-                ? _options.DashboardUrl
-                : _options.DashboardUrl.TrimEnd('/') + "/" + hash;
-
-            if (IsDashboardPortOpen())
-            {
-                LaunchBrowser(targetUrl);
-                return;
-            }
-
-            if (_busyAction || string.IsNullOrEmpty(_options.ConfigPath) || string.IsNullOrEmpty(_options.ScriptsDir))
-            {
-                LaunchBrowser(targetUrl);
-                return;
-            }
-
-            _busyAction = true;
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try
-                {
-                    string starter = Path.Combine(_options.ScriptsDir, "start-services.ps1");
-                    if (File.Exists(starter) && File.Exists(_options.ConfigPath))
-                    {
-                        RunPowerShellHidden(starter, string.Format(
-                            "-ConfigPath {0} -ServiceName {1}",
-                            QuoteArg(_options.ConfigPath),
-                            QuoteArg(_options.ServiceName)
-                        ));
-                    }
-                    LaunchBrowser(targetUrl);
-                }
-                catch
-                {
-                    LaunchBrowser(targetUrl);
-                }
-                finally
-                {
-                    _busyAction = false;
-                    if (!_disposed)
-                    {
-                        try
-                        {
-                            _hostWindow.BeginInvoke((Action)(() =>
-                            {
-                                RefreshSnapshot();
-                                UpdateIconAndTooltip();
-                            }));
-                        }
-                        catch { }
-                    }
-                }
-            });
-        }
-
-        private void RestartDashboardAsync()
-        {
-            if (_busyAction) return;
-            _busyAction = true;
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try
-                {
-                    string manager = Path.Combine(_options.ScriptsDir, "manage-service.ps1");
-                    string starter = Path.Combine(_options.ScriptsDir, "start-services.ps1");
-                    if (File.Exists(manager) && File.Exists(_options.ConfigPath))
-                    {
-                        RunPowerShellHidden(manager, string.Format(
-                            "-Mode Stop -ConfigPath {0} -ServiceName {1} -CallerPid {2}",
-                            QuoteArg(_options.ConfigPath),
-                            QuoteArg(_options.ServiceName),
-                            Process.GetCurrentProcess().Id
-                        ));
-                    }
-                    if (File.Exists(starter) && File.Exists(_options.ConfigPath))
-                    {
-                        RunPowerShellHidden(starter, string.Format(
-                            "-ConfigPath {0} -ServiceName {1}",
-                            QuoteArg(_options.ConfigPath),
-                            QuoteArg(_options.ServiceName)
-                        ));
-                    }
-                }
-                catch
-                {
-                    // Keep tray alive so user can retry.
-                }
-                finally
-                {
-                    _busyAction = false;
-                    if (!_disposed)
-                    {
-                        try
-                        {
-                            _hostWindow.BeginInvoke((Action)(() =>
-                            {
-                                RefreshSnapshot();
-                                UpdateIconAndTooltip();
-                            }));
-                        }
-                        catch { }
-                    }
-                }
-            });
-        }
-
-        private static void RunPowerShellHidden(string scriptPath, string extraArgs)
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = PowerShellExe,
-                Arguments = string.Format("-NoProfile -NonInteractive -WindowStyle Hidden -File {0} {1}", QuoteArg(scriptPath), extraArgs),
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-            };
-            using (var proc = Process.Start(psi))
-            {
-                if (proc != null)
-                {
-                    proc.WaitForExit(35000);
-                }
-            }
-        }
-
-        internal static void LaunchBrowser(string url)
-        {
-            if (!IsSafeLoopbackUrl(url)) return;
-            try
-            {
-                Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
-            }
+            try { Process.Start(new ProcessStartInfo { FileName = DashboardSite, UseShellExecute = true }); }
             catch { }
         }
+
+        internal static string Language(string statusFile)
+        {
+            try
+            {
+                if (!Path.IsPathRooted(statusFile)) throw new InvalidDataException();
+                var dir = Path.GetDirectoryName(statusFile);
+                var serializer = new JavaScriptSerializer { MaxJsonLength = 16384 };
+                var config = Path.Combine(dir, "config.json");
+                if (File.Exists(config))
+                {
+                    var auth = ReadString(serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(config)), "auth_path");
+                    if (Path.IsPathRooted(auth)) dir = Path.GetDirectoryName(auth);
+                }
+                var json = File.ReadAllText(Path.Combine(dir, "language.json"));
+                var preference = ReadString(serializer.Deserialize<Dictionary<string, object>>(json), "language");
+                if (preference == "en" || preference == "ja" || preference == "zh-TW" || preference == "zh-CN") return preference;
+            }
+            catch { }
+            var culture = CultureInfo.CurrentUICulture.Name.ToLowerInvariant();
+            if (culture.StartsWith("ja")) return "ja";
+            if (!culture.StartsWith("zh")) return "en";
+            return culture.Contains("hant") || culture.EndsWith("-tw") || culture.EndsWith("-mo") || culture.EndsWith("-hk") ? "zh-TW" : "zh-CN";
+        }
+
+        internal static string TextFor(string language, string en, string tw, string cn, string ja)
+        {
+            return language == "ja" ? ja : language == "zh-TW" ? tw : language == "zh-CN" ? cn : en;
+        }
+
+        private string _language;
+        private string T(string en, string tw, string cn, string ja) { return TextFor(_language,en,tw,cn,ja); }
 
         internal static bool IsSafeLoopbackUrl(string url)
         {
@@ -153,11 +56,6 @@ namespace UnionMcpTray
             if (uri.Scheme != Uri.UriSchemeHttp) return false;
             return string.Equals(uri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static string QuoteArg(string value)
-        {
-            return "\"" + value.Replace("\"", "\\\"") + "\"";
         }
 
         private static string Clip(string value, int maxChars)

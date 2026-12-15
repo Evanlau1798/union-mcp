@@ -11,6 +11,8 @@ test('repoint only the registered OpenAI command and preserve the rest of the ch
   const yaml='mcp:\r\n  command: '+JSON.stringify(cmd)+'\r\n  other: "kept"\r\n';
   const next=rewriteTunnel(yaml,profile,'C:\\New folder');
   assert.match(next,/profile\.mjs/);
+  assert.ok(!JSON.parse(next.split('command: ')[1].split('\r')[0]).includes('\\'));
+  assert.equal(rewriteTunnel(next,profile,'C:\\New folder'),next);
   assert.ok(next.endsWith('\r\n  other: "kept"\r\n'));
   assert.throws(()=>rewriteTunnel(yaml+yaml,profile,'C:\\New folder'));
   assert.throws(()=>rewriteTunnel(yaml,'C:\\other.ps1','C:\\New folder'));
@@ -44,4 +46,33 @@ test('first migration limits ACL changes to the isolated version under the confi
   const legacy=path.join(root,'repo','.artifacts','updates','b'.repeat(24));
   mkdirSync(legacy,{recursive:true});
   assert.equal(JSON.parse(secure(legacy)).status,'private');
+});
+test('startup needs two consecutive healthy samples and a finite retry budget',async()=>{
+  const {waitHealthy}=await import('../scripts/portable-update.mjs');
+  let calls=0;
+  await waitHealthy(async()=>{if(++calls===2)throw Error('not ready');},5,0);
+  assert.equal(calls,4);
+  calls=0;
+  await assert.rejects(waitHealthy(async()=>{calls++;throw Error('offline');},3,0),/offline/);
+  assert.equal(calls,3);
+});
+test('offline bridge selects the registered dashboard rather than the downloaded tool',async t=>{
+  const {migrationRoot}=await import('../scripts/portable-update.mjs');
+  const root=mkdtempSync(path.join(tmpdir(),'union-bridge-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const profile=path.join(root,'start-dashboard.ps1'),startup_config=path.join(root,'startup.json');
+  writeFileSync(profile,"& 'node.exe' '"+path.join(root,'dist/dashboard.js')+"'");
+  writeFileSync(startup_config,JSON.stringify({services:[{name:'union-dashboard',identity_arguments:['-File',profile]}]}));
+  assert.equal(await migrationRoot({startup_config},async x=>x),root);
+  writeFileSync(profile,"& 'node.exe' '"+path.join(root,'dist/server.js')+"'");
+  await assert.rejects(migrationRoot({startup_config},async x=>x));
+});
+test('health errors distinguish failed tunnel, missing service, and ambiguous identity',async()=>{
+  const {healthReason}=await import('../scripts/portable-update.mjs');
+  const active=[{service:'http'},{service:'openai'}];
+  const http={name:'http',running:true}, tunnel={name:'openai',running:true};
+  assert.equal(healthReason(active,[http,tunnel]),'health_failed');
+  assert.equal(healthReason(active,[http,{name:'openai',running:false}]),'tunnel_failed');
+  assert.equal(healthReason(active,[http,{name:'openai',ambiguous:true}]),'service_identity');
+  assert.equal(healthReason(active,[tunnel]),'service_identity');
 });

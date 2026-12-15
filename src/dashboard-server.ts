@@ -1,6 +1,7 @@
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
 import { restartDashboardStack, type DashboardLauncher } from './dashboard-restart.js';
 import {createDashboardRoutes} from './dashboard-routes.js';
+import {readSiteTheme} from './dashboard-preferences.js';
 import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
 import {DashboardUpdateService,type DashboardUpdates} from './dashboard-updates.js';
 import {sendJson,baseSecurityHeaders,signalTrayShutdown} from './dashboard-http.js';
@@ -339,7 +340,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
           res.setHeader('Access-Control-Allow-Methods', 'GET');
           res.setHeader('Access-Control-Allow-Private-Network', 'true');
           res.writeHead(204).end();
-        } else sendJson(res, 200, {product:'union-mcp'});
+        } else sendJson(res, 200, {product:'union-mcp', theme:readSiteTheme(auth.authPath)});
         return;
       }
       if (url.pathname.startsWith('/api/')) {
@@ -355,7 +356,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
         const status = error.code === 'PAYLOAD_TOO_LARGE' ? 413
           : error.code === 'CHANNEL_NOT_FOUND' ? 404
             : ['CHANNEL_EXISTS','PORT_CONFLICT','CHANNEL_RUNNING','CHANNEL_BUSY','UPDATE_BUSY','UPDATE_NOT_AVAILABLE'].includes(error.code) ? 409
-              : error.code === 'INVALID_ARGUMENT' || error.code === 'INVALID_PATH' ? 400
+              : ['INVALID_ARGUMENT','INVALID_PATH','INVALID_LANGUAGE'].includes(error.code) ? 400
                 : 500;
         sendJson(res, status, { code: error.code, message: error.message, ...error.details });
         return;

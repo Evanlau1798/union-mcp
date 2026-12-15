@@ -1,8 +1,11 @@
 import path from 'node:path';
-import { execFileSync,spawnSync,spawn } from 'node:child_process';
-import { existsSync,mkdirSync,readFileSync,writeFileSync,accessSync } from 'node:fs';
+import { execFileSync,spawn } from 'node:child_process';
+import { existsSync,mkdirSync,readFileSync,writeFileSync,accessSync,openSync,closeSync,unlinkSync } from 'node:fs';
 import { fileURLToPath,pathToFileURL } from 'node:url';
 import { parseProfile } from './profile.mjs';
+import { createInterface } from 'node:readline/promises';
+import { Writable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 
 export const runtime=fileURLToPath(new URL('../',import.meta.url));
 const ps='C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
@@ -10,7 +13,54 @@ function create(file,content){
   if(!existsSync(file))writeFileSync(file,typeof content==='string'?content:JSON.stringify(content,null,2),{flag:'wx'});
 }
 
+const load=file=>JSON.parse(readFileSync(file,'utf8'));
+const same=(a,b)=>path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
+const product='Union MCP.exe';
+const options={stdio:['ignore','pipe','pipe'],windowsHide:true,encoding:'utf8',timeout:90000,cwd:runtime};
+const powershell=(args,env={},stdio=options.stdio)=>execFileSync(ps,['-NoProfile','-NonInteractive',...args],{
+  ...options,stdio,env:{...process.env,PSModulePath:path.join(path.dirname(ps),'Modules'),...env}
+});
+
+// A detached dashboard inherits redirected pipes and can keep a synchronous launcher waiting forever.
+const startServices=args=>powershell(['-File','scripts/start-services.ps1',...args],{},'ignore');
+
+// The caller includes this edit in the same compare-and-replace transaction as current.txt.
+export async function launcherEdit({root,app,plain}){
+  const file=await plain(path.join(root,product));
+  const source=await plain(path.resolve(app,'..',product),true);
+  const exists=existsSync(file);
+  if(exists)await plain(file,true,true);
+  if(exists&&!existsSync(path.join(root,'current.txt'))&&!existsSync(path.join(root,'data/union-update.json')))
+    throw Error('Unmanaged launcher already exists');
+  return {file,before:exists?readFileSync(file):null,after:readFileSync(source)};
+}
+
+export function registerProtocol(root){
+  const file=path.join(root,product);
+  if(!path.isAbsolute(root)||!existsSync(file))throw Error('Launcher unavailable');
+  const reg=(sub,...args)=>execFileSync('C:/Windows/System32/reg.exe',['add','HKCU\\Software\\Classes\\union-mcp'+sub,...args,'/f'],options);
+  reg('','/ve','/d','URL:Union MCP');
+  reg('','/v','URL Protocol','/d','');
+  reg('\\shell\\open\\command','/ve','/d','"'+file+'" "%1"');
+}
+
+function installed(root){
+  const data=existsSync(path.join(root,'data/union-update.json'))?path.join(root,'data'):path.resolve(root,'../..');
+  const update=load(path.join(data,'union-update.json'));
+  const startup=update.startup_config;
+  if(!same(update.portable_root,root)||!path.isAbsolute(startup))throw Error('Invalid installation');
+  const dashDir=path.join(data,'dashboard');
+  const profile=path.join(dashDir,'start-dashboard.ps1');
+  const config=existsSync(profile)?parseProfile(readFileSync(profile,'utf8')).env.UNION_MCP_DASHBOARD_CONFIG:path.join(dashDir,'config.json');
+  const cfg=load(config);
+  const auth=cfg.auth_path??path.join(cfg.artifacts_root,'dashboard/auth.json');
+  const port=cfg.port??28330;
+  if(!path.isAbsolute(auth)||!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid dashboard configuration');
+  return {config,auth,startup,url:'http://127.0.0.1:'+port};
+}
+
 export function initialize(root,app){
+  if(existsSync(path.join(root,'current.txt'))||existsSync(path.join(root,'data/union-update.json')))return installed(root);
   const data=path.join(root,'data'),dash=path.join(data,'dashboard'),logs=path.join(data,'logs');
   const config=path.join(dash,'config.json'),auth=path.join(dash,'auth.json'),startup=path.join(data,'union-autostart.json');
   const managed=path.join(dash,'managed-services.json'),status=path.join(dash,'tray-status.json');
@@ -35,35 +85,164 @@ export function initialize(root,app){
   return {config,auth,startup,url};
 }
 
-function launch(){
+
+export async function withStartupLock(startup,run){
+  const file=startup+'.update.lock';
+  let fd;
+  try{fd=openSync(file,'wx',0o600);}
+  catch(error){if(error.code==='EEXIST')throw Error('busy');throw error;}
+  try{
+    writeFileSync(fd,JSON.stringify({pid:process.pid,at:new Date().toISOString()}));
+    return await run();
+  }finally{closeSync(fd);unlinkSync(file);}
+}
+
+export async function launcherLanguage(auth){
+  const {dashboardLanguage,systemLanguage}=await import('../dist/dashboard-preferences.js');
+  try{return (await dashboardLanguage(auth)).resolved;}
+  catch(error){if(error.code==='LANGUAGE_READ_FAILED')return systemLanguage();throw error;}
+}
+
+export async function recover({startup,inspect,approve,repair}){
+  const file=startup+'.update.lock';
+  const check=async()=>{
+    if(existsSync(file))throw Error('busy');
+    const state=await inspect();
+    if(state.owner && state.owner!==state.pid)throw Error('port');
+    return state;
+  };
+  const first=await check();
+  if(first.healthy)return true;
+  if(!await approve())return false;
+  return withStartupLock(startup,async()=>{
+    const next=await inspect();
+    if(next.owner&&next.owner!==next.pid)throw Error('port');
+    if(next.healthy)return true;
+    if(first.pid!==next.pid||first.created!==next.created)throw Error('changed');
+    await repair(next);
+    for(let attempt=0;attempt<2;attempt++){
+      const current=await inspect();
+      if(current.pid&&current.owner&&current.owner!==current.pid)throw Error('port');
+      if(current.healthy&&current.pid&&current.owner===current.pid)return true;
+      if(attempt===0)await delay(300);
+    }
+    throw Error('failed');
+  });
+}
+
+export async function repairDashboard({startup,url},approve){
+  const name='union-dashboard',port=Number(new URL(url).port);
+  const service=load(startup).services.filter(s=>s.name===name);
+  const [dash]=service;
+  const entry=path.join(runtime,'dist/dashboard.js');
+  if(service.length!==1||dash.ready_port!==port||!same(dash.executable,process.execPath)||
+    dash.arguments.length!==3||!same(dash.arguments[0],path.join(runtime,'scripts/profile.mjs'))||
+    !same(dash.arguments[2],entry)||JSON.stringify(dash.identity_arguments)!==JSON.stringify(dash.arguments.slice(1)))
+    throw Error('changed');
+  const {verify}=await import('./update-dashboard.mjs');
+  const args=['-ConfigPath',startup,'-ServiceName',name];
+  const probe=(pid,created)=>JSON.parse(powershell(['-File','scripts/repair-dashboard.ps1','-Port',String(port),
+    '-ExpectedPid',String(pid??0),...(created?['-Created',created]:[])]));
+  const inspect=async()=>{
+    const {services}=JSON.parse(powershell(['-File','scripts/manage-service.ps1','-Mode','Status',...args]));
+    if(services.length!==1||services[0].ambiguous)throw Error('changed');
+    const pid=services[0].pid;
+    const state=probe(pid);
+    let healthy=false;
+    if(pid&&state.owner===pid){
+      try{await verify(dash,entry);healthy=true;}catch{/* Retry after local confirmation. */}
+    }
+    return {...state,pid,healthy};
+  };
+  return recover({
+    startup,inspect,
+    approve,
+    repair:({pid,created})=>{
+      if(JSON.stringify(load(startup).services.filter(s=>s.name===name))!==JSON.stringify(service))throw Error('changed');
+      if(pid)probe(pid,created);
+      startServices(args);
+    }
+  });
+}
+
+function dialog(message,confirm=false){
+  const script=confirm
+    ? '[Windows.Forms.MessageBox]::Show($env:UNION_MESSAGE,"Union MCP","YesNo","Question","Button2")'
+    : '[Windows.Forms.MessageBox]::Show($env:UNION_MESSAGE,"Union MCP","OK","Information")';
+  return powershell(['-Command','Add-Type -AssemblyName System.Windows.Forms; '+script],{UNION_MESSAGE:message}).trim()==='Yes';
+}
+
+async function credentials(auth,first,t){
+  if(!process.stdin.isTTY)throw Error('An interactive terminal is required');
+  const {writeAuthFile}=await import('../dist/dashboard-auth.js');
+  console.log('\n  Union MCP   /   Windows x64\n');
+  console.log(t('Set your dashboard account. Passwords stay on this PC.','設定控制台帳號。密碼只保留在這台電腦。','设置控制台账号。密码只保存在此电脑上。','ダッシュボードのアカウントを設定します。パスワードはこの PC 内に保存されます。'));
+  let hidden=false;
+  const output=new Writable({write(chunk,encoding,done){if(!hidden)process.stdout.write(chunk);done();}});
+  const input=createInterface({input:process.stdin,output,terminal:true,historySize:0});
+  input.on('SIGINT',()=>input.close());
+  const secret=async prompt=>{
+    process.stdout.write(prompt);
+    hidden=true;
+    try{return await input.question('');}
+    finally{hidden=false;console.log();}
+  };
+  try{
+    for(;;){
+      const username=await input.question(t('Username','帳號','账号','ユーザー名')+' (2-64, A-Z a-z 0-9 . _ -): ');
+      const password=await secret(t('Password','密碼','密码','パスワード')+' (8-256): ');
+      const confirm=await secret(t('Confirm password: ','確認密碼：','确认密码：','パスワードを再入力：'));
+      if(confirm!==password){console.log(t('Passwords do not match.','兩次密碼不同。','两次密码不同。','パスワードが一致しません。'));continue;}
+      try{writeAuthFile(auth,username,password,Date.now(),first);break;}
+      catch(error){
+        if(error.code!=='INVALID_ARGUMENT')throw error;
+        console.log(t('Check username and password requirements.','請檢查帳號與密碼格式。','请检查账号和密码格式。','ユーザー名とパスワードの形式を確認してください。'));
+      }
+    }
+  }finally{input.close();}
+}
+
+async function launch(){
   const root=process.env.UNION_INSTALL_ROOT;
-  if(!root||!path.isAbsolute(root))throw Error('Missing installation folder');
-  const {config,auth,startup,url}=initialize(root,runtime);
-  if(!existsSync(auth)){
-    console.log('\n  Union MCP   /   Windows x64\n\n  Set up your local dashboard account. Passwords stay on this PC.\n');
-    if(!process.stdin.isTTY)throw Error('An interactive terminal is required');
-    do {
-      const result=spawnSync(process.execPath,['dist/dashboard.js','init-auth','--create-only'],{
-        env:{...process.env,UNION_MCP_DASHBOARD_CONFIG:config},stdio:'inherit',cwd:runtime
+  const action=process.argv[2]??'open';
+  if(!root||!path.isAbsolute(root)||!['open','dashboard','repair','init-auth'].includes(action))throw Error('Invalid launch');
+  const info=action==='open'?initialize(root,runtime):installed(root);
+  const {auth,startup,url}=info;
+  const resolved=await launcherLanguage(auth);
+  const t=(en,tw,cn,ja)=>({'en':en,'zh-TW':tw,'zh-CN':cn,ja})[resolved];
+  try{
+    if(action==='init-auth'||(action==='open'&&!existsSync(auth))){
+      await credentials(auth,action!=='init-auth',t);
+      if(action==='init-auth'){
+        dialog(t('Account saved.','已儲存帳號。','已保存账号。','アカウントを保存しました。'));
+        return;
+      }
+    }
+    if(action==='open'){
+      await withStartupLock(startup,()=>{
+        startServices(['-ConfigPath',startup]);
+        registerProtocol(root);
       });
-      if(result.error || result.signal || result.status!==1 && result.status!==0)throw Error('Setup cancelled');
-      if(result.status===1)console.log('Please try again. Close this window to cancel.');
-    }while(!existsSync(auth));
+    }else{
+      const approve=()=>dialog(t('Dashboard unavailable. Restart only the dashboard?','控制台沒有回應。只重新啟動控制台嗎？','控制台没有响应。仅重新启动控制台吗？','ダッシュボードが応答しません。ダッシュボードのみ再起動しますか？'),true);
+      if(!await repairDashboard(info,approve))return;
+    }
+    spawn('C:/Windows/explorer.exe',[url],{detached:true,stdio:'ignore',windowsHide:true}).unref();
+  }catch(error){
+    const messages={
+      busy:t('An update or restart is in progress. Try again later.','正在更新或重新啟動，請稍後再試。','正在更新或重启，请稍后再试。','更新または再起動中です。後でもう一度お試しください。'),
+      port:t('Another program is using the dashboard port.','其他程式正在使用控制台連接埠。','其他程序正在使用控制台端口。','別のプログラムがダッシュボードのポートを使用中です。'),
+      changed:t('Dashboard identity changed. Check your installation.','無法確認控制台身分，請檢查安裝。','无法确认控制台身份，请检查安装。','ダッシュボードを識別できません。インストールを確認してください。')
+    };
+    dialog(messages[error.message]??t('Check the installation folder, port and permissions.','請檢查安裝目錄、連接埠及權限。','请检查安装目录、端口及权限。','インストール先、ポート、アクセス権を確認してください。'));
   }
-  const opts={stdio:'ignore',windowsHide:true,timeout:120000,cwd:runtime};
-  const file=path.join(root,'Union MCP.exe');
-  const reg=(sub,...args)=>execFileSync('C:/Windows/System32/reg.exe',['add','HKCU\\Software\\Classes\\union-mcp'+sub,...args,'/f'],opts);
-  execFileSync(ps,['-NoProfile','-NonInteractive','-File','scripts/start-services.ps1','-ConfigPath',startup],opts);
-  reg('','/ve','/d','URL:Union MCP');
-  reg('','/v','URL Protocol','/d','');
-  reg('\\shell\\open\\command','/ve','/d','"'+file+'" "%1"');
-  spawn('C:/Windows/explorer.exe',[url],{detached:true,stdio:'ignore',windowsHide:true}).unref();
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   if(process.argv[2]==='--check'){
-    for(const name of ['node.exe','dist/dashboard.js','dist/dashboard-public/index.html','dist/union-tray.exe','dist/server.js','harness'])accessSync(path.join(runtime,name));
+    for(const name of ['node.exe','dist/dashboard.js','dist/dashboard-public/index.html','dist/union-tray.exe','dist/server.js','harness','scripts/repair-dashboard.ps1'])accessSync(path.join(runtime,name));
     await import('../dist/dashboard-server.js');
     await import('../dist/server-runtime.js');
-  }else launch();
+    await import('../dist/dashboard-preferences.js');
+  }else await launch();
 }

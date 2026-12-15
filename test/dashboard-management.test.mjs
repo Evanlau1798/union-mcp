@@ -2,16 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {mkdtemp,rm,readFile,realpath,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,readFile,realpath,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {writeAuthFile} from '../dist/dashboard-auth.js';
 import {serveDashboard} from '../dist/dashboard-server.js';
+import {dashboardLanguage,supportedLanguage} from '../dist/dashboard-preferences.js';
 import {DashboardChannelManager} from '../dist/dashboard-channels.js';
 
 async function fixture(t,options={}){
  const dir=await mkdtemp(path.join(tmpdir(),'union-dash-management-'));
- const artifacts=path.join(dir,'.artifacts'),authPath=path.join(artifacts,'auth.json');
+ const artifacts=path.join(dir,'.artifacts'),authPath=path.join(artifacts,options.authName ?? 'auth.json');
  writeAuthFile(authPath,'operator','SyntheticPassword#2026');
  const calls=[];
  let statuses=[];
@@ -26,8 +27,113 @@ async function fixture(t,options={}){
  const headers={cookie:login.headers.get('set-cookie').split(';')[0],origin:handle.url,'content-type':'application/json','x-union-csrf':(await login.json()).csrf_token};
  const req=(url,method='GET',body)=>fetch(handle.url+url,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
  const created=await req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'stdio_local',slug:'editable',name:'Before'});assert.equal(created.status,201);
- return {handle,req,calls,dir,artifacts,setStatuses(next){statuses=next;},setStatusGate(value){statusGate=value;}};
+ return {handle,req,calls,dir,artifacts,headers,setStatuses(next){statuses=next;},setStatusGate(value){statusGate=value;}};
 }
+
+test('UI culture resolves regional and script variants, falling back to English',()=>{
+ for (const [tag,expected] of [
+   ['zh-HK','zh-TW'],['zh-Hant-CN','zh-TW'],['zh-MO','zh-TW'],['zh-TW','zh-TW'],
+   ['zh-CN','zh-CN'],['zh-SG','zh-CN'],['zh-Hans-TW','zh-CN'],['ja-JP','ja'],
+   ['en-US','en'],['fr-FR','en'],['','en'],
+ ]) assert.equal(supportedLanguage(tag),expected,tag);
+});
+
+test('only an authenticated local PUT can share the theme with official discovery',async t=>{
+ const f = await fixture(t);
+ const route = '/api/site-theme';
+ const official = 'https://union-mcp.evanlau1798.com';
+ const discover = (origin = official) => fetch(f.handle.url+'/api/discovery',{headers:{origin}});
+ const product = 'union-mcp';
+ assert.deepEqual(await (await discover()).json(),{product});
+ const put = {method:'PUT',body:JSON.stringify({theme:'dark'})};
+ assert.equal((await fetch(f.handle.url+route,put)).status,401);
+ assert.equal((await fetch(f.handle.url+route,{...put,headers:{...f.headers,'x-union-csrf':''}})).status,403);
+ for (const theme of ['light','dark','system']) {
+   const saved = await f.req(route,'PUT',{theme});
+   assert.equal(saved.status,200);
+   assert.deepEqual(await saved.json(),{theme});
+   assert.deepEqual(await (await discover()).json(),{product,theme});
+ }
+ for (const body of [{theme:'auto'}, {theme:'light',username:'hidden'}]) {
+   assert.equal((await f.req(route,'PUT',body)).status,400);
+ }
+ assert.deepEqual(await (await discover()).json(),{product,theme:'system'});
+ assert.equal((await discover(official+'.example')).status,403);
+ await writeFile(path.join(f.artifacts,'site-theme.json'),'{"theme":"dark","secret":"private"}');
+ assert.deepEqual(await (await discover()).json(),{product});
+});
+
+test('language preference requires login and CSRF, persists beside auth and reaches connected sessions', async t => {
+ const f = await fixture(t);
+ const route = '/api/language';
+ const url = f.handle.url + route;
+ const file = path.join(f.artifacts, 'language.json');
+ for (const method of ['GET','PUT']) assert.equal((await fetch(url,{method})).status,401);
+ const put = {method:'PUT', body:JSON.stringify({language:'ja'})};
+ for (const [key,value] of [['x-union-csrf',''],['origin','https://example.com']]) {
+   const res = await fetch(url,{...put, headers:{...f.headers,[key]:value}});
+   assert.equal(res.status,403);
+ }
+ const initial = await f.req(route);
+ assert.equal(initial.status,200);
+ const system = await initial.json();
+ assert.equal(system.language,'system');
+ assert.ok(['en','zh-TW','zh-CN','ja'].includes(system.resolved));
+ for (const body of [{language:'fr'}, {language:'ja',resolved:'en'}, {}, null]) {
+   const res = await f.req(route,'PUT',body);
+   assert.equal(res.status,400);
+   assert.equal((await res.json()).code,'INVALID_LANGUAGE');
+ }
+ assert.equal(existsSync(file),false);
+ const stream = await fetch(f.handle.url+'/api/stream',{headers:f.headers,signal:AbortSignal.timeout(8000)});
+ const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+ try {
+   for (const language of ['ja','zh-CN','zh-TW','en','system']) {
+     const expected = language === 'system' ? system : {language,resolved:language};
+     const saved = await f.req(route,'PUT',{language});
+     assert.equal(saved.status,200);
+     assert.deepEqual(await saved.json(),expected);
+     assert.deepEqual(JSON.parse(await readFile(file,'utf8')),{language});
+     assert.deepEqual(await (await f.req(route)).json(),expected);
+     let frames = '';
+     const event = /event: language\ndata: (.+)\n\n/;
+     while (!event.test(frames)) {
+       const chunk = await reader.read();
+       assert.equal(chunk.done,false);
+       frames += chunk.value;
+     }
+     assert.deepEqual(JSON.parse(frames.match(event)[1]),expected);
+   }
+ } finally { await reader.cancel(); }
+});
+
+test('a custom auth filename cannot be overwritten by a language change',async t=>{
+ const f = await fixture(t,{authName:'language.json'});
+ const file = path.join(f.artifacts,'language.json');
+ const before = await readFile(file);
+ const write = await f.req('/api/language','PUT',{language:'en'});
+ assert.equal(write.status,500);
+ assert.equal((await write.json()).code,'LANGUAGE_WRITE_FAILED');
+ const alias = path.join(f.dir,'alias');
+ await symlink(f.artifacts,alias,'junction');
+ await assert.rejects(dashboardLanguage(path.join(alias,'language.json'),{language:'ja'}),{code:'LANGUAGE_WRITE_FAILED'});
+ assert.deepEqual(await readFile(file),before);
+});
+
+test('invalid preference files yield safe diagnostics and allow a deliberate reset',async t=>{
+ const f = await fixture(t);
+ const file = path.join(f.artifacts,'language.json');
+ await writeFile(file,'private invalid data');
+ const read = await f.req('/api/language');
+ assert.equal(read.status,500);
+ assert.deepEqual(await read.json(),{code:'LANGUAGE_READ_FAILED',message:'Could not read the language preference.'});
+ assert.equal((await f.req('/api/language','PUT',{language:'ja'})).status,200);
+ await rm(file);
+ await mkdir(file);
+ const write = await f.req('/api/language','PUT',{language:'en'});
+ assert.equal(write.status,500);
+ assert.deepEqual(await write.json(),{code:'LANGUAGE_WRITE_FAILED',message:'Could not save the language preference.'});
+});
 
 test('channel creation requires reauthentication before parsing or mutation',async t=>{
  const f=await fixture(t);

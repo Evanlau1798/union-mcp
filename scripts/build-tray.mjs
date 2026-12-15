@@ -51,6 +51,7 @@ try {
       '/target:winexe',
       '/optimize+',
       '/utf8output',
+      '/codepage:65001',
       '/r:System.dll',
       '/r:System.Core.dll',
       '/r:System.Drawing.dll',

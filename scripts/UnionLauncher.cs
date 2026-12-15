@@ -6,7 +6,14 @@ using System.Windows.Forms;
 class UnionLauncher {
     [STAThread]
     static int Main(string[] args) {
-        if (args.Length != 0 && !(args.Length == 1 && (args[0] == "union-mcp://dashboard" || args[0] == "union-mcp://dashboard/"))) return 2;
+        string action;
+        if (args.Length == 0) action = "open";
+        else if (args.Length != 1) return 2;
+        else if (args[0] == "init-auth") action = "init-auth";
+        else if (args[0] == "union-mcp://dashboard" || args[0] == "union-mcp://dashboard/") action = "dashboard";
+        else if (args[0] == "union-mcp://repair" || args[0] == "union-mcp://repair/") action = "repair";
+        else return 2;
+        var language = System.Globalization.CultureInfo.CurrentUICulture.Name.ToLowerInvariant();
         try {
             var root = AppDomain.CurrentDomain.BaseDirectory;
             var current = Path.Combine(root, "current.txt");
@@ -17,11 +24,11 @@ class UnionLauncher {
                 runtime = Path.Combine(root, "versions", version, "runtime");
             }
             var data = Path.Combine(root, "data");
-            var first = !File.Exists(Path.Combine(data, "dashboard", "auth.json"));
-            var info = new ProcessStartInfo(Path.Combine(runtime,"node.exe"),"scripts/bootstrap.mjs");
+            var first = !File.Exists(current) && !File.Exists(Path.Combine(data, "dashboard", "auth.json"));
+            var info = new ProcessStartInfo(Path.Combine(runtime,"node.exe"),"scripts/bootstrap.mjs " + action);
             info.WorkingDirectory = runtime;
             info.UseShellExecute = false;
-            info.CreateNoWindow = !first;
+            info.CreateNoWindow = action != "init-auth" && !(first && action == "open");
             info.EnvironmentVariables["UNION_INSTALL_ROOT"] = root;
             info.EnvironmentVariables.Remove("NODE_OPTIONS");
             info.EnvironmentVariables.Remove("NODE_PATH");
@@ -31,7 +38,10 @@ class UnionLauncher {
             }
             return 0;
         } catch {
-            MessageBox.Show("Could not open Union MCP. Check that the ZIP is fully extracted in a writable directory and port 28330 is available.", "Union MCP", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            string message = language.StartsWith("ja") ? "Union MCP を開けません。インストール先とアクセス権を確認してください。" :
+                language.StartsWith("zh") ? (language.Contains("hant") || language.EndsWith("-tw") || language.EndsWith("-mo") || language.EndsWith("-hk") ? "無法開啟 Union MCP，請檢查安裝目錄與權限。" : "无法打开 Union MCP，请检查安装目录和权限。") :
+                "Could not open Union MCP. Check the installation folder and access permissions.";
+            MessageBox.Show(message, "Union MCP", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
