@@ -41,6 +41,12 @@ export function applyTheme(theme: ThemeMode): void {
 
 }
 
+export function turnTheme(next: ThemeMode, change: () => void) {
+  if (document.documentElement.dataset.reduced==='true'||matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.theme === next) { change(); return; }
+  // Both controls turn the whole page; a shared toolbar must never become a kept hole.
+  if (!sweepPage({ at:{x:innerWidth/2,y:0},from:'top',under:null,tune:THEME_TURN,work:Promise.resolve(),change })) change();
+}
+
 export type Preference=ThemeMode|'system';
 export function useTheme() {
   const [preference,setPreference]=useState<Preference>(()=>{
@@ -65,9 +71,7 @@ export function useTheme() {
       try{localStorage.setItem(STORAGE_KEY,choice);}catch{}
       flushSync(() => { setPreference(choice);applyTheme(next); setThemeState(next); });
     };
-    if (document.documentElement.dataset.reduced==='true'||matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.theme === next) { change(); return; }
-    // Both controls turn the whole page; a shared toolbar must never become a kept hole.
-    if (!sweepPage({ at:{x:innerWidth/2,y:0},from:'top',under:null,tune:THEME_TURN,work:Promise.resolve(),change })) change();
+    turnTheme(next, change);
   }, []);
 
   const toggleTheme = useCallback(() => {

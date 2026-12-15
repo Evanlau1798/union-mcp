@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
-
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { applyTheme, turnTheme, type ThemeMode } from '../theme';
 import { browserLocale } from '../browser-locale';
 
 export const languages = [
@@ -66,21 +67,20 @@ export function setMetadata() {
 }
 
 export const local='http://127.0.0.1:28330';
-export const automatic=t('Automatic','自動','自动','自動');
 const scheme=matchMedia('(prefers-color-scheme: dark)');
 const system=():"light"|"dark"=>scheme.matches?'dark':'light';
-type Choice='auto'|'light'|'dark';
 export function useAppearance() {
-  const [choice,setChoice]=useState<Choice>(()=>{
+  const [choice,setChoice]=useState<ThemeMode|'auto'>(()=>{
     const saved=read('theme');
     return saved==='dark'||saved==='light'?saved:'auto';
   });
   const [os,setOs]=useState(system);
-  const [dashboard,setDashboard]=useState<'light'|'dark'>();
+  const [dashboard,setDashboard]=useState<ThemeMode>();
+  const pending=useRef<ThemeMode|null>(null);
   const [offline,setOffline]=useState(false);
   const appearance=choice==='auto'?dashboard??os:choice;
   useLayoutEffect(()=>{
-    document.documentElement.classList.toggle('dark',appearance==='dark');
+    applyTheme(appearance);
   },[appearance]);
   useEffect(()=>{
     const changed=()=>setOs(system());
@@ -114,11 +114,15 @@ export function useAppearance() {
     })();
     return ()=>{ disposed=true;clearTimeout(timeout);controller.abort(); };
   },[discover]);
-  function change(next:Choice){
-    if(choice===next)return;
+  function toggleTheme(){
+    const next=(pending.current??appearance)==='dark'?'light':'dark';
+    pending.current=next;
     save('theme',next);
-    setDashboard(undefined);
-    setChoice(next);
+    turnTheme(next,()=>{
+      if(pending.current!==next)return;
+      pending.current=null;
+      flushSync(()=>setChoice(next));
+    });
   }
-  return {choice,change,appearance,offline};
+  return {toggleTheme,appearance,offline};
 }

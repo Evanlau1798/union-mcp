@@ -36,70 +36,51 @@ const demos=[
 
 function Demo({slug,label}:{slug:string;label:string}){
   const ref=useRef<HTMLVideoElement>(null);
-  const [playing,setPlaying]=useState(false);
-  function toggle(){
-    const video=ref.current!;
-    if(video.paused){
-      if(!video.src)video.src=media(slug)+'.mp4';
-      void video.play().catch(()=>setPlaying(false));
-    }else video.pause();
-  }
   useEffect(()=>{
     const video=ref.current!;
-    const manual=matchMedia('(prefers-reduced-motion: reduce), (max-width: 700px), (pointer: coarse)');
-    const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     let visible=false;
-    let paused=false;
-    let automatic=false;
     function update(){
-      const allow=visible&&!document.hidden;
-      if(!allow||manual.matches||connection?.saveData){
-        if(!allow||automatic) video.pause();
-        automatic=false;
-      }else if(!paused&&video.paused){
-        automatic=true;
-        void video.play().catch(()=>{automatic=false;});
+      if(!visible||document.hidden||reduced.matches){
+        video.pause();
+        return;
       }
+      if(!video.src)video.src=media(slug)+'.mp4';
+      void video.play().catch(()=>{ /* Keep the poster when autoplay is unavailable. */ });
     }
-    function pause(){
-      if(visible&&!document.hidden)paused=true;
-    }
-    function play(){paused=false;}
     const observer=new IntersectionObserver(([entry])=>{
-      visible=entry.intersectionRatio>=.25;
-      if(visible&&!video.src)video.src=media(slug)+'.mp4';
+      visible=entry.isIntersecting;
       update();
-    },{threshold:.25});
+    });
     observer.observe(video);
-    video.addEventListener('pause',pause);
-    video.addEventListener('play',play);
-    manual.addEventListener('change',update);
+    reduced.addEventListener('change',update);
     document.addEventListener('visibilitychange',update);
     return ()=>{
       observer.disconnect();
-      video.removeEventListener('pause',pause);
-      video.removeEventListener('play',play);
-      manual.removeEventListener('change',update);
+      reduced.removeEventListener('change',update);
       document.removeEventListener('visibilitychange',update);
       video.pause();
     };
   },[slug]);
-  const action=playing?t('Pause','暫停','暂停','一時停止'):t('Play','播放','播放','再生');
-  return <button type="button" className="demo" aria-label={action+' · '+label} onClick={toggle}>
-    <video ref={ref} muted loop playsInline preload="none" poster={media(slug)+'.jpg'}
-      onPlaying={()=>setPlaying(true)} onPause={()=>setPlaying(false)} aria-hidden="true"/>
-    {!playing&&<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>}
-  </button>;
+  return <video ref={ref} className="demo" aria-label={label} muted loop playsInline
+    disablePictureInPicture disableRemotePlayback preload="none" poster={media(slug)+'.jpg'}/>;
 }
 
 export function Showcase(){
-  return demos.map(([slug,label,title,body])=><article className="feature" id={slug} key={slug}>
+  const [stills,setStills]=useState(()=>
+    (navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData===true);
+  return <>{demos.map(([slug,label,title,body])=><article className="feature" id={slug} key={slug}>
     <div>
       <strong>{label}</strong>
       <h2>{title}</h2>
       <p>{body}</p>
       <a href={link('docs')+'#'+slug}>{t('Explore '+label,'查看'+label,'查看'+label,label+'の使い方')} →</a>
     </div>
-    <Demo slug={slug} label={label}/>
-  </article>);
+    {stills?<img className="demo" src={media(slug)+'.jpg'} alt={label} loading="lazy"/>:<Demo slug={slug} label={label}/>}
+  </article>)}
+    <button type="button" className="mx-auto block cursor-pointer text-sm underline underline-offset-4 motion-reduce:hidden"
+      onClick={()=>setStills(!stills)}>
+      {stills?t('Show videos','顯示影片','显示视频','動画を表示'):t('Show screenshots','改看靜態圖片','改看静态图片','静止画を表示')}
+    </button>
+  </>;
 }
