@@ -59,6 +59,11 @@
       "requires": [
         "core"
       ]
+    },
+    {
+      "id": "guide:work",
+      "path": "guides/work.md",
+      "requires": ["core"]
     }
   ]
 }

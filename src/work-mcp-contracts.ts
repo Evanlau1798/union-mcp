@@ -1,0 +1,77 @@
+import * as z from 'zod/v4';
+
+const id = z.string().min(1).max(128);
+const context_id = z.string().min(1).max(512);
+const change = { context_id, operation_id: z.uuid().describe('Reuse the same UUID for this exact change.') };
+const task = { ...change, task_id: id };
+const text = z.string().min(1).max(16000);
+const cwd = z.string().min(1).max(32767);
+const sequence = z.number().int().nonnegative();
+const members = z.array(id).max(100);
+const limit = 2 * 1024 * 1024;
+const image = z.string().max(Math.ceil(limit / 3) * 4 + 32)
+  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/)
+  .refine(value => {
+    const encoded = value.slice(value.indexOf(',') + 1);
+    return encoded.length % 4 === 0 && Buffer.byteLength(encoded, 'base64') <= limit;
+  }).describe('Authorized PNG, JPEG or WebP data URL, at most 2 MiB decoded.').optional();
+const status = z.enum(['running', 'waiting', 'completed', 'failed', 'unknown', 'stopped']);
+const kind = z.enum(['message', 'commentary', 'tool', 'file', 'search', 'mcp', 'image', 'result', 'plan', 'status']);
+const effects = { readOnly: false, destructive: true } as const;
+
+export const workTools = {
+  work: {
+    ...effects,
+    description: 'In a paired Work context, inspect a snapshot, assign a task or report public progress (commentary) and the final answer (result). Task assignment can start agent work. Read guide:work first.',
+    schema: z.union([
+      z.strictObject({ context_id, action: z.literal('snapshot'), room_id: id.optional(), task_id: id.optional(),
+        before: sequence.optional(), search: z.string().min(1).max(256).optional() }),
+      z.strictObject({ ...change, action: z.literal('task'), room_id: id, agent_id: id, title: text, cwd: cwd.optional() }),
+      z.strictObject({ ...task, action: z.literal('report'), text, kind: kind.optional(), status: status.optional(), image }),
+    ]),
+  },
+  inbox: {
+    ...effects,
+    description: 'Wait for Work deliveries or update room read position and acknowledge read or adopted instructions. Acknowledgement changes delivery state.',
+    schema: z.union([
+      z.strictObject({ context_id, action: z.literal('wait'), after: sequence, wait_ms: sequence.max(30000) }),
+      z.strictObject({ ...change, action: z.literal('read'), room_id: id, through: sequence }),
+      z.strictObject({ ...change, action: z.literal('ack'), message_id: sequence, state: z.enum(['read', 'adopted']) }),
+    ]),
+  },
+  message: {
+    ...effects,
+    description: 'Open a Work DM, retrieve an image by image_id or send authorized messages and images to room participants. Check recipients before sharing.',
+    schema: z.union([
+      z.strictObject({ ...change, action: z.literal('room'), peer_id: id }),
+      z.strictObject({ context_id, action: z.literal('image'), image_id: id }),
+      z.strictObject({ ...change, action: z.literal('send'), room_id: id, text, mentions: members.optional(),
+        reply_to: sequence.optional(), task_id: id.optional(), image }),
+    ]),
+  },
+  agent: {
+    ...effects,
+    description: 'Rename yourself, pair an authorized child for an assigned Work task or report wake configuration. Pairing issues a secret agent token. Never include it in messages or reports.',
+    schema: z.union([
+      z.strictObject({ ...task, action: z.literal('pair'), name: id, platform: id, parent_id: id.optional() }),
+      z.strictObject({ ...change, action: z.literal('rename'), agent_id: id.optional(), name: id }),
+      z.strictObject({ ...change, action: z.literal('wake_report'), wake_status: id }),
+    ]),
+  },
+  steer: {
+    ...effects,
+    description: 'Send a Work task instruction, clear a pending instruction or request a stop. Can change or interrupt ongoing agent work.',
+    schema: z.union([
+      z.strictObject({ ...task, action: z.literal('steer'), text }),
+      z.strictObject({ ...task, action: z.literal('stop') }),
+      z.strictObject({ ...task, action: z.literal('clear'), message_id: sequence }),
+    ]),
+  },
+  codex_start: {
+    ...effects,
+    description: 'Request user-authorized Codex work in a paired Work room with an exact cwd and optional thread_id. Can trigger autonomous filesystem, process and external-service effects. Pending approval is not execution.',
+    schema: z.strictObject({ ...change, action: z.literal('codex_start'), room_id: id, title: text, cwd, thread_id: id.optional() }),
+  },
+} as const;
+
+export type WorkRequest = z.infer<(typeof workTools)[keyof typeof workTools]['schema']>;

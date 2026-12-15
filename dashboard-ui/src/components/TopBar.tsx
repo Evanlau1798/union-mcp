@@ -26,8 +26,9 @@ import {
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import type { ThemeMode } from '@/theme';
+import { w } from '../work/words';
 
-export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels' | 'settings';
+export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels' | 'settings' | 'work';
 
 const tabs = () => [
   { value: 'overview', label: t('總覽'), glyph: <>
@@ -38,6 +39,9 @@ const tabs = () => [
   </> },
   { value: 'traffic', label: t('流量'), glyph: <path d="M3 10V9a3 3 0 0 1 3-3h14m-4-4 4 4-4 4M21 14v1a3 3 0 0 1-3 3H4m4-4-4 4 4 4" /> },
   { value: 'sessions', label: t('連線'), glyph: <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3M8.5 15.5l7-7" /> },
+  { value: 'work', label: w('工作區'), glyph: <>
+    <path d="M6 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4zM7 9h10M7 13h6" />
+  </> },
   { value: 'channels', label: t('通道'), glyph: <>
     <path d="M8 12h1a3 3 0 0 0 3-3V8a3 3 0 0 1 3-3h1M9 12a3 3 0 0 1 3 3v1a3 3 0 0 0 3 3h1" />
     <circle cx="5" cy="12" r="3" /><circle cx="19" cy="5" r="2.7" /><circle cx="19" cy="19" r="2.7" />
@@ -166,13 +170,12 @@ export function TopBar({
             ) : null}
           </a>
 
-          <nav ref={mobileNav} aria-label={t('主導覽')} className="fixed inset-x-0 bottom-0 flex justify-center px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">
+          <nav ref={mobileNav} aria-label={t('主導覽')} className="fixed inset-x-0 bottom-0 flex justify-center px-1 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">
             <GlassTabs
               aria-label={t('主導覽')}
               size="md"
-              className={`max-w-full [&_[role=radio]]:px-2 lg:[&_[role=radio]]:px-3.5 ${locale === 'en'
-                ? 'max-md:[&_[role=radio]]:px-0 max-md:[&_[role=radio]]:text-[10px] md:max-[960px]:[&_svg]:hidden md:max-[960px]:[&_[role=radio]]:gap-0'
-                : locale === 'ja' ? 'max-md:[&_[role=radio]]:px-0 md:max-[900px]:[&_svg]:hidden' : ''}`}
+              className={`max-w-full max-md:gap-0 max-md:[&_[role=radio]]:px-0 md:[&_[role=radio]]:px-2 xl:[&_[role=radio]]:px-3.5 md:max-lg:[&_svg]:hidden md:max-lg:[&_[role=radio]]:gap-0 ${locale === 'en'
+                ? 'max-md:[&_[role=radio]]:text-[10px] max-[360px]:[&_[role=radio]]:tracking-[-.035em] max-[360px]:[&_[role=radio]]:flex-auto md:max-[850px]:[&_[role=radio]]:text-[12px]' : ''}`}
               value={tab}
               onValueChange={val => onTabChange(val as TabKey)}
               key={locale} staticOptions options={tabs()}

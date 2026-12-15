@@ -1,0 +1,114 @@
+import { useState } from 'react';
+import { GlassButton } from '../components/liquid-glass';
+import { chip, primary } from './Composer';
+import type { Agent, Change, Feed, Room, Task } from './data';
+import { Messages } from './Messages';
+import { w } from './words';
+
+type Props = {
+  room: Room; tasks: Task[]; agents: Agent[]; selected: string; feed: Feed; change: Change;
+  choose: (id: string) => void; close: () => void; expand: () => void; wide: boolean; names: Map<string,string>;
+};
+function Start({ room, agents, change, choose, resume }: Pick<Props,'room'|'agents'|'change'|'choose'> & { resume?: Task }) {
+  const available = agents.filter(a => !a.archived && a.id !== 'codex' && room.members.includes(a.id));
+  const [agent, assign] = useState(resume ? 'codex' : available[0]?.id ?? 'codex');
+  const [title, setTitle] = useState('');
+  const [cwd, setCwd] = useState(resume?.cwd ?? '');
+  const [thread, setThread] = useState(resume?.thread_id ?? '');
+  const [busy, setBusy] = useState(false);
+  const native = agent === 'codex';
+  const valid = !!title.trim() && (native ? !!cwd.trim() : available.some(a => a.id === agent));
+  async function start() {
+    if (busy || !valid) return;
+    setBusy(true);
+    const result = await change({ action:native ? 'codex_start' : 'task', room_id:room.id,
+      title:title.trim(), cwd:cwd.trim() || undefined, agent_id:native ? undefined : agent,
+      thread_id:native && thread.trim() || undefined });
+    setBusy(false);
+    if (result?.task_id) choose(result.task_id);
+    if (result?.pending) choose('');
+  }
+  return <form className="wk-form" onSubmit={e => { e.preventDefault(); void start(); }}>
+    <label>{w('指派給')}
+      <select value={agent} onChange={e => assign(e.target.value)}>
+        <option value="codex">Codex</option>
+        {available.map(a => <option key={a.id} value={a.id}>{a.name} · {a.platform} · {a.id.slice(0,8)}</option>)}
+      </select>
+    </label>
+    <label>{w('工作內容')}
+      <textarea required rows={3} maxLength={4096} value={title} onChange={e => setTitle(e.target.value)}/>
+    </label>
+    <label>{w('工作目錄')}
+      <input required={native} placeholder={native ? undefined : w('選填')} maxLength={32767} value={cwd} onChange={e => setCwd(e.target.value)}/>
+    </label>
+    {native && <label>{w('執行緒')}
+      <input placeholder={w('選填')} maxLength={512} value={thread} onChange={e => setThread(e.target.value)}/>
+    </label>}
+    <GlassButton {...primary} type="submit" disabled={!valid || busy}>
+      {w(native && thread.trim() ? '續接' : '啟動')}
+    </GlassButton>
+  </form>;
+}
+
+function Instructions({ task, change }: { task:Task; change:Change }) {
+  const [text, setText] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function submit(stop: boolean) {
+    if (busy) return;
+    setBusy(true);
+    const result = await change({ action:stop ? 'stop' : 'steer', task_id:task.id, text:stop ? undefined : text });
+    setBusy(false);
+    if (result && !stop) setText('');
+    setConfirm(false);
+  }
+  return <div className="wk-compose glass-tools">
+    <textarea aria-label={w('補充指示')} rows={2} disabled={busy} placeholder={w('補充指示')} value={text}
+      maxLength={16000} onChange={e => setText(e.target.value)}/>
+    <div className="wk-tools">
+      {confirm ? <>
+        <GlassButton {...chip} disabled={busy} onClick={() => setConfirm(false)}>{w('取消')}</GlassButton>
+        <GlassButton {...chip} className="chip danger" disabled={busy} onClick={() => submit(true)}>{w('確認停止')}</GlassButton>
+      </> : <>
+        <GlassButton {...chip} className="chip danger" disabled={busy} onClick={() => setConfirm(true)}>{w('停止工作')}</GlassButton>
+        <span className="grow"/>
+        <GlassButton {...primary} disabled={busy || !text.trim()} onClick={() => submit(false)}>{w('補充指示')}</GlassButton>
+      </>}
+    </div>
+  </div>;
+}
+
+export function TaskPanel({ room, tasks, agents, selected, feed, change, choose, close, expand, wide, names }: Props) {
+  const task = tasks.find(t => t.id === selected);
+  const [resume, setResume] = useState<Task>();
+  const active = !room.archived && task && ['queued','waiting','running'].includes(task.status);
+  return <section className="wk-task" aria-label={w('詳情')}>
+    <div className="wk-header">
+      <button className="wk-link" onClick={close}>‹ {w('返回')}</button>
+      <h2>{w('詳情')}</h2>
+      <button className="wk-link wk-wide" onClick={expand}>{w(wide ? '收合' : '全寬')}</button>
+    </div>
+    <div className="wk-context">
+      <select aria-label={w('工作階段')} value={selected} onChange={e => { setResume(undefined); choose(e.target.value); }}>
+        <option value="">{w(room.archived ? '工作階段' : '新增工作')}</option>
+        {tasks.map(t => <option key={t.id} value={t.id}>{w(t.status)} · {t.title}</option>)}
+      </select>
+    </div>
+    {selected && !task ? <p className="wk-empty">{w('載入中')}</p> : task && !resume ? <>
+      <div className="wk-info">
+        <strong>{names.get(task.agent_id) ?? task.agent_id} · {w(task.status)}</strong>
+        {task.cwd && <code>{task.cwd}</code>}
+        {task.thread_id && <code>{w('執行緒')} · {task.thread_id}</code>}
+        {!room.archived && !active && task.thread_id && <GlassButton {...chip} onClick={() => setResume(task)}>
+          {w('續接')}
+        </GlassButton>}
+      </div>
+      <Messages key={task.id} feed={feed} change={change} names={names} canClear={active}/>
+      {active && <Instructions key={task.id} change={change} task={task}/>}
+    </> : <div className="wk-scroll">
+      {resume && <button className="wk-link" onClick={() => setResume(undefined)}>{w('取消')}</button>}
+      {!room.archived && <Start key={resume?.id} room={room} agents={agents} change={change}
+        choose={id => { setResume(undefined); choose(id); }} resume={resume}/>}
+    </div>}
+  </section>;
+}

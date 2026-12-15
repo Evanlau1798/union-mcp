@@ -1,0 +1,366 @@
+import {randomBytes, randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {WorkData,check,clean,hash,num,str,terminal,type Row} from './work-data.js';
+import {DashboardMedia} from './dashboard-media.js';
+
+const tokens=()=> 'uw_'+randomBytes(32).toString('hex');
+const control=['authorize','pair','task','steer','stop','codex_start','clear'];
+const kinds=['message','tool','plan','file','search','mcp','image','commentary','status','result'];
+function ids(value:unknown){
+  check(Array.isArray(value)&&value.length<=100);
+  return [...new Set(value.map(id=>str(id)))];
+}
+
+export class WorkStore extends WorkData {
+  readonly media:DashboardMedia;
+  constructor(file:string){
+    super(file);
+    this.media=new DashboardMedia(this.db,Date.now,true);
+  }
+  async call(actor:string,input:Row,signal?:AbortSignal):Promise<Row>{
+    this.active(actor);
+    const action=str(input.action);
+    if(action==='snapshot'){
+      this.db.exec('BEGIN');
+      try{return this.snapshot(actor,input)}finally{this.db.exec('COMMIT')}
+    }
+    if(action==='wait'){
+      const deadline=Date.now()+num(input.wait_ms??0,30000);
+      const after=num(input.after??0);
+      const key=this.get('SELECT secret FROM agents WHERE id=?',actor)?.secret;
+      let rev=-1;
+      for(;;){
+        if(signal?.aborted)throw new Error('Cancelled');
+        const current=this.revision();
+        if(rev!==current||Date.now()>=deadline){
+          this.active(actor);
+          check(this.get('SELECT secret FROM agents WHERE id=?',actor)?.secret===key);
+          const out=this.pending(actor,after);
+          if(out.messages.length||Date.now()>=deadline)return out;
+          rev=current;
+        }
+        await delay(Math.min(300,deadline-Date.now()),undefined,{signal});
+      }
+    }
+    if(action==='image'){
+      const id=str(input.image_id);
+      const image=await this.image(actor,id);
+      check(image,'Image expired.');
+      return {data:image.data.toString('base64'),mimeType:image.mime};
+    }
+    const op=str(input.operation_id,512);
+    const digest=hash(JSON.stringify(input));
+    const image=input.image;
+    let block:{mimeType:string,data:string}|undefined;
+    if(image!=null){
+      check(['send','report'].includes(action)&&typeof image==='string'&&image.length<=2796300);
+      const match=/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(image);
+      check(match&&Buffer.byteLength(match[2],'base64')<=2097152&&this.media.policy().enabled,'Invalid or disabled image.');
+      block={data:match[2],mimeType:match[1]};
+    }
+    const out:Row=this.tx(()=>{
+      this.active(actor);
+      const old=this.get('SELECT * FROM receipts WHERE actor=? AND op=?',actor,op);
+      if(old){
+        check(old.digest===digest,'Operation ID reused with different input.');
+        const value=JSON.parse(String(old.result));
+        if(value.room_id)this.room(actor,value.room_id,false);
+        return value;
+      }
+      let result:Row;
+      if(actor!=='user'&&control.includes(action)&&this.ask()){
+        const id=randomUUID();
+        check(!block && JSON.stringify(input).length<64000);
+        this.run('INSERT INTO approvals VALUES(?,?,?,?,?,?)',id,actor,action,
+          clean(input.summary||input.title||input.text||input.name||input.task_id||action).slice(0,512),Date.now(),JSON.stringify(input));
+        result={pending:true,id};
+      }else result=this.change(actor,input,block?randomUUID():null);
+      const {token,...safe}=result;
+      this.run('INSERT INTO receipts VALUES(?,?,?,?)',actor,op,digest,JSON.stringify(safe));
+      return result;
+    });
+    if(block&&out.image_id){
+      const id=String(out.image_id);
+      if(!this.media.list(id).length){
+        await this.media.save(id,'input',[block]);
+        this.tx(()=>{});
+      }
+      check(this.media.list(id).length,'Attachment unavailable.');
+    }
+    return out;
+  }
+  async image(actor:string,id:string){
+    const message=this.get('SELECT room_id FROM messages WHERE image_id=?',id);
+    if(!message)return;
+    const room=String(message.room_id);
+    this.active(actor);
+    this.room(actor,room,false);
+    const data=await this.media.get(id,0);
+    this.active(actor);
+    this.room(actor,room,false);
+    return data;
+  }
+  private members(room:string){return this.all('SELECT actor FROM members WHERE room=?',room).map(r=>String(r.actor))}
+  private requireIdle(agent:string|null,room:string|null){
+    check(!this.get(`SELECT 1 FROM tasks WHERE status IN ('queued','running','waiting')
+      AND (? IS NULL OR agent_id=?) AND (? IS NULL OR room_id=?)`,agent,agent,room,room),
+      'Stop or transfer active work first.');
+  }
+  private post(actor:string,room:string,text:string,kind:string,task:string|null,to:string[],reply:number|null=null,image:string|null=null){
+    const members=this.members(room);
+    const targets=[...new Set(to)].filter(a=>a!==actor);
+    for(const a of targets){check(members.includes(a));this.active(a)}
+    const parent=reply?this.get('SELECT * FROM messages WHERE room_id=? AND id=?',room,reply):null;
+    if(reply)check(parent);
+    const prev=this.get('SELECT depth FROM messages WHERE room_id=? AND kind=? ORDER BY id DESC LIMIT 1',room,'message');
+    const depth=actor==='user'?0:Math.max(Number(prev?.depth??0),Number(parent?.depth??0))+1;
+    if(kind==='message'&&targets.some(a=>a!=='user'))check(depth<=8,'Waiting for human input.');
+    const id=Number(this.run('INSERT INTO messages(room_id,sender_id,text,kind,task_id,reply_to,mentions,created_at,state,image_id,depth) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      room,actor,clean(text),kind,task,reply,JSON.stringify(targets),Date.now(),'stored',image,depth).lastInsertRowid);
+    for(const a of targets)this.run('INSERT INTO delivery VALUES(?,?,?)',id,a,'stored');
+    return {message_id:id,image_id:image};
+  }
+  private change(actor:string,i:Row,image:string|null):Row{
+    const user=actor==='user';
+    const action=str(i.action);
+    const now=Date.now();
+    if(action==='approve'){
+      check(user&&typeof i.allow==='boolean');
+      const id=str(i.id),row=this.get('SELECT * FROM approvals WHERE id=?',id);
+      check(row);
+      const agent=String(row.actor),request=JSON.parse(String(row.input));
+      this.run('DELETE FROM approvals WHERE id=?',id);
+      if(i.allow)this.active(agent);
+      const result=i.allow?this.change(agent,request,null):{denied:true};
+      const {token,...safe}=result;
+      this.run('UPDATE receipts SET result=? WHERE actor=? AND op=?',JSON.stringify(safe),agent,request.operation_id);
+      return result;
+    }
+    if(action==='authorize'){check(!user&&i.tool&&i.digest);return {authorized:true}}
+    if(action==='settings'){
+      check(user&&typeof i.ask==='boolean');
+      this.run('UPDATE config SET ask=?',Number(i.ask));
+      return {ask:i.ask};
+    }
+    if(action==='pair'){
+      const id=randomUUID(),token=tokens(),parent=i.parent_id?str(i.parent_id):user?null:actor;
+      const task=i.task_id?str(i.task_id):null;
+      if(parent)this.active(parent);
+      check(user||(parent===actor&&task));
+      if(task){
+        const t=this.task(actor,task);
+        check((user||t.agent_id===actor)&&!t.native&&!terminal.includes(String(t.status)));
+        check(this.room(actor,String(t.room_id)).kind==='group');
+        this.run('INSERT INTO members(room,actor) VALUES(?,?)',String(t.room_id),id);
+        this.run('UPDATE tasks SET agent_id=? WHERE id=?',id,task);
+        this.run(`UPDATE delivery SET actor=? WHERE actor=? AND state='stored'
+          AND msg IN (SELECT id FROM messages WHERE task_id=? AND kind IN ('plan','steer','stop'))`,id,String(t.agent_id),task);
+      }
+      const platform=clean(i.platform||'Agent',64);
+      this.run('INSERT INTO agents(id,name,platform,parent_id,secret,scope) VALUES(?,?,?,?,?,?)',id,clean(i.name||platform,80),platform,parent,hash(token),task);
+      return {agent_id:id,token};
+    }
+    if(['rotate','archive_agent','rename','wake','wake_report'].includes(action)){
+      const id=str(i.agent_id||actor);
+      check(id!=='codex');
+      check(this.get('SELECT id FROM agents WHERE id=?',id));
+      check(user||((action==='rename'||action==='wake_report')&&id===actor));
+      if(action==='rotate'){
+        const token=tokens();
+        this.run('UPDATE agents SET secret=? WHERE id=?',hash(token),id);
+        return {agent_id:id,token};
+      }
+      if(action==='archive_agent'){
+        if(i.archived===true)this.requireIdle(id,null);
+        check(typeof i.archived==='boolean'||typeof i.keep==='boolean');
+        this.run('UPDATE agents SET archived=coalesce(?,archived),keep=coalesce(?,keep) WHERE id=?',
+          typeof i.archived==='boolean'?Number(i.archived):null,typeof i.keep==='boolean'?Number(i.keep):null,id);
+      }
+      if(action==='rename')this.run('UPDATE agents SET name=? WHERE id=?',clean(i.name,80),id);
+      if(action==='wake_report')this.run('UPDATE agents SET wake_status=? WHERE id=?',clean(i.wake_status,120),id);
+      if(action==='wake'){
+        const at=i.wake_at==null?null:num(i.wake_at,8640000000000000);
+        const interval=num(i.interval_min??0,60),until=i.until==null?null:num(i.until,8640000000000000);
+        check([0,1,5,15,30,60].includes(interval)&&(!interval||at&&until&&until>at),'An interval needs an end time.');
+        check(!until||at&&until>at);
+        const instruction=at&&until&&!interval?
+          'Union MCP Work: stay available until '+new Date(until).toISOString()+
+          '. Use inbox.wait with wait_ms up to 20000, limited to remaining time. Acknowledge each delivery. Stop on cancellation, expiry or connection failure. Do not create a schedule.':
+          at?
+          'Union MCP Work: check your own inbox at '+new Date(at).toISOString()+
+          (interval?' and every '+interval+' min':' once')+(until?' until '+new Date(until).toISOString()+' (hard stop)':'')+
+          '. Do not schedule if automatic expiry is unavailable. Confirm via wake_report.':
+          'Cancel only your Union MCP Work inbox schedule and confirm cancellation via wake_report.';
+        this.run('UPDATE agents SET wake_at=?,interval_min=?,until=?,wake_status=? WHERE id=?',at,interval,until,'pending',id);
+        return {instruction};
+      }
+      return {agent_id:id};
+    }
+    const scope=this.get('SELECT scope FROM agents WHERE id=?',actor)?.scope;
+    if(action==='room'){
+      check(!scope);
+      const peer=i.peer_id?str(i.peer_id):null;
+      const dm=peer?[actor,peer].sort().join(':'):null;
+      if(peer){
+        check(peer!==actor);
+        this.active(peer);
+        const existing=this.get('SELECT id FROM rooms WHERE dm=?',dm);
+        if(existing)return {room_id:existing.id};
+      }else check(user);
+      const room=randomUUID();
+      this.run('INSERT INTO rooms(id,name,kind,dm) VALUES(?,?,?,?)',room,peer?'DM':clean(i.name,100),peer?'dm':'group',dm);
+      for(const id of new Set(['user',actor,...(peer?[peer]:ids(i.members??[]))])){
+        this.active(id);
+        this.run('INSERT INTO members(room,actor) VALUES(?,?)',room,id);
+      }
+      return {room_id:room};
+    }
+    if(action==='clear_history'){
+      const id=str(i.room_id);
+      check(user&&this.room(actor,id,false).archived);
+      this.requireIdle(null,id);
+      this.run('DELETE FROM commands WHERE task IN (SELECT id FROM tasks WHERE room_id=?)',id);
+      this.run('DELETE FROM delivery WHERE msg IN (SELECT id FROM messages WHERE room_id=?)',id);
+      this.run('DELETE FROM messages WHERE room_id=?',id);
+      this.run('DELETE FROM tasks WHERE room_id=?',id);
+      return {};
+    }
+    if(action==='edit_room'){
+      check(user);
+      const id=str(i.room_id),room=this.room(actor,id,false);
+      if(i.archived===true)this.requireIdle(null,id);
+      if(i.name)this.run('UPDATE rooms SET name=? WHERE id=?',clean(i.name,100),id);
+      if(typeof i.archived==='boolean')this.run('UPDATE rooms SET archived=? WHERE id=?',Number(i.archived),id);
+      if(i.members){
+        check(room.kind==='group');
+        const next=new Set(['user',...ids(i.members)]);
+        for(const a of next){
+          if(!this.members(id).includes(a))this.active(a);
+          this.run('INSERT OR IGNORE INTO members(room,actor) VALUES(?,?)',id,a);
+        }
+        for(const a of this.members(id))if(!next.has(a)){
+          this.requireIdle(a,id);
+          this.run('DELETE FROM members WHERE room=? AND actor=?',id,a);
+          this.run('DELETE FROM delivery WHERE actor=? AND msg IN (SELECT id FROM messages WHERE room_id=?)',a,id);
+        }
+      }
+      return {room_id:id};
+    }
+    if(action==='send'||action==='read'){
+      const id=str(i.room_id),room=this.room(actor,id,action==='send');
+      if(action==='read'){
+        const through=num(i.through);
+        check(this.get('SELECT id FROM messages WHERE room_id=? AND id=?',id,through));
+        this.run('UPDATE members SET seen=max(seen,?) WHERE room=? AND actor=?',through,id,actor);
+        this.run(`UPDATE messages SET state='read' WHERE room_id=? AND id<=? AND state='stored'
+          AND id IN (SELECT msg FROM delivery WHERE actor=?)`,id,through,actor);
+        this.run("UPDATE delivery SET state='read' WHERE actor=? AND msg IN (SELECT id FROM messages WHERE room_id=? AND id<=? AND kind='message')",actor,id,through);
+        return {};
+      }
+      const task=i.task_id?str(i.task_id):null;
+      if(task)check(this.task(actor,task).room_id===id);
+      const to=room.kind==='dm'?this.members(id).filter(a=>a!=='user'||room.dm?.toString().split(':').includes('user')):ids(i.mentions??[]);
+      return this.post(actor,id,clean(i.text||(image?'📷':'')),'message',task,to,i.reply_to?num(i.reply_to):null,image);
+    }
+    if(action==='ack'){
+      const id=num(i.message_id),state=str(i.state);
+      const m=this.get('SELECT * FROM messages WHERE id=?',id);
+      check(m&&m.state!=='cancelled'&&['read','adopted'].includes(state));
+      this.room(actor,String(m.room_id));
+      check(this.run("UPDATE delivery SET state=? WHERE actor=? AND msg=? AND state!='adopted'",state,actor,id).changes);
+      this.run("UPDATE messages SET state=? WHERE id=? AND state!='adopted'",state,id);
+      return {message_id:id};
+    }
+    if(action==='task'||action==='codex_start'){
+      const native=action==='codex_start';
+      const room=str(i.room_id),agent=native?'codex':str(i.agent_id);
+      this.room(actor,room);
+      const title=clean(i.title,4096),id=randomUUID(),cwd=i.cwd?str(i.cwd,32767):'';
+      if(native){
+        check(!scope&&cwd);
+        if(!user&&i.thread_id)check(this.get(
+          'SELECT 1 FROM tasks WHERE native AND thread_id=? AND creator_id=? AND room_id=? AND cwd=?',
+          str(i.thread_id,512),actor,room,cwd));
+        this.run("INSERT OR IGNORE INTO agents(id,name,platform,keep) VALUES('codex','Codex','Local',1)");
+        this.run("INSERT OR IGNORE INTO members(room,actor) VALUES(?,'codex')",room);
+      }else check(agent!=='codex'&&!scope);
+      this.active(agent);
+      this.run('INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?)',id,room,title,agent,actor,cwd,'queued',native&&i.thread_id?str(i.thread_id,512):null,now,Number(native));
+      const {message_id}=this.post(actor,room,title,'plan',id,[agent]);
+      if(native)this.run('INSERT INTO commands(task,action,msg) VALUES(?,?,?)',id,'start',message_id);
+      return {task_id:id,message_id};
+    }
+    const task=str(i.task_id),t=this.task(actor,task);
+    const room=String(t.room_id),agent=String(t.agent_id);
+    check(!terminal.includes(String(t.status)));
+    if(action==='report'){
+      check(actor===agent&&!t.native);
+      const kind=str(i.kind??'status');
+      check(kinds.includes(kind));
+      if(i.status){
+        const status=str(i.status);
+        check(['running','waiting',...terminal].includes(status));
+        this.run('UPDATE tasks SET status=? WHERE id=?',status,task);
+        if(terminal.includes(status))this.run('UPDATE agents SET archived=1 WHERE id=? AND scope=? AND NOT keep',actor,task);
+      }
+      return this.post(actor,room,clean(i.text||(image?'📷':'')),kind,task,[],null,image);
+    }
+    check(user||actor===t.creator_id);
+    if(action==='clear'){
+      const msg=num(i.message_id);
+      check(this.run("UPDATE messages SET state='cancelled' WHERE id=? AND task_id=? AND kind='steer' AND state='stored' AND NOT EXISTS(SELECT 1 FROM commands WHERE msg=? AND state!='queued')",msg,task,msg).changes);
+      this.run('DELETE FROM delivery WHERE msg=?',msg);
+      this.run('DELETE FROM commands WHERE msg=?',msg);
+      return {};
+    }
+    check(action==='steer'||action==='stop');
+    const result=this.post(actor,room,action==='steer'?clean(i.text):'Stop',action,task,[agent]);
+    if(t.native)this.run('INSERT INTO commands(task,action,msg) VALUES(?,?,?)',task,action,result.message_id);
+    return result;
+  }
+
+  recover(){
+    this.tx(()=>{
+      this.run("UPDATE tasks SET status='unknown' WHERE native AND (status IN ('running','waiting') OR id IN (SELECT task FROM commands WHERE state='dispatching'))");
+      this.run("UPDATE commands SET state='unknown' WHERE state='dispatching' OR (state='queued' AND task IN (SELECT id FROM tasks WHERE status='unknown'))");
+    });
+  }
+  claim(){
+    if(!this.get("SELECT 1 FROM commands WHERE state='queued'"))return;
+    return this.tx(()=>{
+      const cmd=this.get(`SELECT c.*,t.title,t.cwd,t.thread_id,t.status,t.room_id,m.text,m.sender_id
+        FROM commands c JOIN tasks t ON t.id=c.task JOIN messages m ON m.id=c.msg WHERE c.state='queued' ORDER BY c.id LIMIT 1`);
+      if(!cmd)return;
+      try{
+        const actor=String(cmd.sender_id);
+        this.active(actor);
+        this.room(actor,String(cmd.room_id));
+        check(!terminal.includes(String(cmd.status)));
+      }catch{
+        this.run("UPDATE commands SET state='cancelled' WHERE id=?",Number(cmd.id));
+        this.run("UPDATE messages SET state='cancelled' WHERE id=?",Number(cmd.msg));
+        if(cmd.action==='start')this.run("UPDATE tasks SET status='failed' WHERE id=?",String(cmd.task));
+        return;
+      }
+      this.run("UPDATE commands SET state='dispatching' WHERE id=?",Number(cmd.id));
+      return cmd;
+    });
+  }
+  finish(cmd:Row,ok:boolean){
+    this.tx(()=>{
+      this.run('UPDATE commands SET state=? WHERE id=?',ok?'done':'unknown',Number(cmd.id));
+      this.run('UPDATE messages SET state=? WHERE id=?',ok?'adopted':'unknown',Number(cmd.msg));
+      this.run('UPDATE delivery SET state=? WHERE msg=?',ok?'adopted':'unknown',Number(cmd.msg));
+      if(cmd.action==='start')this.run("UPDATE tasks SET status=? WHERE id=? AND status='queued'",ok?'running':'unknown',String(cmd.task));
+    });
+  }
+  event(id:string,event:{text:string;kind?:string;status?:string;thread_id?:string}){
+    this.tx(()=>{
+      const t=this.get('SELECT * FROM tasks WHERE id=? AND native',id);
+      if(!t||terminal.includes(String(t.status)))return;
+      if(event.thread_id)check(!t.thread_id||t.thread_id===event.thread_id);
+      this.run('UPDATE tasks SET thread_id=coalesce(?,thread_id),status=coalesce(?,status) WHERE id=?',event.thread_id??null,event.status??null,id);
+      if(event.text.trim())this.post('codex',String(t.room_id),event.text.slice(0,16000),event.kind||'status',id,[]);
+    });
+  }
+}

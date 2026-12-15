@@ -22,9 +22,9 @@ test('the complete Union catalog discloses external effects and cancellation con
   assert.equal(client.getServerVersion().version, pkg.version);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
-    'antigravity_list', 'antigravity_read', 'antigravity_status',
-    'browser_use', 'codex_list', 'codex_read', 'codex_resume', 'codex_send', 'codex_status', 'codex_stop', 'codex_watch',
-    'computer_use', 'context', 'discover', 'edit', 'job', 'mcp', 'read', 'run', 'search', 'task_close', 'write',
+    'agent', 'antigravity_list', 'antigravity_read', 'antigravity_status',
+    'browser_use', 'codex_list', 'codex_read', 'codex_resume', 'codex_send', 'codex_start', 'codex_status', 'codex_stop', 'codex_watch',
+    'computer_use', 'context', 'discover', 'edit', 'inbox', 'job', 'mcp', 'message', 'read', 'run', 'search', 'steer', 'task_close', 'work', 'write',
   ]);
   const byName = new Map(tools.map(tool => [tool.name, tool]));
   const disclosures = {
@@ -36,15 +36,19 @@ test('the complete Union catalog discloses external effects and cancellation con
     codex_resume: [/agent thread/, /autonomous agent work/, /external-service effects/],
     job: [/stdin/, /terminate an owned process tree/, /arbitrary actions/],
     task_close: [/owned_jobs=retain/, /owned_jobs=cancel/, /terminate owned process trees/],
+    work: [/paired Work/, /assign/, /commentary/],
+    agent: [/authorized child/, /secret agent token/],
+    codex_start: [/Codex/, /external-service effects/, /approval/],
   };
   for (const [name, phrases] of Object.entries(disclosures)) {
     for (const phrase of phrases) assert.match(byName.get(name).description, phrase, `${name} must disclose its effects`);
   }
   for (const phrase of [/native OS account permissions/, /not an OS sandbox/, /file reading\/search\/writing\/editing/,
-    /native programs and shell commands/, /downstream MCP/, /Codex agent thread/, /Ego Browser/, /desktop capture\/input/]) {
+    /native programs and shell commands/, /downstream MCP/, /Codex agent thread/, /Ego Browser/, /desktop capture\/input/, /guide:work/]) {
     assert.match(client.getInstructions(), phrase, 'initialize must disclose the complete capability and permission context');
   }
-  for (const name of ['run', 'mcp', 'browser_use', 'computer_use', 'codex_send', 'codex_resume', 'codex_stop', 'job', 'task_close']) {
+  for (const name of ['run', 'mcp', 'browser_use', 'computer_use', 'codex_send', 'codex_resume', 'codex_stop', 'job', 'task_close',
+    'work', 'inbox', 'agent', 'message', 'steer', 'codex_start']) {
     assert.equal(byName.get(name).annotations.openWorldHint, true, `${name} can affect processes, applications or external services`);
     assert.equal(byName.get(name).annotations.destructiveHint, true, `${name} includes actions that can modify state or stop running work`);
     assert.equal(byName.get(name).annotations.readOnlyHint, false);

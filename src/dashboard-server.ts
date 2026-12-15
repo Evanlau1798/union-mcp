@@ -1,3 +1,5 @@
+import {WorkStore} from './work-store.js';
+import {WorkDispatch} from './work-dispatch.js';
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
 import { restartDashboardStack, type DashboardLauncher } from './dashboard-restart.js';
 import {createDashboardRoutes} from './dashboard-routes.js';
@@ -300,7 +302,9 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     return (req, res) => { void serve(req, res, remote); };
   }, options.lanInterfaces);
   const lanHandoff = path.join(options.artifactsRoot, 'dashboard', 'lan-update.json');
-  const handleApi=createDashboardRoutes({lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
+  const work=new WorkStore(process.env.UNION_MCP_WORK_DB||path.join(path.dirname(options.dbPath),'work.sqlite'));
+  let workRevision=-1;
+  const handleApi=createDashboardRoutes({work,lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
     onSystemShutdown: options.onSystemShutdown && (() => { lan.close(lanHandoff); options.onSystemShutdown!(); }),
   }),repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
@@ -374,18 +378,28 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     server.once('error', reject);
     server.listen(options.port, '127.0.0.1', resolve);
   });
+  const dispatch=new WorkDispatch(work);
   boundPort = (server.address() as AddressInfo).port;
   if (existsSync(lanHandoff)) void lan.resume(lanHandoff);
 
   // Initial prune, tray status export, and background timers
-  try { store.prune(); } catch { /* Best-effort startup prune. */ }
+  try { store.prune(); work.media.prune(); } catch { /* Best-effort startup prune. */ }
   writeTrayStatus(true);
   const pruneTimer = setInterval(() => {
-    try { store.prune(); } catch { /* Best-effort prune. */ }
+    try { store.prune(); work.media.prune(); work.media.checkpoint(); } catch { /* Best-effort prune. */ }
   }, options.pruneIntervalMs ?? 5 * 60 * 1000);
   pruneTimer.unref?.();
 
   const streamTimer = setInterval(() => {
+    try {
+      dispatch.poll();
+      const revision=work.revision();
+      if(revision!==workRevision){
+        workRevision=revision;
+        for(const client of sseClients)if(!client.writableEnded&&!client.destroyed)
+          client.write('event: work\ndata: '+JSON.stringify({revision})+'\n\n');
+      }
+    }catch{ /* retry on next tick */ }
     writeTrayStatus(false);
     void broadcastSnapshot(false);
   }, options.streamIntervalMs ?? 900);
@@ -414,6 +428,8 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
         server.close(err => err ? reject(err) : resolve());
         server.closeAllConnections();
       });
+      await dispatch.close();
+      work.close();
       store.close();
     })();
     return closing;

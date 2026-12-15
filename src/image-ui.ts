@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 
 export const imageResourceUri = 'ui://union-mcp/images-v2.html';
-export const imageToolNames = new Set(['browser_use', 'computer_use', 'mcp', 'job']);
+export const imageToolNames = new Set(['browser_use', 'computer_use', 'mcp', 'job', 'message']);
 
 export function registerImageResource(server: McpServer): void {
   server.registerResource('tool-images', imageResourceUri, {

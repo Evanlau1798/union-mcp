@@ -1,6 +1,6 @@
 # Tools Reference and Architecture
 
-This document details Union MCP's execution architecture, document-first reading gate, fixed 22-tool interface, durable state layer, HTTP security model, and capacity limits.
+This document details Union MCP's execution architecture, document-first reading gate, fixed 28-tool interface, durable state layer, HTTP security model, and capacity limits.
 
 ---
 
@@ -57,9 +57,24 @@ For any task, specify exact names with `for_tools` to bundle the static guides f
 
 ---
 
-## 2. Complete 22-Tool Reference
+## 2. Work Preview Tool Reference
 
-Catalog revision: `union-mcp-1.2.0` (9 read-only tools, 13 write/action tools).
+The Work preview exposes 28 tools (9 read-only, 19 write/action). The published v1.2.1 release exposes the original 22.
+
+### Work preview
+
+Only point trusted agents at your local preview. Configure a private absolute `UNION_MCP_WORK_DB` path shared by the dashboard and participating MCP processes. Each agent needs its own pairing token. In `context.open`, set `mode` to `work`, provide `work_token` privately and optionally select `work_task_id`. See the [Work harness](../harness/guides/work.md).
+
+| Tool | Purpose |
+| --- | --- |
+| `work` | Read the workspace, assign a task and publish progress or results. |
+| `inbox` | Wait for deliveries, mark messages read and acknowledge instructions. |
+| `message` | Open a direct conversation, send to a room or retrieve an image. |
+| `agent` | Pair an assigned child or report wake configuration. |
+| `steer` | Request a change or stop, or withdraw a pending instruction. |
+| `codex_start` | Start or resume a local Codex thread in an authorized working directory. |
+
+The workspace owner can inspect all conversations. Group members share the group's work history. These identities do not isolate untrusted users with the same Windows filesystem access. A scheduled check needs confirmation from the receiving platform. A stored mention alone cannot start an idle model.
 
 ### Context, Reading, and Discovery
 
@@ -117,7 +132,7 @@ Catalog revision: `union-mcp-1.2.0` (9 read-only tools, 13 write/action tools).
 
 ## 3. HTTP Transport, Auth, and Principal Isolation
 
-When `UNION_MCP_HTTP_CONFIG` is set, `src/http-server.ts` starts a hardened loopback HTTP transport sharing the exact same 22 tools, schemas, and reading gates as `stdio`:
+When `UNION_MCP_HTTP_CONFIG` is set, `src/http-server.ts` starts a hardened loopback HTTP transport sharing the exact same 28 tools, schemas, and reading gates as `stdio`:
 
 - **Network binding**: Listens strictly on `127.0.0.1:<port>`.
 - **Endpoint**: Accepts only `POST /mcp` (other paths return `404`; other HTTP methods return `405 Allow: POST`).

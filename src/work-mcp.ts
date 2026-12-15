@@ -1,0 +1,185 @@
+import { randomUUID } from 'node:crypto';
+import type { ContextRequest, ToolName } from './contracts.js';
+import { sha256 } from './documents.js';
+import { UnionError } from './errors.js';
+import type { ContextState, HostState } from './host-state.js';
+import { absolutePath, directoryPath } from './native.js';
+import type { WorkRequest } from './work-mcp-contracts.js';
+import type { WorkStore } from './work-store.js';
+
+export type WorkBinding = { actor: string; token: string; taskId?: string };
+type Row = Record<string, unknown>;
+const active = new Set(['queued', 'running', 'waiting']);
+const authError = () => new UnionError('WORK_AUTH', 'Open a new Work context with a valid pairing token.');
+const disabled = () => new UnionError('WORK_DISABLED', 'Work requires an explicitly configured local preview database.');
+
+function assignment(snapshot: Row, actor: string, requested?: string): string | undefined {
+  const tasks = (snapshot.tasks as Row[]).filter(t => t.agent_id === actor && active.has(String(t.status)));
+  if (requested && !tasks.some(t => t.id === requested)) {
+    throw new UnionError('INVALID_ARGUMENT', 'Select an active task assigned to this agent.');
+  }
+  return requested ?? (tasks.length === 1 ? String(tasks[0].id) : undefined);
+}
+
+function publicStatus(data?: Row) {
+  if (data?.pending) return 'pending';
+  if (data?.denied) return 'denied';
+  if (!data || data.isError || data.all_succeeded === false || data.error ||
+      data.round_state === 'not-sent' || data.action_state === 'not-sent') return 'failed';
+  if (data.round_state === 'unknown' || data.action_state === 'unknown') return 'unknown';
+  if (typeof data.status === 'string' && ['queued', 'running', 'waiting', 'failed', 'unknown', 'stopped', 'cancelled', 'timed_out', 'orphaned'].includes(data.status)) {
+    return data.status;
+  }
+  if (typeof data.exit_code === 'number' && data.exit_code !== 0) return 'failed';
+  return 'completed';
+}
+
+function summary(tool: ToolName, data?: Row) {
+  if (tool === 'search' && Array.isArray(data?.matches)) return `${data.matches.length} matches`;
+  if (tool === 'run' && Number.isSafeInteger(data?.exit_code)) return `exit code ${data?.exit_code}`;
+  if (tool === 'discover' && Array.isArray(data?.tools)) return `${data.tools.length} tools`;
+  if (tool === 'read') return 'Read local data';
+  if (tool === 'write') return 'Write a file';
+  if (tool === 'edit') return 'Replace text in a file';
+  if (tool === 'run') return 'Run a native process';
+  return tool.replaceAll('_', ' ');
+}
+
+function changesState(tool: ToolName, args: Row) {
+  switch (tool) {
+    case 'write': case 'edit': case 'run': case 'codex_send': case 'codex_resume': case 'codex_stop': return true;
+    case 'browser_use': return args.action === 'run';
+    case 'computer_use': return 'operation_id' in args;
+    case 'mcp': return ['connect', 'call', 'close'].includes(String(args.action));
+    case 'job': return args.action === 'cancel' || args.action === 'input';
+    default: return false;
+  }
+}
+
+export class WorkMcp {
+  private store?: WorkStore;
+  private path?: string;
+
+  constructor(private readonly state: HostState) {}
+
+  close() {
+    this.store?.close();
+    this.store = undefined;
+  }
+
+  context(tool: ToolName, args: Row) {
+    if (!this.store) return;
+    const { store, owner, contexts } = this.state;
+    const context = contexts.get(args.context_id as string);
+    if (tool !== 'job') return context;
+    const id = args.job_id as string | undefined;
+    const op = id?.startsWith('watch:') ? id.slice(6) : !id ? args.operation_id as string : undefined;
+    const record = op ? store.getOperation(owner, op) : undefined;
+    const jobId = id ?? record?.job_id;
+    const origin = jobId ? store.getJob(owner, jobId)?.context_id : undefined;
+    const jobContext = contexts.get(origin ?? record?.result?.context_id as string);
+    if (args.action === 'input' && jobContext?.work && jobContext !== context) {
+      throw new UnionError('WORK_REQUIRED', 'Use the job’s own Work context for input.');
+    }
+    return context ?? jobContext;
+  }
+
+  async authorize(context: ContextState, tool: ToolName, args: Row, signal?: AbortSignal) {
+    this.state.getContext(context.id);
+    const binding = context.work!;
+    const actor = this.authenticate(binding.token, binding.actor);
+    if (!changesState(tool, args)) return;
+    const id = args.operation_id ?? (tool === 'job' && args.action === 'cancel' ? args.job_id : undefined);
+    if (!id) throw new UnionError('INVALID_ARGUMENT', 'Provide a stable operation_id in Work mode.');
+    const scope = context.scopeRevision;
+    const decision = await this.store!.call(actor, {
+      action: 'authorize', operation_id: 'native-' + sha256(JSON.stringify([context.id, scope, tool, id])),
+      tool, digest: sha256(JSON.stringify(args)),
+      summary: args.action ? `${summary(tool)} · ${args.action}` : summary(tool),
+    }, signal);
+    if (decision.pending === true) return { pending: true, id: decision.id,
+      next_action: 'After approval, repeat the exact same arguments and operation_id (same job_id for cancellation).' };
+    if (decision.denied === true) return { denied: true };
+    if (decision.authorized !== true) throw new UnionError('WORK_DENIED', 'Missing Work authorization.');
+    const current = this.state.getContext(context.id);
+    if (current.scopeRevision !== scope) throw new UnionError('SCOPE_CHANGED', 'Work scope changed during authorization.');
+    this.authenticate(binding.token, actor);
+  }
+
+  private authenticate(token: string, expected?: string) {
+    if (!this.store || this.path !== process.env.UNION_MCP_WORK_DB) throw disabled();
+    try {
+      const actor = this.store.authenticate(token);
+      if (!actor || actor === 'user' || (expected && actor !== expected)) throw authError();
+      return actor;
+    } catch { throw authError(); }
+  }
+
+  async open(request: Extract<ContextRequest, { mode: 'work' }>, signal?: AbortSignal) {
+    const path = process.env.UNION_MCP_WORK_DB;
+    if (!path?.trim()) throw disabled();
+    if (!this.store) {
+      const { WorkStore } = await import('./work-store.js');
+      if (path !== process.env.UNION_MCP_WORK_DB) throw disabled();
+      this.store ??= new WorkStore(path);
+      this.path = path;
+    }
+    const token = request.work_token;
+    const actor = this.authenticate(token);
+    const work = await this.store.call(actor, { action: 'snapshot' }, signal);
+    const taskId = assignment(work, actor, request.work_task_id);
+    const work_hint = this.store.hint(actor);
+    return { ...this.state.context(request, { actor, token, taskId }), work, work_hint };
+  }
+
+  async call({ context_id, ...input }: WorkRequest, signal?: AbortSignal): Promise<Row> {
+    const context = this.state.getContext(context_id);
+    const binding = context.work;
+    if (!binding || !this.store) throw new UnionError('WORK_REQUIRED', 'Open a paired Work context first.');
+    const actor = this.authenticate(binding.token, binding.actor);
+    let target: string | undefined;
+    if (input.action === 'codex_start') {
+      target = directoryPath(absolutePath(input.cwd, context.cwd));
+      this.state.checkScope(context, target);
+      input.cwd = target;
+    }
+    this.state.docs.assertReady(context, this.state.docs.synchronize(context, target));
+    if (input.action === 'pair') {
+      if (input.parent_id && input.parent_id !== actor) throw new UnionError('INVALID_ARGUMENT', 'Use your own agent ID.');
+      input.parent_id = actor;
+    }
+    const result = await this.store.call(actor, input, signal);
+    if (input.action === 'image') {
+      return { content: [{ type: 'image', data: result.data, mimeType: result.mimeType }] };
+    }
+    if (input.action === 'snapshot' && !binding.taskId) binding.taskId = assignment(result, actor);
+    if (input.action === 'task' && input.agent_id === actor && !binding.taskId && typeof result.task_id === 'string') {
+      binding.taskId = result.task_id;
+    }
+    if (input.action === 'report' && !result.pending) {
+      if (input.status && !active.has(input.status)) {
+        if (binding.taskId === input.task_id) binding.taskId = undefined;
+      } else binding.taskId ??= input.task_id;
+    }
+    if (input.action === 'pair' && result.agent_id && input.task_id === binding.taskId) binding.taskId = undefined;
+    return result;
+  }
+
+  async finish(binding: WorkBinding, tool: ToolName | undefined, data?: Row): Promise<Row | undefined> {
+    if (!binding.token || !this.store) return data;
+    let receipt = data;
+    try {
+      const actor = this.authenticate(binding.token, binding.actor);
+      if (data) receipt = { ...data, work_hint: this.store.hint(actor) };
+      if (tool && binding.taskId) {
+        await this.store.call(actor, {
+          action: 'report', task_id: binding.taskId, kind: 'tool', operation_id: randomUUID(),
+          text: `${tool} · ${publicStatus(data)} · ${summary(tool, data)}`,
+        });
+      }
+    } catch {
+      // A failed notification must never turn a completed native operation into a retry.
+    }
+    return receipt;
+  }
+}

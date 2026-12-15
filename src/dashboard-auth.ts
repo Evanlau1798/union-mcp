@@ -5,7 +5,7 @@ import path from 'node:path';
 import * as z from 'zod/v4';
 import { UnionError } from './errors.js';
 
-export const SESSION_COOKIE_NAME = 'union_dash_session';
+export const SESSION_COOKIE_NAME = process.env.UNION_MCP_WORK_PREVIEW==='1' ? 'union_work_preview' : 'union_dash_session';
 export const CSRF_HEADER_NAME = 'x-union-csrf';
 
 const USERNAME_PATTERN = /^[A-Za-z0-9._-]{2,64}$/;

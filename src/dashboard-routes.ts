@@ -1,3 +1,5 @@
+import type {WorkStore} from './work-store.js';
+import {serveWork} from './dashboard-work.js';
 import {psSingleQuote} from './dashboard-channel-files.js';
 import type { ReportRestart, RestartProgress } from './dashboard-restart.js';
 import {lanDurations, type DashboardLan} from './dashboard-lan.js';
@@ -44,7 +46,7 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+type Dependencies={work:WorkStore;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
@@ -132,6 +134,12 @@ export function createDashboardRoutes(deps:Dependencies){
       }
     }
 
+    if(process.env.UNION_MCP_WORK_PREVIEW==='1' && isMutation &&
+      !['/api/work','/api/auth/logout','/api/language','/api/site-theme','/api/monitoring','/api/monitoring/clear','/api/version/check'].includes(pathname)){
+      sendJson(res,403,{code:'PREVIEW_ONLY',message:'Service changes are disabled in Work preview.'});
+      return;
+    }
+    if (pathname.startsWith('/api/work') && await serveWork(deps.work,pathname,req,res)) return;
     if (pathname === '/api/language' && (method === 'GET' || method === 'PUT')) {
       const value = await dashboardLanguage(auth.authPath, isMutation ? await readJsonBody(req) : undefined);
       if (isMutation) {
@@ -227,11 +235,15 @@ export function createDashboardRoutes(deps:Dependencies){
         if(method==='PATCH'){
           const {password:_,...policy}=body as Record<string,unknown>;
           store.media.update(policySchema.parse(policy));
-        }else if(!store.media.clear()){
-          sendJson(res,503,{code:'CHECKPOINT_BUSY',message:'已移除圖片，資料庫仍在使用中，稍後將自動重試清理。'});return;
+          deps.work.media.update(store.media.policy());
+        }else{
+          const workClean=deps.work.media.clear();
+          if(!store.media.clear()||!workClean){
+            sendJson(res,503,{code:'CHECKPOINT_BUSY',message:'已移除圖片，資料庫仍在使用中，稍後將自動重試清理。'});return;
+          }
         }
       }
-      sendJson(res,200,{...store.media.policy(),used:store.media.usage()});return;
+      sendJson(res,200,{...store.media.policy(),used:store.media.usage()+deps.work.media.usage()});return;
     }
     const media=/^\/api\/requests\/([^/]+)\/images(?:\/(\d+))?$/.exec(pathname);
     if(media&&method==='GET'){

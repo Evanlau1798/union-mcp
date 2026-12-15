@@ -89,7 +89,7 @@ npm.cmd test
 | 需求 | 指南（英文） |
 | --- | --- |
 | 設定客戶端或選用整合 | [Agent 安裝指南](docs/agent-setup.md) · [設定參考](docs/configuration.md) · [範例](examples/) |
-| 認識 22 個工具與請求處理流程 | [工具與架構](docs/tools-and-architecture.md) |
+| 認識工具與請求處理流程 | [工具與架構](docs/tools-and-architecture.md) |
 | 登入時自動啟動並保持版本更新 | [Windows 自動啟動](docs/autostart.md) · [更新](docs/updates.md) |
 | 排除錯誤或回報漏洞 | [疑難排解](docs/troubleshooting.md) · [安全指南](SECURITY.md) |
 | 參與開發 | [貢獻指南](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [品牌政策](TRADEMARK.md) |

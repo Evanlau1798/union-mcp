@@ -4,14 +4,20 @@ import { browserGuides, browserTool, imageHandling } from './browser-contracts.j
 import { desktopTool } from './desktop-contracts.js';
 import { codexControlTools, codexQueryTools } from './codex-contracts.js';
 import { antigravityTools } from './antigravity-contracts.js';
+import { workTools } from './work-mcp-contracts.js';
 
 const id = z.string().min(1).max(512);
 const nativePath = z.string().min(1).max(32767);
+const catalogSize = 28;
+const openContext = z.strictObject({
+  action: z.literal('open'), task: z.string().min(1).max(8192), cwd: nativePath, targets: z.array(nativePath).max(32).optional(),
+  for_tools: z.array(id).min(1).max(catalogSize).optional().describe('Exact tools planned for this task. Bundle their static guides and required rules.'),
+  include_guides: z.array(id).max(16).optional().describe('Bundle full required documents plus these guide IDs. Use [] for rules only or ["guide:browser"] for Ego.'),
+});
 const contextSchema = z.union([
-  z.object({ action: z.literal('open'), task: z.string().min(1).max(8192), cwd: nativePath, targets: z.array(nativePath).max(32).optional(),
-    for_tools: z.array(id).min(1).max(22).optional().describe('Exact tools planned for this task. Bundle their static guides and required rules.'),
-    include_guides: z.array(id).max(16).optional().describe('Bundle full required documents plus these guide IDs. Use [] for rules only or ["guide:browser"] for Ego.'),
-  }).strict(),
+  openContext,
+  openContext.extend({ mode: z.literal('work'), work_token: id.describe('Private Work pairing token.'),
+    work_task_id: id.optional().describe('Assigned task for public tool updates when multiple tasks are active.') }),
   z.object({ action: z.literal('status'), context_id: id }).strict(),
   z.object({ action: z.literal('refresh'), context_id: id, cwd: nativePath.optional(), targets: z.array(nativePath).max(32).optional() }).strict(),
 ]);
@@ -119,6 +125,7 @@ const mcpSchema = z.union([
   }).strict(),
   z.object({
     action: z.literal('connect'), inline: z.boolean().optional(),
+    operation_id: id.optional().describe('Required in Work mode. Reuse for the same connection request.'),
     context_id: id,
     server_id: id,
     instance_id: id.default('default'),
@@ -167,6 +174,7 @@ const mcpSchema = z.union([
   }).strict(),
   z.object({
     action: z.literal('close'),
+    operation_id: id.optional().describe('Required in Work mode. Reuse for the same disconnect request.'),
     context_id: id,
     server_id: id,
     instance_id: id.optional(),
@@ -176,13 +184,14 @@ const mcpSchema = z.union([
 export const packageVersion: string = createRequire(import.meta.url)('../package.json').version;
 
 export const toolDefinitions = {
+  ...workTools,
   ...antigravityTools,
   ...codexQueryTools,
   ...codexControlTools,
   browser_use: browserTool,
   computer_use: desktopTool,
   context: {
-    description: 'Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone. Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
+    description: 'Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone. For optional Work collaboration use mode="work" and work_token to receive guide:work and a private snapshot. Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
     schema: contextSchema,
     readOnly: false,
     destructive: false,
@@ -230,7 +239,7 @@ export const toolDefinitions = {
       kind: z.enum(['tools', 'schema', 'skills', 'servers']),
       query: z.string().max(1024).optional(),
       id: id.optional(),
-      ids: z.array(id).min(1).max(22).optional(),
+      ids: z.array(id).min(1).max(catalogSize).optional(),
       refresh: z.boolean().default(false),
     }).strict(),
     readOnly: true,
@@ -254,8 +263,9 @@ export type ToolName = keyof typeof toolDefinitions;
 
 export const desktopGuides = ['guide:desktop', 'guide:native-exec', 'guide:mcp'];
 export const downstreamGuides = ['guide:mcp', 'guide:native-exec'];
-const codex = ['guide:codex'], antigravity = ['guide:antigravity'];
+const codex = ['guide:codex'], antigravity = ['guide:antigravity'], work = ['guide:work'];
 export const startupGuides: Record<ToolName, string[]> = {
+  work, inbox: work, message: work, agent: work, steer: work, codex_start: work,
   context: [], read: [], search: [], write: [], edit: [], discover: [], task_close: [],
   run: ['guide:native-exec'], job: [], mcp: downstreamGuides,
   browser_use: browserGuides, computer_use: desktopGuides,

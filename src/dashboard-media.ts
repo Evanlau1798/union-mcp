@@ -70,6 +70,7 @@ export class DashboardMedia {
   constructor(
     private db: DatabaseSync,
     private now: () => number,
+    private work = false,
   ) {
     db.exec(
       'CREATE TABLE IF NOT EXISTS media_policy(id INTEGER PRIMARY KEY,settings TEXT,wrapped BLOB,generation INTEGER DEFAULT 0);' +
@@ -80,7 +81,8 @@ export class DashboardMedia {
         'CREATE INDEX IF NOT EXISTS images_time ON request_images(created);' +
         'CREATE TABLE IF NOT EXISTS media_cleanup(id INTEGER PRIMARY KEY,token BLOB NOT NULL);' +
         'CREATE TRIGGER IF NOT EXISTS track_image_deletion AFTER DELETE ON request_images BEGIN REPLACE INTO media_cleanup VALUES(1,randomblob(16)); END;' +
-        'CREATE TRIGGER IF NOT EXISTS discard_images AFTER DELETE ON requests BEGIN DELETE FROM request_images WHERE request_id=old.request_id; END;',
+        (work ? 'CREATE TRIGGER IF NOT EXISTS discard_work_images AFTER DELETE ON messages BEGIN DELETE FROM request_images WHERE request_id=old.image_id; END;'
+          : 'CREATE TRIGGER IF NOT EXISTS discard_images AFTER DELETE ON requests BEGIN DELETE FROM request_images WHERE request_id=old.request_id; END;'),
     );
   }
   private async loadKey(generation: number) {
@@ -164,6 +166,7 @@ export class DashboardMedia {
     }
   }
   private allowed(id: string) {
+    if (this.work) return this.db.prepare("SELECT generation FROM media_policy JOIN messages ON image_id=? WHERE json_extract(settings,'$.enabled')").get(id)?.generation;
     return this.db
       .prepare(
         "SELECT generation FROM media_policy JOIN requests r ON r.request_id=? LEFT JOIN channels c ON c.channel_id=r.channel_id WHERE json_extract(settings,'$.enabled') AND coalesce(json_extract(c.config_json,'$.monitoring.images'),1)",

@@ -47,14 +47,14 @@ export function sendJson(res: ServerResponse, status: number, payload: unknown, 
   res.end(body);
 }
 
-export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+export async function readJsonBody(req: IncomingMessage,limit=MAX_BODY_BYTES): Promise<unknown> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buf.length;
-    if (size > MAX_BODY_BYTES) {
-      throw new UnionError('PAYLOAD_TOO_LARGE', 'Request body exceeds 256 KB limit.');
+    if (size > limit) {
+      throw new UnionError('PAYLOAD_TOO_LARGE', 'Request body exceeds the allowed limit.');
     }
     chunks.push(buf);
   }

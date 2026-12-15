@@ -54,7 +54,7 @@ export class HostDocuments {
     }
     ruleTargets.push(...operationParents);
     const rules = projectRulePaths(context.logicalCwd, [...new Set(ruleTargets)]);
-    const loaded = loadDocuments(this.state.harnessDirectory, rules, this.state.maxBytes);
+    const loaded = loadDocuments(this.state.harnessDirectory, rules, this.state.maxBytes, Boolean(context.work));
     const extraSet = new Set(extraRequiredDocs);
     const changes: DocumentChanges = { changed: [], added: [] };
     const documents = new Map<string, DocumentState>();
@@ -132,6 +132,7 @@ export class HostDocuments {
     const baseReady = [...context.documents.values()].filter(document => document.required).every(document => document.complete);
     if (!baseReady) return [];
     const capabilities = ['read.file', 'search', 'write', 'edit'];
+    if (context.work) capabilities.push('work', 'inbox', 'message', 'agent', 'steer', 'codex_start');
     if (context.documents.get('guide:native-exec')?.complete) {
       capabilities.push('run', 'job.input');
     }

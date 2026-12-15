@@ -37,6 +37,7 @@ function clean(value:unknown,depth=0):unknown{
   const keys=value.replace(/\\+u([0-9a-f]{4})/gi,(_match,hex:string)=>String.fromCharCode(parseInt(hex,16)));
   for(const match of keys.matchAll(/["']([^"'\\\r\n]{1,128})\\*["']\s*:/g))if(sensitive.test(match[1]!))return '[REDACTED_SENSITIVE_TEXT]';
   return redactCliString(value).replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi,'Bearer [REDACTED]')
+   .replace(/uw_[a-f0-9]{64}/gi,'[REDACTED_KEY]')
    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,'[REDACTED_JWT]')
    .replace(/\b(?:sk|pk|rk|ghp|gho|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{12,}\b/g,'[REDACTED_KEY]');
  }

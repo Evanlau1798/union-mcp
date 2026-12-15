@@ -22,6 +22,7 @@ import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
 import { authSweepColors, useSlide } from './motion';
 import { pendingRestart, restartResult } from './useRestart';
 import { useTheme } from './theme';
+import { WorkView } from './work/WorkView';
 import type { AuthState, OverviewSnapshot } from './types';
 
 export function App() {
@@ -35,6 +36,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
   const [streamError, setStreamError] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [workRevision, setWorkRevision] = useState<number | null>(null);
   const navigation = useDashboardNavigation(!!snapshot && !!auth?.authenticated);
   const { navigate: handleTabChange, clearVisits, entry: { visit: { tab } } } = navigation;
   const page = useSlide(tabs.indexOf(tab));
@@ -122,7 +124,14 @@ export function App() {
         if (closed || source !== stream) return;
         try { applyLanguage(JSON.parse(event.data)); } catch { /* Ignore malformed frame. */ }
       });
-      if (failCount) stream.onopen = refreshLanguage;
+      stream.addEventListener('work', event => {
+        if (closed || source !== stream) return;
+        try {
+          const { revision } = JSON.parse(event.data);
+          if (Number.isSafeInteger(revision)) setWorkRevision(revision);
+        } catch { /* Ignore malformed frame. */ }
+      });
+      if (failCount) stream.onopen = () => { refreshLanguage(); setWorkRevision(null); };
       else refreshLanguage();
       source.addEventListener('snapshot', event => {
         try {
@@ -305,7 +314,7 @@ export function App() {
 
   return (
     <GlassAppearance value={theme}>
-      <GlassToaster side="bottom" align="end" title={t('通知')} labels={{ less: t('收合'), clear: t('清除') }} />
+      <GlassToaster side={tab === 'work' ? 'top' : 'bottom'} align="end" title={t('通知')} labels={{ less: t('收合'), clear: t('清除') }} />
 
       {shutdownDone ? (
         <div className="grid h-dvh place-items-center p-6">
@@ -432,6 +441,8 @@ export function App() {
                   />
                 </div>
               )}
+              {tab === 'work' && <WorkView revision={workRevision} onUnauthorized={markUnauthorized}
+                location={navigation.entry.work} open={navigation.openWork} session={navigation.homes.work.filters} />}
               <SettingsPage active={tab === 'settings'}>
                 <SettingsView
                   auth={auth}

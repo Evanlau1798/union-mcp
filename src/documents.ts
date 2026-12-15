@@ -28,7 +28,7 @@ export function sha256(body: Buffer | string): string {
   return createHash('sha256').update(body).digest('hex');
 }
 
-export function loadDocuments(harnessDirectory: string, rulePaths: string[], maxBytes: number): {
+export function loadDocuments(harnessDirectory: string, rulePaths: string[], maxBytes: number, work = false): {
   documents: LoadedDocument[];
   revision: string;
 } {
@@ -59,6 +59,10 @@ export function loadDocuments(harnessDirectory: string, rulePaths: string[], max
     for (const dependency of definitions.get(id)!.requires) requireDocument(dependency);
   };
   requireDocument('core');
+  if (work) {
+    if (!definitions.has('guide:work')) throw new UnionError('INVALID_MANIFEST', 'Work requires guide:work.');
+    requireDocument('guide:work');
+  }
 
   const documents: LoadedDocument[] = [];
   let total = 0;
@@ -69,6 +73,7 @@ export function loadDocuments(harnessDirectory: string, rulePaths: string[], max
     documents.push({ id, path: file, requires, body, sha256: sha256(body), required: isRequired, project });
   };
   for (const definition of definitions.values()) {
+    if (definition.id === 'guide:work' && !work) continue;
     const file = canonicalPath(definition.path, harnessDirectory);
     if (!isWithin(file, harnessDirectory)) throw new UnionError('INVALID_MANIFEST', 'A harness document must remain within the harness directory.', { doc_id: definition.id });
     add(definition.id, file, definition.requires, required.has(definition.id), false);

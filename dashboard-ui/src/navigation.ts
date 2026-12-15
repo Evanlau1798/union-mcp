@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSta
 import type { TabKey } from './components/TopBar';
 import type { Activity } from './types';
 
-export const tabs: TabKey[] = ['overview', 'traffic', 'sessions', 'channels', 'settings'];
+export const tabs: TabKey[] = ['overview', 'traffic', 'sessions', 'work', 'channels', 'settings'];
 function readTab() {
   const tab = location.hash.replace(/^#\/?/, '') as TabKey;
   return tabs.includes(tab) ? tab : 'overview';
@@ -17,7 +17,8 @@ type Visit = {
   scroll: number;
   listScroll: number;
 };
-type Entry = { visit: Visit; index: number; selected?: Activity };
+export type WorkLocation = { room: string; task?: string; message?: number };
+type Entry = { visit: Visit; index: number; selected?: Activity; work?: WorkLocation };
 type Navigation = {
   hidden?: boolean;
   entry: Entry;
@@ -35,11 +36,12 @@ const createVisit = (tab: TabKey, channel?: string, tool?: string): Visit =>
   ({ id: crypto.randomUUID(), tab, channel, tool, filters: new Map(), scroll: 0, listScroll: 0 });
 
 const createHomes = () => ({
+  work: createVisit('work'),
   overview: createVisit('overview'), traffic: createVisit('traffic'), sessions: createVisit('sessions'),
 });
 
 function defaultVisit(tab: TabKey, homes: ReturnType<typeof createHomes>) {
-  return tab === 'overview' || tab === 'traffic' || tab === 'sessions' ? homes[tab] : createVisit(tab);
+  return tab === 'overview' || tab === 'traffic' || tab === 'sessions' || tab === 'work' ? homes[tab] : createVisit(tab);
 }
 
 export function useVisitState<T>(key: string, initial: T) {
@@ -76,7 +78,8 @@ export function useDashboardNavigation(ready: boolean) {
         return;
       }
       if (!found || found.visit.tab !== readTab()) {
-        write({ visit: createVisit(readTab()), index: history.state?.index ?? current.index + 1 }, true);
+        const tab = readTab();
+        write({ visit: tab === 'work' ? homes.work : createVisit(tab), index: history.state?.index ?? current.index + 1 }, true);
       } else {
         active.current = found;
         setEntry(found);
@@ -84,7 +87,7 @@ export function useDashboardNavigation(ready: boolean) {
     }
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
-  }, [write]);
+  }, [write, homes]);
 
   useLayoutEffect(() => {
     if (!ready) return;
@@ -115,5 +118,15 @@ export function useDashboardNavigation(ready: boolean) {
     setHomes(fresh);
     write({ visit: defaultVisit(readTab(), fresh), index: active.current.index }, true);
   }, [write]);
-  return { entry, homes, navigate, guard, close, inspect, clearVisits };
+  const openWork = useCallback((work?: WorkLocation) => {
+    const { visit, index, work: current } = active.current;
+    if (visit.tab !== 'work') return;
+    const depth = (loc?: WorkLocation) => !loc ? 0 : loc.task === undefined ? 1 : 2;
+    const switching = work && current && work.room !== current.room && current.task !== undefined;
+    const delta = switching ? depth(work) : depth(work) - depth(current);
+    if (delta < 0) return history.go(delta);
+    if (delta === 2) write({ visit, index: index + 1, work: { room: work!.room } });
+    write({ visit, index: index + delta, work }, !delta);
+  }, [write]);
+  return { entry, homes, navigate, guard, close, inspect, clearVisits, openWork };
 }

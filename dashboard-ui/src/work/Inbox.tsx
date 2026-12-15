@@ -1,0 +1,138 @@
+import { useState } from 'react';
+import { GlassButton, GlassSelect } from '../components/liquid-glass';
+import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
+import type { WorkLocation } from '../navigation';
+import { WorkAdmin } from '../work-admin/WorkAdmin';
+import { chip, primary } from './Composer';
+import { roomName, type Agent, type Change, type Feed, type Room, type Session } from './data';
+import { Earlier } from './Messages';
+import { w } from './words';
+
+export type Edit = Room | 'group' | 'dm';
+export function RoomEditor({ edit, agents, close, change, enter }: {
+  edit: Edit; agents: Agent[]; close: () => void; change: Change; enter: (room: string) => void;
+}) {
+  const existing = typeof edit === 'string' ? null : edit;
+  const [name, setName] = useState(existing?.name ?? '');
+  const [members, setMembers] = useState(existing?.members.filter(id => id !== 'user') ?? []);
+  const [busy, setBusy] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const group = edit === 'group' || existing?.kind === 'group';
+  const options = agents.filter(a => !a.archived || existing?.members.includes(a.id));
+  async function save(input: Record<string,unknown>) {
+    if (busy) return;
+    setBusy(true);
+    const result = await change(input);
+    setBusy(false);
+    if (!result) return;
+    close();
+    if (!existing && result.room_id) enter(result.room_id);
+  }
+  return <GlassDialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+    <GlassDialogContent>
+      <GlassDialogTitle>{w(existing ? '編輯' : group ? '新增群組' : '新增私訊')}</GlassDialogTitle>
+      <form className="wk-form" onSubmit={e => {
+        e.preventDefault();
+        const changed = existing && (members.length !== existing.members.filter(id => id !== 'user').length ||
+          members.some(id => !existing.members.includes(id)));
+        void save({ action:existing ? 'edit_room' : 'room', room_id:existing?.id, name:name.trim(),
+          members:group && (!existing || changed) ? members : undefined });
+      }}>
+        {edit !== 'dm' && <label>{w('名稱')}
+          <input required maxLength={100} value={name} onChange={e => setName(e.target.value)}/>
+        </label>}
+        {(group || edit === 'dm') && <fieldset>
+          <legend>{w('成員')}</legend>
+          {!options.length && <p>{w('新增代理提示')}</p>}
+          {options.map(a => {
+            const label = <span>{a.name} · {a.platform} · {a.id.slice(0,8)} {a.archived && w('已封存')}</span>;
+            return group ? <label key={a.id}>
+              <input type="checkbox" checked={members.includes(a.id)} onChange={e =>
+                setMembers(e.target.checked ? [...members,a.id] : members.filter(id => id !== a.id))}/>
+              {label}
+            </label> : <button type="button" key={a.id} disabled={busy}
+              onClick={() => void save({ action:'room', peer_id:a.id })}>{label}</button>;
+          })}
+        </fieldset>}
+        <div className="wk-tools">
+          {existing && <GlassButton {...chip} disabled={busy} onClick={() => save({
+            action:'edit_room', room_id:existing.id, archived:!existing.archived,
+          })}>{w(existing.archived ? '取消封存' : '封存')}</GlassButton>}
+          {existing?.archived && <GlassButton {...chip} type="button" disabled={busy}
+            onClick={() => confirmClear ? save({action:'clear_history', room_id:existing.id}) : setConfirmClear(true)}>
+            {w(confirmClear ? '永久刪除所有訊息與工作紀錄' : '清空紀錄')}
+          </GlassButton>}
+          <span className="grow"/>
+          <GlassDialogClose disabled={busy}>{w('取消')}</GlassDialogClose>
+          {edit !== 'dm' && <GlassButton {...primary} type="submit" disabled={busy || !name.trim()}>{w('儲存')}</GlassButton>}
+        </div>
+      </form>
+    </GlassDialogContent>
+  </GlassDialog>;
+}
+
+const filters = ['收件匣','未讀','提及我','群組','私訊','工作階段','已封存'] as const;
+export function Inbox({ feed, names, session, location, open, edit, reload, search, setSearch }: {
+  feed: Feed; names: Map<string,string>; session: Session; location?: WorkLocation;
+  open: (location: WorkLocation) => void; edit: (edit: Edit) => void; reload: () => void;
+  search: string; setSearch: (value:string) => void;
+}) {
+  const [filter, select] = useState<typeof filters[number]>('收件匣');
+  const data = feed.data;
+  const rooms = new Map(data?.rooms.map(r => [r.id,r]));
+  const recent = new Map(data?.messages.map(m => [m.room_id,m]));
+  const results = !!search.trim() || filter === '提及我';
+  const visible = data?.rooms.filter(r => {
+    if (filter === '已封存') return r.archived;
+    if (r.archived) return false;
+    if (filter === '未讀') return r.unread > 0;
+    if (filter === '私訊') return r.kind === 'dm';
+    if (filter === '群組') return r.kind === 'group';
+    return true;
+  }).sort((a,b) => (recent.get(b.id)?.id ?? 0) - (recent.get(a.id)?.id ?? 0));
+  const sessions = filter === '工作階段';
+  const items = results ? data?.messages.filter(m => search.trim() || m.mentions.includes(data.me)).reverse().map(m =>
+    <button className="wk-row" key={m.id} onClick={() => open({ room:m.room_id, message:m.id })}>
+      <strong>{names.get(m.sender_id) ?? m.sender_id}</strong>
+      <small>{rooms.get(m.room_id)?.name} · {m.text}</small>
+    </button>) : sessions ? data?.tasks.map(t =>
+    <button className="wk-row" key={t.id} aria-current={location?.task === t.id}
+      onClick={() => open({ room:t.room_id, task:t.id })}>
+      <strong>{t.title}</strong>
+      <small>{names.get(t.agent_id) ?? t.agent_id} · {w(t.status)}</small>
+    </button>) : visible?.map(r => {
+      const m = recent.get(r.id);
+      return <button className="wk-row" key={r.id} aria-current={location?.room === r.id}
+        onClick={() => open({ room:r.id })}>
+        <span className="wk-initial" aria-hidden="true">{r.kind === 'dm' ? '@' : '#'}</span>
+        <strong>{roomName(r,names)}</strong>
+        <small>{session.has('draft:' + r.id) ? w('草稿') : m?.text || r.members.map(id => names.get(id)).join(', ')}</small>
+        {r.unread > 0 && <span className="wk-count" aria-label={w('未讀') + ' ' + r.unread}>{r.unread}</span>}
+      </button>;
+    });
+  return <aside className="wk-inbox" aria-label={w('收件匣')}>
+    <div className="wk-header">
+      <h1>{w('工作區')}</h1>
+      <WorkAdmin onChange={reload}/>
+    </div>
+    <div className="wk-filters">
+      <input type="search" aria-label={w('搜尋')} placeholder={w('搜尋')} maxLength={256}
+        value={search} onChange={e => setSearch(e.target.value)}/>
+      <GlassSelect label={w('收件匣')} hideLabel tempo="quick" value={filter}
+        options={filters.map(value => ({ value, label:w(value) }))}
+        onValueChange={value => {
+          if (value) { setSearch(''); select(value as typeof filter); }
+        }}/>
+    </div>
+    <div className="wk-scroll">
+      {items?.length ? items : <p className="wk-empty">{w(feed.failed ? '操作失敗' : !data ? '載入中'
+        : !data.rooms.length ? '新對話提示' : '沒有結果')}</p>}
+      {results && <Earlier feed={feed}/>}
+      {feed.failed && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
+    </div>
+    <div className="wk-tools wk-add">
+      <GlassButton {...chip} onClick={() => edit('dm')}>{w('新增私訊')}</GlassButton>
+      <GlassButton {...primary} onClick={() => edit('group')}>{w('新增群組')}</GlassButton>
+    </div>
+  </aside>;
+}

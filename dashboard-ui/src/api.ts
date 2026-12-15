@@ -93,7 +93,7 @@ function formatApiErrorMessage(data: Record<string, unknown>, fallbackStatus: nu
   return { message: msg, issues: rawIssues };
 }
 
-async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();
   const headers: Record<string, string> = {
     ...(init.headers as Record<string, string> | undefined),

@@ -1,0 +1,125 @@
+import {DatabaseSync, type SQLInputValue} from 'node:sqlite';
+import {createHash} from 'node:crypto';
+import {mkdirSync} from 'node:fs';
+import {dirname} from 'node:path';
+import {UnionError} from './errors.js';
+import {redactPreview} from './telemetry-redact.js';
+
+export type Row = Record<string,unknown>;
+export const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
+export function check(ok:unknown, reason='Work action or target not allowed.'):asserts ok {
+  if(!ok) throw new UnionError('INVALID_ARGUMENT',reason);
+}
+export function str(value:unknown,max=128){
+  check(typeof value==='string' && value.trim() && value.length<=max && !value.includes('\0'),'Missing or invalid Work field.');
+  return value.trim();
+}
+export function num(value:unknown,max=Number.MAX_SAFE_INTEGER){
+  check(typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=max);
+  return value;
+}
+export function clean(value:unknown,max=16000){
+  const text=str(value,max).replace(/\buw_[a-f0-9]{64}\b/gi,'[REDACTED]');
+  // Markdown links and tool status labels are prose, not truncated JSON arrays.
+  const prose=/^\[(?:failed|declined|unconfirmed|success)\b[^\]]*\] |^\[[^\]\n]+\]\(/.test(text);
+  const result=String(JSON.parse(redactPreview(prose?'Work: '+text:text,128000).preview));
+  return prose?result.replace(/^Work: /,''):result;
+}
+export const terminal=['completed','stopped','unknown','failed'];
+export class WorkData {
+  protected db:DatabaseSync;
+  constructor(file:string){
+    mkdirSync(dirname(file),{recursive:true});
+    this.db=new DatabaseSync(file);
+    this.db.exec(`PRAGMA busy_timeout=3500; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+      CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY,rev INTEGER,ask INTEGER);
+      INSERT OR IGNORE INTO config VALUES(1,0,0);
+      CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY,name TEXT,platform TEXT,parent_id TEXT,secret TEXT UNIQUE,
+        archived INTEGER DEFAULT 0,keep INTEGER DEFAULT 0,last_seen INTEGER DEFAULT 0,wake_at INTEGER,
+        interval_min INTEGER DEFAULT 0,until INTEGER,wake_status TEXT DEFAULT 'off',scope TEXT);
+      CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,name TEXT,kind TEXT,archived INTEGER DEFAULT 0,dm TEXT UNIQUE);
+      CREATE TABLE IF NOT EXISTS members(room TEXT,actor TEXT,seen INTEGER DEFAULT 0,PRIMARY KEY(room,actor));
+      CREATE INDEX IF NOT EXISTS actor_rooms ON members(actor,room);
+      CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,room_id TEXT,title TEXT,agent_id TEXT,creator_id TEXT,
+        cwd TEXT,status TEXT,thread_id TEXT,created_at INTEGER,native INTEGER);
+      CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT,sender_id TEXT,text TEXT,kind TEXT,
+        task_id TEXT,reply_to INTEGER,mentions TEXT,created_at INTEGER,state TEXT,image_id TEXT UNIQUE,depth INTEGER);
+      CREATE INDEX IF NOT EXISTS chat ON messages(room_id,id);
+      CREATE TABLE IF NOT EXISTS delivery(msg INTEGER,actor TEXT,state TEXT,PRIMARY KEY(msg,actor));
+      CREATE INDEX IF NOT EXISTS unread ON delivery(actor,state,msg);
+      CREATE TABLE IF NOT EXISTS receipts(actor TEXT,op TEXT,digest TEXT,result TEXT,PRIMARY KEY(actor,op));
+      CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,actor TEXT,action TEXT,summary TEXT,created_at INTEGER,input TEXT);
+      CREATE TABLE IF NOT EXISTS commands(id INTEGER PRIMARY KEY AUTOINCREMENT,task TEXT,action TEXT,msg INTEGER,state TEXT DEFAULT 'queued');
+    `);
+  }
+  close(){this.db.close()}
+  protected run(sql:string,...p:SQLInputValue[]){return this.db.prepare(sql).run(...p)}
+  protected get(sql:string,...p:SQLInputValue[]):Row|undefined{return this.db.prepare(sql).get(...p)}
+  protected all(sql:string,...p:SQLInputValue[]):Row[]{return this.db.prepare(sql).all(...p)}
+  protected tx<T>(fn:()=>T){
+    this.db.exec('BEGIN IMMEDIATE');
+    try{const result=fn();this.run('UPDATE config SET rev=rev+1');this.db.exec('COMMIT');return result}
+    catch(e){this.db.exec('ROLLBACK');throw e}
+  }
+  revision(){return Number(this.get('SELECT rev FROM config')!.rev)}
+  protected ask(){return !!this.get('SELECT ask FROM config')!.ask}
+  protected active(actor:string){
+    if(actor==='user')return;
+    check(this.get('SELECT id FROM agents WHERE id=? AND NOT archived',actor),'Agent unavailable.');
+  }
+  authenticate(token:string){
+    const a=this.get('SELECT id,last_seen FROM agents WHERE secret=? AND NOT archived',hash(str(token)));
+    check(a,'Agent pairing required.');
+    if(Date.now()-Number(a.last_seen)>10000)this.tx(()=>this.run('UPDATE agents SET last_seen=? WHERE id=?',Date.now(),String(a.id)));
+    return String(a.id);
+  }
+  protected room(actor:string,id:string,write=true){
+    const r=this.get('SELECT * FROM rooms WHERE id=?',id);
+    check(r&&(!write||!r.archived));
+    check(actor==='user'||this.get('SELECT 1 FROM members WHERE room=? AND actor=?',id,actor));
+    return r;
+  }
+  protected task(actor:string,id:string){
+    const t=this.get('SELECT * FROM tasks WHERE id=?',id);
+    check(t);
+    this.room(actor,String(t.room_id));
+    return t;
+  }
+  protected visible(actor:string){
+    return actor==='user'?'1':'room_id IN (SELECT room FROM members WHERE actor=?)';
+  }
+  hint(actor:string){
+    this.active(actor);
+    return Number(this.get(`SELECT count(*) n FROM delivery d JOIN messages m ON m.id=d.msg
+      JOIN rooms r ON m.room_id=r.id WHERE d.actor=? AND d.state='stored' AND NOT r.archived`,actor)!.n);
+  }
+  protected rows(rows:Row[]):Row[]{
+    return rows.map(m=>({...m,mentions:JSON.parse(String(m.mentions))}));
+  }
+  protected pending(actor:string,after:number){
+    const rows=this.all(`SELECT m.* FROM messages m JOIN delivery d ON d.msg=m.id JOIN rooms r ON m.room_id=r.id
+      JOIN members a ON a.actor=d.actor AND a.room=r.id
+      WHERE d.actor=? AND m.id>? AND d.state='stored' AND NOT r.archived ORDER BY m.id LIMIT 40`,actor,after);
+    return {messages:this.rows(rows),cursor:rows.at(-1)?.id??after};
+  }
+  protected snapshot(actor:string,input:Row){
+    const params:SQLInputValue[]=actor==='user'?[]:[actor];
+    const rooms=this.all(`SELECT r.*,(SELECT count(*) FROM messages m WHERE m.room_id=r.id AND m.sender_id<>a.actor AND m.id>a.seen) unread
+      FROM rooms r JOIN members a ON r.id=a.room WHERE a.actor=? ORDER BY r.rowid DESC`,actor)
+      .map(r=>({...r,archived:!!r.archived,members:this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor)}));
+    const tasks=this.all('SELECT * FROM tasks WHERE '+this.visible(actor)+' ORDER BY created_at DESC',...params);
+    let sql='SELECT * FROM messages WHERE '+this.visible(actor);
+    if(input.room_id){sql+=' AND room_id=?';params.push(str(input.room_id))}
+    if(input.task_id){sql+=' AND task_id=?';params.push(str(input.task_id))}
+    if(input.before){sql+=' AND id<?';params.push(num(input.before))}
+    if(input.search){sql+=' AND instr(lower(text),lower(?))';params.push(str(input.search,256))}
+    const messages=this.rows(this.all(sql+' ORDER BY id DESC LIMIT 120',...params).reverse());
+    const peers=new Set(rooms.flatMap(r=>r.members));
+    const agents=this.all('SELECT id,name,platform,parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status FROM agents')
+      .filter(a=>actor==='user'||a.id===actor||peers.has(a.id))
+      .map(a=>actor==='user'||a.id===actor ? {...a,keep:!!a.keep,archived:!!a.archived}
+        : {id:a.id,name:a.name,platform:a.platform,archived:!!a.archived});
+    const approvals=actor==='user'?this.all('SELECT id,actor,action,summary,created_at FROM approvals'):[];
+    return {me:actor,rooms,agents,messages,tasks,approvals,ask:this.ask(),revision:this.revision(),cursor:messages.at(-1)?.id??0};
+  }
+}

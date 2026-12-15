@@ -15,6 +15,7 @@ import { canonicalPath, directoryPath, isWithin } from './native.js';
 import { type SkillCatalog, type SkillSourceConfig } from './skills.js';
 import { DurableStore, type OperationRecord } from './store.js';
 import { type UpdateSource } from './updates.js';
+import type { WorkBinding } from './work-mcp.js';
 
 export type DocumentState = LoadedDocument & { snapshotId: string; delivered: number; complete: boolean };
 export type DynamicDocEntry = {
@@ -27,6 +28,7 @@ export type DynamicDocEntry = {
 };
 export type Target = { logical: string; canonical: string; file: boolean; logicalParent: string };
 export type ContextState = {
+  work?: WorkBinding;
   id: string; owner: string; task: string; cwd: string; logicalCwd: string; targets: Target[];
   ruleTargets: Set<string>; documents: Map<string, DocumentState>; dynamicDocs: Map<string, DynamicDocEntry>;
   skillCatalog?: SkillCatalog; manifestRevision: string;
@@ -155,6 +157,7 @@ export class HostState {
   }
 
   release(context: ContextState): void {
+    if (context.work) context.work.token = '';
     context.documents.clear();
     context.dynamicDocs.clear();
     context.ruleTargets.clear();
@@ -208,7 +211,7 @@ export class HostState {
     return [...parents.keys()];
   }
 
-  context(request: ContextRequest): Record<string, unknown> {
+  context(request: ContextRequest, work?: WorkBinding): Record<string, unknown> {
     if (request.action === 'open') {
       if (this.contexts.size >= this.maxContexts) {
         for (const [id, context] of this.contexts) {
@@ -219,16 +222,17 @@ export class HostState {
       if (this.contexts.size >= this.maxContexts) throw new UnionError('LIMIT_EXCEEDED', 'The active context limit was reached.', { max_contexts: this.maxContexts });
       const cwd = directoryPath(request.cwd);
       const context: ContextState = {
-        id: this.id('context'), owner: this.owner, task: request.task, cwd, logicalCwd: path.resolve(request.cwd),
+        id: this.id('context'), owner: this.owner, task: request.task, cwd, logicalCwd: path.resolve(request.cwd), work,
         targets: this.nativeTargets(request.targets ?? [], cwd), ruleTargets: new Set(), documents: new Map(), dynamicDocs: new Map(),
         manifestRevision: '', state: 'active', expiresAt: this.now() + this.ttlMs, scopeRevision: 0,
       };
       this.docs.synchronize(context);
       const guides = request.for_tools?.flatMap(name => {
         if (!Object.hasOwn(startupGuides, name)) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool name.', { name });
-        return startupGuides[name as ToolName];
+        const ids = startupGuides[name as ToolName];
+        return !work && ids.includes('guide:work') ? [] : ids;
       });
-      const bundle = (guides || request.include_guides) &&
+      const bundle = (work || guides || request.include_guides) &&
         this.docs.startupDocuments(context, [...(guides ?? []), ...(request.include_guides ?? [])]);
       const response = { ...this.docs.describe(context), ...bundle };
       this.contexts.set(context.id, context);

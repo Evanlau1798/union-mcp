@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractRequestSummary, redactPreview } from '../dist/telemetry-redact.js';
 
+test('ordinary previews and summaries redact embedded Work pairing tokens', () => {
+  const token = 'uw_' + 'a'.repeat(64);
+  assert(!redactPreview({ text: 'paste ' + token }).preview.includes(token));
+  assert(!extractRequestSummary('search', { pattern: token }).targetSummary.includes(token));
+});
+
 test('CLI credential flags redact paired and assigned values before telemetry persistence',()=>{
  const input={execution:{kind:'program',executable:'node',args:['worker.mjs','--password','SyntheticCredential#2026','--api-key=AssignedCredential#2026','-Token','PairedToken#2026','--path','safe.txt']}};
  const out=redactPreview(input).preview;

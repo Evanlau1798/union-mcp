@@ -1,0 +1,19 @@
+.work-admin :is(.chip, [role=combobox]) { overflow: clip; }
+.work-admin [role=combobox] > canvas { opacity: .2; }
+
+/* The glass runtime sets the canvas dimensions only once WebGL is ready. */
+.work-admin [role=switch]:has(canvas:not([width])) {
+  background: var(--muted);
+}
+.work-admin [role=switch]:has(canvas:not([width]))::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: 26px;
+  border-radius: 999px;
+  background: white;
+}
+.work-admin [role=switch][aria-checked=true]:has(canvas:not([width])) {
+  background: #0967df;
+}
+.work-admin [role=switch][aria-checked=true]:has(canvas:not([width]))::before { left: auto; right: 2px; }

@@ -18,12 +18,15 @@ import { type McpRequestOptions } from './mcp-client.js';
 import { type HostObserver, type ObservableHost, type RuntimeSnapshot } from './host-observer.js';
 import { type UpdateSource } from './updates.js';
 import { maintenanceLease } from './maintenance.js';
+import { WorkMcp } from './work-mcp.js';
+import { workTools, type WorkRequest } from './work-mcp-contracts.js';
 
 export type { UnionHostOptions } from './host-state.js';
 
 export class UnionHost implements ObservableHost {
   private readonly antigravity: AntigravityReader;
   private readonly state: HostState;
+  private readonly work: WorkMcp;
   private readonly files: HostFiles;
   private readonly runs: HostRun;
   private readonly jobs: HostJobs;
@@ -48,6 +51,7 @@ export class UnionHost implements ObservableHost {
     };
     this.antigravity = new AntigravityReader(options.antigravityRoot);
     this.state = new HostState(options);
+    this.work = new WorkMcp(this.state);
     this.files = new HostFiles(this.state);
     this.runs = new HostRun(this.state);
     this.jobs = new HostJobs(this.state, this.runs);
@@ -76,6 +80,7 @@ export class UnionHost implements ObservableHost {
   }
 
   async shutdown(): Promise<void> {
+    this.work.close();
     this.codex.watches.shutdown();
     await Promise.all([this.mcp.shutdown(), this.desktop.shutdown()]);
     this.observer?.close();
@@ -92,8 +97,8 @@ export class UnionHost implements ObservableHost {
       for (const doc of ctx.documents.values()) if (doc.complete) complete++;
       return {
         context_id: ctx.id,
-        task: ctx.task,
-        cwd: ctx.cwd,
+        task: ctx.work ? '[Work]' : ctx.task,
+        cwd: ctx.work ? '' : ctx.cwd,
         state: ctx.state,
         docs_required: ctx.documents.size,
         docs_complete: complete,
@@ -205,33 +210,56 @@ export class UnionHost implements ObservableHost {
   }
 
   async call(name: ToolName, args: unknown, requestOptions: McpRequestOptions = {}): Promise<Record<string, unknown>> {
-    this.observer?.assertAllowed(name, args);
+    const input = args as { context_id?: string; mode?: unknown; work_token?: unknown; token?: unknown } | undefined;
+    let binding = input?.context_id ? this.state.contexts.get(input.context_id)?.work : undefined;
+    const privateCall = Object.hasOwn(workTools, name) || (name === 'context' &&
+      Boolean(binding || input?.mode !== undefined || input?.work_token !== undefined || input?.token !== undefined));
+    const preview = privateCall ? {} : args;
+    this.observer?.assertAllowed(name, preview);
     const lease = maintenanceLease(this.state.store.stateDirectory);
-    const callToken = this.observer?.beginCall(name, args);
+    const callToken = this.observer?.beginCall(name, preview);
+    const report = !privateCall && name !== 'task_close' && Object.hasOwn(toolDefinitions, name);
     try {
-      const data = await this.dispatch(name, args, requestOptions);
-      if (callToken) this.observer?.endCall(callToken, { ok: true, data });
+      const definition = toolDefinitions[name];
+      if (!definition) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool.');
+      let parsed: Record<string, unknown>;
+      try { parsed = definition.schema.parse(args); }
+      catch { throw new UnionError('INVALID_ARGUMENT', 'Arguments do not match this tool\'s closed schema.'); }
+      this.state.sweep();
+      await this.desktop.sweep();
+      this.jobs.sweep();
+      let decision;
+      if (name !== 'task_close' && !Object.hasOwn(workTools, name)) {
+        const context = this.work.context(name, parsed);
+        if (context?.work) {
+          binding = context.work;
+          decision = await this.work.authorize(context, name, parsed, requestOptions.signal);
+        }
+      }
+      const data = decision ?? await this.dispatch(name, parsed, requestOptions);
+      if (callToken) this.observer?.endCall(callToken, { ok: true, data: privateCall || decision ? {} : data });
+      if (binding) return await this.work.finish(binding, report ? name : undefined, data) ?? data;
       return data;
     } catch (error) {
       if (callToken) {
-        this.observer?.endCall(callToken, { ok: false, error, aborted: requestOptions.signal?.aborted });
+        const safeError = privateCall ? new UnionError(error instanceof UnionError ? error.code : 'INTERNAL_ERROR', 'Work request failed.') : error;
+        this.observer?.endCall(callToken, { ok: false, error: safeError, aborted: requestOptions.signal?.aborted });
       }
+      if (report && binding) await this.work.finish(binding, name);
       throw error;
     } finally {
       lease.close();
     }
   }
 
-  private async dispatch(name: ToolName, args: unknown, requestOptions: McpRequestOptions): Promise<Record<string, unknown>> {
-    const definition = toolDefinitions[name];
-    if (!definition) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool.');
-    let parsed: unknown;
-    try { parsed = definition.schema.parse(args); }
-    catch { throw new UnionError('INVALID_ARGUMENT', 'Arguments do not match this tool\'s closed schema.'); }
-    this.state.sweep();
-    await this.desktop.sweep();
-    this.jobs.sweep();
+  private async dispatch(name: ToolName, parsed: unknown, requestOptions: McpRequestOptions): Promise<Record<string, unknown>> {
     switch (name) {
+      case 'work':
+      case 'inbox':
+      case 'message':
+      case 'agent':
+      case 'steer':
+      case 'codex_start': return this.work.call(parsed as WorkRequest, requestOptions.signal);
       case 'antigravity_list':
       case 'antigravity_status':
       case 'antigravity_read': return this.readAntigravity(name, parsed as AntigravityRequest);
@@ -244,7 +272,12 @@ export class UnionHost implements ObservableHost {
       case 'codex_watch': return this.codex.watch(parsed as CodexWatchRequest);
       case 'browser_use': return this.browser.call(parsed as BrowserRequest, requestOptions.signal);
       case 'computer_use': return this.desktop.call(parsed as DesktopRequest, requestOptions.signal);
-      case 'context': return this.withUpdate(this.state.context(parsed as ContextRequest));
+      case 'context': {
+        const request = parsed as ContextRequest;
+        return this.withUpdate('mode' in request
+          ? await this.work.open(request, requestOptions.signal)
+          : this.state.context(request));
+      }
       case 'read': {
         const read = parsed as ReadRequest;
         if (read.source.kind === 'document' && read.source.doc_id.startsWith('mcp_instructions:')) {

@@ -301,6 +301,11 @@ test('image policy, authenticated retrieval, channel opt-out and explicit purge'
  assert.deepEqual(Buffer.from(await res.arrayBuffer()),Buffer.from(image.data,'base64'));
  assert.equal((await req('/api/requests/wrong/images/0')).status,404);
  assert.equal((await req('/api/monitoring/clear','POST',{})).status,403);
+ const proto=Object.getPrototypeOf(store.media),checkpoint=proto.checkpoint;
+ const busy=t.mock.method(proto,'checkpoint',function(){return this===store.media && checkpoint.call(this)});
+ assert.equal((await req('/api/monitoring/clear','POST',{password})).status,503);
+ busy.mock.restore();
+ assert.equal((await req(url+'/0')).status,404);
  assert.equal((await req('/api/monitoring/clear','POST',{password})).status,200);
  await req('/api/channels/editable','PATCH',{password,monitoring:{images:false}});
  await store.media.save('photo','output',[image]);
@@ -454,4 +459,37 @@ test('an active update prevents shutdown before the controlled dashboard handoff
  const f=await fixture(t,{updates,onSystemShutdown:()=>{}});
  running=true;
  assert.equal((await f.req('/api/system/shutdown','POST',{})).status,409);
+});
+
+test('Work dashboard requires session and CSRF, and shares encrypted images only in scope',async t=>{
+ const {handle,headers,req}=await fixture(t);
+ assert.equal((await fetch(handle.url+'/api/work')).status,401);
+ assert.equal((await fetch(handle.url+'/api/work',{method:'POST',headers:{...headers,'x-union-csrf':''}})).status,403);
+ const post=async body=>{
+  const r=await req('/api/work','POST',{...body,operation_id:crypto.randomUUID()});
+  assert.equal(r.status,200);
+  return r.json();
+ };
+ const {room_id}=await post({action:'room',name:'Preview',members:[]});
+ const {message_id}=await post({action:'send',room_id,text:'hello'});
+ assert.equal((await(await req('/api/work')).json()).messages.at(-1).id,message_id);
+ if(process.platform!=='win32')return;
+ const image='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+ const {image_id}=await post({action:'send',room_id,text:'image',image:'data:image/png;base64,'+image});
+ const url='/api/work/images/'+image_id;
+ assert.equal((await fetch(handle.url+url)).status,401);
+ assert.equal(Buffer.from(await(await req(url)).arrayBuffer()).toString('base64'),image);
+});
+test('preview keeps its account separate and refuses service changes',async t=>{
+ const {handle,headers}=await fixture(t);
+ const preview=process.env.UNION_MCP_WORK_PREVIEW;
+ try{
+  process.env.UNION_MCP_WORK_PREVIEW='1';
+  const res=await fetch(handle.url+'/api/system/restart',{method:'POST',headers,body:'{}'});
+  assert.equal(res.status,403);
+  assert.equal((await res.json()).code,'PREVIEW_ONLY');
+ }finally{
+  if(preview===undefined)delete process.env.UNION_MCP_WORK_PREVIEW;
+  else process.env.UNION_MCP_WORK_PREVIEW=preview;
+ }
 });
