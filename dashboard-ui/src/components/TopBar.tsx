@@ -140,8 +140,12 @@ export function TopBar({
     <>
       <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 sm:px-6 md:pt-3.5 md:pb-2">
         <div className="mx-auto max-w-[1760px] items-center justify-between gap-3 md:grid md:grid-cols-[1fr_auto_1fr]">
-          <div
-            className="pointer-events-auto w-fit hidden md:flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
+          <a
+            href="https://union-mcp.evanlau1798.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t('Union MCP 官網（在新分頁開啟）')}
+            className="pointer-events-auto w-fit hidden md:flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl hover:ring-blue-400/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1] dark:hover:ring-blue-400/60"
             title={
               frozen
                 ? t('全域急停凍結中')
@@ -160,7 +164,7 @@ export function TopBar({
             {!connected && !frozen ? (
               <span className="hidden lg:inline text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">{t('連線中')}</span>
             ) : null}
-          </div>
+          </a>
 
           <nav ref={mobileNav} aria-label={t('主導覽')} className="fixed inset-x-0 bottom-0 flex justify-center px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">
             <GlassTabs

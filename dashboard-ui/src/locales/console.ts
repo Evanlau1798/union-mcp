@@ -1,5 +1,6 @@
 // Traditional Chinese source key → English, Simplified Chinese, Japanese.
 export default {
+  "Union MCP 官網（在新分頁開啟）": ["Union MCP website (opens in a new tab)","Union MCP 官网（在新标签页中打开）","Union MCP 公式サイト（新しいタブで開きます）"],
   "通道名稱": ["Channel name","通道名称","チャンネル名"],
   "通道識別碼（Slug）": ["Channel ID (slug)","通道标识符（Slug）","チャンネル識別子（スラッグ）"],
   "本機監聽連接埠": ["Local listening port","本机监听端口","ローカル待受ポート"],
