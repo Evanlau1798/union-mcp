@@ -298,7 +298,10 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     const remote = new DashboardAuthManager(options.authPath, { now });
     return (req, res) => { void serve(req, res, remote); };
   }, options.lanInterfaces);
-  const handleApi=createDashboardRoutes({lan,auth,store,channels,updates:options.updates??new DashboardUpdateService(options),repoRoot:options.repoRoot,port:()=>boundPort,
+  const lanHandoff = path.join(options.artifactsRoot, 'dashboard', 'lan-update.json');
+  const handleApi=createDashboardRoutes({lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
+    onSystemShutdown: options.onSystemShutdown && (() => { lan.close(lanHandoff); options.onSystemShutdown!(); }),
+  }),repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
     restart:async report=>{
@@ -355,6 +358,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     server.listen(options.port, '127.0.0.1', resolve);
   });
   boundPort = (server.address() as AddressInfo).port;
+  if (existsSync(lanHandoff)) void lan.resume(lanHandoff);
 
   // Initial prune, tray status export, and background timers
   try { store.prune(); } catch { /* Best-effort startup prune. */ }

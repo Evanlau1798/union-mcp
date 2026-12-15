@@ -168,7 +168,7 @@ export function LanAccess() {
         <GlassDialogContent tint={0.94}>
           <GlassDialogTitle>允許區網裝置連入？</GlassDialogTitle>
           <GlassDialogDescription>
-            僅限信任的私人網路。登入者可查看圖片與流量、管理服務。重啟控制台或網路變更時仍會關閉。
+            僅限信任的私人網路。登入者可查看圖片與流量、管理服務。選擇「永不」時，從控制台更新後會在原私人網路恢復連線，請重新核對憑證指紋。
           </GlassDialogDescription>
           <form
             className="space-y-4"

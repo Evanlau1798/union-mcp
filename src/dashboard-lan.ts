@@ -1,3 +1,4 @@
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
@@ -136,9 +137,27 @@ export class DashboardLan {
     this.sockets.clear();
   }
 
-  close() {
+  close(updateFile?: string) {
     this.closed = true;
+    const previous = this.active;
     this.stop();
+    if (updateFile && previous?.until === null) {
+      const resume = { network: previous.network, port: this.port(), at: Date.now() };
+      try { writeFileSync(updateFile, JSON.stringify(resume), { flag: 'wx', mode: 0o600, flush: true }); }
+      catch { console.warn('LAN access could not be handed over during update.'); }
+    }
+  }
+
+  async resume(file: string) {
+    try {
+      const raw = readFileSync(file, 'utf8');
+      unlinkSync(file);
+      const { network, port, at } = JSON.parse(raw);
+      if (port !== this.port() || !Number.isSafeInteger(at) || at > Date.now() || Date.now() - at > 120000) return;
+      await this.change(network.address, 'never', network);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('LAN access remains disabled after update.');
+    }
   }
 
   private pending?: Promise<LanInterface[]>;
@@ -175,7 +194,7 @@ export class DashboardLan {
     };
   }
 
-  async change(address?: string, duration: LanDuration = 480) {
+  async change(address?: string, duration: LanDuration = 480, expected?: LanInterface) {
     if (this.busy || this.closed) throw new UnionError('CHANNEL_BUSY', '區網設定正在更新。');
     this.busy = true;
     let cancelWatch: (() => void) | undefined;
@@ -186,6 +205,7 @@ export class DashboardLan {
       }
       const { interfaces } = await this.status();
       const network = interfaces.find((n) => n.address === address);
+      if (expected && (!network || network.prefix !== expected.prefix || network.profile !== expected.profile || !expected.profile || network.name !== expected.name)) return this.describe(interfaces);
       if (!network || !isIPv4(address)) throw new UnionError('INVALID_ARGUMENT', '請選擇目前可用的私人網路。');
       if (this.active) throw new UnionError('CHANNEL_BUSY', '請先關閉現有的區網連入。');
       let revoked = false;

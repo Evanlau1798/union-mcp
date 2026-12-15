@@ -209,3 +209,38 @@ test(
     }
   },
 );
+
+test('only a permanent LAN session on the same private network resumes after update', {
+  skip: process.platform !== 'win32', timeout: 45000,
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'lan-update-'));
+  t.after(() => rm(dir, {recursive:true,force:true}));
+  const file = join(dir,'resume.json');
+  const network = { address:'127.0.0.2', prefix:8, name:'test', profile:'home' };
+  const local = (profile='home') => {
+    const lan = new DashboardLan(()=>0,()=>((_req,res)=>res.end()),async()=>[{...network,profile}],async()=>()=>{});
+    t.after(()=>lan.close());
+    return lan;
+  };
+  const first = local();
+  await first.change(network.address,'never');
+  first.close(file);
+  const next = local();
+  await next.resume(file);
+  assert.equal((await next.status()).enabled,true);
+  assert.equal((await next.status()).until,null);
+  const duplicate = local();
+  await duplicate.resume(file);
+  assert.equal((await duplicate.status()).enabled,false);
+  next.close(file);
+  const other = local('public');
+  await other.resume(file);
+  assert.equal((await other.status()).enabled,false);
+  await duplicate.resume(file);
+  assert.equal((await duplicate.status()).enabled,false);
+  await duplicate.change(network.address,30);
+  duplicate.close(file);
+  const timed = local();
+  await timed.resume(file);
+  assert.equal((await timed.status()).enabled,false);
+});
