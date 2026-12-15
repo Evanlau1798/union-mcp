@@ -48,6 +48,15 @@ test('Dashboard server enforces loopback auth/CSRF, manages channels, dispatches
     await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
   });
 
+  const official = 'https://union-mcp.evanlau1798.com';
+  for (const origin of [official, official+'.invalid', 'null']) {
+    const response = await fetch(handle.url+'/api/discovery',{headers:{Origin:origin}});
+    assert.equal(response.status,origin === official ? 200 : 403);
+    assert.equal(response.headers.get('access-control-allow-origin'),origin === official ? official : null);
+    if (response.ok) assert.deepEqual(await response.json(),{product:'union-mcp'});
+    assert.equal(response.headers.get('access-control-allow-credentials'),null);
+  }
+
   // 1. Unauthenticated overview & SSE refused
   const unauth = await fetch(`${handle.url}/api/overview`);
   assert.equal(unauth.status, 401);

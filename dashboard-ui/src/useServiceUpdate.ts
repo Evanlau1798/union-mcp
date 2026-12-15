@@ -115,7 +115,7 @@ export function useServiceUpdate() {
           return;
         }
         if (ticket) {
-          setError(location.protocol === 'https:' ? '控制台連線中斷。請在主機重新開啟區網連入。' : '正在重新連線至控制台…');
+          setError(location.protocol === 'https:' ? '正在重新連線。若持續中斷，請在主機檢查區網連入與新憑證指紋。' : '正在重新連線至控制台…');
         } else {
           setError(err instanceof ApiError ? err.message : '無法確認更新，請重試');
         }

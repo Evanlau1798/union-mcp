@@ -326,6 +326,22 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       return;
     }
     try {
+      if (url.pathname === '/api/discovery') {
+        const origin = 'https://union-mcp.evanlau1798.com';
+        if (remote || req.headers.origin !== origin || !['GET','OPTIONS'].includes(req.method ?? '')) {
+          res.writeHead(403).end();
+          return;
+        }
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Methods', 'GET');
+          res.setHeader('Access-Control-Allow-Private-Network', 'true');
+          res.writeHead(204).end();
+        } else sendJson(res, 200, {product:'union-mcp'});
+        return;
+      }
       if (url.pathname.startsWith('/api/')) {
         await handleApi(req, res, url, remote);
       } else if (req.method === 'GET' || req.method === 'HEAD') {

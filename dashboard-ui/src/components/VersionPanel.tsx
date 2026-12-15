@@ -191,7 +191,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
             <>
               <GlassDialogTitle>更新 Union MCP 至 {target}？</GlassDialogTitle>
               <GlassDialogDescription>
-                控制台與 MCP 服務會一起更新。連線將短暫中斷，更新後需重新登入並重新開啟區網連入。
+                控制台與 MCP 服務會一起更新。連線將短暫中斷，更新後需重新登入。「永不」會在原私人網路恢復連入，限時連入將關閉。
               </GlassDialogDescription>
               <form
                 onSubmit={(event) => {

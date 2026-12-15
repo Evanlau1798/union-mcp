@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "site": "tsc -b && vite build --config site.config.ts",
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit"
   },
