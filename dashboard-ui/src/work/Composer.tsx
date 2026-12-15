@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { GlassButton } from '../components/liquid-glass';
 import { toast } from '../components/liquid-glass/glass-toast';
 import type { Agent, Change, Draft, Msg, Room, Session } from './data';
+import {
+  completeMention, Highlight, manualTrigger, mentionDirectory, mentionHits, mentionOptions, mentionTrigger, type Position,
+} from './mentions';
 import { w } from './words';
 
 export const primary = { material: 'tinted', size: 'sm', className: 'chip primary', pull: false } as const;
@@ -19,22 +22,71 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   const reader = useRef<FileReader | null>(null);
   const [sending, setSending] = useState(false);
   const [reading, setReading] = useState(false);
-  const [menu, showMenu] = useState(false);
+  const mirror = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const composing = useRef(false);
+  const caret = useRef<number | null>(null);
+  const lastPosition = useRef(0);
+  const [position, setPosition] = useState<Position | null>(null);
+  const [active, setActive] = useState(0);
   const members = agents.filter(a => !a.archived && room.members.includes(a.id));
-  const handles = new Map(members.map(a => [a.id, draft.mentions?.[a.id] ??
-    (members.some(b => b.id !== a.id && b.name === a.name) ? a.name + '·' + a.id.slice(0,8) : a.name)]));
-  const mentions = new Set<string>();
-  for (const hit of draft.text.matchAll(/(?:^|\s)@/g)) {
-    const start = hit.index + hit[0].length;
-    let best = '';
-    let recipient = '';
-    for (const [id, name] of handles) {
-      if (name.length < best.length || !draft.text.startsWith(name, start)) continue;
-      if (!/[\s,.!?，。！？、]/.test(draft.text[start + name.length] ?? ' ')) continue;
-      recipient = name === best ? '' : id;
-      best = name;
+  const names = new Map(agents.map(a => [a.id,a.name]));
+  names.set('user',w('我'));
+  const directory = mentionDirectory(names,members.map(a => a.id),draft.mentions);
+  const hits = mentionHits(draft.text,directory);
+  const disabled = sending || reading;
+  const trigger = position && (position.manual ? { ...position, query:'' } : mentionTrigger(draft.text,position,hits));
+  const options = trigger && !disabled ? mentionOptions(members,directory.handles,trigger.query) : [];
+  const selected = active < options.length ? active : 0;
+  const menu = options.length > 0;
+
+  function syncScroll() {
+    if (box.current && mirror.current) mirror.current.scrollTop = box.current.scrollTop;
+  }
+  useLayoutEffect(() => {
+    if (caret.current !== null && box.current) {
+      box.current.focus();
+      box.current.setSelectionRange(caret.current,caret.current);
+      lastPosition.current = caret.current;
+      caret.current = null;
     }
-    if (recipient) mentions.add(recipient);
+    syncScroll();
+  }, [draft]);
+  useLayoutEffect(() => {
+    list.current?.children[selected]?.scrollIntoView({ block:'nearest' });
+  }, [selected,position,menu]);
+
+  const suggest = useCallback((input: HTMLTextAreaElement, event?: 'typing' | 'click') => {
+    const { selectionStart:start, selectionEnd:end } = input;
+    const current = start === end ? start : -1;
+    if (composing.current || input.readOnly || (!event && lastPosition.current === current)) return;
+    lastPosition.current = current;
+    setPosition(start === end ? { start, end, typing:event === 'typing' } : null);
+    setActive(0);
+  }, []);
+  useEffect(() => {
+    const input = box.current!;
+    const moved = () => { if (document.activeElement === input) suggest(input); };
+    input.addEventListener('selectionchange',moved);
+    return () => input.removeEventListener('selectionchange',moved);
+  }, [suggest]);
+  function toggleMenu() {
+    const input = box.current;
+    if (!input || composing.current) return;
+    input.focus();
+    const range = { start:input.selectionStart, end:input.selectionEnd, typing:position?.typing };
+    setPosition(menu ? null : manualTrigger(input.value,range,hits));
+    setActive(0);
+  }
+  function choose(agent: Agent) {
+    if (!trigger || disabled || composing.current) return false;
+    const next = completeMention(draft.text,trigger,agent.id,directory);
+    setPosition(null);
+    if (!next || !box.current || next.text.length > box.current.maxLength) return false;
+    caret.current = next.caret;
+    save({ text:next.text, mentions:{ ...draft.mentions, [agent.id]:next.handle } });
+    return true;
   }
 
   function save(patch: Partial<Draft>) {
@@ -68,17 +120,16 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     input.onerror = () => { toast.error(w('操作失敗')); setReading(false); };
     input.readAsDataURL(image);
   }
-  const disabled = sending || reading;
   async function send() {
-    if (disabled || (!draft.text.trim() && !draft.image)) return;
+    if (disabled || composing.current || (!draft.text.trim() && !draft.image)) return;
     setSending(true);
     const result = await change({ action:'send', room_id:room.id, text:draft.text, image:draft.image,
-      mentions:[...mentions], reply_to:draft.reply?.id });
+      mentions:[...new Set(hits.map(h => h.id))], reply_to:draft.reply?.id });
     if (result && session.get(key) === draft) {
       session.delete(key);
       onDraft();
       setDraft({ text:'' });
-      showMenu(false);
+      setPosition(null);
       if (box.current) onSent();
     }
     setSending(false);
@@ -90,36 +141,59 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     </button>}
     {draft.image && <button className="wk-preview" disabled={disabled} aria-label={w('移除圖片')}
       onClick={() => save({ image:undefined, filename:undefined })}><span>{draft.filename}</span> ×</button>}
-    {menu && <div className="wk-mentions">
-      {members.map(a => <button key={a.id} disabled={disabled} onClick={() => {
-        const name = handles.get(a.id)!;
-        const text = draft.text.replace(/(?<!\S)@[^\s@]*$/, '');
-        save({ text:text + (text && !/\s$/.test(text) ? ' ' : '') + '@' + name + ' ',
-          mentions:{ ...draft.mentions, [a.id]:name } });
-        showMenu(false);
-        box.current?.focus();
-      }}>@{a.name} · {a.platform} · {a.id.slice(0,8)}</button>)}
+    {menu && <div ref={list} id={listId} className="wk-mentions glass-tools" role="listbox"
+      aria-label={w('提及')} onMouseDown={e => e.preventDefault()}>
+      {options.map((a,i) => <div key={a.id} role="option" id={listId+'-'+i} aria-selected={selected === i}
+        onMouseMove={() => setActive(i)} onClick={() => choose(a)}>
+        <span>@{directory.handles.get(a.id)}</span><small>{a.platform}</small>
+      </div>)}
     </div>}
-    {mentions.size > 0 && <div className="wk-tags">{[...mentions].map(id => <span key={id}>@{handles.get(id)}</span>)}</div>}
-    <textarea ref={box} rows={2} maxLength={16000} readOnly={disabled} placeholder={w('訊息')} aria-label={w('訊息')}
-      onPaste={e => {
-        if (e.clipboardData.files.length) { e.preventDefault(); attach(e.clipboardData.files[0]); }
-      }}
-      onKeyDown={e => {
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Escape') showMenu(false);
-        if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) {
-          e.preventDefault();
-          void send();
-        }
-      }}
-      value={draft.text} onChange={e => {
-        save({ text:e.target.value });
-        showMenu(!!members.length && /(?:^|\s)@[^\s@]*$/.test(e.target.value));
-      }}/>
+    <div className="wk-editor">
+      <div className="wk-mirror" aria-hidden="true" ref={mirror}>
+        <Highlight text={draft.text} hits={hits}/>{draft.text.endsWith('\n') && '\n'}
+      </div>
+      <textarea ref={box} rows={2} maxLength={16000} readOnly={disabled} placeholder={w('訊息')} aria-label={w('訊息')}
+        aria-autocomplete="list" aria-haspopup="listbox" aria-controls={menu ? listId : undefined}
+        aria-activedescendant={menu ? listId+'-'+selected : undefined}
+        onScroll={syncScroll} onBlur={() => setPosition(null)}
+        onSelect={e => suggest(e.currentTarget)} onClick={e => suggest(e.currentTarget,'click')}
+        onCompositionStart={() => { composing.current = true; setPosition(null); }}
+        onCompositionEnd={e => { composing.current = false; suggest(e.currentTarget,'typing'); }}
+        onPaste={e => {
+          if (e.clipboardData.files.length) { e.preventDefault(); attach(e.clipboardData.files[0]); }
+        }}
+        onKeyDown={e => {
+          if (composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (menu && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setPosition(null);
+              return;
+            }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActive((selected + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length);
+              return;
+            }
+            if (e.key === 'Enter' || e.key === 'Tab') {
+              if (choose(options[selected]) || e.key === 'Enter') e.preventDefault();
+              return;
+            }
+          }
+          if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) {
+            e.preventDefault();
+            if (!e.repeat) void send();
+          }
+        }}
+        value={draft.text} onChange={e => {
+          save({ text:e.target.value });
+          suggest(e.currentTarget,'typing');
+        }}/>
+    </div>
     <div className="wk-tools">
       <button className="wk-icon" disabled={disabled || !members.length} aria-expanded={menu}
-        aria-label={w('提及')} title={w('提及')} onClick={() => showMenu(!menu)}>@</button>
+        aria-label={w('提及')} title={w('提及')} aria-haspopup="listbox" aria-controls={menu ? listId : undefined}
+        onMouseDown={e => e.preventDefault()} onClick={toggleMenu}>@</button>
       <input hidden ref={file} type="file" accept="image/png,image/jpeg,image/webp" onChange={e => {
         attach(e.target.files?.[0]); e.target.value = '';
       }}/>

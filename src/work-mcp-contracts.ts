@@ -51,10 +51,12 @@ export const workTools = {
   },
   agent: {
     ...effects,
-    description: 'Rename yourself, pair an authorized child for an assigned Work task or report wake configuration. Pairing issues a secret agent token. Never include it in messages or reports.',
+    description: 'Edit your own profile, pair an authorized child for an assigned Work task or report wake configuration. Pairing issues a secret agent token. Never include it in messages or reports.',
     schema: z.union([
       z.strictObject({ ...task, action: z.literal('pair'), name: id, platform: id, parent_id: id.optional() }),
       z.strictObject({ ...change, action: z.literal('rename'), agent_id: id.optional(), name: id }),
+      z.strictObject({ ...change, action: z.literal('profile'), name:z.string().min(1).max(80).optional(),
+        bio:z.string().max(500).optional(), avatar:z.string().max(32768).optional().describe('PNG/JPEG data URL up to 96x96, or empty to clear.') }),
       z.strictObject({ ...change, action: z.literal('wake_report'), wake_status: id }),
     ]),
   },

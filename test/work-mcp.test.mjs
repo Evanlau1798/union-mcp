@@ -309,6 +309,28 @@ test('native Work approval binds full input, context and operation before dispat
   assert.notEqual(calls.filter(c => c.input.action === 'authorize').at(-1).input.operation_id, approvals[0].operation_id);
 });
 
+test('Work agent can update its own profile over MCP',async t=>{
+  const {call,user,cwd,work_token,agent_id}=await connected(t);
+  const {context_id}=await call('context',{action:'open',mode:'work',work_token,cwd,task:'profile'});
+  await call('agent',{context_id,operation_id:randomUUID(),action:'profile',bio:'Build helper'});
+  assert.equal((await user('snapshot')).agents.find(a=>a.id===agent_id).bio,'Build helper');
+});
+
+test('the dashboard alone gets sanitized command details for Work run reports',async t=>{
+  const {call,user,cwd,work_token,agent_id,room_id}=await connected(t);
+  const {task_id}=await user('task',{room_id,agent_id,title:'run'});
+  const {context_id}=await call('context',{action:'open',mode:'work',work_token,cwd,task:'run',for_tools:['run']});
+  await call('run',{context_id,operation_id:randomUUID(),execution:{kind:'program',executable:process.execPath,
+    args:['-e','void 0','--','--token','sensitive-example']},env_overrides:{TEST_VALUE:'hidden-env'}});
+  const sensitive=(await user('snapshot',{task_id})).messages.at(-1);
+  assert.match(sensitive.detail,/REDACTED/);
+  assert.doesNotMatch(sensitive.detail,/sensitive-example|hidden-env/);
+  await call('run',{context_id,operation_id:randomUUID(),execution:{kind:'program',executable:process.execPath,args:['-e','void 0']}});
+  const report=(await user('snapshot',{task_id})).messages.at(-1);
+  assert.match(report.detail,/void 0/);
+  assert.doesNotMatch(JSON.stringify(await call('work',{context_id,action:'snapshot'})),/void 0|sensitive-example|hidden-env/);
+});
+
 test('mixed native routes request Work approval only for actions with effects, including job cancellation', async t => {
   const { host, open, calls, decisions } = fixture(t);
   const { context_id } = await open({ ...work, for_tools: ['run'] });

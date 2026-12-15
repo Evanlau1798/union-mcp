@@ -36,9 +36,9 @@ function dpapi(input: Buffer, operation: 'Protect' | 'Unprotect'): Promise<Buffe
   });
 }
 
-function validImage(b: Buffer, type: string) {
+export function validImage(b: Buffer, type: string, maxSide=Infinity) {
   if (b.length < 24 || b.length > maxBytes) return false;
-  const size = (w: number, h: number) => w > 0 && h > 0 && w * h <= 40000000;
+  const size = (w: number, h: number) => w > 0 && h > 0 && w <= maxSide && h <= maxSide && w * h <= 40000000;
   if (type === 'image/png')
     return (
       b.toString('hex', 0, 8) === '89504e470d0a1a0a' && b.toString('ascii', 12, 16) === 'IHDR' && size(b.readUInt32BE(16), b.readUInt32BE(20))

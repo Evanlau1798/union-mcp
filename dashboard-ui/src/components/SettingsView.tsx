@@ -9,8 +9,6 @@ import { Alert02Icon, Copy01Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-
 import { useState } from 'react';
 import { GlassButton, GlassTabs } from '@/components/liquid-glass';
 import {VersionPanel} from './VersionPanel';
-import { WorkAdmin } from '@/work-admin/WorkAdmin';
-import { w } from '@/work-admin/labels';
 import {
   createConfirm,
   GlassDialog,
@@ -167,11 +165,6 @@ export function SettingsView({
         <section className="flex min-w-0 flex-col gap-2">
           <LanAccess />
           <VersionPanel instances={snapshot.instances}/>
-          <h2 className="mt-3 px-1">Union MCP Work</h2>
-          <div className="panel flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
-            <span>{w('代理與執行權限')}</span>
-            <WorkAdmin onChange={() => {}} />
-          </div>
           <h2 className="mt-3 px-1">{t('帳號與安全')}</h2>
           <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">

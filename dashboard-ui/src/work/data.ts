@@ -4,6 +4,7 @@ import { toast } from '../components/liquid-glass/glass-toast';
 import { w } from './words';
 
 export type Agent = {
+  bio?: string; avatar?: string;
   id: string; name: string; platform: string; parent_id: string | null; archived: boolean;
   last_seen: number; wake_at: number | null; interval_min: number; until: number | null;
 };
@@ -16,6 +17,7 @@ export type Task = {
   status: 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'unknown' | 'stopped';
 };
 export type Msg = {
+  detail?: string;
   id: number; room_id: string; sender_id: string; text: string; task_id: string | null;
   reply_to: number | null; mentions: string[]; created_at: number; state: string; image_id?: string | null;
   kind: 'message' | 'steer' | 'tool' | 'file' | 'search' | 'mcp' | 'image' | 'result' |

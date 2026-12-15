@@ -1,4 +1,5 @@
 import { t } from '@/i18n';
+import { WorkAdmin } from '@/work-admin/WorkAdmin';
 import { ChannelEditor } from './ChannelEditor';
 import { channelColor } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -38,7 +39,18 @@ function badgeFor(ch: ChannelView): string {
   return t('本機 Stdio');
 }
 
-export function ChannelsView({
+export function ChannelsView(props: Props) {
+  return (
+    <div className="page-scroll h-full overflow-y-auto px-4 pb-10 sm:px-6">
+      <div className="mx-auto grid max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]">
+        <ChannelList {...props} />
+        <WorkAdmin inline />
+      </div>
+    </div>
+  );
+}
+
+function ChannelList({
   channels,
   instances,
   onOpenAdd,
@@ -97,14 +109,14 @@ export function ChannelsView({
   };
 
   return (
-    <div className="page-scroll h-full overflow-y-auto px-4 pb-10 sm:px-6">
-      <div className="mx-auto flex max-w-[1760px] flex-col gap-5">
+    <>
+      <div className="grid min-w-0 grid-cols-1 gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3 px-1">
           <div className="flex items-baseline gap-2.5">
             <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">{t('通道')}</h1>
             <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">{channels.length} {t('個')}</span>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <GlassButton
               size="sm"
               pull={false}
@@ -177,7 +189,7 @@ export function ChannelsView({
                           material="tinted"
                           type="button"
                           onClick={onOpenSettings}
-                          className="chip link"
+                          className="chip link col-start-2 justify-self-start"
                           title={t('前往設定頁解除熔斷')}
                         >
                           {t('已熔斷（前往解除）')}
@@ -374,6 +386,6 @@ export function ChannelsView({
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
-    </div>
+    </>
   );
 }

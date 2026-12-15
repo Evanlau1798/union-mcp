@@ -75,6 +75,25 @@ test('active assignees cannot be detached or archived until work stops',async t=
  await user('edit_room',{room_id,members:[y]});
  await user('archive_agent',{agent_id:x,archived:true});
 });
+test('profiles are self-managed, shared only with peers, and never fetch external images',async t=>{
+ const {call,user,x,y,other}=await layout(t);
+ const avatar='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+ await call(x,'profile',{name:'Muse',avatar,bio:'Review changes'});
+ const read=async()=> (await other.call('user',{action:'snapshot'})).agents.find(a=>a.id===x);
+ assert.equal((await read()).avatar,avatar);
+ const peer=(await call(y,'snapshot')).agents.find(a=>a.id===x);
+ assert.equal(peer.bio,'Review changes');
+ assert.equal(peer.avatar,undefined);
+ await assert.rejects(call(y,'profile',{agent_id:x,name:'someone else'}));
+ for(const invalid of ['https://example.org/a','data:image/svg+xml;base64,YQ==','data:image/png;base64,YQ==']){
+   await assert.rejects(user('profile',{agent_id:x,avatar:invalid,name:'bad'}));
+ }
+ await assert.rejects(call(x,'profile',{bio:'x'.repeat(501)}));
+ assert.equal((await read()).name,'Muse');
+ await user('profile',{agent_id:x,bio:'',avatar:''});
+ assert.equal((await read()).bio,'');
+ assert.equal((await read()).avatar,'');
+});
 test('native queue takes each command once and never restarts an ambiguous turn',async t=>{
  const {db,other,user,room_id}=await layout(t);
  const {task_id}=await user('codex_start',{room_id,title:'check',cwd:tmpdir()});

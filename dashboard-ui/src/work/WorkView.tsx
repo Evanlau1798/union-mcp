@@ -1,4 +1,4 @@
-import { memo, useEffect, useReducer, useState } from 'react';
+import { memo, useEffect, useReducer, useRef, useState } from 'react';
 import { GlassButton } from '../components/liquid-glass';
 import { useLanguage } from '../i18n';
 import type { WorkLocation } from '../navigation';
@@ -6,13 +6,16 @@ import { Composer, chip } from './Composer';
 import { Inbox, RoomEditor, type Edit } from './Inbox';
 import { Messages } from './Messages';
 import { TaskPanel } from './TaskPanel';
+import type { ToolSelection } from './ToolStack';
 import { roomName, useFeed, useWork, type Msg, type Session } from './data';
 import { w } from './words';
 import './work.css';
 
+// Navigation keeps this selection in memory. Never put command output in history.
+type Location = WorkLocation & { tool?: ToolSelection };
 type Props = {
   revision: number | null; onUnauthorized: () => void; session: Session;
-  location?: WorkLocation; open: (next?: WorkLocation) => void;
+  location?: Location; open: (next?: Location) => void;
 };
 export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location, open }: Props) {
   useLanguage();
@@ -20,13 +23,15 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [edit, setEdit] = useState<Edit>();
-  const [reply, setReply] = useState<Msg>();
+  const [reply, setReply] = useState<{ message: Msg; afterBack: boolean }>();
   const [wide, setWide] = useState(false);
   const [, updateDrafts] = useReducer(n => n + 1, 0);
   const id = location?.room;
   const task = location?.task;
   const target = location?.message;
+  const tool = location?.tool;
   const details = task !== undefined;
+  const opener = useRef<HTMLElement | null>(null);
   const version = revision + '/' + refresh;
   const inbox = useFeed('', version, error);
   const results = useFeed(query ? JSON.stringify({ search:query }) : null, version, error);
@@ -38,6 +43,14 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   }, [search]);
   useEffect(() => {
     setWide(false);
+    if (!details && opener.current) {
+      const button = opener.current;
+      opener.current = null;
+      if (button.isConnected && button.getClientRects().length) {
+        button.focus({preventScroll:true});
+        return;
+      }
+    }
     const panel = document.querySelector<HTMLElement>(details ? '.wk-task' : id ? '.wk-chat' : '.wk-inbox');
     if (panel && !panel.contains(document.activeElement) && matchMedia('(max-width: 767px)').matches)
       panel.querySelector<HTMLElement>('button, input')?.focus({ preventScroll:true });
@@ -48,8 +61,34 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const names = new Map(data?.agents.map(a => [a.id,a.name]));
   names.set('user',w('我'));
   const enter = (room: string) => open({ room });
-  const choose = (task: string) => { if (id) open({ room:id, task }); };
+  const close = () => { if (id) open({ room:id, message:target }); };
+  const choose = (task: string) => { if (id) open({ room:id, task, message:target }); };
+  const inspect = (m: Msg, fromTask: boolean) => open({
+    room:m.room_id, task:m.task_id ?? '', message:target, tool:{ id:m.id, fromTask, tab:'tools' },
+  });
+  const switchTab = (tab: ToolSelection['tab']) => {
+    if (location && tool) open({ ...location, tool:{ ...tool, tab } });
+  };
+  const replyTo = room?.archived ? undefined : (message: Msg) => {
+    // history.go is asynchronous. Wait for the composer to be visible before it takes focus.
+    const afterBack = details && matchMedia('(max-width: 767px)').matches;
+    setReply({ message, afterBack });
+    setWide(false);
+    if (afterBack) close();
+  };
   return <div data-current="" className="wk" data-panel={details ? 'task' : id ? 'chat' : 'inbox'}
+    onClickCapture={e => {
+      if (details || !(e.target instanceof Element)) return;
+      const button = e.target.closest<HTMLElement>('.wk-chat .wk-tool-stack, .wk-chat [aria-expanded]');
+      if (button) opener.current = button;
+    }}
+    onKeyDown={e => {
+      if (!details || e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.nativeEvent.isComposing ||
+          document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')) return;
+      e.preventDefault();
+      if (tool?.fromTask && tool.tab === 'tools') switchTab('task');
+      else close();
+    }}
     data-wide={details && wide} data-page="work">
     <Inbox feed={query ? results : inbox} names={names} location={location} session={session}
       edit={setEdit} open={open} reload={reload} search={search} setSearch={setSearch}/>
@@ -61,22 +100,25 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
           <button className="wk-link wk-back" onClick={() => open()}>‹ {w('返回')}</button>
           <h2 title={roomName(room,names)}>{roomName(room,names)}</h2>
           <GlassButton {...chip} onClick={() => setEdit(room)}>{w('編輯')}</GlassButton>
-          <GlassButton {...chip} aria-expanded={details} onClick={() => details ? enter(room.id) : choose(tasks[0]?.id ?? '')}>
+          <GlassButton {...chip} aria-expanded={details} onClick={() => details ? close() : choose(tasks[0]?.id ?? '')}>
             {w(details ? '收合' : '詳情')}
           </GlassButton>
         </div>
         {(chat.failed || timeline.failed || inbox.failed) && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
         <Messages key={room.id + '/' + target} feed={chat} change={change} target={target}
-          names={names} unread={target ? 0 : room.unread} onReply={room.archived ? undefined : setReply} onTask={choose}/>
+          names={names} agents={data.agents} unread={target ? 0 : room.unread}
+          onReply={replyTo} onTools={m => inspect(m,false)}/>
         {target && <button className="wk-link" onClick={() => enter(room.id)}>↓ {w('最新訊息')}</button>}
         {room.archived ? <p className="wk-empty">{w('已封存')}</p> :
           <Composer key={room.id} room={room} agents={data.agents} change={change} session={session}
             onSent={() => { if (target) enter(room.id); }}
-            reply={reply?.room_id === room.id ? reply : undefined} resetReply={() => setReply(undefined)} onDraft={updateDrafts}/>}
+            reply={reply?.message.room_id === room.id && !(details && reply.afterBack) ? reply.message : undefined}
+            resetReply={() => setReply(undefined)} onDraft={updateDrafts}/>}
       </section>
-      {details && <TaskPanel key={room.id} room={room} tasks={tasks} agents={data.agents} selected={task}
-        feed={timeline} change={change} choose={choose} close={() => enter(room.id)} expand={() => setWide(!wide)}
-        wide={wide} names={names}/>}
+      {details && <TaskPanel key={room.id + '/' + task} room={room} tasks={tasks} agents={data.agents} selected={task}
+        feed={timeline} change={change} choose={choose} close={close} expand={() => setWide(!wide)}
+        tool={tool} toolFeed={tool?.fromTask ? timeline : chat} switchTab={switchTab} onTools={m => inspect(m,true)}
+        onReply={replyTo} wide={wide} names={names}/>}
     </> : <section className="wk-chat wk-placeholder">
       <svg width="56" height="56" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.25" fill="none" aria-hidden="true">
         <path strokeLinejoin="round" d="M6 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4zM7 9h10M7 13h6"/>

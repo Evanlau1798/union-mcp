@@ -50,6 +50,8 @@ export class WorkData {
       CREATE TABLE IF NOT EXISTS receipts(actor TEXT,op TEXT,digest TEXT,result TEXT,PRIMARY KEY(actor,op));
       CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,actor TEXT,action TEXT,summary TEXT,created_at INTEGER,input TEXT);
       CREATE TABLE IF NOT EXISTS commands(id INTEGER PRIMARY KEY AUTOINCREMENT,task TEXT,action TEXT,msg INTEGER,state TEXT DEFAULT 'queued');
+      CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY REFERENCES agents(id),bio TEXT NOT NULL,avatar TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS tool_details(msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,detail TEXT NOT NULL);
     `);
   }
   close(){this.db.close()}
@@ -108,17 +110,19 @@ export class WorkData {
       FROM rooms r JOIN members a ON r.id=a.room WHERE a.actor=? ORDER BY r.rowid DESC`,actor)
       .map(r=>({...r,archived:!!r.archived,members:this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor)}));
     const tasks=this.all('SELECT * FROM tasks WHERE '+this.visible(actor)+' ORDER BY created_at DESC',...params);
-    let sql='SELECT * FROM messages WHERE '+this.visible(actor);
+    const details=actor==='user'?',(SELECT detail FROM tool_details WHERE msg=messages.id) AS detail':'';
+    let sql='SELECT *'+details+' FROM messages WHERE '+this.visible(actor);
     if(input.room_id){sql+=' AND room_id=?';params.push(str(input.room_id))}
     if(input.task_id){sql+=' AND task_id=?';params.push(str(input.task_id))}
     if(input.before){sql+=' AND id<?';params.push(num(input.before))}
     if(input.search){sql+=' AND instr(lower(text),lower(?))';params.push(str(input.search,256))}
     const messages=this.rows(this.all(sql+' ORDER BY id DESC LIMIT 120',...params).reverse());
     const peers=new Set(rooms.flatMap(r=>r.members));
-    const agents=this.all('SELECT id,name,platform,parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status FROM agents')
+    const agents=this.all(`SELECT id,name,platform,parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status,
+      coalesce(bio,'') bio ${actor==='user'?",coalesce(avatar,'') avatar":''} FROM agents LEFT JOIN profiles USING(id)`)
       .filter(a=>actor==='user'||a.id===actor||peers.has(a.id))
       .map(a=>actor==='user'||a.id===actor ? {...a,keep:!!a.keep,archived:!!a.archived}
-        : {id:a.id,name:a.name,platform:a.platform,archived:!!a.archived});
+        : {id:a.id,name:a.name,platform:a.platform,bio:a.bio,archived:!!a.archived});
     const approvals=actor==='user'?this.all('SELECT id,actor,action,summary,created_at FROM approvals'):[];
     return {me:actor,rooms,agents,messages,tasks,approvals,ask:this.ask(),revision:this.revision(),cursor:messages.at(-1)?.id??0};
   }

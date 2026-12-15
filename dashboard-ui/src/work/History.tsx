@@ -2,17 +2,17 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { GlassTabs } from '../components/liquid-glass';
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import { t } from '../i18n';
-import type { Msg } from './data';
+import type { HistoryRow } from './ToolStack';
 import { w } from './words';
 
 // Window groups of variable-height messages. Keep a measured spacer so opening
 // a tool or loading an image does not change the position of later pages.
-function Block({ rows, render, latest }: {
-  rows: Msg[]; render: (m: Msg) => ReactNode; latest: boolean;
+function Block({ rows, render, initial }: {
+  rows: HistoryRow[]; render: (m: HistoryRow) => ReactNode; initial: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const height = useRef(0);
-  const [visible, setVisible] = useState(latest);
+  const [visible, setVisible] = useState(initial);
   const [focused, setFocused] = useState(false);
   const mounted = visible || focused;
   useLayoutEffect(() => {
@@ -30,14 +30,18 @@ function Block({ rows, render, latest }: {
   </div>;
 }
 
-export function History({ rows, render }: { rows: Msg[]; render: (m: Msg) => ReactNode }) {
+export function History({ rows, render, target }: {
+  rows: HistoryRow[]; render: (m: HistoryRow) => ReactNode; target?: number;
+}) {
   const first = useRef(rows[0]?.id);
   const blocks = [];
   // The first partial block absorbs prepends without changing existing keys.
   const partial = Math.max(0, rows.findIndex(m => m.id === first.current)) % 15;
   for (let i = 0; i < rows.length;) {
     const end = i === 0 && partial ? partial : i + 15;
-    blocks.push(<Block key={rows[i].id} rows={rows.slice(i,end)} latest={end >= rows.length} render={render}/>);
+    const block = rows.slice(i,end);
+    const hit = target !== undefined && block.some(m => m.id === target || m.tools?.some(t => t.id === target));
+    blocks.push(<Block key={rows[i].id} rows={block} initial={hit || end >= rows.length} render={render}/>);
     i = end;
   }
   return <div role="log" aria-relevant="additions">{blocks}</div>;

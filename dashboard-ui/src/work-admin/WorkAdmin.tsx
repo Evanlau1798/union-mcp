@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, request } from '@/api';
 import { t, useLanguage } from '@/i18n';
 import { GlassButton, GlassTabs, Switch } from '@/components/liquid-glass';
+import { toast } from '@/components/liquid-glass/glass-toast';
 import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogTitle, GlassDialogTrigger,
 } from '@/components/liquid-glass/glass-dialog';
@@ -9,7 +10,7 @@ import { w } from './labels';
 import { Agents, Pair, chip, type Snapshot, type Change } from './AgentForms';
 import './admin.css';
 
-type Props = { onChange: () => void };
+type Props = { inline: true; onChange?: never } | { inline?: false; onChange: () => void };
 type Receipt = { pending?: boolean; agent_id?: string; token?: string; instruction?: string };
 type Operation = Parameters<Change>[0] & { operation_id: string };
 
@@ -58,7 +59,7 @@ function Approvals({ data, change }: { data: Snapshot; change: Change }) {
   });
 }
 
-function Panel({ onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v: boolean) => void }) {
+function Panel({ inline, onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v: boolean) => void }) {
   const [tab, setTab] = useState('agents');
   const [data, setData] = useState<Snapshot>();
   const [failed, setFailed] = useState(false);
@@ -82,7 +83,7 @@ function Panel({ onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v
           cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         });
         if (!signal.aborted) {
-          setData({ ...snapshot, agents: snapshot.agents.filter(agent => agent.id !== 'codex') });
+          setData(snapshot);
           setFailed(false);
         }
       } catch {
@@ -110,6 +111,7 @@ function Panel({ onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v
         method: 'POST', body: JSON.stringify(op), signal: AbortSignal.timeout(15000),
       });
       if (receipt.pending || receipt.token || receipt.instruction) show(receipt);
+      else if (op.action === 'profile') toast.success(t('已儲存。'));
       else if (op.action === 'pair' || op.action === 'rotate' || (receipt.agent_id && op.action === 'approve'))
         setError(w('無法再次顯示權杖，請重發。'));
       else if (op.action === 'wake') setError(w('無法確認操作結果'));
@@ -128,7 +130,7 @@ function Panel({ onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v
       posting.current = false;
       setBusy(false);
     }
-    onChange();
+    onChange?.();
   }
   const locked = busy || syncing || !!retry || failed;
   const change: Change = input => {
@@ -137,11 +139,17 @@ function Panel({ onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v
   const output = result?.token || result?.instruction ? result : undefined;
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {inline ? <div className="flex min-h-9 items-center gap-2.5 px-1">
+        <h2 className="text-2xl! font-semibold tracking-tight">Bots</h2>
+        {data && <span className="muted text-xs tabular-nums">{data.agents.filter(a => !a.archived).length} {t('個')}</span>}
+        {!output && <GlassButton {...chip} className="chip ml-auto" disabled={busy || syncing || !!retry}
+          onClick={refresh}>{w('重新整理')}</GlassButton>}
+      </div> : <div className="flex flex-wrap items-center justify-between gap-2">
         <GlassDialogTitle>Union MCP Work</GlassDialogTitle>
         <GlassDialogClose disabled={busy} className="h-9! px-4! text-sm!">{t('關閉')}</GlassDialogClose>
-      </div>
-      <div className="work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm">
+      </div>}
+      <div className={inline ? 'panel work-admin min-w-0 p-3 text-sm sm:p-4'
+        : 'work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm'}>
         {output && <Output result={output} done={() => show(undefined)} />}
         <div hidden={!!output}>
           {result?.pending && <p role="status" className="mb-3">{w('等待核准')}</p>}
@@ -156,7 +164,7 @@ function Panel({ onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v
             {w('無法讀取 Work 資料')} <GlassButton {...chip} onClick={refresh}>{t('重試')}</GlassButton>
           </p>}
           {!data && !failed && <p role="status">{t('載入中…')}</p>}
-          {data && <fieldset className="grid min-w-0 gap-3" disabled={locked} aria-busy={busy || syncing}>
+          {data && <fieldset className="grid min-w-0 grid-cols-1 gap-3" disabled={locked} aria-busy={busy || syncing}>
             <div className="settings-group">
               <Switch labelSide="left" label={w('每次詢問')} size="sm" controlled checked={data.ask}
                 description={data.ask ? w('執行前需核准') : w('預設直接執行')}
@@ -172,7 +180,7 @@ function Panel({ onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v
             {tab === 'agents' && <Agents data={data} change={change} />}
             {tab === 'pair' && <Pair data={data} change={change} />}
             {tab === 'approvals' && <Approvals data={data} change={change} />}
-            <GlassButton {...chip} className="chip justify-self-start" onClick={refresh}>{w('重新整理')}</GlassButton>
+            {!inline && <GlassButton {...chip} className="chip justify-self-start" onClick={refresh}>{w('重新整理')}</GlassButton>}
           </fieldset>}
         </div>
       </div>
@@ -180,15 +188,17 @@ function Panel({ onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v
   );
 }
 
-export function WorkAdmin({ onChange }: Props) {
+export function WorkAdmin(props: Props) {
   useLanguage();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const panel = <Panel {...props} busy={busy} setBusy={setBusy} />;
+  if (props.inline) return <section aria-label="Bots" className="grid min-w-0 grid-cols-1 gap-5">{panel}</section>;
   return (
     <GlassDialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
       <GlassDialogTrigger {...chip}>{w('管理代理')}</GlassDialogTrigger>
       <GlassDialogContent tint={0.94} className="w-[min(32rem,calc(100%-2rem))]!">
-        {open && <Panel onChange={onChange} busy={busy} setBusy={setBusy} />}
+        {open && panel}
       </GlassDialogContent>
     </GlassDialog>
   );

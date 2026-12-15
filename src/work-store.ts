@@ -1,7 +1,7 @@
 import {randomBytes, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {WorkData,check,clean,hash,num,str,terminal,type Row} from './work-data.js';
-import {DashboardMedia} from './dashboard-media.js';
+import {DashboardMedia,validImage} from './dashboard-media.js';
 
 const tokens=()=> 'uw_'+randomBytes(32).toString('hex');
 const control=['authorize','pair','task','steer','stop','codex_start','clear'];
@@ -160,11 +160,11 @@ export class WorkStore extends WorkData {
       this.run('INSERT INTO agents(id,name,platform,parent_id,secret,scope) VALUES(?,?,?,?,?,?)',id,clean(i.name||platform,80),platform,parent,hash(token),task);
       return {agent_id:id,token};
     }
-    if(['rotate','archive_agent','rename','wake','wake_report'].includes(action)){
+    if(['rotate','archive_agent','profile','rename','wake','wake_report'].includes(action)){
       const id=str(i.agent_id||actor);
-      check(id!=='codex');
+      check(id!=='codex'||(user&&action==='profile'));
       check(this.get('SELECT id FROM agents WHERE id=?',id));
-      check(user||((action==='rename'||action==='wake_report')&&id===actor));
+      check(user||((action==='rename'||action==='profile'||action==='wake_report')&&id===actor));
       if(action==='rotate'){
         const token=tokens();
         this.run('UPDATE agents SET secret=? WHERE id=?',hash(token),id);
@@ -175,6 +175,26 @@ export class WorkStore extends WorkData {
         check(typeof i.archived==='boolean'||typeof i.keep==='boolean');
         this.run('UPDATE agents SET archived=coalesce(?,archived),keep=coalesce(?,keep) WHERE id=?',
           typeof i.archived==='boolean'?Number(i.archived):null,typeof i.keep==='boolean'?Number(i.keep):null,id);
+      }
+      if(action==='profile'){
+        check(i.name!==undefined||i.bio!==undefined||i.avatar!==undefined);
+        if(i.name!==undefined)this.run('UPDATE agents SET name=? WHERE id=?',clean(i.name,80),id);
+        if(i.bio!==undefined||i.avatar!==undefined){
+          this.run("INSERT OR IGNORE INTO profiles VALUES(?,'','')",id);
+          if(i.bio!==undefined)this.run('UPDATE profiles SET bio=? WHERE id=?',i.bio===''?'':clean(i.bio,500),id);
+          if(i.avatar!==undefined){
+            const avatar=i.avatar;
+            check(typeof avatar==='string'&&avatar.length<=32768);
+            if(avatar){
+              const match=/^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(avatar);
+              check(match);
+              const bytes=Buffer.from(match[2],'base64');
+              check(bytes.toString('base64')===match[2]&&validImage(bytes,match[1],96));
+              check(match[1]==='image/png'?bytes.subarray(-8).toString('hex')==='49454e44ae426082':bytes.readUInt16BE(bytes.length-2)===0xffd9);
+            }
+            this.run('UPDATE profiles SET avatar=? WHERE id=?',avatar,id);
+          }
+        }
       }
       if(action==='rename')this.run('UPDATE agents SET name=? WHERE id=?',clean(i.name,80),id);
       if(action==='wake_report')this.run('UPDATE agents SET wake_status=? WHERE id=?',clean(i.wake_status,120),id);
@@ -303,7 +323,9 @@ export class WorkStore extends WorkData {
         this.run('UPDATE tasks SET status=? WHERE id=?',status,task);
         if(terminal.includes(status))this.run('UPDATE agents SET archived=1 WHERE id=? AND scope=? AND NOT keep',actor,task);
       }
-      return this.post(actor,room,clean(i.text||(image?'📷':'')),kind,task,[],null,image);
+      const result=this.post(actor,room,clean(i.text||(image?'📷':'')),kind,task,[],null,image);
+      if(kind==='tool'&&i.detail)this.run('INSERT INTO tool_details VALUES(?,?)',result.message_id,clean(i.detail));
+      return result;
     }
     check(user||actor===t.creator_id);
     if(action==='clear'){

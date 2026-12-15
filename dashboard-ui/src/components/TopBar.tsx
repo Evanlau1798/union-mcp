@@ -26,7 +26,9 @@ import {
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import type { ThemeMode } from '@/theme';
+import { QuickJump } from './QuickJump';
 import { w } from '../work/words';
+import { tabs as tabOrder } from '../navigation';
 
 export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels' | 'settings' | 'work';
 
@@ -50,7 +52,7 @@ const tabs = () => [
     <path d="M2 7h3m6 0h11M2 17h11m6 0h3" />
     <circle cx="8" cy="7" r="3" /><circle cx="16" cy="17" r="3" />
   </> },
-].map(({ glyph, ...option }) => ({
+].sort((a,b) => tabOrder.indexOf(a.value as TabKey) - tabOrder.indexOf(b.value as TabKey)).map(({ glyph, ...option }) => ({
   ...option,
   icon: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="2.15" strokeLinecap="round" strokeLinejoin="round">{glyph}</svg>,
@@ -144,6 +146,7 @@ export function TopBar({
     <>
       <header ref={headerRef} className="pointer-events-none fixed inset-x-0 top-0 z-30 px-4 sm:px-6 md:pt-3.5 md:pb-2">
         <div className="mx-auto max-w-[1760px] items-center justify-between gap-3 md:grid md:grid-cols-[1fr_auto_1fr]">
+          <div className="pointer-events-auto hidden md:flex w-fit items-center gap-2">
           <a
             href="https://union-mcp.evanlau1798.com/"
             target="_blank"
@@ -169,6 +172,8 @@ export function TopBar({
               <span className="hidden lg:inline text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">{t('連線中')}</span>
             ) : null}
           </a>
+          <QuickJump pages={tabs()} go={value => onTabChange(value as TabKey)} />
+          </div>
 
           <nav ref={mobileNav} aria-label={t('主導覽')} className="fixed inset-x-0 bottom-0 flex justify-center px-1 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">
             <GlassTabs

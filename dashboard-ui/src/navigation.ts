@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSta
 import type { TabKey } from './components/TopBar';
 import type { Activity } from './types';
 
-export const tabs: TabKey[] = ['overview', 'traffic', 'sessions', 'work', 'channels', 'settings'];
+export const tabs: TabKey[] = ['overview', 'work', 'sessions', 'channels', 'traffic', 'settings'];
 function readTab() {
   const tab = location.hash.replace(/^#\/?/, '') as TabKey;
   return tabs.includes(tab) ? tab : 'overview';

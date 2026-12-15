@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
-import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
+import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import type { WorkLocation } from '../navigation';
 import { WorkAdmin } from '../work-admin/WorkAdmin';
 import { chip, primary } from './Composer';
@@ -54,18 +54,19 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
               onClick={() => void save({ action:'room', peer_id:a.id })}>{label}</button>;
           })}
         </fieldset>}
-        <div className="wk-tools">
-          {existing && <GlassButton {...chip} disabled={busy} onClick={() => save({
+        {existing && <div className="wk-tools">
+          <GlassButton {...chip} type="button" disabled={busy} onClick={() => save({
             action:'edit_room', room_id:existing.id, archived:!existing.archived,
-          })}>{w(existing.archived ? '取消封存' : '封存')}</GlassButton>}
+          })}>{w(existing.archived ? '取消封存' : '封存')}</GlassButton>
           {existing?.archived && <GlassButton {...chip} type="button" disabled={busy}
             onClick={() => confirmClear ? save({action:'clear_history', room_id:existing.id}) : setConfirmClear(true)}>
             {w(confirmClear ? '永久刪除所有訊息與工作紀錄' : '清空紀錄')}
           </GlassButton>}
-          <span className="grow"/>
+        </div>}
+        <GlassDialogFooter>
           <GlassDialogClose disabled={busy}>{w('取消')}</GlassDialogClose>
-          {edit !== 'dm' && <GlassButton {...primary} type="submit" disabled={busy || !name.trim()}>{w('儲存')}</GlassButton>}
-        </div>
+          {edit !== 'dm' && <GlassDialogClose type="submit" variant="solid" disabled={busy || !name.trim()}>{w('儲存')}</GlassDialogClose>}
+        </GlassDialogFooter>
       </form>
     </GlassDialogContent>
   </GlassDialog>;
@@ -110,7 +111,17 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
         {r.unread > 0 && <span className="wk-count" aria-label={w('未讀') + ' ' + r.unread}>{r.unread}</span>}
       </button>;
     });
-  return <aside className="wk-inbox" aria-label={w('收件匣')}>
+  return <aside className="wk-inbox" aria-label={w('收件匣')} onKeyDown={e => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+        (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !(e.target instanceof HTMLElement) ||
+        !e.target.matches('.wk-row, input[type="search"]')) return;
+    const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('input[type="search"], .wk-row'));
+    const next = rows[rows.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (next) {
+      e.preventDefault();
+      next.focus();
+    }
+  }}>
     <div className="wk-header">
       <h1>{w('工作區')}</h1>
       <WorkAdmin onChange={reload}/>

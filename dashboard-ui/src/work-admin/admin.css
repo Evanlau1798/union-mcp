@@ -1,5 +1,15 @@
 .work-admin :is(.chip, [role=combobox]) { overflow: clip; }
 .work-admin [role=combobox] > canvas { opacity: .2; }
+.work-admin { container-type: inline-size; }
+.work-admin summary { cursor: pointer; }
+.work-admin .settings-group { border-radius: 16px; background: var(--wash); }
+.work-admin .settings-group label span + span,
+.work-admin [role=radio][aria-checked=false] { color: var(--muted); }
+.work-admin [role=radio] { min-width: 0; height: auto; min-height: 32px; white-space: normal; overflow-wrap: anywhere; }
+@container (width < 22rem) {
+  .work-admin [role=radio] { padding-inline: 3px; }
+  .work-admin .settings-group > div { padding-inline: 8px; }
+}
 
 /* The glass runtime sets the canvas dimensions only once WebGL is ready. */
 .work-admin [role=switch]:has(canvas:not([width])) {

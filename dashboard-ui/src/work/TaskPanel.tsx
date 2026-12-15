@@ -1,13 +1,16 @@
-import { useState } from 'react';
-import { GlassButton } from '../components/liquid-glass';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { GlassButton, GlassTabs } from '../components/liquid-glass';
 import { chip, primary } from './Composer';
-import type { Agent, Change, Feed, Room, Task } from './data';
+import type { Agent, Change, Feed, Msg, Room, Task } from './data';
 import { Messages } from './Messages';
+import { groupTools, type ToolSelection } from './ToolStack';
 import { w } from './words';
 
 type Props = {
   room: Room; tasks: Task[]; agents: Agent[]; selected: string; feed: Feed; change: Change;
   choose: (id: string) => void; close: () => void; expand: () => void; wide: boolean; names: Map<string,string>;
+  tool?: ToolSelection; toolFeed: Feed; switchTab: (tab: ToolSelection['tab']) => void;
+  onTools: (m: Msg) => void; onReply?: (m: Msg) => void;
 };
 function Start({ room, agents, change, choose, resume }: Pick<Props,'room'|'agents'|'change'|'choose'> & { resume?: Task }) {
   const available = agents.filter(a => !a.archived && a.id !== 'codex' && room.members.includes(a.id));
@@ -78,37 +81,58 @@ function Instructions({ task, change }: { task:Task; change:Change }) {
   </div>;
 }
 
-export function TaskPanel({ room, tasks, agents, selected, feed, change, choose, close, expand, wide, names }: Props) {
+export function TaskPanel({ room, tasks, agents, selected, feed, change, choose, close, expand, wide, names,
+  tool, toolFeed, switchTab, onTools, onReply }: Props) {
   const task = tasks.find(t => t.id === selected);
   const [resume, setResume] = useState<Task>();
   const active = !room.archived && task && ['queued','waiting','running'].includes(task.status);
+  const showing = tool?.tab === 'tools';
+  const messages = toolFeed.data?.messages;
+  const records = useMemo(() => tool && messages
+    ? groupTools(messages).find(row => row.tools?.some(m => m.id === tool.id))?.tools
+    : undefined, [messages, tool?.id]);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.querySelector<HTMLElement>('.wk-scroll')?.focus({ preventScroll:true });
+  }, [tool?.id, !!records]);
   return <section className="wk-task" aria-label={w('詳情')}>
     <div className="wk-header">
-      <button className="wk-link" onClick={close}>‹ {w('返回')}</button>
+      <button className="wk-link" onClick={showing && tool.fromTask ? () => switchTab('task') : close}>‹ {w('返回')}</button>
       <h2>{w('詳情')}</h2>
       <button className="wk-link wk-wide" onClick={expand}>{w(wide ? '收合' : '全寬')}</button>
     </div>
-    <div className="wk-context">
-      <select aria-label={w('工作階段')} value={selected} onChange={e => { setResume(undefined); choose(e.target.value); }}>
-        <option value="">{w(room.archived ? '工作階段' : '新增工作')}</option>
-        {tasks.map(t => <option key={t.id} value={t.id}>{w(t.status)} · {t.title}</option>)}
-      </select>
-    </div>
-    {selected && !task ? <p className="wk-empty">{w('載入中')}</p> : task && !resume ? <>
-      <div className="wk-info">
-        <strong>{names.get(task.agent_id) ?? task.agent_id} · {w(task.status)}</strong>
-        {task.cwd && <code>{task.cwd}</code>}
-        {task.thread_id && <code>{w('執行緒')} · {task.thread_id}</code>}
-        {!room.archived && !active && task.thread_id && <GlassButton {...chip} onClick={() => setResume(task)}>
-          {w('續接')}
-        </GlassButton>}
-      </div>
-      <Messages key={task.id} feed={feed} change={change} names={names} canClear={active}/>
-      {active && <Instructions key={task.id} change={change} task={task}/>}
-    </> : <div className="wk-scroll">
-      {resume && <button className="wk-link" onClick={() => setResume(undefined)}>{w('取消')}</button>}
-      {!room.archived && <Start key={resume?.id} room={room} agents={agents} change={change}
-        choose={id => { setResume(undefined); choose(id); }} resume={resume}/>}
+    {tool && <GlassTabs size="sm" className="detail-tabs wk-tool-tabs" aria-label={w('詳情')}
+      value={tool.tab} onValueChange={switchTab} options={[
+        { value:'task', label:w('工作階段') }, { value:'tools', label:w('工具紀錄') },
+      ]}/>}
+    {showing && <div className="wk-tool-view" ref={panel}>
+      {records ? <Messages key={tool.id} feed={toolFeed} records={records} names={names} agents={agents}
+        change={change} onReply={onReply} target={tool.id}/> :
+        <p className="wk-empty" role="status">{w(toolFeed.failed ? '操作失敗' : messages ? '沒有結果' : '載入中')}</p>}
     </div>}
+    <div className="wk-session" hidden={showing}>
+      <div className="wk-context">
+        <select aria-label={w('工作階段')} value={selected} onChange={e => { setResume(undefined); choose(e.target.value); }}>
+          <option value="">{w(room.archived ? '工作階段' : '新增工作')}</option>
+          {tasks.map(t => <option key={t.id} value={t.id}>{w(t.status)} · {t.title}</option>)}
+        </select>
+      </div>
+      {selected && !task ? <p className="wk-empty">{w('載入中')}</p> : task && !resume ? <>
+        <div className="wk-info">
+          <strong>{names.get(task.agent_id) ?? task.agent_id} · {w(task.status)}</strong>
+          {task.cwd && <code>{task.cwd}</code>}
+          {task.thread_id && <code>{w('執行緒')} · {task.thread_id}</code>}
+          {!room.archived && !active && task.thread_id && <GlassButton {...chip} onClick={() => setResume(task)}>
+            {w('續接')}
+          </GlassButton>}
+        </div>
+        <Messages key={task.id} feed={feed} change={change} names={names} agents={agents} canClear={active} onTools={onTools}/>
+        {active && <Instructions key={task.id} change={change} task={task}/>}
+      </> : <div className="wk-scroll">
+        {resume && <button className="wk-link" onClick={() => setResume(undefined)}>{w('取消')}</button>}
+        {!room.archived && <Start key={resume?.id} room={room} agents={agents} change={change}
+          choose={id => { setResume(undefined); choose(id); }} resume={resume}/>}
+      </div>}
+    </div>
   </section>;
 }

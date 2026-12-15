@@ -1,3 +1,4 @@
+import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
 import { randomUUID } from 'node:crypto';
 import type { ContextRequest, ToolName } from './contracts.js';
 import { sha256 } from './documents.js';
@@ -165,15 +166,21 @@ export class WorkMcp {
     return result;
   }
 
-  async finish(binding: WorkBinding, tool: ToolName | undefined, data?: Row): Promise<Row | undefined> {
+  async finish(binding: WorkBinding, tool: ToolName | undefined, data?: Row, args?: Row): Promise<Row | undefined> {
     if (!binding.token || !this.store) return data;
     let receipt = data;
     try {
       const actor = this.authenticate(binding.token, binding.actor);
       if (data) receipt = { ...data, work_hint: this.store.hint(actor) };
       if (tool && binding.taskId) {
+        const execution = tool === 'run' ? args?.execution as Row | undefined : undefined;
+        const detail = execution?.kind === 'program'
+          ? redactCliArgs([execution.executable, ...(execution.args as string[] ?? [])])
+            .map(arg => typeof arg === 'string' && /^[\w./:\\-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(' ')
+          : execution?.kind === 'command' ? redactCliString(String(execution.command)) : undefined;
         await this.store.call(actor, {
           action: 'report', task_id: binding.taskId, kind: 'tool', operation_id: randomUUID(),
+          detail: detail?.slice(0, 16000),
           text: `${tool} · ${publicStatus(data)} · ${summary(tool, data)}`,
         });
       }

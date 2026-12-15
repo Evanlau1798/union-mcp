@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons';
 import { GlassButton, GlassInput, GlassSelect, GlassTabs, Switch } from '@/components/liquid-glass';
 import { languageState, t } from '@/i18n';
+import { Avatar, makeAvatar } from './Avatar';
 import { w } from './labels';
 
 type Agent = {
   id: string; name: string; platform: string; parent_id: string | null;
+  bio?: string | null; avatar?: string | null;
   archived: boolean; keep: boolean; last_seen: number;
   wake_at: number | null; interval_min: number; until: number | null; wake_status: string;
 };
@@ -29,7 +33,7 @@ export function Pair({ data, change }: { data: Snapshot; change: Change }) {
   const [platform, setPlatform] = useState('Dots');
   const [parent, setParent] = useState('-');
   const [task, setTask] = useState('-');
-  const agents = data.agents.filter(a => !a.archived);
+  const agents = data.agents.filter(a => !a.archived && a.id !== 'codex');
   const groups = new Set(data.rooms.filter(r => r.kind === 'group' && !r.archived).map(r => r.id));
   const tasks = data.tasks.filter(item => !item.native && ['queued', 'running', 'waiting'].includes(item.status)
     && groups.has(item.room_id) && (parent === '-' || item.agent_id === parent));
@@ -103,14 +107,11 @@ function Wake({ agent, change }: { agent: Agent; change: Change }) {
         if (valid(later)) change({ ...params, wake_at: standby ? now : later,
           interval_min: recurring ? Number(repeat) : 0, until: standby ? later : recurring ? deadline : null });
       }}>
-        <div aria-live="polite" className="text-xs wrap-anywhere">
-          {w('平台回報')} · {report(agent.wake_status)}
-          {agent.wake_at !== null && <p className="muted mt-1">
-            {agent.until && !agent.interval_min ? w('限時待命') + ' · ' : null}{localTime(agent.wake_at)}
-            {agent.interval_min > 0 && ' · ' + minutes(agent.interval_min)}
-            {agent.until && ' → ' + localTime(agent.until)}
-          </p>}
-        </div>
+        {agent.wake_at !== null && <p className="muted text-xs wrap-anywhere">
+          {agent.until && !agent.interval_min ? w('限時待命') + ' · ' : null}{localTime(agent.wake_at)}
+          {agent.interval_min > 0 && ' · ' + minutes(agent.interval_min)}
+          {agent.until && ' → ' + localTime(agent.until)}
+        </p>}
         <GlassTabs size="sm" aria-label={w('喚醒設定')} className="w-full [&_[role=radio]]:flex-1"
           value={mode} onValueChange={v => { setMode(v); setConfirmed(false); }}
           options={[{ value: 'standby', label: w('限時待命') }, { value: 'wake', label: w('單次／週期喚醒') }]} />
@@ -147,35 +148,95 @@ function Wake({ agent, change }: { agent: Agent; change: Change }) {
   );
 }
 
+// Follow polling updates for untouched fields without replacing unsaved edits.
+function useDraft(saved: string) {
+  const [draft, setDraft] = useState<string>();
+  useEffect(() => {
+    if (draft === saved) setDraft(undefined);
+  }, [draft, saved]);
+  return [draft ?? saved, setDraft] as const;
+}
+
+function Profile({ agent, change }: { agent: Agent; change: Change }) {
+  const [name, setName] = useDraft(agent.name);
+  const [bio, setBio] = useDraft(agent.bio ?? '');
+  const [avatar, setAvatar] = useDraft(agent.avatar ?? '');
+  const file = useRef<HTMLInputElement>(null);
+  const [processing, setProcessing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const patch = {
+    ...(name.trim() !== agent.name && { name: name.trim() }),
+    ...(bio.trim() !== (agent.bio ?? '') && { bio: bio.trim() }),
+    ...(avatar !== (agent.avatar ?? '') && { avatar }),
+  };
+  const valid = !processing && name.trim() && name.length <= 80 && bio.length <= 500 && Object.keys(patch).length > 0;
+  return (
+    <form aria-label={option(agent).label} className="grid min-w-0 grid-cols-1 gap-3" onSubmit={e => {
+      e.preventDefault();
+      if (!valid) return;
+      setName(name.trim());
+      setBio(bio.trim());
+      change({ action: 'profile', agent_id: agent.id, ...patch });
+    }}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Avatar agent={{ name, avatar }} />
+        <input hidden ref={file} type="file" accept="image/jpeg,image/png" aria-label={w('選擇頭像')}
+          disabled={processing} onChange={async e => {
+            const image = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (!image) return;
+            setProcessing(true);
+            setFailed(false);
+            try {
+              setAvatar(await makeAvatar(image));
+            } catch {
+              setFailed(true);
+            } finally {
+              setProcessing(false);
+            }
+          }} />
+        <GlassButton {...chip} disabled={processing} onClick={() => file.current?.click()}>{w('選擇頭像')}</GlassButton>
+        {avatar && <GlassButton {...chip} disabled={processing} onClick={() => {
+          setAvatar('');
+          setFailed(false);
+        }}>{w('清除頭像')}</GlassButton>}
+      </div>
+      {processing && <p role="status">{w('正在處理頭像…')}</p>}
+      {failed && <p role="alert" className="text-red-700 dark:text-red-300">{w('無法處理頭像，請選擇其他 JPEG 或 PNG 圖片。')}</p>}
+      <label className="grid min-w-0 grid-cols-1 gap-1">{w('代理名稱')}
+        <GlassInput {...input} required value={name} maxLength={80} onValueChange={setName} />
+      </label>
+      <label className="grid gap-1">
+        <span className="flex justify-between gap-2">{w('自我介紹')}<span aria-hidden="true" className="muted text-xs tabular-nums">{bio.length} / 500</span></span>
+        <textarea className="min-w-0 resize-y rounded-2xl border border-(--edge) bg-(--dashboard-control-bg) px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-blue-500 sm:text-sm"
+          maxLength={500} rows={3} value={bio} onChange={e => setBio(e.currentTarget.value)} />
+      </label>
+      <GlassButton {...chip} className="chip primary justify-self-end" type="submit" disabled={!valid}>{t('確認儲存')}</GlassButton>
+    </form>
+  );
+}
+
 function AgentEditor({ agent, agents, change }: { agent: Agent; agents: Agent[]; change: Change }) {
-  const [name, setName] = useState(agent.name);
   const [rotate, setRotate] = useState(false);
+  if (agent.id === 'codex') return <Profile agent={agent} change={change} />;
   const parent = agents.find(a => a.id === agent.parent_id);
   const children = agents.filter(a => a.parent_id === agent.id);
   const archive = { action: 'archive_agent', agent_id: agent.id };
-  const valid = name.trim() && name.trim() !== agent.name;
   return (
     <>
       <div className="muted space-y-1 text-xs wrap-anywhere">
         <code>{agent.id}</code>
+        <p>{agent.last_seen ? w('上次連線') + ' · ' + localTime(agent.last_seen) : w('尚未連線')}</p>
         {agent.parent_id && <p>{w('上層代理')} · {parent ? option(parent).label : agent.parent_id}</p>}
         {!!children.length && <p>{w('下層代理')} · {children.map(a => option(a).label).join(' / ')}</p>}
       </div>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={e => {
-        e.preventDefault();
-        if (valid) change({ action: 'rename', agent_id: agent.id, name: name.trim() });
-      }}>
-        <label className="grid min-w-0 flex-1 grid-cols-1 gap-1">{w('代理名稱')}
-          <GlassInput {...input} required value={name} maxLength={80} onValueChange={setName} />
-        </label>
-        <GlassButton {...chip} type="submit" disabled={!valid}>{w('重新命名')}</GlassButton>
-      </form>
+      <Profile agent={agent} change={change} />
       <div className="settings-group">
         <Switch size="sm" labelSide="left" controlled label={w('任務結束後保留')} checked={agent.keep}
           onChange={keep => change({ ...archive, keep })} />
       </div>
       <div className="flex flex-wrap justify-end gap-2">
-        {!agent.archived && !rotate && <GlassButton {...chip} onClick={() => setRotate(true)}>{w('重發權杖')}</GlassButton>}
+        {!agent.archived && !rotate && <GlassButton {...chip} onClick={() => setRotate(true)}>{w('重新配對')}</GlassButton>}
         <GlassButton {...chip} className={agent.archived ? 'chip link' : 'chip danger'}
           onClick={() => change({ ...archive, archived: !agent.archived })}>{agent.archived ? w('還原') : w('封存')}</GlassButton>
       </div>
@@ -194,12 +255,39 @@ function AgentEditor({ agent, agents, change }: { agent: Agent; agents: Agent[];
   );
 }
 
+function AgentRow({ agent, agents, change }: { agent: Agent; agents: Agent[]; change: Change }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <article className="min-w-0">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="flex w-full items-center gap-3 rounded-2xl p-2 text-left hover:bg-(--wash) aria-expanded:bg-(--wash)">
+        <Avatar agent={agent} />
+        <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
+          <strong>{agent.name}</strong>
+          <span className="muted text-xs">{agent.platform} · {agent.id.slice(0, 8)}</span>
+          {agent.bio && <span className="line-clamp-2 whitespace-pre-wrap">{agent.bio}</span>}
+          {agent.id !== 'codex' && <span className="text-xs text-(--accent)" aria-live="polite">
+            {agent.archived ? w('已封存') : w('喚醒狀態') + ' · ' + report(agent.wake_status)}
+          </span>}
+        </span>
+        <HugeiconsIcon icon={ArrowRight01Icon} aria-hidden="true" className={'muted size-4 shrink-0' + (open ? ' rotate-90' : '')} />
+      </button>
+      {open && <div className="grid grid-cols-1 gap-3 px-1 py-3">
+        <AgentEditor agent={agent} agents={agents} change={change} />
+      </div>}
+    </article>
+  );
+}
+
 export function Agents({ data, change }: { data: Snapshot; change: Change }) {
-  const [id, setId] = useState<string | null>(null);
-  const agent = data.agents.find(a => a.id === id) ?? data.agents[0];
-  if (!agent) return <p className="muted">{w('尚未配對代理')}</p>;
+  const archived = data.agents.filter(a => a.archived);
+  const row = (agent: Agent) => <AgentRow key={agent.id} agent={agent} agents={data.agents} change={change} />;
+  if (!data.agents.length) return <p className="muted">{w('尚未配對代理')}</p>;
   return <>
-    <GlassSelect label={w('選擇代理')} tempo="quick" value={agent.id} options={data.agents.map(option)} onValueChange={setId} />
-    <AgentEditor key={agent.id + agent.name} agent={agent} agents={data.agents} change={change} />
+    {data.agents.filter(a => !a.archived).map(row)}
+    {!!archived.length && <details>
+      <summary className="muted cursor-pointer px-2 py-2 font-medium">{w('已封存')} · {archived.length}</summary>
+      {archived.map(row)}
+    </details>}
   </>;
 }

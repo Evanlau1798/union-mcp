@@ -238,7 +238,7 @@ export class UnionHost implements ObservableHost {
       }
       const data = decision ?? await this.dispatch(name, parsed, requestOptions);
       if (callToken) this.observer?.endCall(callToken, { ok: true, data: privateCall || decision ? {} : data });
-      if (binding) return await this.work.finish(binding, report ? name : undefined, data) ?? data;
+      if (binding) return await this.work.finish(binding, report ? name : undefined, data, decision ? undefined : parsed) ?? data;
       return data;
     } catch (error) {
       if (callToken) {
