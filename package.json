@@ -1,10 +1,10 @@
 {
   "name": "union-mcp",
   "version": "1.1.1",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "Native local MCP host with mandatory document delivery, durable receipts, and optional browser, desktop, Codex, and Antigravity integrations",
-  "license": "MIT",
   "homepage": "https://github.com/Evanlau1798/union-mcp#readme",
   "repository": {
     "type": "git",
@@ -48,7 +48,10 @@
     "docs",
     "README.md",
     "README.zh-TW.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "TRADEMARK.md"
   ],
   "dependencies": {
     "@modelcontextprotocol/client": "2.4.0",

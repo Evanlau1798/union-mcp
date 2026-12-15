@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to Union MCP.
 
+Unless explicitly stated otherwise, contributions are submitted under the [Apache License 2.0](LICENSE). Keep third-party notices intact and review the [brand policy](TRADEMARK.md) before redistributing a fork.
+
 ## Prerequisites
 
 - **OS**: Windows 10 or Windows 11 (primary tested target; native PowerShell, Windows paths, and optional providers rely on Windows APIs)
