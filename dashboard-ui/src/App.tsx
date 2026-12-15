@@ -1,3 +1,4 @@
+import { t, applyLanguage, languageState, useLanguage } from '@/i18n';
 import { GlassAppearance } from './components/liquid-glass/appearance';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
@@ -25,6 +26,8 @@ import type { AuthState, OverviewSnapshot } from './types';
 
 export function App() {
   const { theme, preference, setTheme, toggleTheme } = useTheme();
+  const { resolved } = useLanguage();
+  useEffect(() => { document.documentElement.lang = resolved; }, [resolved]);
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -36,6 +39,18 @@ export function App() {
   const { navigate: handleTabChange, clearVisits, entry: { visit: { tab } } } = navigation;
   const page = useSlide(tabs.indexOf(tab));
   const [addOpen, setAddOpen] = useState(false);
+
+  useEffect(() => {
+    if (!auth?.authenticated) {
+      applyLanguage();
+      const sync = () => applyLanguage();
+      window.addEventListener('languagechange', sync);
+      return () => window.removeEventListener('languagechange', sync);
+    }
+    if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+      void api.siteTheme(preference).catch(() => { /* Optional website integration. */ });
+    }
+  }, [auth?.authenticated, preference]);
 
   const markUnauthorized = useCallback(() => {
     setLoggingOut(false);
@@ -54,12 +69,12 @@ export function App() {
       setAuth(state);
       if (!state.authenticated) {
         const result = restartResult(state.boot_id);
-        if (result === 'complete') toast.success('所有線路與控制台已重啟，請重新登入。');
-        if (result === 'unconfirmed') toast.warning('控制台已連線，請登入確認各線路狀態。');
+        if (result === 'complete') toast.success(t('所有線路與控制台已重啟，請重新登入。'));
+        if (result === 'unconfirmed') toast.warning(t('控制台已連線，請登入確認各線路狀態。'));
       }
       return state;
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : '無法連線至本機 Dashboard 服務，請確認服務已啟動。';
+      const msg = err instanceof ApiError ? err.message : t('無法連線至本機 Dashboard 服務，請確認服務已啟動。');
       setConnectionError(msg);
       return null;
     }
@@ -94,6 +109,21 @@ export function App() {
     const connect = () => {
       if (closed) return;
       source = new EventSource('/api/stream');
+      const stream = source;
+      const refreshLanguage = () => {
+        const initial = languageState();
+        void api.language().then(state => {
+          if (!closed && source === stream && initial === languageState()) applyLanguage(state);
+        }).catch(() => {
+          if (!closed && source === stream) toast.warning(t('無法讀取語言偏好'));
+        });
+      };
+      stream.addEventListener('language', event => {
+        if (closed || source !== stream) return;
+        try { applyLanguage(JSON.parse(event.data)); } catch { /* Ignore malformed frame. */ }
+      });
+      if (failCount) stream.onopen = refreshLanguage;
+      else refreshLanguage();
       source.addEventListener('snapshot', event => {
         try {
           const data = JSON.parse((event as MessageEvent<string>).data) as OverviewSnapshot;
@@ -139,7 +169,7 @@ export function App() {
   const handleApiError = (err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) {
       markUnauthorized();
-      toast.warning('登入已過期，請重新登入');
+      toast.warning(t('登入已過期，請重新登入'));
       return;
     }
     toast.error(err instanceof ApiError ? err.message : fallback);
@@ -149,10 +179,10 @@ export function App() {
     try {
       await api.setFreeze(freeze, freeze ? '管理員於設定頁啟動全域急停' : undefined);
       await refreshOverview();
-      if (freeze) toast.warning('已啟動全域急停');
-      else toast.success('已解除全域急停');
+      if (freeze) toast.warning(t('已啟動全域急停'));
+      else toast.success(t('已解除全域急停'));
     } catch (err) {
-      handleApiError(err, '急停操作失敗');
+      handleApiError(err, t('急停操作失敗'));
       throw err;
     }
   };
@@ -161,27 +191,27 @@ export function App() {
     try {
       await api.setChannelPaused(channelId, paused);
       await refreshOverview();
-      toast(paused ? `已熔斷通道 ${channelId}` : `已恢復通道 ${channelId} 放行`);
+      toast(paused ? t('已熔斷通道 {0}', channelId) : t('已恢復通道 {0} 放行', channelId));
     } catch (err) {
-      handleApiError(err, '更新通道熔斷狀態失敗');
+      handleApiError(err, t('更新通道熔斷狀態失敗'));
       throw err;
     }
   };
 
   const handleEditChannel=async(id:string,patch:Record<string,unknown>,password:string)=>{
-    try{const result=await api.updateChannel(id,{...patch,password});await refreshOverview();toast.success(result.channel.config.requires_restart?'已儲存；連線參數與憑證需重啟後套用。':'已儲存。');}
-    catch(err){handleApiError(err,'修改通道失敗');throw err;}
+    try{const result=await api.updateChannel(id,{...patch,password});await refreshOverview();toast.success(result.channel.config.requires_restart?t('已儲存；連線參數與憑證需重啟後套用。'):t('已儲存。'));}
+    catch(err){handleApiError(err,t('修改通道失敗'));throw err;}
   };
 
   const handleServiceAction = async (channelId: string, action: 'start' | 'stop' | 'restart') => {
-    const label = action === 'start' ? '啟動' : action === 'stop' ? '停止' : '重啟';
+    const label = action === 'start' ? t('啟動') : action === 'stop' ? t('停止') : t('重啟');
     try {
       await toast.promise(
         api.controlService(channelId, action).then(() => refreshOverview()),
         {
-          loading: `正在${label} ${channelId}...`,
-          success: `已${label} ${channelId}`,
-          error: err => (err instanceof ApiError ? err.message : `${label}失敗`),
+          loading: t('正在{0} {1}...', label, channelId),
+          success: t('已{0} {1}', label, channelId),
+          error: err => (err instanceof ApiError ? err.message : t('{0}失敗', label)),
         },
       );
     } catch (err) {
@@ -193,9 +223,9 @@ export function App() {
     try {
       await api.deleteChannel(channelId);
       await refreshOverview();
-      toast.success(`已移除通道 ${channelId}`);
+      toast.success(t('已移除通道 {0}', channelId));
     } catch (err) {
-      handleApiError(err, '移除通道失敗');
+      handleApiError(err, t('移除通道失敗'));
     }
   };
 
@@ -204,12 +234,12 @@ export function App() {
       const res = await api.importAutostart();
       await refreshOverview();
       if (res.imported.length > 0) {
-        toast.success(`已匯入 ${res.imported.length} 個通道`);
+        toast.success(t('已匯入 {0} 個通道', res.imported.length));
       } else {
-        toast.info(`沒有新的可匯入通道（略過 ${res.skipped.length} 項已納管或系統服務）`);
+        toast.info(t('沒有新的可匯入通道（略過 {0} 項已納管或系統服務）', res.skipped.length));
       }
     } catch (err) {
-      handleApiError(err, '匯入自啟動設定失敗');
+      handleApiError(err, t('匯入自啟動設定失敗'));
     }
   };
 
@@ -217,9 +247,9 @@ export function App() {
     try {
       await api.closeContext(contextId, backendInstance, true);
       await refreshOverview();
-      toast.success('已派發強制關閉工作階段指令');
+      toast.success(t('已派發強制關閉工作階段指令'));
     } catch (err) {
-      handleApiError(err, '關閉工作階段失敗');
+      handleApiError(err, t('關閉工作階段失敗'));
     }
   };
 
@@ -227,9 +257,9 @@ export function App() {
     try {
       await api.cancelJob(jobId, backendInstance);
       await refreshOverview();
-      toast.warning('已派發強制取消背景工作指令');
+      toast.warning(t('已派發強制取消背景工作指令'));
     } catch (err) {
-      handleApiError(err, '取消背景工作失敗');
+      handleApiError(err, t('取消背景工作失敗'));
     }
   };
 
@@ -237,9 +267,9 @@ export function App() {
     try {
       await api.disconnectMcp(backendInstance, serverId, instanceId);
       await refreshOverview();
-      toast.success(`已派發斷開 ${serverId} 指令`);
+      toast.success(t('已派發斷開 {0} 指令', serverId));
     } catch (err) {
-      handleApiError(err, '斷開下游連線失敗');
+      handleApiError(err, t('斷開下游連線失敗'));
     }
   };
 
@@ -249,7 +279,7 @@ export function App() {
       setShutdownDone(true);
       setConnected(false);
     } catch (err) {
-      handleApiError(err, '維護停機失敗');
+      handleApiError(err, t('維護停機失敗'));
     }
   };
 
@@ -267,7 +297,7 @@ export function App() {
       });
     } catch {
       markUnauthorized();
-      toast.warning('無法確認伺服器是否已登出，請檢查連線。');
+      toast.warning(t('無法確認伺服器是否已登出，請檢查連線。'));
     }
   };
 
@@ -275,7 +305,7 @@ export function App() {
 
   return (
     <GlassAppearance value={theme}>
-      <GlassToaster side="bottom" align="end" title="通知" labels={{ less: '收合', clear: '清除' }} />
+      <GlassToaster side="bottom" align="end" title={t('通知')} labels={{ less: t('收合'), clear: t('清除') }} />
 
       {shutdownDone ? (
         <div className="grid h-dvh place-items-center p-6">
@@ -285,14 +315,14 @@ export function App() {
             </div>
             <div>
               <h1 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                Dashboard 與工作列圖示已安全停機
+                {t('Dashboard 與工作列圖示已安全停機')}
               </h1>
               <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                所有運作中的 MCP 通道未受影響。您現在可以關閉此瀏覽器分頁；日後若需重新開啟，請點選 Windows 開始功能表的「Union MCP」。
+                {t('所有運作中的 MCP 通道未受影響。您現在可以關閉此瀏覽器分頁；日後若需重新開啟，請點選 Windows 開始功能表的「Union MCP」。')}
               </p>
             </div>
             <GlassButton size="md" material="clear" icon={<HugeiconsIcon icon={RefreshIcon} />} onClick={() => void loadAuth()}>
-              檢查是否已重新啟動
+              {t('檢查是否已重新啟動')}
             </GlassButton>
           </GlassCard>
         </div>
@@ -304,10 +334,10 @@ export function App() {
             </div>
             <div>
               <h1 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                無法連線至本機 Dashboard 服務
+                {t('無法連線至本機 Dashboard 服務')}
               </h1>
               <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                {connectionError} 若已執行維護停機，可透過 Windows 開始功能表「Union MCP」重新啟動。
+                {connectionError} {t('若已執行維護停機，可透過 Windows 開始功能表「Union MCP」重新啟動。')}
               </p>
             </div>
             <GlassButton
@@ -317,13 +347,13 @@ export function App() {
               icon={<HugeiconsIcon icon={RefreshIcon} />}
               onClick={() => void loadAuth()}
             >
-              重新連線
+              {t('重新連線')}
             </GlassButton>
           </GlassCard>
         </div>
       ) : !auth ? (
         <div className="grid h-dvh place-items-center text-xs text-[#6E6E73] dark:text-[#98989D]">
-          正在檢查本機驗證狀態...
+          {t('正在檢查本機驗證狀態...')}
         </div>
       ) : !auth.authenticated ? (
         <LoginView
@@ -358,11 +388,11 @@ export function App() {
               <div className="grid h-full place-items-center p-6">
                 <div className="flex flex-col items-center gap-3 text-center">
                   <span className="text-xs text-[#6E6E73] dark:text-[#98989D]">
-                    {streamError ? '無法取得即時監控串流，請檢查本機服務狀態。' : '正在同步即時監控資料...'}
+                    {streamError ? t('無法取得即時監控串流，請檢查本機服務狀態。') : t('正在同步即時監控資料...')}
                   </span>
                   {streamError ? (
                     <GlassButton size="sm" material="clear" icon={<HugeiconsIcon icon={RefreshIcon} />} onClick={() => void refreshOverview()}>
-                      手動重試
+                      {t('手動重試')}
                     </GlassButton>
                   ) : null}
                 </div>

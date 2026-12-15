@@ -1,3 +1,4 @@
+import { t, type Language, type LanguageState } from '@/i18n';
 import type { RestartProgress } from '../../src/dashboard-restart';
 import type { Policy, Activity, AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
 import type {DashboardInstallation, DashboardVersion} from '../../src/dashboard-updates';
@@ -20,38 +21,73 @@ export class ApiError extends Error {
     message: string,
     public readonly retryAfterMs?: number,
     public readonly issues?: ValidationIssue[],
+    public readonly diagnostic?: string,
   ) {
     super(message);
   }
 }
 
-const FIELD_LABELS: Record<string, string> = {
-  name: '通道名稱',
-  slug: '通道識別碼（Slug）',
-  port: '本機監聽連接埠',
-  public_url: '對外網址（Public URL）',
+function fieldLabels(): Record<string, string> { return {
+  name: t('通道名稱'),
+  slug: t('通道識別碼（Slug）'),
+  port: t('本機監聽連接埠'),
+  public_url: t('對外網址（Public URL）'),
   issuer: 'Cloudflare Access Issuer',
   audience: 'Access Audience（AUD）',
-  allowed_email: '允許登入信箱',
-  cloudflared_executable: 'cloudflared 執行檔路徑',
+  allowed_email: t('允許登入信箱'),
+  cloudflared_executable: t('cloudflared 執行檔路徑'),
   tunnel_id: 'Tunnel ID',
-  openai_tunnel_executable: 'OpenAI Tunnel 執行檔路徑',
+  openai_tunnel_executable: t('OpenAI Tunnel 執行檔路徑'),
   cloudflare_tunnel_token: 'Cloudflare Tunnel Token',
   openai_api_key: 'OpenAI API Key',
-  username: '帳號',
-  password: '密碼',
-};
+  username: t('帳號'),
+  password: t('密碼'),
+}; }
 
 function formatApiErrorMessage(data: Record<string, unknown>, fallbackStatus: number): { message: string; issues?: ValidationIssue[] } {
   const rawIssues = Array.isArray(data.issues) ? (data.issues as ValidationIssue[]) : undefined;
   if (rawIssues && rawIssues.length > 0) {
     const parts = rawIssues.slice(0, 3).map(issue => {
       const key = Array.isArray(issue.path) && issue.path.length > 0 ? String(issue.path[issue.path.length - 1]) : '';
-      const label = FIELD_LABELS[key] ?? key;
-      const msg = typeof issue.message === 'string' ? issue.message : '格式不正確';
+      const label = fieldLabels()[key] ?? key;
+      const msg = typeof issue.message === 'string' ? issue.message : t('格式不正確');
       return label ? `${label}：${msg}` : msg;
     });
-    return { message: `欄位格式驗證失敗（${parts.join('；')}）`, issues: rawIssues };
+    return { message: t('欄位格式驗證失敗（{0}）', parts.join('；')), issues: rawIssues };
+  }
+  switch (data.code) {
+    case 'INVALID_CREDENTIALS': return { message: t('帳號或密碼不正確') };
+    case 'AUTH_LOCKED': return { message: typeof data.retry_after_ms === 'number'
+      ? t('登入失敗次數過多，請於 {0} 秒後再試', Math.ceil(data.retry_after_ms / 1000))
+      : t('密碼驗證失敗過多，請稍後重試。') };
+    case 'PASSWORD_REQUIRED': return { message: t('請重新輸入密碼以確認修改。') };
+    case 'CHANNEL_BUSY': return { message: t('通道設定或更新正在處理，請稍後重試。') };
+    case 'CHECKPOINT_BUSY': return { message: t('已移除圖片，資料庫仍在使用中，稍後將自動重試清理。') };
+    case 'LOCAL_ONLY': return { message: t('請在主機上進行此操作。') };
+    case 'AUTH_NOT_CONFIGURED': return { message: t('請先在主機設定登入帳密。') };
+    case 'AUTH_CORRUPTED': return { message: t('認證設定無法讀取，請在主機重設帳密。') };
+    case 'CHANNEL_EXISTS': return { message: t('通道已存在，請使用其他識別碼。') };
+    case 'CHANNEL_NOT_FOUND': return { message: t('找不到通道，請重新整理。') };
+    case 'PORT_CONFLICT': return { message: t('其他通道已使用此連接埠。') };
+    case 'INSTALL_FAILED': return { message: t('下載或驗證失敗，請檢查網路，或手動指定官方用戶端。') };
+    case 'SERVICE_BUSY': return { message: t('服務正在啟動，請稍後重試。') };
+    case 'UPDATE_BUSY': return { message: t('另有更新正在執行，或上次更新結果未確認。') };
+    case 'UPDATE_NOT_AVAILABLE': return { message: t('目前無法安裝更新，請重新檢查。') };
+    case 'PAYLOAD_TOO_LARGE': return { message: t('請求超過大小限制。') };
+    case 'INVALID_CSRF': return { message: t('驗證資訊失效，請重新整理後再試。') };
+    case 'RESTART_FAILED': return { message: t('無法完成重新啟動，請檢查服務設定與本機紀錄。') };
+    case 'INTERNAL_ERROR': return { message: t('控制台發生錯誤，請檢查本機紀錄。') };
+    case 'SERVICE_ERROR': return { message: [t('服務操作失敗'), data.message].filter(Boolean).join(' · ') };
+    case 'SERVICE_TIMEOUT': return { message: [t('服務回應逾時'), data.message].filter(Boolean).join(' · ') };
+    case 'INVALID_PATH': return { message: [t('路徑無效'), data.message].filter(Boolean).join(' · ') };
+    case 'SECRET_WRITE_FAILED': return { message: [t('無法儲存憑證'), data.message].filter(Boolean).join(' · ') };
+    case 'CONFIG_ROLLBACK_FAILED': return { message: [t('無法還原設定'), data.message].filter(Boolean).join(' · ') };
+    case 'INVALID_ARGUMENT': return { message: [t('請檢查輸入內容'), data.message].filter(Boolean).join(' · ') };
+    case 'UNAUTHORIZED':
+    case 'REAUTH_FAILED': return { message: t('登入已過期，請重新登入') };
+    case 'INVALID_LANGUAGE': return { message: t('請選擇支援的語言') };
+    case 'LANGUAGE_READ_FAILED': return { message: t('無法讀取語言偏好') };
+    case 'LANGUAGE_WRITE_FAILED': return { message: t('無法儲存語言偏好') };
   }
   const msg = typeof data.message === 'string' ? data.message : `HTTP ${fallbackStatus}`;
   return { message: msg, issues: rawIssues };
@@ -87,6 +123,7 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
       message,
       retryAfterMs,
       issues,
+      typeof data.message === 'string' ? data.message : undefined,
     );
   }
   return data as T;
@@ -103,6 +140,11 @@ export type LanStatus = {
 };
 
 export const api = {
+  language: (language?: Language) => request<LanguageState>('/api/language',
+    language ? { method: 'PUT', body: JSON.stringify({ language }) } : undefined),
+  siteTheme: (theme: 'light' | 'dark' | 'system') => request('/api/site-theme', {
+    method: 'PUT', body: JSON.stringify({ theme }),
+  }),
   lan: (change?: {enabled:true; address:string; password:string; auto_close_minutes:number | 'never'} | {enabled:false}) =>
     request<LanStatus>('/api/lan', change ? {method:'POST', body:JSON.stringify(change)} : {}),
   monitoring:(policy?:Policy|'clear',password?:string)=>request<Policy&{used:number}>('/api/monitoring'+(policy==='clear'?'/clear':''),policy?{method:policy==='clear'?'POST':'PATCH',body:JSON.stringify({password,...(policy==='clear'?{}:policy)})}:{}),

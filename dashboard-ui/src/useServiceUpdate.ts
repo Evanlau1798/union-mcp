@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { api, ApiError } from './api';
 import { useNavigation } from './navigation';
@@ -76,14 +77,14 @@ export function useServiceUpdate() {
         return;
       }
       if (!job || job.request_id !== ticket.requestId || (ticket.id && job.id !== ticket.id) || job.target_commit !== ticket.commit) {
-        finish('result', '無法核對這次更新的紀錄，請確認服務版本。');
+        finish('result', t('無法核對這次更新的紀錄，請確認服務版本。'));
         return;
       }
       if (pending(data)) return;
       if (job.status !== 'updated') {
         finish('result');
       } else if (data.check.installed_commit !== ticket.commit || data.commit !== ticket.commit || !data.versions_match) {
-        finish('result', '安裝版本與更新目標不符，請檢查服務紀錄。');
+        finish('result', t('安裝版本與更新目標不符，請檢查服務紀錄。'));
       } else if (!ticket.refreshed && remember({ ...ticket, refreshed: true })) {
         // Persist before navigating. A second reload must never replay this update.
         window.location.reload();
@@ -115,9 +116,9 @@ export function useServiceUpdate() {
           return;
         }
         if (ticket) {
-          setError(location.protocol === 'https:' ? '正在重新連線。若持續中斷，請在主機檢查區網連入與新憑證指紋。' : '正在重新連線至控制台…');
+          setError(location.protocol === 'https:' ? t('正在重新連線。若持續中斷，請在主機檢查區網連入與新憑證指紋。') : t('正在重新連線至控制台…'));
         } else {
-          setError(err instanceof ApiError ? err.message : '無法確認更新，請重試');
+          setError(err instanceof ApiError ? err.message : t('無法確認更新，請重試'));
         }
       } finally {
         if (!disposed) {

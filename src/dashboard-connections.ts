@@ -239,6 +239,7 @@ export function activityCwd(request: Pick<RequestRecord, 'args_preview' | 'resul
 
 export type Activity = Omit<RequestRecord, 'args_preview' | 'result_preview' | 'target_summary' | 'context_id'> & {
   command_summary?: string;
+  command_labels?: [number, number][];
   cwd?: string | null;
 };
 

@@ -1,3 +1,4 @@
+import { t, languageState } from '@/i18n';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Add01Icon,
@@ -28,20 +29,20 @@ import type { ThemeMode } from '@/theme';
 
 export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels' | 'settings';
 
-const tabs = [
-  { value: 'overview', label: '總覽', glyph: <>
+const tabs = () => [
+  { value: 'overview', label: t('總覽'), glyph: <>
     <rect x="2.5" y="2.5" width="8" height="10.5" rx="2.5" />
     <rect x="13.5" y="11" width="8" height="10.5" rx="2.5" />
     <rect x="13.5" y="2.5" width="8" height="5.5" rx="2.5" />
     <rect x="2.5" y="16" width="8" height="5.5" rx="2.5" />
   </> },
-  { value: 'traffic', label: '流量', glyph: <path d="M3 10V9a3 3 0 0 1 3-3h14m-4-4 4 4-4 4M21 14v1a3 3 0 0 1-3 3H4m4-4-4 4 4 4" /> },
-  { value: 'sessions', label: '連線', glyph: <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3M8.5 15.5l7-7" /> },
-  { value: 'channels', label: '通道', glyph: <>
+  { value: 'traffic', label: t('流量'), glyph: <path d="M3 10V9a3 3 0 0 1 3-3h14m-4-4 4 4-4 4M21 14v1a3 3 0 0 1-3 3H4m4-4-4 4 4 4" /> },
+  { value: 'sessions', label: t('連線'), glyph: <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3M8.5 15.5l7-7" /> },
+  { value: 'channels', label: t('通道'), glyph: <>
     <path d="M8 12h1a3 3 0 0 0 3-3V8a3 3 0 0 1 3-3h1M9 12a3 3 0 0 1 3 3v1a3 3 0 0 0 3 3h1" />
     <circle cx="5" cy="12" r="3" /><circle cx="19" cy="5" r="2.7" /><circle cx="19" cy="19" r="2.7" />
   </> },
-  { value: 'settings', label: '設定', glyph: <>
+  { value: 'settings', label: t('設定'), glyph: <>
     <path d="M2 7h3m6 0h11M2 17h11m6 0h3" />
     <circle cx="8" cy="7" r="3" /><circle cx="16" cy="17" r="3" />
   </> },
@@ -78,6 +79,7 @@ export function TopBar({
   onOpenAddChannel,
   onLogout,
 }: Props) {
+  const locale = languageState().resolved;
   const mobileNav = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const nav = mobileNav.current!;
@@ -142,10 +144,10 @@ export function TopBar({
             className="pointer-events-auto w-fit hidden md:flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-white/85 px-4 text-sm font-semibold tracking-tight text-[#1D1D1F] shadow-[0_2px_12px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] backdrop-blur-xl md:order-none dark:bg-[#1C1C1E]/85 dark:text-[#F5F5F7] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)] dark:ring-white/[0.1]"
             title={
               frozen
-                ? '全域急停凍結中'
+                ? t('全域急停凍結中')
                 : connected
-                  ? `已連線${username ? ` · ${username}` : ''}`
-                  : '即時串流重新連線中'
+                  ? t('已連線{0}', username ? ` · ${username}` : '')
+                  : t('即時串流重新連線中')
             }
           >
             <span className="relative shrink-0">
@@ -156,44 +158,46 @@ export function TopBar({
             </span>
             <span>Union MCP</span>
             {!connected && !frozen ? (
-              <span className="hidden lg:inline text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">連線中</span>
+              <span className="hidden lg:inline text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">{t('連線中')}</span>
             ) : null}
           </div>
 
-          <nav ref={mobileNav} aria-label="主導覽" className="fixed inset-x-0 bottom-0 flex justify-center px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">
+          <nav ref={mobileNav} aria-label={t('主導覽')} className="fixed inset-x-0 bottom-0 flex justify-center px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">
             <GlassTabs
-              aria-label="主導覽"
+              aria-label={t('主導覽')}
               size="md"
-              className="max-w-full [&_[role=radio]]:px-2 lg:[&_[role=radio]]:px-3.5"
+              className={`max-w-full [&_[role=radio]]:px-2 lg:[&_[role=radio]]:px-3.5 ${locale === 'en'
+                ? 'max-md:[&_[role=radio]]:px-0 max-md:[&_[role=radio]]:text-[10px] md:max-[960px]:[&_svg]:hidden md:max-[960px]:[&_[role=radio]]:gap-0'
+                : locale === 'ja' ? 'max-md:[&_[role=radio]]:px-0 md:max-[900px]:[&_svg]:hidden' : ''}`}
               value={tab}
               onValueChange={val => onTabChange(val as TabKey)}
-              staticOptions options={tabs}
+              key={locale} staticOptions options={tabs()}
             />
           </nav>
 
           <div className="pointer-events-auto hidden justify-self-end md:block">
-            <GlassButtonGroup aria-label="控制台動作" size="md" material="clear" tint={0.4} className="text-[#1D1D1F] dark:text-[#F5F5F7]">
+            <GlassButtonGroup aria-label={t('控制台動作')} size="md" material="clear" tint={0.4} className="text-[#1D1D1F] dark:text-[#F5F5F7]">
               <GlassButtonGroupItem
-                aria-label={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
-                title={theme === 'dark' ? '切換為淺色模式' : '切換為深色模式'}
-                reveal="切換外觀"
+                aria-label={theme === 'dark' ? t('切換為淺色模式') : t('切換為深色模式')}
+                title={theme === 'dark' ? t('切換為淺色模式') : t('切換為深色模式')}
+                reveal={t('切換外觀')}
                 onClick={onToggleTheme}
               >
                 <HugeiconsIcon icon={theme === 'dark' ? Sun03Icon : Moon02Icon} />
               </GlassButtonGroupItem>
               <GlassButtonGroupSeparator />
               <GlassButtonGroupItem
-                aria-label="新增通道"
-                title="新增 MCP 通道"
-                reveal="新增通道"
+                aria-label={t('新增通道')}
+                title={t('新增 MCP 通道')}
+                reveal={t('新增通道')}
                 onClick={onOpenAddChannel}
               >
                 <HugeiconsIcon icon={Add01Icon} />
               </GlassButtonGroupItem>
               <GlassButtonGroupItem
-                aria-label="登出"
-                title={username ? `登出（${username}）` : '登出控制台'}
-                reveal="登出"
+                aria-label={t('登出')}
+                title={username ? t('登出（{0}）', username) : t('登出控制台')}
+                reveal={t('登出')}
                 onClick={() => void onLogout()}
               >
                 <HugeiconsIcon icon={Logout01Icon} />
@@ -211,10 +215,10 @@ export function TopBar({
               <div className="flex items-center gap-2.5">
                 <span className="size-2 shrink-0 rounded-full bg-[#FF3B30] dark:bg-[#FF453A]" />
                 <span>
-                  <strong className="font-semibold">全域急停已啟動</strong>
+                  <strong className="font-semibold">{t('全域急停已啟動')}</strong>
                   <span className="text-[#6E6E73] dark:text-[#98989D]">
-                    {' · '}所有 MCP 通道目前均已阻擋新工具呼叫
-                    {freezeReason ? `（${freezeReason}）` : ''}
+                    {' · '}{t('所有 MCP 通道目前均已阻擋新工具呼叫')}
+                    {freezeReason ? `（${freezeReason === '管理員於設定頁啟動全域急停' ? t(freezeReason) : freezeReason}）` : ''}
                   </span>
                 </span>
               </div>
@@ -225,7 +229,7 @@ export function TopBar({
                 className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
                 onClick={() => void handleUnfreezeClick()}
               >
-                {unfreezing ? '解除中...' : '解除全域急停'}
+                {unfreezing ? t('解除中...') : t('解除全域急停')}
               </GlassButton>
             </div>
           </div>
@@ -237,13 +241,13 @@ export function TopBar({
           <GlassDialogIcon>
             <HugeiconsIcon icon={Alert02Icon} />
           </GlassDialogIcon>
-          <GlassDialogTitle>解除全域急停？</GlassDialogTitle>
+          <GlassDialogTitle>{t('解除全域急停？')}</GlassDialogTitle>
           <GlassDialogDescription>
-            解除後，未個別熔斷的 MCP 通道將立即恢復接受新的工具呼叫。
+            {t('解除後，未個別熔斷的 MCP 通道將立即恢復接受新的工具呼叫。')}
           </GlassDialogDescription>
           <GlassDialogFooter>
-            <GlassDialogClose>取消</GlassDialogClose>
-            <GlassDialogClose variant="solid" value="confirm">確認解除</GlassDialogClose>
+            <GlassDialogClose>{t('取消')}</GlassDialogClose>
+            <GlassDialogClose variant="solid" value="confirm">{t('確認解除')}</GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>

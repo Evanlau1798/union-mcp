@@ -1,5 +1,7 @@
+import { activityDuration } from '@/request-display';
+import { t } from '@/i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { activityDuration, buildConnectionView, mergeActivities, timelineGroups } from '../../../src/dashboard-connections';
+import { buildConnectionView, mergeActivities, timelineGroups } from '../../../src/dashboard-connections';
 import { useNavigation, useVisitState } from '@/navigation';
 import { api } from '@/api';
 import type { Activity, OverviewSnapshot, ChannelView } from '@/types';
@@ -39,9 +41,9 @@ function Lane({
         const item = events[0],
           multi = events.length > 1;
         const label = multi
-          ? events.length + ' 筆活動'
+          ? events.length + t(' 筆活動')
           : toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
-            (queued.has(item.request_id) ? '排隊中' : item.duration_ms === null ? requestStatus[item.status].label : activityDuration(item.duration_ms));
+            (queued.has(item.request_id) ? t('排隊中') : item.duration_ms === null ? requestStatus[item.status].label : activityDuration(item.duration_ms));
         return (
           <button
             key={item.request_id}
@@ -112,7 +114,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
           report('');
         }
       } catch {
-        if (!closed) report('活動載入失敗，正在重試');
+        if (!closed) report(t('活動載入失敗，正在重試'));
       } finally {
         if (!closed) { loadState(false); timer = window.setTimeout(load, 3500); }
       }
@@ -154,15 +156,15 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
     <div className="page-scroll h-full overflow-y-auto px-4 pb-8 sm:px-6">
       <div className="mx-auto flex min-h-full max-w-[1760px] flex-col gap-4">
         <div className="page-head">
-          <h1>連線</h1>
+          <h1>{t('連線')}</h1>
           <GlassSelect
-            label="時間軸範圍"
+            label={t('時間軸範圍')}
             hideLabel
             tempo="quick"
             className="w-32"
             disabled={!!frozen}
             value={String(minutes)}
-            options={[1, 5, 15, 60].map((m) => ({ value: String(m), label: '近 ' + m + ' 分鐘' }))}
+            options={[1, 5, 15, 60].map((m) => ({ value: String(m), label: t('近 ') + m + t(' 分鐘') }))}
             onValueChange={(v) => {
               if (v) {
                 group(null);
@@ -170,14 +172,14 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
               }
             }}
           />
-          <GlassButton size="md" material="tinted" className="chip link" aria-label={frozen ? '恢復即時' : '暫停更新'}
+          <GlassButton size="md" material="tinted" className="chip link" aria-label={frozen ? t('恢復即時') : t('暫停更新')}
             onClick={() => freeze(frozen ? null : snapshot)}>
-            {frozen ? '恢復即時' : '暫停更新'}
+            {frozen ? t('恢復即時') : t('暫停更新')}
           </GlassButton>
         </div>
         <section className="glass-tools flex flex-wrap items-center gap-2">
           <ChannelPicker
-            label="連線通道"
+            label={t('連線通道')}
             channels={live.channels}
             value={channel}
             onChange={(id) => {
@@ -196,7 +198,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
               setErrors(!errors);
             }}
           >
-            只看異常
+            {t('只看異常')}
           </GlassButton>
           <GlassButton
             size="md"
@@ -209,7 +211,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
               setSlow(!slow);
             }}
           >
-            慢請求
+            {t('慢請求')}
           </GlassButton>
           <GlassButton
             size="md"
@@ -222,20 +224,20 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
               expand(!polls);
             }}
           >
-            輪詢 {hidden}
+            {t('輪詢')} {hidden}
           </GlassButton>
           <span className="muted ml-auto text-xs">
-            {frozen ? '已暫停 · ' : !connected ? '重新連線中 · ' : ''}
+            {frozen ? t('已暫停 · ') : !connected ? t('重新連線中 · ') : ''}
             {formatTime(now)}
           </span>
         </section>
-        <section className="panel space-y-3 p-4 sm:p-5" aria-label="即時連線與指令">
+        <section className="panel space-y-3 p-4 sm:p-5" aria-label={t('即時連線與指令')}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
-              ['連線通道', view.channels.filter((c) => !channel || channel === c.id).length],
-              ['MCP 處理中', tasks.filter((t) => t.stage === 'processing').length],
-              ['下游執行中', tasks.filter((t) => t.stage === 'downstream').length],
-              ['區間異常', events.filter(failed).length],
+              [t('連線通道'), view.channels.filter((c) => !channel || channel === c.id).length],
+              [t('MCP 處理中'), tasks.filter((t) => t.stage === 'processing').length],
+              [t('下游執行中'), tasks.filter((t) => t.stage === 'downstream').length],
+              [t('區間異常'), events.filter(failed).length],
             ].map(([key, value]) => (
               <div
                 key={key}
@@ -246,7 +248,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
               </div>
             ))}
           </div>
-          {!channels.length && <div className="muted py-6 text-center text-sm">目前沒有連線或近期活動</div>}
+          {!channels.length && <div className="muted py-6 text-center text-sm">{t('目前沒有連線或近期活動')}</div>}
           {channels.map((id) => {
             const ch = names.get(id),
               state = view.channels.find((c) => c.id === id);
@@ -258,13 +260,13 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
                   </h3>
                   <div className="muted mt-1 text-xs">
                     {!state
-                      ? '離線'
-                      : (state.status === 'online' ? '在線' : state.status === 'paused' ? '已暫停' : '結束中') +
+                      ? t('離線')
+                      : (state.status === 'online' ? t('在線') : state.status === 'paused' ? t('已暫停') : t('結束中')) +
                         ' · ' +
                         state.transport +
-                        ' · 排隊 ' +
+                        t(' · 排隊 ') +
                         state.queued +
-                        ' · 背景 ' +
+                        t(' · 背景 ') +
                         state.background}
                   </div>
                 </div>
@@ -293,13 +295,13 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
         )}
         <section className="panel flex min-w-0 flex-auto flex-col overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-4 py-3">
-            <h2>最近活動</h2>
+            <h2>{t('最近活動')}</h2>
             {cluster ? (
               <GlassButton size="sm" pull={false} material="tinted" className="chip link" onClick={() => group(null)}>
-                顯示全部
+                {t('顯示全部')}
               </GlassButton>
             ) : (
-              <span className="muted text-xs">{visible.length} 筆{total > 2000 ? ' · 僅最近 2,000 筆' : ''}</span>
+              <span className="muted text-xs">{visible.length} {t('筆')}{total > 2000 ? t(' · 僅最近 2,000 筆') : ''}</span>
             )}
           </div>
           <div className="relative min-h-72 flex-1 max-md:min-h-[44dvh]">
@@ -307,7 +309,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
               <ActivityTable rows={displayed} tasks={tasks} channels={names} timestamp={now}
                 ticking={connected && !frozen} threshold={live.monitoring?.slow_ms}
                 recent={live.recent_requests ?? []} loading={loading}
-                empty={hidden && !polls ? '此區間只有輪詢紀錄' : '此區間沒有符合的指令'} />
+                empty={hidden && !polls ? t('此區間只有輪詢紀錄') : t('此區間沒有符合的指令')} />
             </div>
           </div>
         </section>

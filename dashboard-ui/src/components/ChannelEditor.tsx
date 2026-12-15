@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { useNavigation } from '@/navigation';
 import { channelColor } from '@/request-display';
 import { useEffect, useState } from 'react';
@@ -14,27 +15,27 @@ import {
   GlassDialogClose,
 } from './liquid-glass/glass-dialog';
 
-const httpFields = [
-  ['port', '本機連接埠'],
-  ['public_url', '對外 HTTPS 網址'],
+const httpFields = () => [
+  ['port', t('本機連接埠')],
+  ['public_url', t('對外 HTTPS 網址')],
   ['issuer', 'Cloudflare Access Issuer'],
   ['audience', 'Access Audience'],
-  ['allowed_email', '允許登入信箱'],
-  ['cloudflared_executable', 'cloudflared 執行檔'],
+  ['allowed_email', t('允許登入信箱')],
+  ['cloudflared_executable', t('cloudflared 執行檔')],
 ];
-const openaiFields = [
+const openaiFields = () => [
   ['tunnel_id', 'Tunnel ID'],
-  ['openai_tunnel_executable', 'OpenAI Tunnel 執行檔'],
+  ['openai_tunnel_executable', t('OpenAI Tunnel 執行檔')],
 ];
-const providerFields = [
-  ['ego_browser_executable', 'Ego Browser 執行檔'],
+const providerFields = () => [
+  ['ego_browser_executable', t('Ego Browser 執行檔')],
   ['codex_caller_thread_id', 'Codex Caller Thread ID'],
   ['codex_daemon_home', 'Codex Daemon Home'],
-  ['codex_daemon_executable', 'Codex Daemon 執行檔'],
-  ['antigravity_root', 'Antigravity 目錄'],
-  ['agent_desktop_executable', 'Agent Desktop 執行檔'],
+  ['codex_daemon_executable', t('Codex Daemon 執行檔')],
+  ['antigravity_root', t('Antigravity 目錄')],
+  ['agent_desktop_executable', t('Agent Desktop 執行檔')],
   ['agent_desktop_sha256', 'Agent Desktop SHA-256'],
-  ['cua_driver_executable', 'CUA Driver 執行檔'],
+  ['cua_driver_executable', t('CUA Driver 執行檔')],
   ['cua_driver_sha256', 'CUA Driver SHA-256'],
 ];
 export function ChannelEditor({
@@ -112,7 +113,7 @@ export function ChannelEditor({
     if (name !== channel.name) patch.name = name;
     if (channel.managed) {
       if (channel.service_names.length && autostart !== channel.autostart) patch.autostart = autostart;
-      for (const [key] of channel.kind === 'http_cloudflare' ? httpFields : channel.kind === 'stdio_openai_tunnel' ? openaiFields : [])
+      for (const [key] of channel.kind === 'http_cloudflare' ? httpFields() : channel.kind === 'stdio_openai_tunnel' ? openaiFields() : [])
         if (fields[key] !== String(initial[key] ?? '')) patch[key] = key === 'port' ? Number(fields[key]) : fields[key];
       if (canEditProviders && JSON.stringify(providers) !== JSON.stringify(initial.providers ?? {}))
         patch.providers = Object.fromEntries(Object.entries(providers).filter(([, v]) => v.trim()));
@@ -123,7 +124,7 @@ export function ChannelEditor({
       setSecret('');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '儲存失敗');
+      setError(err instanceof Error ? err.message : t('儲存失敗'));
     } finally {
       setPassword('');
       setSaving(false);
@@ -152,11 +153,11 @@ export function ChannelEditor({
         }}
       >
         <GlassDialogContent className="w-[calc(100vw_-_2rem)]! max-w-xl!">
-          <GlassDialogTitle>通道設定</GlassDialogTitle>
+          <GlassDialogTitle>{t('通道設定')}</GlassDialogTitle>
           <GlassDialogDescription>{channel.name}</GlassDialogDescription>
           <form
             onChange={(e) => {
-              if (e.target.getAttribute('aria-label') !== '確認修改密碼') mark(true);
+              if (e.target.getAttribute('aria-label') !== t('確認修改密碼')) mark(true);
             }}
             className="flex min-h-0 min-w-0 flex-col gap-4"
             onSubmit={(event) => {
@@ -165,15 +166,15 @@ export function ChannelEditor({
             }}
           >
             <div className="max-h-[55dvh] min-w-0 space-y-4 overflow-x-hidden overflow-y-auto px-1 pb-2">
-              {input('name', '通道名稱', name, setName)}
+              {input('name', t('通道名稱'), name, setName)}
               <div className="settings-group">
                 <label>
-                  識別色
+                  {t('識別色')}
                   <input type="color" value={monitor.color} onChange={(e) => setMonitor({ ...monitor, color: e.target.value })} />
                 </label>
                 <Switch
                   size="sm"
-                  label="置頂通道"
+                  label={t('置頂通道')}
                   labelSide="left"
                   checked={monitor.pinned}
                   onChange={(checked) => {
@@ -183,7 +184,7 @@ export function ChannelEditor({
                 />
                 <Switch
                   size="sm"
-                  label="收集圖片"
+                  label={t('收集圖片')}
                   labelSide="left"
                   checked={monitor.images}
                   onChange={(checked) => {
@@ -192,7 +193,7 @@ export function ChannelEditor({
                   }}
                 />
                 <label>
-                  慢請求門檻（ms）
+                  {t('慢請求門檻（ms）')}
                   <GlassInput
                     size="sm"
                     material="tinted"
@@ -201,21 +202,21 @@ export function ChannelEditor({
                     className="number-field w-32"
                     min={1}
                     max={3600000}
-                    placeholder="全域設定"
+                    placeholder={t('全域設定')}
                     value={String(monitor.slow_ms ?? '')}
                     onValueChange={(value) => setMonitor({ ...monitor, slow_ms: value ? +value : null })}
                   />
                 </label>
               </div>
               <details>
-                <summary>連線資訊</summary>
+                <summary>{t('連線資訊')}</summary>
                 {info}
               </details>
               {channel.managed && (
                 <details className="space-y-3">
-                  <summary>服務設定</summary>
+                  <summary>{t('服務設定')}</summary>
                   {channel.managed &&
-                    (channel.kind === 'http_cloudflare' ? httpFields : channel.kind === 'stdio_openai_tunnel' ? openaiFields : [])
+                    (channel.kind === 'http_cloudflare' ? httpFields() : channel.kind === 'stdio_openai_tunnel' ? openaiFields() : [])
                       .filter(([key]) => key !== 'cloudflared_executable' || channel.service_names.some((name) => name.includes('cloudflare')))
                       .map(([key, label]) =>
                         input(
@@ -228,22 +229,22 @@ export function ChannelEditor({
                       )}
                   {canEditProviders ? (
                     <details>
-                      <summary className="cursor-pointer text-xs">工具提供者設定</summary>
+                      <summary className="cursor-pointer text-xs">{t('工具提供者設定')}</summary>
                       <div className="mt-3 space-y-3">
-                        {providerFields.map(([key, label]) =>
+                        {providerFields().map(([key, label]) =>
                           input(key, label, providers[key] ?? '', (value) => setProviders((prev) => ({ ...prev, [key]: value }))),
                         )}
                       </div>
                     </details>
                   ) : (
-                    channel.managed && <p className="text-xs text-[#86868B]">工具提供者設定由原啟動檔管理。</p>
+                    channel.managed && <p className="text-xs text-[#86868B]">{t('工具提供者設定由原啟動檔管理。')}</p>
                   )}
                   {channel.managed &&
                     channel.kind !== 'stdio_local' &&
-                    input('secret', '新憑證（留白表示保留，僅寫入加密檔案）', secret, setSecret, 'password')}
+                    input('secret', t('新憑證（留白表示保留，僅寫入加密檔案）'), secret, setSecret, 'password')}
                   {channel.service_names.length > 0 && (
                     <Switch
-                      label="開機自動啟動"
+                      label={t('開機自動啟動')}
                       size="sm"
                       checked={autostart}
                       onChange={(checked) => {
@@ -255,13 +256,13 @@ export function ChannelEditor({
                 </details>
               )}
               <details>
-                <summary>進階操作</summary>
+                <summary>{t('進階操作')}</summary>
                 {actions((fn) => dismiss(fn))}
               </details>
               <label className="block min-w-0 space-y-1.5 text-xs">
-                <span>再次輸入控制台密碼以確認修改</span>
+                <span>{t('再次輸入控制台密碼以確認修改')}</span>
                 <GlassInput
-                  aria-label="確認修改密碼"
+                  aria-label={t('確認修改密碼')}
                   type="password"
                   material="tinted"
                   autoComplete="current-password"
@@ -279,9 +280,9 @@ export function ChannelEditor({
               )}
             </div>
             <GlassDialogFooter className="mx-0!">
-              <GlassDialogClose disabled={saving}>取消</GlassDialogClose>
+              <GlassDialogClose disabled={saving}>{t('取消')}</GlassDialogClose>
               <GlassDialogClose variant="solid" type="submit" disabled={saving || !initial || !password}>
-                {saving ? '儲存中…' : '確認儲存'}
+                {saving ? t('儲存中…') : t('確認儲存')}
               </GlassDialogClose>
             </GlassDialogFooter>
           </form>
@@ -289,12 +290,12 @@ export function ChannelEditor({
       </GlassDialog>
       <GlassDialog alert controller={discard.controller}>
         <GlassDialogContent>
-          <GlassDialogTitle>捨棄尚未儲存的變更？</GlassDialogTitle>
-          <GlassDialogDescription>「{channel.name}」會保留原本的設定。</GlassDialogDescription>
+          <GlassDialogTitle>{t('捨棄尚未儲存的變更？')}</GlassDialogTitle>
+          <GlassDialogDescription>{t('「{0}」會保留原本的設定。', channel.name)}</GlassDialogDescription>
           <GlassDialogFooter>
-            <GlassDialogClose>繼續編輯</GlassDialogClose>
+            <GlassDialogClose>{t('繼續編輯')}</GlassDialogClose>
             <GlassDialogClose variant="destructive" value="confirm">
-              捨棄變更
+              {t('捨棄變更')}
             </GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>

@@ -1,3 +1,4 @@
+import { t, translateLabel } from '@/i18n';
 import { GlassButton } from './liquid-glass';
 import { channelColor,failed,isSlow,toolLabel,formatTime, requestStatus } from '@/request-display';
 import { describeRequest } from '../../../src/dashboard-request-summary';
@@ -24,10 +25,10 @@ type Props = {
 };
 
 function kindLabel(kind: ChannelKind, managed: boolean): string {
-  if (!managed) return '外部實例';
-  if (kind === 'http_cloudflare') return 'HTTP 遠端';
-  if (kind === 'stdio_openai_tunnel') return 'OpenAI 通道';
-  return '本機 Stdio';
+  if (!managed) return t('外部實例');
+  if (kind === 'http_cloudflare') return t('HTTP 遠端');
+  if (kind === 'stdio_openai_tunnel') return t('OpenAI 通道');
+  return t('本機 Stdio');
 }
 
 export function OverviewView({
@@ -76,34 +77,34 @@ export function OverviewView({
 
   const metrics = [
     {
-      label: '在線通道',
+      label: t('在線通道'),
       value: summary.online_channels,
       total: summary.total_channels,
-      hint: `${summary.online_instances} 個在線實例`,
+      hint: t('{0} 個在線實例', summary.online_instances),
       icon: ServerStack01Icon,
       onClick: onOpenChannels,
     },
     {
-      label: '工作階段',
+      label: t('工作階段'),
       value: summary.active_sessions,
       total: null,
-      hint: `下游連線 ${summary.downstream_connections}`,
+      hint: t('下游連線 {0}', summary.downstream_connections),
       icon: Layers01Icon,
       onClick: onOpenSessions,
     },
     {
-      label: '執行中工具',
+      label: t('執行中工具'),
       value: summary.in_flight_tools,
       total: null,
-      hint: `累計 ${summary.total_requests} 筆請求`,
+      hint: t('累計 {0} 筆請求', summary.total_requests),
       icon: Activity01Icon,
       onClick: onOpenTraffic,
     },
     {
-      label: '背景工作',
+      label: t('背景工作'),
       value: summary.running_jobs,
       total: null,
-      hint: `排隊 ${queued}`,
+      hint: t('排隊 {0}', queued),
       icon: CpuIcon,
       onClick: onOpenSessions,
     },
@@ -128,7 +129,7 @@ export function OverviewView({
             className={`size-2 shrink-0 rounded-full ${
               ch.paused ? 'bg-[#FF9500]' : isOnline ? 'bg-[#34C759]' : 'bg-[#AEAEB2] dark:bg-[#636366]'
             }`}
-            title={ch.paused ? '已熔斷阻擋' : isOnline ? '在線運作中' : '離線'}
+            title={ch.paused ? t('已熔斷阻擋') : isOnline ? t('在線運作中') : t('離線')}
           />
           <HugeiconsIcon
             icon={ch.kind === 'http_cloudflare' ? Globe02Icon : ComputerTerminal01Icon}
@@ -137,12 +138,12 @@ export function OverviewView({
           <div className="min-w-0 flex-1">
             <div className="[overflow-wrap:anywhere] text-sm font-medium border-l-[3px] pl-2" style={{borderColor:channelColor(ch)}}>{ch.name}</div>
             <div className="muted mt-1 text-xs">
-              {kindLabel(ch.kind, ch.managed)} · {ch.paused ? '已熔斷' : isOnline ? '在線' : '離線'}
+              {kindLabel(ch.kind, ch.managed)} · {ch.paused ? t('已熔斷') : isOnline ? t('在線') : t('離線')}
             </div>
           </div>
         </div>
         <div className="muted flex shrink-0 flex-wrap gap-x-3 pl-12 text-xs tabular-nums xl:pl-0">
-          <span>工作階段 {sessions}</span><span>執行 {inFlight}</span><span>背景 {jobs}</span>
+          <span>{t('工作階段')} {sessions}</span><span>{t('執行')} {inFlight}</span><span>{t('背景')} {jobs}</span>
         </div>
       </button>
     );
@@ -152,11 +153,11 @@ export function OverviewView({
     <div className="page-scroll h-full overflow-y-auto px-4 pb-10 sm:px-6">
       <div className="mx-auto flex max-w-[1760px] flex-col gap-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">總覽</h1>
-          <span className="muted text-xs tabular-nums">更新於 {formatTime(snapshot.timestamp)}</span>
+          <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">{t('總覽')}</h1>
+          <span className="muted text-xs tabular-nums">{t('更新於')} {formatTime(snapshot.timestamp)}</span>
         </div>
 
-        <section aria-label="關鍵運作指標" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <section aria-label={t('關鍵運作指標')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {metrics.map(item => (
             <GlassCard nativeBackdrop key={item.label} material="tinted" className="panel relative rounded-2xl">
               <button type="button" onClick={item.onClick} className="metric flex w-full cursor-pointer flex-col gap-1 rounded-2xl p-4 text-left sm:p-5">
@@ -175,25 +176,25 @@ export function OverviewView({
 
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
           <div className="grid min-w-0 gap-5">
-            <section aria-label="資源狀態" className="panel grid grid-cols-2 gap-4 p-4 sm:p-5">
+            <section aria-label={t('資源狀態')} className="panel grid grid-cols-2 gap-4 p-4 sm:p-5">
               <div>
-                <h2>執行容量</h2>
-                <p className="mt-2 text-xl font-semibold tabular-nums">{used} <span className="muted text-sm font-normal">/ {capacity} 個名額</span></p>
+                <h2>{t('執行容量')}</h2>
+                <p className="mt-2 text-xl font-semibold tabular-nums">{used} <span className="muted text-sm font-normal">/ {capacity} {t('個名額')}</span></p>
                 <div className="mt-3 h-2 overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
                   <div className="h-full rounded-full bg-blue-500" style={{width: capacity ? `${Math.min(100,used/capacity*100)}%` : 0}}/>
                 </div>
               </div>
               <div>
-                <h2>平均耗時</h2>
+                <h2>{t('平均耗時')}</h2>
                 <p className="mt-2 text-xl font-semibold tabular-nums">{average ?? '—'} <span className="muted text-sm font-normal">ms</span></p>
-                <p className="muted mt-2 text-xs">已結束 {durations.length} 筆</p>
+                <p className="muted mt-2 text-xs">{t('已結束')} {durations.length} {t('筆')}</p>
               </div>
               {recent.length > 0 && <div className="col-span-2 border-t border-black/8 pt-4 dark:border-white/10">
                 <div className="flex flex-wrap items-baseline justify-between gap-1">
-                  <h2>請求耗時</h2>
-                  <span className="muted text-xs">成功 {success} · 執行中 {running} · 異常 {recent.length-running-success}</span>
+                  <h2>{t('請求耗時')}</h2>
+                  <span className="muted text-xs">{t('成功')} {success} {t('· 執行中')} {running} {t('· 異常')} {recent.length-running-success}</span>
                 </div>
-                <div role="toolbar" aria-label="請求耗時" className="mt-3 flex h-20 items-end gap-[3px]"
+                <div role="toolbar" aria-label={t('請求耗時')} className="mt-3 flex h-20 items-end gap-[3px]"
                   onKeyDown={event => {
                     const button = event.target as HTMLButtonElement;
                     const next = event.key === 'ArrowRight' ? button.nextElementSibling : event.key === 'ArrowLeft' ? button.previousElementSibling : null;
@@ -210,18 +211,18 @@ export function OverviewView({
                     </button>;
                   })}
                 </div>
-                <div className="muted mt-1 flex justify-between text-xs"><span>{formatTime(recent[recent.length-1].started_at)}</span><span>最新</span></div>
+                <div className="muted mt-1 flex justify-between text-xs"><span>{formatTime(recent[recent.length-1].started_at)}</span><span>{t('最新')}</span></div>
               </div>}
             </section>
             <section className="flex min-w-0 flex-col gap-2">
               <div className="flex items-baseline justify-between px-1">
-                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">通道狀態</h2>
+                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">{t('通道狀態')}</h2>
                 <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
                   onClick={onOpenChannels}
                   className="chip link"
                 >
-                  管理通道
+                  {t('管理通道')}
                   <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
                 </GlassButton>
               </div>
@@ -229,20 +230,20 @@ export function OverviewView({
               <div className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
                 {channels.length === 0 ? (
                   <div className="px-5 py-10 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
-                    尚無通道，請前往「管理通道」新增或匯入。
+                    {t('尚無通道，請前往「管理通道」新增或匯入。')}
                   </div>
                 ) : channels.map(renderChannelRow)}
               </div>
             </section>
 
             {tools.size > 0 && <section className="panel space-y-3 p-4 sm:p-5">
-              <div className="flex justify-between"><h2>常用工具</h2><span className="muted text-xs">最近 {recent.length} 筆</span></div>
+              <div className="flex justify-between"><h2>{t('常用工具')}</h2><span className="muted text-xs">{t('最近')} {recent.length} {t('筆')}</span></div>
               {[...tools].sort((a,b) => b[1]-a[1]).slice(0,4).map(([tool,count])=>{
                 const rows=recent.filter(r=>toolLabel(r)===tool),done=rows.filter(r=>r.duration_ms!==null);
                 return <button key={tool} onClick={()=>onTool(tool)} className="flex w-full items-center gap-3 rounded-lg p-1 text-xs hover:bg-[var(--wash)]">
-                  <strong className="min-w-0 flex-1 truncate text-left font-mono">{tool}</strong><span>{count} 次</span>
+                  <strong className="min-w-0 flex-1 truncate text-left font-mono">{tool}</strong><span>{count} {t('次')}</span>
                   <span className="muted w-16 text-right tabular-nums">{done.length?Math.round(done.reduce((n,r)=>n+r.duration_ms!,0)/done.length)+' ms':'—'}</span>
-                  <span className={rows.some(failed)?'text-red-500':'muted'}>異常 {rows.filter(failed).length}</span>
+                  <span className={rows.some(failed)?'text-red-500':'muted'}>{t('異常')} {rows.filter(failed).length}</span>
                 </button>;
               })}
             </section>}
@@ -250,9 +251,9 @@ export function OverviewView({
           <section className="flex min-w-0 flex-col gap-2">
             <div className="flex items-baseline justify-between px-1">
               <div className="flex items-baseline gap-2">
-                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">即時請求</h2>
+                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">{t('即時請求')}</h2>
                 <span className="text-xs text-[#86868B] tabular-nums dark:text-[#8E8E93]">
-                  最近 {recent.length} 筆
+                  {t('最近')} {recent.length} {t('筆')}
                 </span>
               </div>
               <GlassButton size="sm" pull={false} material="tinted"
@@ -260,7 +261,7 @@ export function OverviewView({
                 onClick={onOpenTraffic}
                 className="chip link"
               >
-                查看流量
+                {t('查看流量')}
                 <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
               </GlassButton>
             </div>
@@ -268,7 +269,7 @@ export function OverviewView({
             <div className="max-h-[min(70dvh,720px)] panel divide-y divide-black/5 overflow-y-auto dark:divide-white/10">
               {recent.length === 0 ? (
                 <div className="px-5 py-10 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
-                  目前尚無 MCP 工具呼叫流量。
+                  {t('目前尚無 MCP 工具呼叫流量。')}
                 </div>
               ) : (
                 recent.map(req => {
@@ -291,7 +292,7 @@ export function OverviewView({
                             <span className="truncate text-xs text-[#6E6E73] dark:text-[#98989D]">{req.channel_name}</span>
                           </div>
                           <div className="mt-1 truncate text-[13px] text-[#86868B] dark:text-[#8E8E93]">
-                            {req.error_code || describeRequest(req).command}
+                            {req.error_code || describeRequest(req, translateLabel).command}
                           </div>
                         </div>
                       </div>

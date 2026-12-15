@@ -1,5 +1,7 @@
+import { activityDuration } from '@/request-display';
+import { t, languageState, translateLabel } from '@/i18n';
 import { formatTime, requestStatus, toolLabel } from '@/request-display';
-import { activityCwd, activityDuration, jobOutcome, type ConnectionTask } from '../../../src/dashboard-connections';
+import { activityCwd, jobOutcome, type ConnectionTask } from '../../../src/dashboard-connections';
 import { useSlide } from '../motion';
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { RequestView } from '@/types';
@@ -16,7 +18,7 @@ import {
   GlassDialogClose,
 } from './liquid-glass/glass-dialog';
 const json = (value: string | null) => {
-  if (value?.startsWith('[') && previewNote(value)) return previewNote(value);
+  if (value?.startsWith('[') && previewNote(value)) return translateLabel(previewNote(value));
   try {
     return JSON.stringify(JSON.parse(value ?? ''), null, 2);
   } catch {
@@ -67,17 +69,17 @@ function Picture({
   if (!pic)
     return (
       <p role="status" className="muted text-xs">
-        {loading ? '載入圖片…' : '圖片未保存或已過期'}
+        {loading ? t('載入圖片…') : t('圖片未保存或已過期')}
       </p>
     );
   return (
     <section className="min-w-0 space-y-2">
       <div className="muted flex flex-wrap items-center gap-2 text-xs">
-        {pic.direction === 'input' ? '請求圖片' : '回應圖片'} · {index + 1}/{images.length} {size}
+        {pic.direction === 'input' ? t('請求圖片') : t('回應圖片')} · {index + 1}/{images.length} {size}
         {images.length > 1 &&
           [
-            [-1, '上一張'],
-            [1, '下一張'],
+            [-1, t('上一張')],
+            [1, t('下一張')],
           ].map(([dir, text]) => (
             <GlassButton
               size="sm"
@@ -97,7 +99,7 @@ function Picture({
           ))}
       </div>
       {failed ? (
-        <p className="muted text-xs">圖片已失效</p>
+        <p className="muted text-xs">{t('圖片已失效')}</p>
       ) : (
         <div
           tabIndex={0}
@@ -113,7 +115,7 @@ function Picture({
           <img
             key={pic.ordinal}
             src={'/api/requests/' + encodeURIComponent(id) + '/images/' + pic.ordinal}
-            alt={'圖片 ' + (index + 1)}
+            alt={t('圖片 ') + (index + 1)}
             draggable={false}
             onLoad={(e) => {
               const img = e.currentTarget;
@@ -129,24 +131,24 @@ function Picture({
           <GlassTabs staticOptions
             size="sm"
             className="detail-tabs"
-            aria-label="圖片縮放"
+            aria-label={t('圖片縮放')}
             value={String(zoom)}
-            options={[0, 0.5, 1, 2, 4].map((z) => ({ value: String(z), label: z ? z * 100 + '%' : '符合視窗' }))}
+            options={[0, 0.5, 1, 2, 4].map((z) => ({ value: String(z), label: z ? z * 100 + '%' : t('符合視窗') }))}
             onValueChange={(v) => scale(Number(v))}
           />
           <span className="muted ml-auto text-xs">
-            {pic.mime} · {pic.bytes.toLocaleString()} B
+            {pic.mime} · {pic.bytes.toLocaleString(languageState().resolved)} B
           </span>
         </div>
     </section>
   );
 }
 
-const sections = ['摘要', '請求', '回應', '圖片', '技術資訊'];
+const sections = ['摘要', '請求', '回應', '圖片', '技術資訊'] as const;
 
 function DetailBody({ section, children }: { section: string; children: ReactNode }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const body = useSlide(sections.indexOf(section), 'section');
+  const body = useSlide(sections.findIndex(key => key === section), 'section');
   useLayoutEffect(() => {
     const frame = viewport.current!, inner = body.current!;
     const sync = () => { frame.style.height = `min(55dvh, ${inner.offsetHeight}px)`; };
@@ -169,7 +171,7 @@ function bytes(n: number) {
   return n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
 }
 
-const stageNames = { queued: '排隊中', processing: 'MCP 處理中', downstream: '下游執行中' };
+const stageNames = () => ({ queued: t('排隊中'), processing: t('MCP 處理中'), downstream: t('下游執行中') });
 
 export function RequestDetailDialog({ request, liveTask, open, onClose, timestamp, observedOnly, error }: {
   request?: RequestView;
@@ -188,48 +190,48 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
   if (!request) return (
     <GlassDialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
       <GlassDialogContent>
-        <GlassDialogTitle>請求詳細資訊</GlassDialogTitle>
-        <GlassDialogDescription>{error || '載入中…'}</GlassDialogDescription>
-        <GlassDialogFooter><GlassDialogClose>關閉</GlassDialogClose></GlassDialogFooter>
+        <GlassDialogTitle>{t('請求詳細資訊')}</GlassDialogTitle>
+        <GlassDialogDescription>{error || t('載入中…')}</GlassDialogDescription>
+        <GlassDialogFooter><GlassDialogClose>{t('關閉')}</GlassDialogClose></GlassDialogFooter>
       </GlassDialogContent>
     </GlassDialog>
   );
   const r = sanitizeRequestPreviews(request);
-  const summary = describeRequest(r);
+  const summary = describeRequest(r, translateLabel);
   const cwd = liveTask?.cwd ?? activityCwd(r);
-  const outcome = jobOutcome(r);
-  const status = observedOnly ? '結果未回報' : liveTask ? stageNames[liveTask.stage] : outcome ?? requestStatus[r.status].label;
-  if (observedOnly) summary.response = '已離開運行清單，結果未回報';
+  const outcome = translateLabel(jobOutcome(r) ?? '') || undefined;
+  const status = observedOnly ? t('結果未回報') : liveTask ? stageNames()[liveTask.stage] : outcome ?? requestStatus[r.status].label;
+  if (observedOnly) summary.response = t('已離開運行清單，結果未回報');
   else if (liveTask) summary.response = status;
-  else if (outcome && (r.job_status || summary.response === '已完成')) summary.response = outcome;
+  else if (outcome && (r.job_status || summary.response === t('已完成'))) summary.response = outcome;
   const start = liveTask ? Math.min(liveTask.startedAt, r.started_at) : r.started_at;
   const elapsed = liveTask || r.status === 'running' ? timestamp - start : r.duration_ms;
   const info = [
     ['Context ID', r.context_id],
     ['Operation ID', r.operation_id],
     ['Request ID', r.request_id],
-    ['時間', new Date(r.started_at).toLocaleString()],
-    ['首次回應耗時', r.first_response_ms == null ? null : activityDuration(r.first_response_ms)],
-    ['回傳大小', r.response_bytes + ' B'],
+    [t('時間'), new Date(r.started_at).toLocaleString(languageState().resolved)],
+    [t('首次回應耗時'), r.first_response_ms == null ? null : activityDuration(r.first_response_ms)],
+    [t('回傳大小'), r.response_bytes + ' B'],
   ].filter(([, value]) => value);
   const text = section === '請求' ? json(r.args_preview) : section === '回應' ? json(r.result_preview) : '';
   const content = (
     <div className="space-y-4 text-sm leading-relaxed [overflow-wrap:anywhere]">
       <section>
-        <h3 className="muted mb-1 text-xs">執行內容</h3>
+        <h3 className="muted mb-1 text-xs">{t('執行內容')}</h3>
         <p className="whitespace-pre-wrap font-mono">{summary.command}</p>
       </section>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] tabular-nums">
-        <dt className="muted">工作目錄</dt><dd className="font-mono">{cwd || '—'}</dd>
-        <dt className="muted">開始時間</dt><dd>{new Date(start).toLocaleString()}</dd>
-        <dt className="muted">執行時間</dt><dd>{observedOnly || elapsed == null ? '—' : activityDuration(elapsed)}</dd>
+        <dt className="muted">{t('工作目錄')}</dt><dd className="font-mono">{cwd || '—'}</dd>
+        <dt className="muted">{t('開始時間')}</dt><dd>{new Date(start).toLocaleString(languageState().resolved)}</dd>
+        <dt className="muted">{t('執行時間')}</dt><dd>{observedOnly || elapsed == null ? '—' : activityDuration(elapsed)}</dd>
         {liveTask?.output && <>
-          <dt className="muted">標準輸出</dt><dd>{bytes(liveTask.output.stdout)}</dd>
-          <dt className="muted">錯誤輸出</dt><dd>{bytes(liveTask.output.stderr)}</dd>
+          <dt className="muted">{t('標準輸出')}</dt><dd>{bytes(liveTask.output.stdout)}</dd>
+          <dt className="muted">{t('錯誤輸出')}</dt><dd>{bytes(liveTask.output.stderr)}</dd>
         </>}
       </dl>
       <section className="border-t border-[var(--edge)] pt-4">
-        <h3 className="muted mb-1 text-xs">{liveTask ? '目前狀態' : '回傳'}</h3>
+        <h3 className="muted mb-1 text-xs">{liveTask ? t('目前狀態') : t('回傳')}</h3>
         <p className="whitespace-pre-wrap">{summary.response}</p>
       </section>
       {r.error_code && r.error_code !== summary.response && <p className="text-xs text-red-500">{r.error_code}</p>}
@@ -245,11 +247,11 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
           <GlassTabs
             size="sm"
             className="detail-tabs"
-            aria-label="請求詳細資訊"
+            aria-label={t('請求詳細資訊')}
             value={section}
             options={sections
               .filter(name => name === '圖片' ? r.has_images : name === '請求' ? !!r.args_preview : name === '回應' ? !!r.result_preview : true)
-              .map((value) => ({ value, label: value }))}
+              .map((value) => ({ value, label: t(value) }))}
             onValueChange={tab}
           />
           <DetailBody section={section}>
@@ -271,7 +273,7 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
             )}
           </DetailBody>
           <GlassDialogFooter>
-            <GlassDialogClose>關閉</GlassDialogClose>
+            <GlassDialogClose>{t('關閉')}</GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>

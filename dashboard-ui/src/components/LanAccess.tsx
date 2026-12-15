@@ -1,3 +1,4 @@
+import { t, languageState } from '@/i18n';
 import { useEffect, useState } from 'react';
 import { api, type LanStatus } from '@/api';
 import { GlassButton, GlassInput, GlassSelect, Switch } from './liquid-glass';
@@ -11,10 +12,10 @@ import {
 } from './liquid-glass/glass-dialog';
 import { toast } from './liquid-glass/glass-toast';
 
-const autoCloseOptions = [
-  { value: '30', label: '30 分鐘後' },
-  ...[1, 2, 4, 8, 24].map(hours => ({ value: String(hours * 60), label: `${hours} 小時後` })),
-  { value: 'never', label: '永不' },
+const autoCloseOptions = () => [
+  { value: '30', label: t('30 分鐘後') },
+  ...[1, 2, 4, 8, 24].map(hours => ({ value: String(hours * 60), label: t('{0} 小時後', hours) })),
+  { value: 'never', label: t('永不') },
 ];
 
 export function LanAccess() {
@@ -38,7 +39,7 @@ export function LanAccess() {
           report('');
         }
       } catch (e) {
-        if (!stale) report(e instanceof Error ? e.message : '無法讀取網路設定');
+        if (!stale) report(e instanceof Error ? e.message : t('無法讀取網路設定'));
       }
     };
     void refresh();
@@ -68,9 +69,9 @@ export function LanAccess() {
       } : { enabled: false });
       setStatus(next);
       dialog(false);
-      toast.success(next.enabled ? '已開啟區網連入' : '已關閉區網連入');
+      toast.success(next.enabled ? t('已開啟區網連入') : t('已關閉區網連入'));
     } catch (e) {
-      report(e instanceof Error ? e.message : '無法更新區網設定');
+      report(e instanceof Error ? e.message : t('無法更新區網設定'));
       setPassword('');
     } finally {
       setBusy(false);
@@ -84,13 +85,13 @@ export function LanAccess() {
   );
   return (
     <>
-      <h2 className="px-1">區域網路</h2>
+      <h2 className="px-1">{t('區域網路')}</h2>
       {status?.remote ? (
-        <p className="panel muted p-4 text-sm">目前透過區網連入。請在主機上變更連入設定。</p>
+        <p className="panel muted p-4 text-sm">{t('目前透過區網連入。請在主機上變更連入設定。')}</p>
       ) : (
         <section className="panel settings-group min-w-0">
           <Switch
-            label="允許區網連入"
+            label={t('允許區網連入')}
             labelSide="left"
             size="sm"
             controlled
@@ -114,23 +115,22 @@ export function LanAccess() {
                   className="chip link"
                   onClick={() =>
                     void navigator.clipboard.writeText(status.url!).then(
-                      () => toast.success('已複製網址'),
-                      () => toast.warning('請手動複製網址'),
+                      () => toast.success(t('已複製網址')),
+                      () => toast.warning(t('請手動複製網址')),
                     )
                   }
                 >
-                  複製
+                  {t('複製')}
                 </GlassButton>
               </div>
               <section className="space-y-2 px-4 py-4 text-xs">
-                <p>請在手機開啟完整的 https:// 網址，核對憑證 SHA-256 指紋後再輸入帳密。</p>
+                <p>{t('請在手機開啟完整的 https:// 網址，核對憑證 SHA-256 指紋後再輸入帳密。')}</p>
                 <code className="block break-all muted">{status.fingerprint}</code>
-                <p>{status.until === null ? '自動關閉：永不' : status.until ? `將於 ${new Date(status.until).toLocaleString()} 關閉` : null}</p>
+                <p>{status.until === null ? t('自動關閉：永不') : status.until ? t('將於 {0} 關閉', new Date(status.until).toLocaleString(languageState().resolved)) : null}</p>
                 <details>
-                  <summary className="cursor-pointer">手機無法連線？</summary>
+                  <summary className="cursor-pointer">{t('手機無法連線？')}</summary>
                   <p className="mt-2">
-                    確認連到同一私人子網路。若防火牆阻擋，請在主機專案目錄用系統管理員 PowerShell 執行下列指令。停止使用後加上 -Remove
-                    撤銷規則。
+                    {t('確認連到同一私人子網路。若防火牆阻擋，請在主機專案目錄用系統管理員 PowerShell 執行下列指令。停止使用後加上 -Remove 撤銷規則。')}
                   </p>
                   <code className="mt-2 block break-all">
                     .\scripts\dashboard-firewall.ps1 -Address {new URL(status.url).hostname} -Port {status.port}
@@ -143,15 +143,15 @@ export function LanAccess() {
               <span className="muted text-xs">
                 {!status
                   ? error
-                    ? '網路狀態不明'
-                    : '正在檢查私人網路…'
+                    ? t('網路狀態不明')
+                    : t('正在檢查私人網路…')
                   : status.interfaces.length
-                    ? '限同一私人子網路，使用 HTTPS 連線。'
-                    : '找不到 Windows 私人網路的 IPv4 位址。'}
+                    ? t('限同一私人子網路，使用 HTTPS 連線。')
+                    : t('找不到 Windows 私人網路的 IPv4 位址。')}
               </span>
               {(!status?.interfaces.length || error) && (
                 <GlassButton size="sm" material="tinted" className="chip link" onClick={() => reload((n) => n + 1)}>
-                  重試
+                  {t('重試')}
                 </GlassButton>
               )}
             </div>
@@ -166,9 +166,9 @@ export function LanAccess() {
         }}
       >
         <GlassDialogContent tint={0.94}>
-          <GlassDialogTitle>允許區網裝置連入？</GlassDialogTitle>
+          <GlassDialogTitle>{t('允許區網裝置連入？')}</GlassDialogTitle>
           <GlassDialogDescription>
-            僅限信任的私人網路。登入者可查看圖片與流量、管理服務。選擇「永不」時，從控制台更新後會在原私人網路恢復連線，請重新核對憑證指紋。
+            {t('僅限信任的私人網路。登入者可查看圖片與流量、管理服務。選擇「永不」時，從控制台更新後會在原私人網路恢復連線，請重新核對憑證指紋。')}
           </GlassDialogDescription>
           <form
             className="space-y-4"
@@ -178,7 +178,7 @@ export function LanAccess() {
             }}
           >
             <GlassSelect
-              label="私人網路"
+              label={t('私人網路')}
               value={address}
               tempo="quick"
               disabled={busy}
@@ -188,11 +188,11 @@ export function LanAccess() {
               }}
             />
             <GlassSelect
-              label="自動關閉"
+              label={t('自動關閉')}
               value={duration}
               tempo="quick"
               disabled={busy}
-              options={autoCloseOptions}
+              options={autoCloseOptions()}
               onValueChange={(value) => {
                 if (value) setDuration(value);
               }}
@@ -203,17 +203,17 @@ export function LanAccess() {
               clearable={false}
               material="tinted"
               className="w-full"
-              aria-label="控制台密碼"
+              aria-label={t('控制台密碼')}
               autoComplete="current-password"
-              placeholder="控制台密碼"
+              placeholder={t('控制台密碼')}
               value={password}
               onValueChange={setPassword}
             />
             {alert}
             <GlassDialogFooter>
-              <GlassDialogClose disabled={busy}>取消</GlassDialogClose>
+              <GlassDialogClose disabled={busy}>{t('取消')}</GlassDialogClose>
               <GlassDialogClose type="submit" variant="solid" disabled={busy || !password}>
-                {busy ? '正在開啟…' : '開啟區網連入'}
+                {busy ? t('正在開啟…') : t('開啟區網連入')}
               </GlassDialogClose>
             </GlassDialogFooter>
           </form>

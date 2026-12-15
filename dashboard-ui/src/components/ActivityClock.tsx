@@ -1,5 +1,6 @@
+import { t } from '@/i18n';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { activityDuration } from '../../../src/dashboard-connections';
+import { activityDuration } from '@/request-display';
 
 const Clock = createContext(0);
 
@@ -31,7 +32,7 @@ export function Elapsed({ start, threshold }: { start: number; threshold: number
   const ms = Math.max(0, Math.floor(useContext(Clock) - start));
   return (
     <span className={ms >= threshold ? 'slow' : ''}>
-      <span className="sr-only">{ms >= threshold ? '慢請求，' : ''}已經過</span>{activityDuration(ms)}
+      <span className="sr-only">{ms >= threshold ? t('慢請求，') : ''}{t('已經過')}</span>{activityDuration(ms)}
     </span>
   );
 }

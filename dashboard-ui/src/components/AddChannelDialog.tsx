@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
 import { useLayoutEffect, useState } from 'react';
@@ -27,11 +28,11 @@ const DEFAULT_CF_EXE = 'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe';
 
 const fieldStyle = { material: 'tinted', optics: { shadow: 0 } } as const;
 
-const KIND_DESCRIPTIONS: Record<ChannelKind, string> = {
-  http_cloudflare: '以 Cloudflare Tunnel 與 Access 提供遠端存取。',
-  stdio_openai_tunnel: '透過 OpenAI Tunnel 連接 ChatGPT。',
-  stdio_local: '產生 Claude Desktop、Cursor 等客戶端的設定檔。',
-};
+const kindDescriptions = (): Record<ChannelKind, string> => ({
+  http_cloudflare: t('以 Cloudflare Tunnel 與 Access 提供遠端存取。'),
+  stdio_openai_tunnel: t('透過 OpenAI Tunnel 連接 ChatGPT。'),
+  stdio_local: t('產生 Claude Desktop、Cursor 等客戶端的設定檔。'),
+});
 
 function FieldLabel({ htmlFor, label, hint, required }: { htmlFor: string; label: string; hint?: string; required?: boolean }) {
   return (
@@ -116,8 +117,8 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     try {
       const result=await api.installTunnel(missing,password);
       (missing==='cloudflared'?setCfExe:setOpenaiExe)(current=>current||result.path);
-      toast.success('已安裝並驗證用戶端');
-    } catch(err){setError(err instanceof ApiError?err.message:'安裝失敗，請手動指定用戶端路徑');}
+      toast.success(t('已安裝並驗證用戶端'));
+    } catch(err){setError(err instanceof ApiError?err.message:t('安裝失敗，請手動指定用戶端路徑'));}
     finally {setInstalling(false);setPassword('');}
   }
 
@@ -130,9 +131,9 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     if (!createdSnippet) return;
     try {
       await navigator.clipboard.writeText(createdSnippet);
-      toast.success('已複製客戶端 MCP 設定 JSON');
+      toast.success(t('已複製客戶端 MCP 設定 JSON'));
     } catch {
-      toast.error('無法存取剪貼簿，請手動選取複製');
+      toast.error(t('無法存取剪貼簿，請手動選取複製'));
     }
   };
 
@@ -180,7 +181,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
       setOpenaiKey('');
       setPassword('');
       onCreated(res.channel);
-      toast.success(`已建立通道 ${res.channel.name}`);
+      toast.success(t('已建立通道 {0}', res.channel.name));
 
       if (res.channel.client_snippet) {
         setCreatedName(res.channel.name);
@@ -189,7 +190,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
         handleClose(false);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '建立通道失敗，請檢查欄位內容');
+      setError(err instanceof ApiError ? err.message : t('建立通道失敗，請檢查欄位內容'));
     } finally {
       setPassword('');
       setSubmitting(false);
@@ -199,12 +200,12 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   return (
     <GlassDialog open={open} onOpenChange={handleClose}>
       <GlassDialogContent tint={0.86} className="w-[min(36rem,calc(100vw-2rem))]!">
-        <GlassDialogTitle>{createdSnippet ? `已建立本機通道「${createdName}」` : '新增 MCP 通道'}</GlassDialogTitle>
+        <GlassDialogTitle>{createdSnippet ? t('已建立本機通道「{0}」', createdName) : t('新增 MCP 通道')}</GlassDialogTitle>
 
         {createdSnippet ? (
           <div className="mt-2 flex min-h-0 flex-1 flex-col gap-3">
             <GlassDialogDescription>
-              請將以下設定加入 Claude Desktop、Cursor 或其他本機 MCP 客戶端的 <code className="font-mono text-[#1D1D1F] dark:text-[#F5F5F7]">mcpServers</code> 設定檔中即可連線。
+              {t('請將以下設定加入 Claude Desktop、Cursor 或其他本機 MCP 客戶端的')} <code className="font-mono text-[#1D1D1F] dark:text-[#F5F5F7]">mcpServers</code> {t('設定檔中即可連線。')}
             </GlassDialogDescription>
             <pre className="max-h-72 overflow-auto rounded-2xl bg-[#F5F5F7] p-3.5 font-mono text-xs leading-relaxed text-[#1D1D1F] dark:bg-[#141416] dark:text-[#F5F5F7]">
               {createdSnippet}
@@ -212,9 +213,9 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
             <GlassDialogFooter className="shrink-0">
               <GlassDialogAction onClick={() => void copySnippet()}>
                 <HugeiconsIcon icon={Copy01Icon} className="size-4" />
-                複製設定 JSON
+                {t('複製設定 JSON')}
               </GlassDialogAction>
-              <GlassDialogClose variant="solid">完成</GlassDialogClose>
+              <GlassDialogClose variant="solid">{t('完成')}</GlassDialogClose>
             </GlassDialogFooter>
           </div>
         ) : (
@@ -227,7 +228,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
           >
             <div className="flex shrink-0 flex-col gap-2">
               <GlassTabs
-                aria-label="通道類型"
+                aria-label={t('通道類型')}
                 className="[&_[role=radio]]:flex-1"
                 size="md"
                 value={kind}
@@ -236,39 +237,39 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   setError(null);
                 }}
                 options={[
-                  { value: 'http_cloudflare', label: 'HTTP 遠端' },
-                  { value: 'stdio_openai_tunnel', label: 'OpenAI 通道' },
-                  { value: 'stdio_local', label: '本機 Stdio' },
+                  { value: 'http_cloudflare', label: t('HTTP 遠端') },
+                  { value: 'stdio_openai_tunnel', label: t('OpenAI 通道') },
+                  { value: 'stdio_local', label: t('本機 Stdio') },
                 ]}
               />
               <p className="px-0.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                {KIND_DESCRIPTIONS[kind]}
+                {kindDescriptions()[kind]}
               </p>
             </div>
 
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-1 py-1">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
-                  <FieldLabel htmlFor="ch-name" label="通道名稱" required />
+                  <FieldLabel htmlFor="ch-name" label={t('通道名稱')} required />
                   <GlassInput {...fieldStyle}
                     id="ch-name"
                     size="md"
                     required
-                    clearLabel="清除"
-                    placeholder="例如：個人雲端工作區"
+                    clearLabel={t('清除')}
+                    placeholder={t('例如：個人雲端工作區')}
                     value={name}
                     onValueChange={setName}
                     className="w-full"
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <FieldLabel htmlFor="ch-slug" label="通道識別碼" hint="小寫英數與 -，可留空" />
+                  <FieldLabel htmlFor="ch-slug" label={t('通道識別碼')} hint={t('小寫英數與 -，可留空')} />
                   <GlassInput {...fieldStyle}
                     id="ch-slug"
                     size="md"
-                    clearLabel="清除"
+                    clearLabel={t('清除')}
                     pattern="^[a-z0-9][a-z0-9-]{0,47}$"
-                    placeholder="留空則自動產生"
+                    placeholder={t('留空則自動產生')}
                     value={slug}
                     onValueChange={setSlug}
                     className="w-full"
@@ -280,7 +281,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                 <>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="flex flex-col gap-1.5">
-                      <FieldLabel htmlFor="ch-port" label="本機連接埠" hint="1024–65535" required />
+                      <FieldLabel htmlFor="ch-port" label={t('本機連接埠')} hint="1024–65535" required />
                       <GlassInput {...fieldStyle}
                         id="ch-port"
                         size="md"
@@ -288,7 +289,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                         type="number"
                         min={1024}
                         max={65535}
-                        clearLabel="清除"
+                        clearLabel={t('清除')}
                         placeholder="28331"
                         value={port}
                         onValueChange={setPort}
@@ -296,14 +297,14 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                       />
                     </div>
                     <div className="flex flex-col gap-1.5">
-                      <FieldLabel htmlFor="ch-email" label="允許登入信箱" hint="Cloudflare Access 帳號" required />
+                      <FieldLabel htmlFor="ch-email" label={t('允許登入信箱')} hint={t('Cloudflare Access 帳號')} required />
                       <GlassInput {...fieldStyle}
                         id="ch-email"
                         size="md"
                         required
                         type="email"
                         autoComplete="off"
-                        clearLabel="清除"
+                        clearLabel={t('清除')}
                         placeholder="you@example.com"
                         value={allowedEmail}
                         onValueChange={setAllowedEmail}
@@ -313,13 +314,13 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-public-url" label="對外網址" hint="HTTPS 來源，勿加尾斜線" required />
+                    <FieldLabel htmlFor="ch-public-url" label={t('對外網址')} hint={t('HTTPS 來源，勿加尾斜線')} required />
                     <GlassInput {...fieldStyle}
                       id="ch-public-url"
                       size="md"
                       required
                       type="url"
-                      clearLabel="清除"
+                      clearLabel={t('清除')}
                       placeholder="https://mcp.example.com"
                       value={publicUrl}
                       onValueChange={setPublicUrl}
@@ -328,13 +329,13 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-issuer" label="Cloudflare Access Issuer" hint="團隊驗證網域" required />
+                    <FieldLabel htmlFor="ch-issuer" label="Cloudflare Access Issuer" hint={t('團隊驗證網域')} required />
                     <GlassInput {...fieldStyle}
                       id="ch-issuer"
                       size="md"
                       required
                       type="url"
-                      clearLabel="清除"
+                      clearLabel={t('清除')}
                       placeholder="https://your-team.cloudflareaccess.com"
                       value={issuer}
                       onValueChange={setIssuer}
@@ -343,13 +344,13 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-aud" label="Access Audience（AUD 標籤）" hint="於 Zero Trust 應用程式取得" required />
+                    <FieldLabel htmlFor="ch-aud" label={t('Access Audience（AUD 標籤）')} hint={t('於 Zero Trust 應用程式取得')} required />
                     <GlassInput {...fieldStyle}
                       id="ch-aud"
                       size="md"
                       required
-                      clearLabel="清除"
-                      placeholder="貼上 64 字元 AUD 雜湊標籤"
+                      clearLabel={t('清除')}
+                      placeholder={t('貼上 64 字元 AUD 雜湊標籤')}
                       value={audience}
                       onValueChange={setAudience}
                       className="w-full"
@@ -357,11 +358,11 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-cf-exe" label="cloudflared.exe 路徑" hint="選填，可手動指定路徑" />
+                    <FieldLabel htmlFor="ch-cf-exe" label={t('cloudflared.exe 路徑')} hint={t('選填，可手動指定路徑')} />
                     <GlassInput {...fieldStyle}
                       id="ch-cf-exe"
                       size="md"
-                      clearLabel="清除"
+                      clearLabel={t('清除')}
                       placeholder={DEFAULT_CF_EXE}
                       value={cfExe}
                       onValueChange={setCfExe}
@@ -370,14 +371,14 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-cf-token" label="Cloudflare Tunnel Token" hint="選填，以 Windows DPAPI 加密儲存" />
+                    <FieldLabel htmlFor="ch-cf-token" label="Cloudflare Tunnel Token" hint={t('選填，以 Windows DPAPI 加密儲存')} />
                     <GlassInput {...fieldStyle}
                       id="ch-cf-token"
                       size="md"
                       type="password"
                       autoComplete="new-password"
-                      clearLabel="清除"
-                      placeholder="可留空，日後再至通道頁更新"
+                      clearLabel={t('清除')}
+                      placeholder={t('可留空，日後再至通道頁更新')}
                       value={cfToken}
                       onValueChange={setCfToken}
                       className="w-full"
@@ -389,12 +390,12 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
               {kind === 'stdio_openai_tunnel' ? (
                 <>
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-tunnel-id" label="Tunnel ID" hint="OpenAI 控制平面提供的識別碼" required />
+                    <FieldLabel htmlFor="ch-tunnel-id" label="Tunnel ID" hint={t('OpenAI 控制平面提供的識別碼')} required />
                     <GlassInput {...fieldStyle}
                       id="ch-tunnel-id"
                       size="md"
                       required
-                      clearLabel="清除"
+                      clearLabel={t('清除')}
                       placeholder="tunnel_..."
                       value={tunnelId}
                       onValueChange={setTunnelId}
@@ -403,13 +404,13 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-openai-exe" label="openai-tunnel-client.exe 絕對路徑" required />
+                    <FieldLabel htmlFor="ch-openai-exe" label={t('openai-tunnel-client.exe 絕對路徑')} required />
                     <GlassInput {...fieldStyle}
                       id="ch-openai-exe"
                       size="md"
                       required
-                      clearLabel="清除"
-                      placeholder="例如：C:\Tools\openai-tunnel-client.exe"
+                      clearLabel={t('清除')}
+                      placeholder={t('例如：C:\\Tools\\openai-tunnel-client.exe')}
                       value={openaiExe}
                       onValueChange={setOpenaiExe}
                       className="w-full"
@@ -417,14 +418,14 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <FieldLabel htmlFor="ch-openai-key" label="Control Plane API Key" hint="選填，以 Windows DPAPI 加密儲存" />
+                    <FieldLabel htmlFor="ch-openai-key" label="Control Plane API Key" hint={t('選填，以 Windows DPAPI 加密儲存')} />
                     <GlassInput {...fieldStyle}
                       id="ch-openai-key"
                       size="md"
                       type="password"
                       autoComplete="new-password"
-                      clearLabel="清除"
-                      placeholder="可留空，日後再至通道頁更新"
+                      clearLabel={t('清除')}
+                      placeholder={t('可留空，日後再至通道頁更新')}
                       value={openaiKey}
                       onValueChange={setOpenaiKey}
                       className="w-full"
@@ -435,20 +436,20 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
 
               {kind !== 'stdio_local' ? (
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#F2F2F7] px-3.5 py-2.5 dark:bg-[#2C2C2E]">
-                  <Switch size="sm" label="開機自動啟動" color="#007AFF" checked={autostart} onChange={setAutostart} />
-                  <Switch size="sm" label="建立後立即啟動" color="#34C759" checked={startNow} onChange={setStartNow} />
+                  <Switch size="sm" label={t('開機自動啟動')} color="#007AFF" checked={autostart} onChange={setAutostart} />
+                  <Switch size="sm" label={t('建立後立即啟動')} color="#34C759" checked={startNow} onChange={setStartNow} />
                 </div>
               ) : null}
 
               <div className="flex flex-col gap-1.5">
-                <FieldLabel htmlFor="ch-password" label="控制台密碼" hint="再次輸入以確認建立通道" required />
+                <FieldLabel htmlFor="ch-password" label={t('控制台密碼')} hint={t('再次輸入以確認建立通道')} required />
                 <GlassInput {...fieldStyle}
                   id="ch-password"
                   size="md"
                   required
                   type="password"
                   autoComplete="current-password"
-                  clearLabel="清除"
+                  clearLabel={t('清除')}
                   value={password}
                   onValueChange={setPassword}
                   className="w-full"
@@ -456,8 +457,8 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
               </div>
 
               {canInstall && missing && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>找不到 {missing==='cloudflared'?'cloudflared':'OpenAI Tunnel'}。輸入密碼後從官方 GitHub 安裝？</span>
-                <GlassButton type="button" disabled={!password || installing || submitting} onClick={installClient}>{installing?'驗證中…':'下載並安裝'}</GlassButton>
+                <span>{t('找不到')} {missing==='cloudflared'?'cloudflared':'OpenAI Tunnel'}{t('。輸入密碼後從官方 GitHub 安裝？')}</span>
+                <GlassButton type="button" disabled={!password || installing || submitting} onClick={installClient}>{installing?t('驗證中…'):t('下載並安裝')}</GlassButton>
               </div>}
               {error ? (
                 <div
@@ -471,9 +472,9 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
             </div>
 
             <GlassDialogFooter className="shrink-0">
-              <GlassDialogClose>取消</GlassDialogClose>
+              <GlassDialogClose>{t('取消')}</GlassDialogClose>
               <GlassDialogClose type="submit" variant="solid" disabled={submitting || installing}>
-                {submitting ? '建立中...' : '建立通道'}
+                {submitting ? t('建立中...') : t('建立通道')}
               </GlassDialogClose>
             </GlassDialogFooter>
           </form>

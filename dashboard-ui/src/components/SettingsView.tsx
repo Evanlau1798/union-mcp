@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { pendingRestart } from '@/useRestart';
 import { RestartControl } from './RestartControl';
 import { LanAccess } from './LanAccess';
@@ -45,19 +46,19 @@ type ConfirmSpec = {
 
 function commandActionText(action: string): string {
   switch (action) {
-    case 'close_context': return '關閉工作階段';
-    case 'cancel_job': return '取消背景工作';
-    case 'disconnect_mcp': return '斷開下游 MCP';
-    case 'cancel_all_jobs': return '中止背景工作';
-    case 'shutdown_instance': return '關閉實例';
+    case 'close_context': return t('關閉工作階段');
+    case 'cancel_job': return t('取消背景工作');
+    case 'disconnect_mcp': return t('斷開下游 MCP');
+    case 'cancel_all_jobs': return t('中止背景工作');
+    case 'shutdown_instance': return t('關閉實例');
     default: return action;
   }
 }
 
 function commandStatusInfo(status: string): { label: string; dot: string } {
-  if (status === 'acked') return { label: '已確認', dot: 'bg-[#34C759]' };
-  if (status === 'failed') return { label: '失敗', dot: 'bg-[#FF3B30] dark:bg-[#FF453A]' };
-  return { label: '待執行', dot: 'bg-[#FF9500]' };
+  if (status === 'acked') return { label: t('已確認'), dot: 'bg-[#34C759]' };
+  if (status === 'failed') return { label: t('失敗'), dot: 'bg-[#FF3B30] dark:bg-[#FF453A]' };
+  return { label: t('待執行'), dot: 'bg-[#FF9500]' };
 }
 
 const DANGER_BTN = 'chip danger';
@@ -82,7 +83,7 @@ export function SettingsView({
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec>({
     title: '',
     description: '',
-    confirmLabel: '確認',
+    confirmLabel: t('確認'),
     destructive: true,
   });
   const [advanced, setAdvanced] = useState(() => !!pendingRestart());
@@ -125,9 +126,9 @@ export function SettingsView({
   const copyInitCommand = async () => {
     try {
       await navigator.clipboard.writeText(initCommand);
-      toast.success('已複製重設指令');
+      toast.success(t('已複製重設指令'));
     } catch {
-      toast.error('無法存取剪貼簿');
+      toast.error(t('無法存取剪貼簿'));
     }
   };
 
@@ -137,23 +138,23 @@ export function SettingsView({
   return (
     <div className="page-scroll h-full overflow-y-auto px-4 pb-12 sm:px-6">
       <div className="mx-auto grid w-full max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-2">
-        <h1 className="lg:col-span-2 px-1 text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">設定</h1>
+        <h1 className="lg:col-span-2 px-1 text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">{t('設定')}</h1>
 
         {/* 一般 */}
         <section className="flex flex-col gap-2">
-          <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">外觀</h2>
+          <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">{t('外觀')}</h2>
           <div className={GROUP_CARD}>
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-              <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">主題</span>
+              <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{t('主題')}</span>
               <GlassTabs
-                aria-label="介面主題"
+                aria-label={t('介面主題')}
                 size="sm"
                 value={theme}
                 onValueChange={val => onThemeChange(val as Preference)}
                 options={[
-                  { value: 'system', label: '系統' },
-                  { value: 'light', label: '淺色', icon: <HugeiconsIcon icon={Sun03Icon} /> },
-                  { value: 'dark', label: '深色', icon: <HugeiconsIcon icon={Moon02Icon} /> },
+                  { value: 'system', label: t('系統') },
+                  { value: 'light', label: t('淺色'), icon: <HugeiconsIcon icon={Sun03Icon} /> },
+                  { value: 'dark', label: t('深色'), icon: <HugeiconsIcon icon={Moon02Icon} /> },
                 ]}
               />
             </div>
@@ -164,12 +165,12 @@ export function SettingsView({
         <section className="flex min-w-0 flex-col gap-2">
           <LanAccess />
           <VersionPanel instances={snapshot.instances}/>
-          <h2 className="mt-3 px-1">帳號與安全</h2>
+          <h2 className="mt-3 px-1">{t('帳號與安全')}</h2>
           <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
-              <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">帳號</span>
+              <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">{t('帳號')}</span>
               <span className="min-w-0 truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
-              <GlassButton size="sm" pull={false} material="tinted" type="button" className="chip link" onClick={()=>void onLogout()}>登出</GlassButton>
+              <GlassButton size="sm" pull={false} material="tinted" type="button" className="chip link" onClick={()=>void onLogout()}>{t('登出')}</GlassButton>
             </div>
 
           </div>
@@ -179,7 +180,7 @@ export function SettingsView({
         {/* 指令紀錄 */}
         {recentCommands.length > 0 ? (
           <section className="flex flex-col gap-2 lg:col-span-2">
-            <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">指令紀錄</h2>
+            <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">{t('指令紀錄')}</h2>
             <div className={GROUP_CARD}>
               {recentCommands.map(cmd => {
                 const st = commandStatusInfo(cmd.status);
@@ -203,31 +204,31 @@ export function SettingsView({
 
         {/* 危險操作（獨立置底，無多餘說明文字） */}
         <details open={advanced} className="panel p-4 lg:col-span-2" onToggle={event => setAdvanced(event.currentTarget.open)}>
-         <summary className="cursor-pointer text-sm font-semibold">進階設定</summary>
+         <summary className="cursor-pointer text-sm font-semibold">{t('進階設定')}</summary>
           {advanced && <>
           <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
-              <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">控制台位址</span>
+              <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">{t('控制台位址')}</span>
               <span className="font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{window.location.origin}</span>
             </div>
 
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
-              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">專案目錄</span>
+              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">{t('專案目錄')}</span>
               <span className="break-all font-mono text-xs text-[#6E6E73] dark:text-[#98989D]" title={auth.project_root}>
                 {auth.project_root ?? '—'}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">重設指令</span>
+              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">{t('重設指令')}</span>
               <div className="flex min-w-0 items-center gap-1.5">
                 <code className="break-all font-mono text-xs text-[#6E6E73] dark:text-[#98989D]" title={initCommand}>
                   {initCommand}
                 </code>
                 <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
-                  aria-label="複製重設指令"
-                  title="複製重設指令"
+                  aria-label={t('複製重設指令')}
+                  title={t('複製重設指令')}
                   onClick={() => void copyInitCommand()}
                   className="chip icon-control"
                 >
@@ -239,12 +240,12 @@ export function SettingsView({
 
          <div className="flex flex-col gap-6 pt-4">
           <section className="flex flex-col gap-2">
-            <h2 className="px-1 text-xs font-semibold text-[#FF3B30] dark:text-[#FF453A]">危險操作</h2>
+            <h2 className="px-1 text-xs font-semibold text-[#FF3B30] dark:text-[#FF453A]">{t('危險操作')}</h2>
             <div className={GROUP_CARD}>
               <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                 <div className="flex items-center gap-2.5">
                   <span className={`size-2 shrink-0 rounded-full ${frozen ? 'bg-[#FF3B30] dark:bg-[#FF453A]' : 'bg-[#34C759]'}`} />
-                  <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">全域急停</span>
+                  <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{t('全域急停')}</span>
                 </div>
                 <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
@@ -255,28 +256,28 @@ export function SettingsView({
                       'global-freeze',
                       frozen
                         ? {
-                            title: '解除全域急停？',
-                            description: '解除後，未個別熔斷的 MCP 通道將立即恢復接受新的工具呼叫。',
-                            confirmLabel: '確認解除',
+                            title: t('解除全域急停？'),
+                            description: t('解除後，未個別熔斷的 MCP 通道將立即恢復接受新的工具呼叫。'),
+                            confirmLabel: t('確認解除'),
                             destructive: false,
                           }
                         : {
-                            title: '啟動全域急停？',
-                            description: '此操作會立即阻擋所有 MCP 通道的新工具請求，並強制中止全部進行中的背景工作與工作階段。',
-                            confirmLabel: '確認啟動全域急停',
+                            title: t('啟動全域急停？'),
+                            description: t('此操作會立即阻擋所有 MCP 通道的新工具請求，並強制中止全部進行中的背景工作與工作階段。'),
+                            confirmLabel: t('確認啟動全域急停'),
                             destructive: true,
                           },
                       () => onToggleFreeze(!frozen),
                     )
                   }
                 >
-                  {busyKey === 'global-freeze' ? '處理中...' : frozen ? '解除急停' : '啟動急停'}
+                  {busyKey === 'global-freeze' ? t('處理中...') : frozen ? t('解除急停') : t('啟動急停')}
                 </GlassButton>
               </div>
 
               <RestartControl disabled={busyKey !== null} />
               <div className="flex items-center justify-between gap-4 px-5 py-3.5">
-                <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">維護停機</span>
+                <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{t('維護停機')}</span>
                 <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
                   disabled={busyKey !== null}
@@ -285,26 +286,26 @@ export function SettingsView({
                     void runWithConfirm(
                       'system-shutdown',
                       {
-                        title: '關閉工作列圖示與 Dashboard？',
-                        description: '運作中的 MCP 通道不受影響；之後可點擊 Windows 開始功能表「Union MCP」一鍵重開。',
-                        confirmLabel: '確認停機',
+                        title: t('關閉工作列圖示與 Dashboard？'),
+                        description: t('運作中的 MCP 通道不受影響；之後可點擊 Windows 開始功能表「Union MCP」一鍵重開。'),
+                        confirmLabel: t('確認停機'),
                         destructive: true,
                       },
                       onSystemShutdown,
                     )
                   }
                 >
-                  {busyKey === 'system-shutdown' ? '停機中...' : '關閉控制台'}
+                  {busyKey === 'system-shutdown' ? t('停機中...') : t('關閉控制台')}
                 </GlassButton>
               </div>
             </div>
           </section>
 
           <section className="flex flex-col gap-2">
-            <h3 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">通道熔斷</h3>
+            <h3 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">{t('通道熔斷')}</h3>
             <div className={GROUP_CARD}>
               {snapshot.channels.length === 0 ? (
-                <div className="px-5 py-5 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">無通道</div>
+                <div className="px-5 py-5 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">{t('無通道')}</div>
               ) : (
                 snapshot.channels.map(ch => {
                   const online = isChannelOnline(ch);
@@ -327,7 +328,7 @@ export function SettingsView({
                           className={SAFE_BTN}
                           onClick={() => void runDirect(key, () => onToggleChannelPause(ch.channel_id, false))}
                         >
-                          {busyKey === key ? '恢復中...' : '恢復'}
+                          {busyKey === key ? t('恢復中...') : t('恢復')}
                         </GlassButton>
                       ) : (
                         <GlassButton size="sm" pull={false} material="tinted"
@@ -338,16 +339,16 @@ export function SettingsView({
                             void runWithConfirm(
                               key,
                               {
-                                title: `熔斷通道「${ch.name}」？`,
-                                description: '熔斷後將持久阻擋該通道所有新工具呼叫，並立即取消進行中的背景工作，直到您手動恢復。',
-                                confirmLabel: '確認熔斷',
+                                title: t('熔斷通道「{0}」？', ch.name),
+                                description: t('熔斷後將持久阻擋該通道所有新工具呼叫，並立即取消進行中的背景工作，直到您手動恢復。'),
+                                confirmLabel: t('確認熔斷'),
                                 destructive: true,
                               },
                               () => onToggleChannelPause(ch.channel_id, true),
                             )
                           }
                         >
-                          {busyKey === key ? '熔斷中...' : '熔斷'}
+                          {busyKey === key ? t('熔斷中...') : t('熔斷')}
                         </GlassButton>
                       )}
                     </div>
@@ -358,10 +359,10 @@ export function SettingsView({
           </section>
 
           <section className="flex flex-col gap-2">
-            <h3 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">強制中止</h3>
+            <h3 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">{t('強制中止')}</h3>
             <div className={GROUP_CARD}>
               {activeContexts.length === 0 && activeJobs.length === 0 && downstream.length === 0 ? (
-                <div className="px-5 py-5 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">無運作中項目</div>
+                <div className="px-5 py-5 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">{t('無運作中項目')}</div>
               ) : (
                 <>
                   {activeContexts.map(ctx => {
@@ -380,16 +381,16 @@ export function SettingsView({
                             void runWithConfirm(
                               key,
                               {
-                                title: '關閉工作階段？',
-                                description: `將關閉「${ctx.task}」並連帶中止其背景工作。`,
-                                confirmLabel: '確認關閉',
+                                title: t('關閉工作階段？'),
+                                description: t('將關閉「{0}」並連帶中止其背景工作。', ctx.task),
+                                confirmLabel: t('確認關閉'),
                                 destructive: true,
                               },
                               () => onCloseContext(ctx.context_id, ctx.backend_instance),
                             )
                           }
                         >
-                          {busyKey === key ? '處理中...' : '關閉 Session'}
+                          {busyKey === key ? t('處理中...') : t('關閉 Session')}
                         </GlassButton>
                       </div>
                     );
@@ -413,16 +414,16 @@ export function SettingsView({
                             void runWithConfirm(
                               key,
                               {
-                                title: '取消背景工作？',
-                                description: `將終止執行檔「${job.executable}」（PID ${job.pid ?? '未知'}）。`,
-                                confirmLabel: '確認取消',
+                                title: t('取消背景工作？'),
+                                description: t('將終止執行檔「{0}」（PID {1}）。', job.executable, job.pid ?? t('未知')),
+                                confirmLabel: t('確認取消'),
                                 destructive: true,
                               },
                               () => onCancelJob(job.job_id, job.backend_instance),
                             )
                           }
                         >
-                          {busyKey === key ? '處理中...' : '取消工作'}
+                          {busyKey === key ? t('處理中...') : t('取消工作')}
                         </GlassButton>
                       </div>
                     );
@@ -446,16 +447,16 @@ export function SettingsView({
                             void runWithConfirm(
                               key,
                               {
-                                title: `斷開「${conn.server_id}」？`,
-                                description: `將中斷與 ${conn.server_id} / ${conn.instance_id} 的連線。`,
-                                confirmLabel: '確認斷開',
+                                title: t('斷開「{0}」？', conn.server_id),
+                                description: t('將中斷與 {0} / {1} 的連線。', conn.server_id, conn.instance_id),
+                                confirmLabel: t('確認斷開'),
                                 destructive: true,
                               },
                               () => onDisconnectMcp(conn.backend_instance, conn.server_id, conn.instance_id),
                             )
                           }
                         >
-                          {busyKey === key ? '處理中...' : '斷開連線'}
+                          {busyKey === key ? t('處理中...') : t('斷開連線')}
                         </GlassButton>
                       </div>
                     );
@@ -477,7 +478,7 @@ export function SettingsView({
           <GlassDialogTitle>{confirmSpec.title}</GlassDialogTitle>
           <GlassDialogDescription>{confirmSpec.description}</GlassDialogDescription>
           <GlassDialogFooter>
-            <GlassDialogClose>取消</GlassDialogClose>
+            <GlassDialogClose>{t('取消')}</GlassDialogClose>
             <GlassDialogClose variant={confirmSpec.destructive ? 'destructive' : 'solid'} value="confirm">
               {confirmSpec.confirmLabel}
             </GlassDialogClose>

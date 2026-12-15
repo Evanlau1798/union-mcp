@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { RestartProgress } from '../../src/dashboard-restart';
 import { api, ApiError } from './api';
@@ -57,9 +58,9 @@ export function useRestart() {
         const {restart, now, boot_id} = await api.restartProgress();
         if (disposed) return;
         if (restart?.request_id !== id) {
-          if (Date.now() - lastSeen > 15000) return finish('未能核對重新啟動的紀錄，請確認各線路狀態。');
+          if (Date.now() - lastSeen > 15000) return finish(t('未能核對重新啟動的紀錄，請確認各線路狀態。'));
         } else {
-          if (restart.stage === 'failed') return finish(restart.error || '重新啟動失敗');
+          if (restart.stage === 'failed') return finish(restart.error || t('重新啟動失敗'));
           if (restart.stage === 'reconnect') {
             try { sessionStorage.setItem(handoff, boot_id); } catch { /* No persistent receipt. */ }
           }
@@ -76,7 +77,7 @@ export function useRestart() {
           return;
         }
         setOffline(true);
-        if (Date.now() - lastSeen > 90000) return finish('尚未連回控制台，請先在主機確認服務狀態。');
+        if (Date.now() - lastSeen > 90000) return finish(t('尚未連回控制台，請先在主機確認服務狀態。'));
       }
       timer = window.setTimeout(poll, 800);
     };

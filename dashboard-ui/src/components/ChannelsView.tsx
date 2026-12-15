@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { ChannelEditor } from './ChannelEditor';
 import { channelColor } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -31,10 +32,10 @@ type Props = {
 };
 
 function badgeFor(ch: ChannelView): string {
-  if (!ch.managed) return '外部實例';
-  if (ch.kind === 'http_cloudflare') return 'HTTP 遠端';
-  if (ch.kind === 'stdio_openai_tunnel') return 'OpenAI 通道';
-  return '本機 Stdio';
+  if (!ch.managed) return t('外部實例');
+  if (ch.kind === 'http_cloudflare') return t('HTTP 遠端');
+  if (ch.kind === 'stdio_openai_tunnel') return t('OpenAI 通道');
+  return t('本機 Stdio');
 }
 
 export function ChannelsView({
@@ -89,9 +90,9 @@ export function ChannelsView({
     if (!ch.client_snippet) return;
     try {
       await navigator.clipboard.writeText(JSON.stringify(ch.client_snippet, null, 2));
-      toast.success('已複製客戶端 MCP 設定 JSON');
+      toast.success(t('已複製客戶端 MCP 設定 JSON'));
     } catch {
-      toast.error('無法存取剪貼簿');
+      toast.error(t('無法存取剪貼簿'));
     }
   };
 
@@ -100,8 +101,8 @@ export function ChannelsView({
       <div className="mx-auto flex max-w-[1760px] flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3 px-1">
           <div className="flex items-baseline gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">通道</h1>
-            <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">{channels.length} 個</span>
+            <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">{t('通道')}</h1>
+            <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">{channels.length} {t('個')}</span>
           </div>
           <div className="flex items-center gap-2.5">
             <GlassButton
@@ -109,12 +110,12 @@ export function ChannelsView({
               pull={false}
               material="tinted"
               type="button"
-              title="從既有的 .artifacts/union-autostart.json 匯入尚未納管的服務"
+              title={t('從既有的 .artifacts/union-autostart.json 匯入尚未納管的服務')}
               onClick={() => void onImportAutostart()}
               className="chip"
             >
               <HugeiconsIcon icon={Download01Icon} className="size-3.5 text-[#6E6E73] dark:text-[#98989D]" />
-              匯入自啟動
+              {t('匯入自啟動')}
             </GlassButton>
             <GlassButton
               size="sm"
@@ -123,7 +124,7 @@ export function ChannelsView({
               icon={<HugeiconsIcon icon={Add01Icon} />}
               onClick={onOpenAdd}
             >
-              新增通道
+              {t('新增通道')}
             </GlassButton>
           </div>
         </div>
@@ -131,7 +132,7 @@ export function ChannelsView({
         <section className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
           {channels.length === 0 ? (
             <div className="px-5 py-12 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
-              尚無通道，請點擊右上角「新增通道」或「匯入自啟動設定」。
+              {t('尚無通道，請點擊右上角「新增通道」或「匯入自啟動設定」。')}
             </div>
           ) : (
             channels.map((ch) => {
@@ -145,7 +146,7 @@ export function ChannelsView({
 
               const metaParts: string[] = [badgeFor(ch)];
               if (ch.secret_status) {
-                metaParts.push(ch.secret_status.configured ? '憑證已加密儲存' : '尚未設定憑證');
+                metaParts.push(ch.secret_status.configured ? t('憑證已加密儲存') : t('尚未設定憑證'));
               }
 
               return (
@@ -159,14 +160,14 @@ export function ChannelsView({
                         className={`size-2 shrink-0 rounded-full ${
                           ch.paused ? 'bg-[#FF9500]' : isOnline ? 'bg-[#34C759]' : 'bg-[#AEAEB2] dark:bg-[#636366]'
                         }`}
-                        title={ch.paused ? '已熔斷阻擋' : isOnline ? '在線運作中' : '離線'}
+                        title={ch.paused ? t('已熔斷阻擋') : isOnline ? t('在線運作中') : t('離線')}
                       />
                       <strong className="break-all border-l-[3px] pl-2 text-sm" style={{ borderColor: channelColor(ch) }}>
                         {ch.name}
-                        {ch.config.monitoring?.pinned && <span className="muted ml-2 text-xs">置頂</span>}
+                        {ch.config.monitoring?.pinned && <span className="muted ml-2 text-xs">{t('置頂')}</span>}
                       </strong>
                       <span className="col-start-2 flex flex-wrap gap-x-2 text-xs text-[#6E6E73] dark:text-[#98989D]">
-                        <span>{isOnline ? '在線' : '離線'}</span>
+                        <span>{isOnline ? t('在線') : t('離線')}</span>
                         {metaParts.join(' · ')}
                       </span>
                       {ch.paused ? (
@@ -177,9 +178,9 @@ export function ChannelsView({
                           type="button"
                           onClick={onOpenSettings}
                           className="chip link"
-                          title="前往設定頁解除熔斷"
+                          title={t('前往設定頁解除熔斷')}
                         >
-                          已熔斷（前往解除）
+                          {t('已熔斷（前往解除）')}
                         </GlassButton>
                       ) : null}
                     </div>
@@ -193,7 +194,7 @@ export function ChannelsView({
                       className="chip link"
                       onClick={() => onNavigate(ch.channel_id, 'traffic')}
                     >
-                      查看流量
+                      {t('查看流量')}
                     </GlassButton>
                     <GlassButton
                       size="sm"
@@ -202,18 +203,18 @@ export function ChannelsView({
                       className="chip link"
                       onClick={() => onNavigate(ch.channel_id, 'sessions')}
                     >
-                      查看連線
+                      {t('查看連線')}
                     </GlassButton>
-                    {ch.config.requires_restart === true && <span className="text-xs text-amber-600 dark:text-amber-400">待重啟</span>}
+                    {ch.config.requires_restart === true && <span className="text-xs text-amber-600 dark:text-amber-400">{t('待重啟')}</span>}
 
-                    <div role="group" aria-label={`${ch.name} 操作`} className="flex items-center gap-0.5">
+                    <div role="group" aria-label={t('{0} 操作', ch.name)} className="flex items-center gap-0.5">
                       <GlassButton
                         size="sm"
                         pull={false}
                         material="tinted"
                         className="chip icon-control"
-                        title="通道設定"
-                        aria-label={'通道設定 ' + ch.name}
+                        title={t('通道設定')}
+                        aria-label={t('通道設定 ') + ch.name}
                         onClick={() => setEditTarget(ch)}
                       >
                         <HugeiconsIcon icon={Settings02Icon} className="size-5" />
@@ -226,21 +227,21 @@ export function ChannelsView({
                         onSave={onEditChannel}
                         info={
                           <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-3 break-all text-xs">
-                            <dt>識別碼</dt>
+                            <dt>{t('識別碼')}</dt>
                             <dd>{ch.channel_id}</dd>
-                            <dt>狀態</dt>
+                            <dt>{t('狀態')}</dt>
                             <dd>
-                              {ch.paused ? '已暫停' : isOnline ? '在線' : '離線'} · {badgeFor(ch)}
+                              {ch.paused ? t('已暫停') : isOnline ? t('在線') : t('離線')} · {badgeFor(ch)}
                             </dd>
                             {port && (
                               <>
-                                <dt>監聽位址</dt>
+                                <dt>{t('監聽位址')}</dt>
                                 <dd>127.0.0.1:{port}</dd>
                               </>
                             )}
                             {typeof ch.config.public_url === 'string' && (
                               <>
-                                <dt>公開網址</dt>
+                                <dt>{t('公開網址')}</dt>
                                 <dd>{ch.config.public_url}</dd>
                               </>
                             )}
@@ -252,7 +253,7 @@ export function ChannelsView({
                             )}
                             {ch.state_directory && (
                               <>
-                                <dt>狀態目錄</dt>
+                                <dt>{t('狀態目錄')}</dt>
                                 <dd>{ch.state_directory}</dd>
                               </>
                             )}
@@ -261,7 +262,7 @@ export function ChannelsView({
                               .map((i) => (
                                 <div key={i.backend_instance} className="col-span-2">
                                   {i.transport.toUpperCase()} · PID {i.pid} ·{' '}
-                                  {String(i.update_status?.installed_commit ?? '版本未回報').slice(0, 12)}
+                                  {i.update_status?.installed_commit ? String(i.update_status.installed_commit).slice(0, 12) : t('版本未回報')}
                                 </div>
                               ))}
                             {ch.client_snippet && (
@@ -273,7 +274,7 @@ export function ChannelsView({
                                 className="chip link col-span-2 justify-self-start"
                                 onClick={() => copySnippet(ch)}
                               >
-                                複製客戶端設定
+                                {t('複製客戶端設定')}
                               </GlassButton>
                             )}
                           </dl>
@@ -296,7 +297,7 @@ export function ChannelsView({
                                 })
                               }
                             >
-                              {ch.paused ? '恢復通道' : '暫停通道'}
+                              {ch.paused ? t('恢復通道') : t('暫停通道')}
                             </GlassButton>
                             {hasServices &&
                               (['start', 'restart', 'stop'] as const).map((action) => (
@@ -310,7 +311,7 @@ export function ChannelsView({
                                   disabled={isBusy || (action === 'start' && allServicesRunning) || (action === 'stop' && !runningServices)}
                                   onClick={() => done(() => void handleServiceClick(ch, action))}
                                 >
-                                  {{ start: '啟動服務', restart: '重啟服務', stop: '停止服務' }[action]}
+                                  {{ start: t('啟動服務'), restart: t('重啟服務'), stop: t('停止服務') }[action]}
                                 </GlassButton>
                               ))}
                             <GlassButton
@@ -322,7 +323,7 @@ export function ChannelsView({
                               className="chip danger"
                               onClick={() => done(() => void handleDeleteClick(ch))}
                             >
-                              移除通道
+                              {t('移除通道')}
                             </GlassButton>
                           </div>
                         )}
@@ -341,14 +342,14 @@ export function ChannelsView({
           <GlassDialogIcon>
             <HugeiconsIcon icon={Delete02Icon} />
           </GlassDialogIcon>
-          <GlassDialogTitle>移除通道「{deleteTarget?.name ?? ''}」？</GlassDialogTitle>
+          <GlassDialogTitle>{t('移除通道「{0}」？', deleteTarget?.name ?? '')}</GlassDialogTitle>
           <GlassDialogDescription>
-            此操作會停止該通道對應的背景服務（如有）、將其移出開機自啟動設定，並從控制台清單刪除。
+            {t('此操作會停止該通道對應的背景服務（如有）、將其移出開機自啟動設定，並從控制台清單刪除。')}
           </GlassDialogDescription>
           <GlassDialogFooter>
-            <GlassDialogClose>取消</GlassDialogClose>
+            <GlassDialogClose>{t('取消')}</GlassDialogClose>
             <GlassDialogClose variant="destructive" value="confirm">
-              確認移除
+              {t('確認移除')}
             </GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>
@@ -360,15 +361,15 @@ export function ChannelsView({
             <HugeiconsIcon icon={StopIcon} />
           </GlassDialogIcon>
           <GlassDialogTitle>
-            {pausing ? '暫停' : '停止'}「{interruption?.name}」{pausing ? '通道' : '背景服務'}？
+            {pausing ? t('暫停「{0}」通道？', interruption?.name ?? '') : t('停止「{0}」背景服務？', interruption?.name ?? '')}
           </GlassDialogTitle>
           <GlassDialogDescription>
-            {pausing ? '暫停後，這個通道會阻擋新的請求，直到恢復通道。' : '停止後，連接此通道的 AI 客戶端將中斷連線，直到您重新啟動服務。'}
+            {pausing ? t('暫停後，這個通道會阻擋新的請求，直到恢復通道。') : t('停止後，連接此通道的 AI 客戶端將中斷連線，直到您重新啟動服務。')}
           </GlassDialogDescription>
           <GlassDialogFooter>
-            <GlassDialogClose>取消</GlassDialogClose>
+            <GlassDialogClose>{t('取消')}</GlassDialogClose>
             <GlassDialogClose variant="destructive" value="confirm">
-              {pausing ? '確認暫停' : '確認停止'}
+              {pausing ? t('確認暫停') : t('確認停止')}
             </GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>

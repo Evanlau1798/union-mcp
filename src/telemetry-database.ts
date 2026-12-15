@@ -1,6 +1,6 @@
 import type {TransportKind,RequestStatus,RequestRecord,RequestStartInput,RequestFinishInput,RequestFilter,TelemetryStoreOptions} from './telemetry-types.js';
 import {activityCwd} from './dashboard-connections.js';
-import {describeRequest} from './dashboard-request-summary.js';
+import {timelineSummary} from './dashboard-request-summary.js';
 import {DashboardMedia} from './dashboard-media.js';
 import {redactStoredPreview} from './telemetry-display-redact.js';
 import { mkdirSync } from 'node:fs';
@@ -322,7 +322,7 @@ export class TelemetryDatabase {
   }
 
   // Cache only the short, redacted projection. Fetch missing previews in one query.
-  private readonly summaries = new Map<string, {command_summary:string; cwd:string|null}>();
+  private readonly summaries = new Map<string, ReturnType<typeof timelineSummary> & {cwd:string|null}>();
 
   timelineRows(items: RequestRecord[]) {
     const key = (r: RequestRecord) => JSON.stringify([r.seq, r.request_id, r.status, r.finished_at]);
@@ -333,7 +333,7 @@ export class TelemetryDatabase {
       for (const row of rows) {
         const r = this.mapRequest(row);
         this.summaries.set(key(r), {
-          command_summary: describeRequest(r).command.replace(/\s+/g, ' ').trim().slice(0, 320),
+          ...timelineSummary(r),
           cwd: activityCwd(r)?.slice(0, 1024) ?? null,
         });
       }

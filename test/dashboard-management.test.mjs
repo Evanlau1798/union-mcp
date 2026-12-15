@@ -325,6 +325,16 @@ test('timeline returns bounded, redacted activity summaries and refreshes finish
  assert.equal(result.requests[0].cwd,'G:/work');
  assert.doesNotMatch(JSON.stringify(result),/private|args_preview|result_preview|not in list/);
  assert.equal((await req('/api/requests?timeline=5').then(r=>r.json())).total,2);
+ // Identical visible strings may be system labels or literal user commands.
+ store.recordRequestStart({...record,request_id:'poll',started_at:now,tool:'job',action:'status',args_preview:'{}'});
+ store.recordRequestStart({...record,request_id:'literal',started_at:now,args_preview:'{"command":"查詢背景工作"}'});
+ store.recordRequestStart({...record,request_id:'mixed',started_at:now,args_preview:'{"path":"資料  訊息","訊息":"路徑","limit":2}'});
+ const byId=Object.fromEntries((await list()).requests.map(r=>[r.request_id,r]));
+ assert.equal(byId.poll.command_summary,byId.literal.command_summary);
+ assert.deepEqual(byId.poll.command_labels,[[0,6]]);
+ assert.equal(byId.literal.command_labels,undefined);
+ const mixed=byId.mixed;
+ assert.deepEqual(mixed.command_labels.map(([start,end])=>mixed.command_summary.slice(start,end)),['路徑','筆數']);
 });
 
 test('traffic activity filter includes dispatched jobs without changing request status or matching other backends',async t=>{

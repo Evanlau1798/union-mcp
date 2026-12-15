@@ -1,3 +1,4 @@
+import { t, useLanguage, applyLanguage, languageState, type Language } from '@/i18n';
 import { useState, useEffect } from 'react';
 import { api } from '@/api';
 import { readPreferences, display } from '@/preferences';
@@ -14,6 +15,28 @@ import {
 import { toast } from './liquid-glass/glass-toast';
 
 export function Preferences({ initial }: { initial?: Policy }) {
+  const current = useLanguage();
+  const [savingLanguage, setSavingLanguage] = useState(false);
+  const languages: {value: Language; label: string}[] = [
+    { value: 'system', label: t('跟隨系統') },
+    { value: 'en', label: 'English' },
+    { value: 'zh-TW', label: '繁體中文' },
+    { value: 'zh-CN', label: '简体中文' },
+    { value: 'ja', label: '日本語' },
+  ];
+  async function chooseLanguage(value: string | null) {
+    const choice = languages.find(item => item.value === value);
+    if (!choice || savingLanguage || choice.value === current.language) return;
+    setSavingLanguage(true);
+    try {
+      const saved = await api.language(choice.value);
+      if (current === languageState()) applyLanguage(saved);
+    } catch {
+      toast.error(t('無法儲存語言偏好'));
+    } finally {
+      setSavingLanguage(false);
+    }
+  }
   const [prefs, set] = useState(readPreferences);
   // Keep the controls in place until the server confirms the editable values and usage.
   const [verified, update] = useState<Policy>(),
@@ -31,7 +54,7 @@ export function Preferences({ initial }: { initial?: Policy }) {
     try {
       localStorage.setItem('union-display', JSON.stringify(next));
     } catch {
-      toast.warning('無法保存瀏覽器偏好');
+      toast.warning(t('無法保存瀏覽器偏好'));
     }
   }
   useEffect(() => {
@@ -44,7 +67,7 @@ export function Preferences({ initial }: { initial?: Policy }) {
           usage(used);
         }
       })
-      .catch(() => report('無法讀取監控設定'));
+      .catch(() => report(t('無法讀取監控設定')));
     return () => {
       closed = true;
     };
@@ -70,10 +93,10 @@ export function Preferences({ initial }: { initial?: Policy }) {
         edit(false);
       }
       usage(used);
-      toast.success(mode === 'clear' ? '已清除圖片' : '已儲存監控設定');
+      toast.success(mode === 'clear' ? t('已清除圖片') : t('已儲存監控設定'));
       dialog('');
     } catch (err) {
-      report(err instanceof Error ? err.message : '無法儲存');
+      report(err instanceof Error ? err.message : t('無法儲存'));
       pass('');
     } finally {
       wait(false);
@@ -82,28 +105,30 @@ export function Preferences({ initial }: { initial?: Policy }) {
   return (
     <>
       <div className="panel settings-group">
+        <GlassSelect label={t('語言')} value={current.language} options={languages} tempo="quick"
+          disabled={savingLanguage} onValueChange={chooseLanguage} />
         <label>
-          玻璃透明度
+          {t('玻璃透明度')}
           <input type="range" min="0" max="100" value={prefs.glass} onChange={(e) => local({ glass: +e.target.value })} />
         </label>
-        <Switch label="減少動態效果" size="sm" labelSide="left" checked={prefs.reduced} onChange={(checked) => local({ reduced: checked })} />
-        <Switch label="精簡列表" size="sm" labelSide="left" checked={prefs.compact} onChange={(checked) => local({ compact: checked })} />
+        <Switch label={t('減少動態效果')} size="sm" labelSide="left" checked={prefs.reduced} onChange={(checked) => local({ reduced: checked })} />
+        <Switch label={t('精簡列表')} size="sm" labelSide="left" checked={prefs.compact} onChange={(checked) => local({ compact: checked })} />
       </div>
-      <h2 className="mt-3 px-1">流量與監控</h2>
+      <h2 className="mt-3 px-1">{t('流量與監控')}</h2>
       <div className="panel settings-group">
         <GlassSelect
-          label="預設時間軸"
+          label={t('預設時間軸')}
           tempo="quick"
           value={String(prefs.minutes)}
-          options={[1, 5, 15, 60].map((n) => ({ value: String(n), label: n + ' 分鐘' }))}
+          options={[1, 5, 15, 60].map((n) => ({ value: String(n), label: n + t(' 分鐘') }))}
           onValueChange={(v) => {
             if (v) local({ minutes: Number(v) });
           }}
         />
-        <Switch label="展開重複輪詢" size="sm" labelSide="left" checked={prefs.polls} onChange={(checked) => local({ polls: checked })} />
+        <Switch label={t('展開重複輪詢')} size="sm" labelSide="left" checked={prefs.polls} onChange={(checked) => local({ polls: checked })} />
         {policy && (
           <label>
-            慢請求門檻（ms）
+            {t('慢請求門檻（ms）')}
             <GlassInput
               size="sm"
               material="tinted"
@@ -119,22 +144,22 @@ export function Preferences({ initial }: { initial?: Policy }) {
           </label>
         )}
       </div>
-      <h2 className="mt-3 px-1">圖片與儲存</h2>
+      <h2 className="mt-3 px-1">{t('圖片與儲存')}</h2>
       {policy && (
         <div className="panel settings-group">
-          <Switch disabled={used === undefined} label="收集圖片" size="sm" labelSide="left" checked={policy.enabled} onChange={(checked) => patch({ enabled: checked })} />
+          <Switch disabled={used === undefined} label={t('收集圖片')} size="sm" labelSide="left" checked={policy.enabled} onChange={(checked) => patch({ enabled: checked })} />
           <GlassSelect
-            label="保留時間"
+            label={t('保留時間')}
             disabled={used === undefined}
             tempo="quick"
             value={String(policy.hours)}
-            options={[1, 6, 12, 24].map((n) => ({ value: String(n), label: n + ' 小時' }))}
+            options={[1, 6, 12, 24].map((n) => ({ value: String(n), label: n + t(' 小時') }))}
             onValueChange={(v) => {
               if (v) patch({ hours: Number(v) });
             }}
           />
           <GlassSelect
-            label="容量上限"
+            label={t('容量上限')}
             disabled={used === undefined}
             tempo="quick"
             value={String(policy.capacity_mb)}
@@ -144,16 +169,16 @@ export function Preferences({ initial }: { initial?: Policy }) {
             }}
           />
           <div>
-            <span className="muted text-xs">本機加密 · {used === undefined ? '用量待確認' : `已使用 ${(used / 1048576).toFixed(2)} MB`}</span>
+            <span className="muted text-xs">{t('本機加密 ·')} {used === undefined ? t('用量待確認') : t('已使用 {0} MB', (used / 1048576).toFixed(2))}</span>
             <GlassButton size="sm" material="tinted" className="chip danger" disabled={used === undefined} onClick={() => dialog('clear')}>
-              立即清除
+              {t('立即清除')}
             </GlassButton>
           </div>
         </div>
       )}
       {dirty && (
         <GlassButton size="md" material="tinted" className="chip primary self-end" onClick={() => dialog('save')}>
-          儲存監控設定
+          {t('儲存監控設定')}
         </GlassButton>
       )}
       {!mode && error && <p role="alert">{error}</p>}
@@ -164,9 +189,9 @@ export function Preferences({ initial }: { initial?: Policy }) {
         }}
       >
         <GlassDialogContent>
-          <GlassDialogTitle>{mode === 'clear' ? '清除所有圖片？' : '儲存監控設定？'}</GlassDialogTitle>
+          <GlassDialogTitle>{mode === 'clear' ? t('清除所有圖片？') : t('儲存監控設定？')}</GlassDialogTitle>
           <GlassDialogDescription>
-            {mode === 'clear' ? '保留流量紀錄，清除後無法再從控制台檢視這些圖片。' : '套用至所有服務。調低保存上限會移除超出範圍的圖片。'}
+            {mode === 'clear' ? t('保留流量紀錄，清除後無法再從控制台檢視這些圖片。') : t('套用至所有服務。調低保存上限會移除超出範圍的圖片。')}
           </GlassDialogDescription>
           <form
             className="space-y-4"
@@ -180,10 +205,10 @@ export function Preferences({ initial }: { initial?: Policy }) {
               material="tinted"
               className="w-full"
               type="password"
-              aria-label="控制台密碼"
+              aria-label={t('控制台密碼')}
               autoComplete="current-password"
               required
-              placeholder="控制台密碼"
+              placeholder={t('控制台密碼')}
               value={password}
               onValueChange={pass}
             />
@@ -193,9 +218,9 @@ export function Preferences({ initial }: { initial?: Policy }) {
               </p>
             )}
             <GlassDialogFooter>
-              <GlassDialogClose disabled={busy}>取消</GlassDialogClose>
+              <GlassDialogClose disabled={busy}>{t('取消')}</GlassDialogClose>
               <GlassDialogClose type="submit" variant={mode === 'clear' ? 'destructive' : 'solid'} disabled={busy || !password}>
-                {mode === 'clear' ? '確認清除' : '確認儲存'}
+                {mode === 'clear' ? t('確認清除') : t('確認儲存')}
               </GlassDialogClose>
             </GlassDialogFooter>
           </form>
