@@ -82,7 +82,7 @@ npm.cmd test
 
 要[用手機查看控制台](docs/dashboard.md#connect-a-phone)，請在電腦開啟「設定 → 區域網路 → 允許區網連入」。手機須與電腦位於同一私人子網路，登入前請核對 HTTPS 憑證指紋。此功能預設關閉。開啟時可選擇自動關閉時間（預設 8 小時），或選「永不」取消計時。重啟控制台仍會關閉區網連入。MCP 服務仍只接受本機連線。
 
-若要讓網頁端 Agent 連到這台電腦，ChatGPT 請使用 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel)，Gemini 請使用 [Cloudflare Tunnel 搭配 Access OAuth](docs/web-mcp-setup.md#3-gemini-web-cloudflare-tunnel--access-oauth)。
+若要讓網頁端 Agent 連到這台電腦，ChatGPT 請使用 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel)，Gemini 請使用 [Cloudflare Tunnel 搭配 Access OAuth](docs/web-mcp-setup.md#3-gemini-web-cloudflare-tunnel--access-oauth)。Muse 可沿用 Gemini 的通道，請參閱[網頁版安裝與 Work 群組對話教學](docs/muse.md)。
 
 ## 文件導覽
 

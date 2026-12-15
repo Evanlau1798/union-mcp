@@ -1,4 +1,6 @@
-# Web MCP Setup Guide (ChatGPT and Gemini)
+# Web MCP Setup Guide (ChatGPT, Gemini and Muse)
+
+For Meta Muse, see the [Muse web setup and Work group walkthrough](muse.md) (Traditional Chinese). It uses the same protected HTTP route as Gemini, with a separate OAuth callback and client registration.
 
 This guide explains how to connect **ChatGPT Web** and **Gemini Web** to a fresh local Union MCP installation on Windows without exposing unauthenticated local ports to the internet.
 

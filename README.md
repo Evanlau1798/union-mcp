@@ -81,7 +81,7 @@ npm.cmd test
 
 [Install the dashboard and Windows tray icon](docs/dashboard.md) to monitor local and web clients. To [connect a phone](docs/dashboard.md#connect-a-phone), enable HTTPS in Settings on the PC and verify the certificate fingerprint before signing in. Access is off by default and limited to one private subnet. Choose when to turn it off (default 8 hours), or select **Never** to skip the timer. Restarting the dashboard turns sharing off. The MCP server stays on loopback.
 
-To connect a web agent to this PC, use [OpenAI Secure MCP Tunnel for ChatGPT](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) or [Cloudflare Tunnel with Access OAuth for Gemini](docs/web-mcp-setup.md#3-gemini-web-cloudflare-tunnel--access-oauth).
+To connect a web agent to this PC, use [OpenAI Secure MCP Tunnel for ChatGPT](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) or [Cloudflare Tunnel with Access OAuth for Gemini](docs/web-mcp-setup.md#3-gemini-web-cloudflare-tunnel--access-oauth). [Muse web setup and Work group chat](docs/muse.md) (Traditional Chinese) uses the same protected HTTP endpoint as Gemini.
 
 ## Documentation
 
