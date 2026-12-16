@@ -1,6 +1,6 @@
 # Tools Reference and Architecture
 
-This document details Union MCP's execution architecture, document-first reading gate, fixed 28-tool interface, durable state layer, HTTP security model, and capacity limits.
+This document details Union MCP's execution architecture, document-first reading gate, fixed 29-tool interface, durable state layer, HTTP security model, and capacity limits.
 
 ---
 
@@ -36,7 +36,7 @@ sequenceDiagram
 
 ### Fewer round trips
 
-See the [22-tool round-trip review](tool-round-trips.md) for examples, measured startup counts and checks to retain.
+See the [tool round-trip review](tool-round-trips.md) for examples, measured startup counts and checks to retain.
 
 For a browser task, request the full initial reading in two calls. Keep both responses in the agent's context.
 
@@ -59,7 +59,7 @@ For any task, specify exact names with `for_tools` to bundle the static guides f
 
 ## 2. Work Preview Tool Reference
 
-The Work preview exposes 28 tools (9 read-only, 19 write/action). The published v1.2.1 release exposes the original 22.
+The Work preview exposes 29 tools (10 read-only, 19 write/action). The published v1.2.1 release exposes the original 22.
 
 ### Work preview
 
@@ -67,14 +67,15 @@ Only point trusted agents at your local preview. Configure a private absolute `U
 
 | Tool | Purpose |
 | --- | --- |
-| `work` | Read the workspace, assign a task and publish progress or results. |
+| `read_chat` | Read the latest permitted messages by room ID, session ID or `union://session/<UUID>`. Page backward with `cursor` or check changes with `since`. |
+| `work` | Read a snapshot or text/PDF attachment, assign or delegate a task and publish progress or results. |
 | `inbox` | Wait for deliveries, mark messages read and acknowledge instructions. |
-| `message` | Open a direct conversation, send to a room or retrieve an image. |
-| `agent` | Pair an assigned child or report wake configuration. |
+| `message` | Open a direct conversation, send to a room or retrieve an inline image or image attachment. |
+| `agent` | Edit your profile, pair an assigned child or report wake configuration. |
 | `steer` | Request a change or stop, or withdraw a pending instruction. |
 | `codex_start` | Start or resume a local Codex thread in an authorized working directory. |
 
-The workspace owner can inspect all conversations. Group members share the group's work history. These identities do not isolate untrusted users with the same Windows filesystem access. A scheduled check needs confirmation from the receiving platform. A stored mention alone cannot start an idle model.
+The workspace owner can inspect all conversations. Group members share the group's work history. These identities do not isolate untrusted users with the same Windows filesystem access. See [Work mode and sharing](dashboard.md#work-mode) for live access and [event subscriptions](dashboard.md#work-event-subscriptions) for optional client wake. Event methods are separate from the 29 tools.
 
 ### Context, Reading, and Discovery
 
@@ -132,7 +133,7 @@ The workspace owner can inspect all conversations. Group members share the group
 
 ## 3. HTTP Transport, Auth, and Principal Isolation
 
-When `UNION_MCP_HTTP_CONFIG` is set, `src/http-server.ts` starts a hardened loopback HTTP transport sharing the exact same 28 tools, schemas, and reading gates as `stdio`:
+When `UNION_MCP_HTTP_CONFIG` is set, `src/http-server.ts` starts a hardened loopback HTTP transport sharing the exact same 29 tools, schemas, and reading gates as `stdio`:
 
 - **Network binding**: Listens strictly on `127.0.0.1:<port>`.
 - **Endpoint**: Accepts only `POST /mcp` (other paths return `404`; other HTTP methods return `405 Allow: POST`).

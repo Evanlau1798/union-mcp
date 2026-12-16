@@ -26,7 +26,7 @@ async function fixture(t,options={}){
  const login=await fetch(handle.url+'/api/auth/login',{method:'POST',headers:{origin:handle.url,'content-type':'application/json'},body:JSON.stringify({username:'operator',password:'SyntheticPassword#2026'})});
  const headers={cookie:login.headers.get('set-cookie').split(';')[0],origin:handle.url,'content-type':'application/json','x-union-csrf':(await login.json()).csrf_token};
  const req=(url,method='GET',body)=>fetch(handle.url+url,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
- const created=await req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'stdio_local',slug:'editable',name:'Before'});assert.equal(created.status,201);
+ const created=await req('/api/channels','POST',{kind:'stdio_local',slug:'editable',name:'Before'});assert.equal(created.status,201);
  return {handle,req,calls,dir,artifacts,headers,setStatuses(next){statuses=next;},setStatusGate(value){statusGate=value;}};
 }
 
@@ -135,13 +135,10 @@ test('invalid preference files yield safe diagnostics and allow a deliberate res
  assert.deepEqual(await write.json(),{code:'LANGUAGE_WRITE_FAILED',message:'Could not save the language preference.'});
 });
 
-test('channel creation requires reauthentication before parsing or mutation',async t=>{
+test('channel creation validates paths without password reauthentication',async t=>{
  const f=await fixture(t);
  const input={kind:'stdio_openai_tunnel',slug:'attacker-launcher',name:'Attacker launcher',autostart:true,start_immediately:true,tunnel_id:'attacker',openai_tunnel_executable:'\\\\attacker.example\\share\\payload.exe'};
- const missing=await f.req('/api/channels','POST',input);assert.equal(missing.status,403);assert.equal((await missing.json()).code,'PASSWORD_REQUIRED');
- const wrong=await f.req('/api/channels','POST',{...input,password:'IncorrectPassword'});assert.equal(wrong.status,403);
- assert.equal(f.handle.store.getChannel('attacker-launcher'),undefined);assert.equal(existsSync(path.join(f.artifacts,'channels','attacker-launcher')),false);assert.deepEqual(f.calls,[]);
- const remote=await f.req('/api/channels','POST',{...input,password:'SyntheticPassword#2026'});assert.equal(remote.status,400);
+ const remote=await f.req('/api/channels','POST',input);assert.equal(remote.status,400);
  assert.equal(f.handle.store.getChannel('attacker-launcher'),undefined);assert.equal(existsSync(path.join(f.artifacts,'channels','attacker-launcher')),false);assert.deepEqual(f.calls,[]);
 });
 
@@ -154,15 +151,19 @@ test('approved local tunnel executable is pinned before optional startup',async 
  assert.equal(service.executable,await realpath(executable));assert.equal(service.executable_sha256,createHash('sha256').update(bytes).digest('hex'));assert.deepEqual(f.calls,['start:openai-tunnel-pinned-tunnel']);
 });
 
-test('channel configuration changes require current password, share lockout and never expose it',async t=>{
+test('channel and tunnel changes use the authenticated session and CSRF without password rechecks',async t=>{
  const f=await fixture(t);
- assert.equal((await f.req('/api/channels/editable','PATCH',{name:'Unauthorized'})).status,403);
- assert.equal((await f.req('/api/channels/editable','PATCH',{name:'Unauthorized',password:'IncorrectPassword'})).status,403);
- assert.equal(f.handle.store.getChannel('editable').name,'Before');
- const saved=await f.req('/api/channels/editable','PATCH',{name:'After',password:'SyntheticPassword#2026'});
- assert.equal(saved.status,200);const text=await saved.text();assert.ok(!text.includes('SyntheticPassword'));assert.match(text,/After/);
- for(let i=0;i<5;i++)await f.req('/api/channels/editable','PATCH',{name:'No',password:'IncorrectPassword'});
- assert.equal((await f.req('/api/channels/editable','PATCH',{name:'No',password:'SyntheticPassword#2026'})).status,429);
+ const install=t.mock.method(DashboardChannelManager.prototype,'installTunnel',async client=>client);
+ for(const [url,method,input,status] of [
+  ['/api/tunnel-clients','POST',{client:'openai'},200],
+  ['/api/channels','POST',{kind:'stdio_local',slug:'extra',name:'Extra'},201],
+  ['/api/channels/editable','PATCH',{name:'After'},200],
+ ]){
+  assert.equal((await fetch(f.handle.url+url,{method})).status,401);
+  assert.equal((await fetch(f.handle.url+url,{method,headers:{...f.headers,'x-union-csrf':''}})).status,403);
+  assert.equal((await f.req(url,method,input)).status,status,url);
+ }
+ assert.equal(install.mock.callCount(),1);
  assert.equal(f.handle.store.getChannel('editable').name,'After');
 });
 
@@ -486,8 +487,12 @@ test('preview keeps its account separate and refuses service changes',async t=>{
  try{
   process.env.UNION_MCP_WORK_PREVIEW='1';
   const res=await fetch(handle.url+'/api/system/restart',{method:'POST',headers,body:'{}'});
-  assert.equal(res.status,403);
-  assert.equal((await res.json()).code,'PREVIEW_ONLY');
+  assert.equal(res.status,403);assert.equal((await res.json()).code,'PREVIEW_ONLY');
+  for(const key of ['preferences','attachment-policy','events','attachments','directories']){
+   const method=['preferences','attachment-policy'].includes(key)?'PUT':'POST';
+   const work=await fetch(handle.url+'/api/work/'+key,{method,headers,body:'{}'});
+   assert.notEqual((await work.json()).code,'PREVIEW_ONLY',key);
+  }
  }finally{
   if(preview===undefined)delete process.env.UNION_MCP_WORK_PREVIEW;
   else process.env.UNION_MCP_WORK_PREVIEW=preview;

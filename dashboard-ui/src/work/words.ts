@@ -98,6 +98,8 @@ const labels = {
   search: ['Search', '搜索', '検索', '搜尋'],
   file: ['File', '文件', 'ファイル', '檔案'],
   mcp: ['MCP', 'MCP', 'MCP', 'MCP'],
+  內容無法安全預覽: ['Preview withheld for privacy', '为保护隐私，已隐藏内容', 'プライバシー保護のため内容を非表示にしました'],
+  commentary: ['Progress', '进度', '進捗', '進度'],
   result: ['Final answer', '最终回答', '最終回答', '最終回答'],
   plan: ['Plan', '计划', '計画', '計畫'],
   status: ['Status', '状态', 'ステータス', '狀態'],
@@ -108,4 +110,8 @@ const labels = {
 export function w(key: keyof typeof labels) {
   const index = { en: 0, 'zh-CN': 1, ja: 2, 'zh-TW': 3 }[languageState().resolved];
   return labels[key][index] ?? key;
+}
+
+export function visibleText(text:string) {
+  return text==='[INCOMPLETE_PREVIEW]'?w('內容無法安全預覽'):text;
 }

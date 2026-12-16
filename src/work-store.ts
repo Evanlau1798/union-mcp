@@ -1,3 +1,5 @@
+import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './work-attachments.js';
+import {canReadFile,initSharing,readChat,linkMessage,preferences,findRoom,share,listShares,enqueue} from './work-sharing.js';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {check,clean,hash,num,str,terminal,type Row} from './work-data.js';
@@ -19,11 +21,16 @@ export class WorkStore extends WorkDevelopment {
   private readonly delegation=new WorkDelegation(this.db);
   constructor(file:string){
     super(file);
+    initSharing(this.db);
+    initAttachments(this.db);
     this.media=new DashboardMedia(this.db,Date.now,true);
   }
   async call(actor:string,input:Row,signal?:AbortSignal,authorizeHome=false):Promise<Row>{
     this.active(actor);
     const action=str(input.action);
+    if(action==='read_attachment')return readAttachment(this.db,actor,str(input.id),num(input.offset??0),num(input.limit??8000),(a,id)=>canReadFile(this.db,a,id));
+    if(action==='read_chat')return readChat(this.db,actor,input);
+    if(action==='list_shares'){check(actor==='user');return {shares:listShares(this.db,findRoom(this.db,str(input.session_id)))}}
     if(action==='snapshot'){
       this.db.exec('BEGIN');
       try{
@@ -91,6 +98,10 @@ export class WorkStore extends WorkDevelopment {
       if(block&&action==='develop'){
         this.run("UPDATE commands SET state='attaching' WHERE msg=? AND action='start'",num(result.message_id));
       }
+      if(input.attachments!==undefined){
+        check(actor==='user'&&!image&&(action==='send'||action==='develop'));
+        bindAttachments(this.db,result.message_id,input.attachments);
+      }
       const {token,...safe}=result;
       this.run('INSERT INTO receipts VALUES(?,?,?,?)',actor,op,digest,JSON.stringify(safe));
       return result;
@@ -114,14 +125,13 @@ export class WorkStore extends WorkDevelopment {
     return out;
   }
   async image(actor:string,id:string){
-    const message=this.get('SELECT room_id FROM messages WHERE image_id=?',id);
-    if(!message)return;
-    const room=String(message.room_id);
+    const msg=this.get('SELECT id FROM messages WHERE image_id=?',id);
+    const mid=msg?.id??this.get('SELECT msg FROM work_attachments WHERE id=?',id)?.msg;
     this.active(actor);
-    this.room(actor,room,false);
-    const data=await this.media.get(id,0);
+    check(mid&&canReadFile(this.db,actor,Number(mid)));
+    const data=msg?await this.media.get(id,0):await attachmentImage(this.db,id);
     this.active(actor);
-    this.room(actor,room,false);
+    check(canReadFile(this.db,actor,Number(mid)));
     return data;
   }
   private members(room:string){return this.all('SELECT actor FROM members WHERE room=?',room).map(r=>String(r.actor))}
@@ -138,10 +148,12 @@ export class WorkStore extends WorkDevelopment {
     if(reply)check(parent);
     const prev=this.get('SELECT depth FROM messages WHERE room_id=? AND kind=? ORDER BY id DESC LIMIT 1',room,'message');
     const depth=actor==='user'?0:Math.max(Number(prev?.depth??0),Number(parent?.depth??0))+1;
-    if(kind==='message'&&targets.some(a=>a!=='user'))check(depth<=8,'Waiting for human input.');
+    if(kind==='message'&&targets.some(a=>a!=='user'))check(depth<=Number(preferences(this.db).max_chain),'Waiting for human input.');
     const id=Number(this.run('INSERT INTO messages(room_id,sender_id,text,kind,task_id,reply_to,mentions,created_at,state,image_id,depth) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       room,actor,clean(text),kind,task,reply,JSON.stringify(targets),Date.now(),'stored',image,depth).lastInsertRowid);
     for(const a of targets)this.run('INSERT INTO delivery VALUES(?,?,?)',id,a,'stored');
+    if(actor==='user'&&['message','plan','steer'].includes(kind))linkMessage(this.db,id);
+    enqueue(this.db,id,targets);
     return {message_id:id,image_id:image};
   }
   public advance(){this.nextTurn(request=>this.change('user',request,null))}
@@ -280,10 +292,20 @@ export class WorkStore extends WorkDevelopment {
       }
       return {room_id:room};
     }
+    if(action==='share_chat'||action==='revoke_share'){
+      check(user);
+      const key=str(i.session_id),source=findRoom(this.db,key),target=findRoom(this.db,str(i.target_id));
+      if(action==='revoke_share'){this.run('DELETE FROM work_shares WHERE source=? AND target=?',source,target);return {}}
+      check(!this.room(actor,target).archived);
+      share(this.db,source,target);
+      const task=this.get('SELECT task_id FROM dev_sessions WHERE room_id=?',target)?.task_id;
+      return this.post(actor,target,'union://session/'+key,'message',task?String(task):null,[]);
+    }
     if(action==='clear_history'){
       const id=str(i.room_id);
       check(user&&this.room(actor,id,false).archived);
       this.requireIdle(null,id);
+      this.run('DELETE FROM work_shares WHERE source=? OR target=?',id,id);
       this.run('DELETE FROM commands WHERE task IN (SELECT id FROM tasks WHERE room_id=?)',id);
       this.run('DELETE FROM delivery WHERE msg IN (SELECT id FROM messages WHERE room_id=?)',id);
       this.run('DELETE FROM messages WHERE room_id=?',id);
@@ -294,6 +316,7 @@ export class WorkStore extends WorkDevelopment {
       check(user);
       const id=str(i.room_id),room=this.room(actor,id,false);
       if(i.archived===true)this.requireIdle(null,id);
+      if(typeof i.pinned==='boolean')this.run(i.pinned?'INSERT OR IGNORE INTO work_pins VALUES(?)':'DELETE FROM work_pins WHERE room=?',id);
       if(i.name)this.run('UPDATE rooms SET name=? WHERE id=?',clean(i.name,100),id);
       if(typeof i.archived==='boolean')this.run('UPDATE rooms SET archived=? WHERE id=?',Number(i.archived),id);
       if(i.members){
@@ -325,7 +348,7 @@ export class WorkStore extends WorkDevelopment {
       const task=i.task_id?str(i.task_id):null;
       if(task)check(this.task(actor,task).room_id===id);
       const to=room.kind==='dm'?this.members(id).filter(a=>a!=='user'||room.dm?.toString().split(':').includes('user')):ids(i.mentions??[]);
-      return this.post(actor,id,clean(i.text||(image?'📷':'')),'message',task,to,i.reply_to?num(i.reply_to):null,image);
+      return this.post(actor,id,clean(i.text||(image?'📷':Array.isArray(i.attachments)&&i.attachments.length?'📎':'')),'message',task,to,i.reply_to?num(i.reply_to):null,image);
     }
     if(action==='ack'){
       const id=num(i.message_id),state=str(i.state);

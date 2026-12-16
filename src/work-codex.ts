@@ -5,6 +5,7 @@ import { isWithin } from './native.js';
 import { redactCliString } from './telemetry-display-redact.js';
 import { projectConfig, projectTool, projectTools } from './work-project-tools.js';
 import { openCodex } from './work-codex-rpc.js';
+import { chatTools } from './work-runtime-chat.js';
 import { commandApproval, contextInput, initialize, invalid, itemId, localDirectory, models, sessionText, toolDetail, validate, visible,
   type Emit, type Task } from './work-runtime.js';
 export { listWorkModels, type Task } from './work-runtime.js';
@@ -113,7 +114,7 @@ export class WorkCodex {
   }
 
   async start(task: Task, emit: Emit): Promise<void> {
-    const { id, title, thread_id, model, effort, approve, stream } = task;
+    const { id, title, thread_id, model, effort, approve, stream, onStage } = task;
     if (this.closed || !id || !title.trim() || this.active.has(id)) throw inactive();
     const occupied = (target: string) => [process.env.CODEX_THREAD_ID, process.env.UNION_CODEX_CALLER_THREAD_ID,
       ...[...this.active.values()].map(run => run.threadId)].some(value => value?.toLowerCase() === target.toLowerCase());
@@ -121,6 +122,7 @@ export class WorkCodex {
     const root = task.root ?? process.env.UNION_MCP_WORK_ROOT;
     const cwd = localDirectory(task.cwd);
     const project=task.access==='project',full=task.access==='full';
+    const chat=!!task.read && (project||full);
     if(task.access!==undefined && ((!project&&!full)||approve||!task.root||cwd!==task.root||!task.authorized?.()||(full&&thread_id)))throw invalid();
     const context = contextInput(task);
     const approval = approve ? {approvalPolicy:'on-request', approvalsReviewer:'user'} : {approvalPolicy:'never'};
@@ -207,6 +209,7 @@ export class WorkCodex {
         }
       }
     };
+    onStage?.('initialize');
     const rpc = openCodex(receive, () => this.release(id, run, run.turnId ? 'unknown' : undefined),
       approve ? async (params, signal, expires) => {
         const active = () => !signal.aborted && !this.closed && this.active.get(id) === run && !run.interrupt &&
@@ -214,21 +217,30 @@ export class WorkCodex {
         if (!active()) return false;
         const request = commandApproval(params,cwd,expires);
         return !!request && await approve(request,signal) === true && active();
-      } : undefined,project ? params=>{
-        if(!run.turnId || params.threadId!==run.threadId || params.turnId!==run.turnId || run.interrupt ||
-           this.closed || this.active.get(id)!==run || !task.authorized?.())throw invalid();
+      } : undefined,project || chat ? (params,beforeReply)=>{
+        const active=()=>!!run.threadId && !!run.turnId && params.threadId===run.threadId && params.turnId===run.turnId &&
+          !run.interrupt && !this.closed && this.active.get(id)===run && task.authorized?.(run.threadId,true)===true;
+        if(!active() || params.namespace!=null)throw invalid();
+        if(chat && (params.tool==='read_chat'||params.tool==='read_attachment')){
+          beforeReply(active);
+          return task.read!(params.tool,params.arguments,beforeReply);
+        }
+        if(!project)throw invalid();
         return projectTool(cwd,params);
-      }:undefined);
+      }:undefined,project);
     const run: Active = { rpc, threadId: thread_id, emit };
     this.active.set(id, run);
     try {
-      await initialize(rpc,project);
+      await initialize(rpc,project||chat);
+      onStage?.('model/list');
       const catalog = model !== undefined || effort !== undefined ? await models(rpc) : undefined;
       if (model !== undefined && !catalog?.some(row=>row.model===model)) throw invalid();
       if (thread_id) {
+        onStage?.('thread/read');
         const result = await rpc.request('thread/read', { threadId: thread_id, includeTurns: false });
         verifyThread(validate(z.object({ thread }), result).thread, cwd, thread_id);
       }
+      onStage?.('config/read');
       const config: Frame = { 'sandbox_workspace_write.writable_roots': [], 'sandbox_workspace_write.network_access': false,
         'sandbox_workspace_write.exclude_tmpdir_env_var': true, 'sandbox_workspace_write.exclude_slash_tmp': true };
       let allowWrite = write;
@@ -240,19 +252,24 @@ export class WorkCodex {
         // Without a Windows sandbox Codex silently lowers workspace-write to read-only.
         if (allowWrite && settings.windows?.sandbox == null) config['windows.sandbox'] = 'unelevated';
       }
-      const base={cwd,...approval,model};
+      const tools=[...(project?projectTools:[]),...(chat?chatTools:[])];
+      const base={cwd,...approval,model,...(!thread_id && tools.length?{dynamicTools:tools.map(t=>({type:'function',...t}))}:{})};
       const settings=task.access?validate(z.object({config:z.record(z.string(),z.unknown())}),
         await rpc.request('config/read',{cwd,includeLayers:false})).config:{};
-      if(task.access && settings.sandbox_mode==='read-only')throw invalid();
+      if(task.access && settings.sandbox_mode==='read-only'){
+        onStage?.('read-only policy');
+        throw invalid();
+      }
       const options = project ? {...base,environments:[],config:projectConfig(settings),
-        developerInstructions:'Only use project_list, project_read and project_write. Read AGENTS.md if present. You cannot run commands. Never claim tests ran.',
-        ...(!thread_id?{dynamicTools:projectTools}:{})}
+        developerInstructions:'Only use '+tools.map(t=>t.name).join(', ')+'. Read AGENTS.md if present. You cannot run commands. Never claim tests ran.'}
         :full?{...base,sandbox:'danger-full-access',ephemeral:true}
         :{...base,sandbox:allowWrite?'workspace-write':'read-only',config};
+      onStage?.(thread_id?'thread/resume':'thread/start');
       const receipt = thread_id
         ? await rpc.request('thread/resume', { ...options, threadId: thread_id, excludeTurns: true })
         : await rpc.request('thread/start', options);
       // Detached threads have no executor. Their account's default sandbox is never sent to turn/start.
+      onStage?.('thread verification');
       const opened=validate(session.omit({sandbox:true}),receipt);
       verifyThread(opened.thread, cwd, thread_id);
       if (opened.approvalPolicy !== approval.approvalPolicy || (approve && opened.approvalsReviewer !== 'user')
@@ -261,20 +278,24 @@ export class WorkCodex {
       const sandbox=project?undefined:validate(session,receipt).sandbox;
       if(full && !opened.thread.ephemeral)throw invalid();
       if(project){
+        onStage?.('environment verification');
         // Older servers restore a local environment on resume, even when passed an empty list.
         if(thread_id)await rpc.request('thread/settings/update',{threadId:thread_id,environments:[]});
         const actual=thread_id?validate(z.object({thread}),await rpc.request('thread/read',{threadId:thread_id,includeTurns:false})).thread:opened.thread;
         verifyThread(actual,cwd,opened.thread.id);
         if(actual.environments?.length!==0)throw invalid();
+        onStage?.('mcpServerStatus/list');
         validate(z.object({data:z.array(z.object({runtimeStatus:z.literal('disabled')})),nextCursor:z.null()}),
           await rpc.request('mcpServerStatus/list',{threadId:opened.thread.id}));
       }else if((sandbox?.type==='dangerFullAccess')!==full)throw invalid();
+      onStage?.('session authorization');
       if (localDirectory(opened.cwd) !== cwd || (!thread_id && occupied(opened.thread.id)) ||
         (!project && sandbox?.type === 'workspaceWrite' && (!allowWrite || sandbox.writableRoots.some(path => !isWithin(localDirectory(path), cwd))))) {
         throw invalid();
       }
-      if(task.access&&!task.authorized?.())throw invalid();
+      if(task.access&&!task.authorized?.(opened.thread.id))throw invalid();
       run.threadId = opened.thread.id;
+      onStage?.('turn/start');
       const result = await rpc.request('turn/start', {
         threadId: run.threadId, input: [...input(title), ...context], cwd, ...approval, model, effort, ...(project?{environments:[]}:{sandboxPolicy:sandbox}),
       });

@@ -8,8 +8,8 @@ import {absolutePath} from './native.js';
 
 const change=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('register'),root:z.string().trim().min(1).max(32767),
-    name:z.string().trim().min(1).max(128).optional(),password:z.string()}),
-  z.strictObject({action:z.literal('archive'),id:z.uuid(),archived:z.boolean(),password:z.string()}),
+    name:z.string().trim().min(1).max(128).optional(),password:z.string().optional()}),
+  z.strictObject({action:z.literal('archive'),id:z.uuid(),archived:z.boolean(),password:z.string().optional()}),
 ]);
 
 function init(db:DatabaseSync){

@@ -90,6 +90,7 @@ npm.cmd test
 | --- | --- |
 | 設定客戶端或選用整合 | [Agent 安裝指南](docs/agent-setup.md) · [設定參考](docs/configuration.md) · [範例](examples/) |
 | 認識工具與請求處理流程 | [工具與架構](docs/tools-and-architecture.md) |
+| 使用 Work 預覽版的 29 項工具 | [工作模式、附件、分享最新進度與訂閱喚醒](docs/connect.zh-TW.md#設定) |
 | 登入時自動啟動並保持版本更新 | [Windows 自動啟動](docs/autostart.md) · [更新](docs/updates.md) |
 | 排除錯誤或回報漏洞 | [疑難排解](docs/troubleshooting.md) · [安全指南](SECURITY.md) |
 | 參與開發 | [貢獻指南](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [品牌政策](TRADEMARK.md) |

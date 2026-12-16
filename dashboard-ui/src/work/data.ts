@@ -9,6 +9,7 @@ export type Agent = {
   last_seen: number; wake_at: number | null; interval_min: number; until: number | null;
 };
 export type Room = {
+  pinned?: boolean;
   id: string; name: string; kind: 'dm' | 'group' | 'development'; members: string[]; archived: boolean; unread: number;
 };
 export type Task = {
@@ -16,7 +17,9 @@ export type Task = {
   cwd: string; thread_id: string | null; created_at: number; public_room_id?: string | null;
   status: 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'unknown' | 'stopped';
 };
+export type Attachment = { id:string; name:string; mime:string; size:number; expired?:boolean };
 export type Msg = {
+  attachments?: Attachment[];
   phase?: 'started' | 'delta' | 'completed';
   detail?: string;
   id: number; room_id: string; sender_id: string; text: string; task_id: string | null;
@@ -29,9 +32,13 @@ type Snapshot = {
   approvals: { id: string; actor: string; action: string; summary: string; created_at: number }[];
   messages: Msg[]; cursor: number;
 };
-type Result = { pending?: boolean; id?: string; room_id?: string; message_id?: number; task_id?: string };
+export type Share = { target_id:string; name:string };
+type Result = { pending?: boolean; id?: string; room_id?: string; message_id?: number; task_id?: string; shares?:Share[] };
 export type Change = (input: Record<string, unknown>, password?: string) => Promise<Result | undefined>;
-export type Draft = { text: string; reply?: Msg; mentions?: Record<string,string>; image?: string; filename?: string };
+export type Draft = {
+  text: string; reply?: Msg; mentions?: Record<string,string>; image?: string; filename?: string;
+  attachments?: Attachment[]; files?: File[];
+};
 export type Session = Map<string, unknown>;
 
 export function roomName(room: Room, names: Map<string,string>) {
@@ -60,7 +67,7 @@ export function useWork(session: Session, onUnauthorized: () => void) {
       });
       session.delete(key);
       if (result.pending) toast.info(w('等待核准'));
-      reload();
+      if(input.action!=='list_shares')reload();
       return result;
     } catch (err) {
       op.busy = false;

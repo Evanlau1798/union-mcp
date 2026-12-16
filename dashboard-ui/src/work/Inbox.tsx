@@ -8,6 +8,8 @@ import { Avatar } from '../work-admin/Avatar';
 import { chip, primary } from './Composer';
 import { roomName, type Agent, type Change, type Feed, type Room, type Session } from './data';
 import { Earlier } from './Messages';
+import { ChatActions } from './Navigation';
+import { nav } from './navLabels';
 import { w } from './words';
 
 export type Edit = Room | 'group' | 'dm';
@@ -56,15 +58,10 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
               onClick={() => void save({ action:'room', peer_id:a.id })}>{label}</button>;
           })}
         </fieldset>}
-        {existing && <div className="wk-tools">
-          <GlassButton {...chip} type="button" disabled={busy} onClick={() => save({
-            action:'edit_room', room_id:existing.id, archived:!existing.archived,
-          })}>{w(existing.archived ? '取消封存' : '封存')}</GlassButton>
-          {existing?.archived && <GlassButton {...chip} type="button" disabled={busy}
+        {existing?.archived && <GlassButton {...chip} type="button" disabled={busy}
             onClick={() => confirmClear ? save({action:'clear_history', room_id:existing.id}) : setConfirmClear(true)}>
             {w(confirmClear ? '永久刪除所有訊息與工作紀錄' : '清空紀錄')}
           </GlassButton>}
-        </div>}
         <GlassDialogFooter>
           <GlassDialogClose disabled={busy}>{w('取消')}</GlassDialogClose>
           {edit !== 'dm' && <GlassDialogClose type="submit" variant="solid" disabled={busy || !name.trim()}>{w('儲存')}</GlassDialogClose>}
@@ -75,7 +72,8 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
 }
 
 const filters = ['收件匣','未讀','提及我','待處理','群組','私訊','工作階段','已封存'] as const;
-export function Inbox({ feed, names, session, location, open, edit, reload, search, setSearch, develop, manage, list }: {
+export function Inbox({ feed, names, session, location, open, edit, reload, search, setSearch, develop, manage, list, dismiss }: {
+  dismiss?:()=>void;
   manage?:()=>void;
   list:(query:string,archived:boolean)=>ReactNode;
   develop: (taskId?:string) => void;
@@ -89,7 +87,6 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
   const recent = new Map(data?.messages.map(m => [m.room_id,m]));
   const query = search.trim().toLowerCase();
   const results = !!query || filter === '提及我';
-  const pinned = (id:string) => session.has('pin:'+id);
   const pending = data?.tasks.filter(t => ['waiting','unknown','failed'].includes(t.status)) ?? [];
   const attention = pending.length + (data?.approvals.length ?? 0);
   const visible = data?.rooms.filter(r => {
@@ -100,7 +97,7 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
     if (filter === '私訊') return r.kind === 'dm';
     if (filter === '群組') return r.kind === 'group';
     return true;
-  }).sort((a,b) => Number(pinned(b.id)) - Number(pinned(a.id)) ||
+  }).sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) ||
     Number(b.unread > 0) - Number(a.unread > 0) || (recent.get(b.id)?.id ?? 0) - (recent.get(a.id)?.id ?? 0));
   const sessions = filter === '工作階段';
   const matches = results ? data?.messages.filter(m => query ? m.text.toLowerCase().includes(query) :
@@ -119,14 +116,17 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
       const m = recent.get(r.id);
       const peer = r.kind === 'dm' && data?.agents.find(a => r.members.includes(a.id));
       const preview = m?.task_id && m.kind !== 'message' ? data?.tasks.find(t => t.id === m.task_id) : undefined;
-      return <button className="wk-row" key={r.id} data-unread={r.unread>0 || undefined} aria-current={location?.room === r.id}
+      return <div key={r.id} className="wk-nav-row">
+        <button className="wk-row" data-unread={r.unread>0 || undefined} aria-current={location?.room === r.id}
         onClick={() => open({ room:r.id })}>
         {peer ? <Avatar agent={peer}/> : <span className="wk-initial" aria-hidden="true">{r.kind === 'dm' ? '@' : '#'}</span>}
-        <strong>{pinned(r.id) && <span className="wk-pin" aria-label={w('已置頂')} title={w('已置頂')}>◆ </span>}{roomName(r,names)}</strong>
+        <strong>{r.pinned && <span className="wk-pin" aria-label={w('已置頂')} title={w('已置頂')}>◆ </span>}{roomName(r,names)}</strong>
         <small>{session.has('draft:' + r.id) ? w('草稿') : preview ? w(preview.status)+' · '+preview.title :
           m?.text || r.members.map(id => names.get(id)).join(', ')}</small>
         {r.unread > 0 && <span className="wk-count" aria-label={w('未讀') + ' ' + r.unread}>{r.unread}</span>}
-      </button>;
+        </button>
+        <ChatActions id={r.id} name={roomName(r,names)} archived={r.archived} pinned={r.pinned}/>
+      </div>;
     });
   return <aside className="wk-inbox" aria-label={w('收件匣')} onKeyDown={e => {
     if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
@@ -140,6 +140,7 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
     }
   }}>
     <div className="wk-header">
+      {dismiss && <button type="button" className="wk-icon" aria-label={nav('關閉側欄')} onClick={dismiss}>×</button>}
       <h1>{w('工作區')}</h1>
       <button className="wk-icon wk-new" aria-label={d('新對話')} title={d('新對話')} onClick={()=>open({room:''})}>
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">

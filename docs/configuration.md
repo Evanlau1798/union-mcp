@@ -29,6 +29,7 @@ All paths must be **native absolute paths** (for example `C:\path\to\file` or `\
 | `UNION_MCP_CHANNEL_NAME` | Dashboard telemetry | None | Optional human-readable channel label displayed in the local dashboard. |
 | `UNION_MCP_CHANNEL_KIND` | Dashboard telemetry | None | Optional channel kind (`http_cloudflare`, `stdio_openai_tunnel`, or `stdio_local`). |
 | `UNION_MCP_DASHBOARD_DB` | Dashboard telemetry | None | Custom absolute path to the shared SQLite WAL `telemetry.sqlite` database. Defaults to `<repo>/.artifacts/dashboard/telemetry.sqlite`. |
+| `UNION_MCP_WORK_DB` | Work preview | Dashboard and participating MCP hosts | Set the same private absolute path to `work.sqlite` in each process before startup. The dashboard defaults to a file beside its telemetry database. MCP hosts require this variable for paired Work contexts. Only authenticated HTTP hosts offer [Work events](dashboard.md#work-event-subscriptions). |
 | `UNION_MCP_TELEMETRY` | Dashboard telemetry | None | Set to `off` to disable telemetry reporting for a host process (used automatically by updater smoke checks). |
 | `UNION_MCP_DASHBOARD_CONFIG` | Dashboard server | None | Custom absolute path to `.artifacts/dashboard/config.json` (see [examples/dashboard-config.example.json](../examples/dashboard-config.example.json)). |
 | `UNION_MCP_DASHBOARD_PORT` | Dashboard server | None | Dashboard port (default `28330`). The optional [private LAN HTTPS listener](dashboard.md#connect-a-phone) uses the same port on one selected address. |

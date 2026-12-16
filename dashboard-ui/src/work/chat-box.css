@@ -11,6 +11,21 @@
   box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 6%,transparent),0 3px 14px #00000009;
 }
 .chat-box .wk-tools { gap:6px; min-width:0; }
+.chat-box .wk-editor textarea { min-height:42px; max-height:35vh; resize:none; }
+.chat-chips { display:flex; gap:6px; overflow:auto; padding:4px; overscroll-behavior:contain; }
+.chat-chip {
+  display:flex; align-items:center; flex:none; gap:8px; padding:5px 8px;
+  font-size:13px; border-radius:14px; background:var(--wash); max-width:min(100%,240px);
+}
+.chat-chip small { color:var(--muted); }
+.chat-chip button, .chat-progress button { flex:none; min-width:32px; min-height:32px; border-radius:10px; }
+.chat-chip button { font-size:18px; }
+.chat-progress { display:flex; align-items:center; gap:8px; font-size:13px; }
+.chat-progress button { color:var(--accent); padding-inline:8px; }
+@media (max-width:767px) {
+  .chat-box .wk-editor textarea { max-height:30vh; }
+  .chat-chip button, .chat-progress button { min-width:40px; min-height:40px; }
+}
 .chat-send {
   display:grid; place-items:center; flex:none; width:34px; height:34px; border-radius:50%;
   background:light-dark(#151617,#fff); color:light-dark(#fff,#151617); cursor:pointer;

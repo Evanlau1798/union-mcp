@@ -121,3 +121,32 @@ test('archiving a project rejects direct and promoted steers and cancels already
   await call('stop',{task_id});
   assert.equal(store.claim().action,'stop');
 });
+test('queued links grant only on delivery and do not change manually chosen access',async t=>{
+  const {store,call}=setup(t);
+  const {room_id}=await call('room',{name:'source'});
+  const {task_id,session_id}=await call('develop',{cwd:process.cwd(),title:'first',access:'full'});
+  const cmd=store.claim();store.finish(cmd,true);
+  const shares=async()=> (await call('list_shares',{session_id:room_id})).shares;
+  await call('enqueue',{session_id,text:'review union://session/'+room_id});
+  assert.deepEqual(await shares(),[]);
+  store.event(task_id,{status:'completed',text:'done',thread_id:crypto.randomUUID()});
+  store.advance();
+  const state=await call('snapshot');
+  assert.equal((await shares())[0]?.target_id,session_id);
+  assert.equal(state.sessions[0].access,'full');
+  assert.equal(state.tasks.find(v=>v.id===state.sessions[0].task_id).access,'project');
+  const ref=await call('share_chat',{session_id:room_id,target_id:session_id});
+  assert.ok((await call('snapshot',{task_id:state.sessions[0].task_id})).messages.some(x=>x.id===ref.message_id));
+});
+test('read_chat returns a complete recent turn, then incremental changes to its live item',async t=>{
+  const {store,call}=setup(t);
+  const {task_id,session_id}=await call('develop',{cwd:process.cwd(),title:'question'});
+  store.event(task_id,{phase:'started',item_id:'tool',kind:'tool',text:'running'});
+  const page=await call('read_chat',{session_id,turn_limit:1});
+  assert.deepEqual(page.messages.map(m=>m.text),['question','tool']);
+  store.event(task_id,{phase:'completed',item_id:'tool',kind:'tool',text:'ok',detail:'exit 0'});
+  const latest=await call('read_chat',{session_id,since:page.revision,include_outputs:true});
+  assert.equal(latest.messages.length,1);
+  assert.equal(latest.messages[0].output,'exit 0');
+  assert.equal(latest.messages[0].phase,'completed');
+});

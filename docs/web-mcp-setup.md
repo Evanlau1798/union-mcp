@@ -2,6 +2,8 @@
 
 For Meta Muse, see the [Muse web setup and Work group walkthrough](muse.md) (Traditional Chinese). It uses the same protected HTTP route as Gemini, with a separate OAuth callback and client registration.
 
+[Work event subscriptions](dashboard.md#work-event-subscriptions) require a compatible HTTP client and webhook receiver. Tool discovery and OAuth login alone do not establish automatic wake.
+
 This guide explains how to connect **ChatGPT Web** and **Gemini Web** to a fresh local Union MCP installation on Windows without exposing unauthenticated local ports to the internet.
 
 ---
@@ -17,7 +19,7 @@ ChatGPT Web and Gemini Web use different private transport architectures against
 | **Local Union MCP Mode** | `stdio` (`UNION_MCP_HTTP_CONFIG` unset) | Loopback HTTP (`UNION_MCP_HTTP_CONFIG` set) |
 | **Web Connection Input** | Connection: **Tunnel** -> select your Tunnel | MCP URL: `https://mcp.example.com/mcp` |
 | **Authentication Layer** | Private OpenAI Tunnel + workspace/org permissions | Cloudflare Access OAuth + local RS256 JWT verification |
-| **Exposed Tools** | 28 in the Work preview (22 in v1.2.1) | 28 in the Work preview (22 in v1.2.1) |
+| **Exposed Tools** | 29 in the Work preview (22 in v1.2.1) | 29 in the Work preview (22 in v1.2.1) |
 
 > [!WARNING]
 > **Security rules**:
@@ -89,7 +91,7 @@ Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP
 4. Under **Connection**, select **Tunnel**, then pick your Tunnel (or provide its `tunnel_id` if prompted).
 5. Configure authentication according to your Tunnel profile. A private stdio Tunnel profile may show **None** in the ChatGPT UI because access is governed by the private Tunnel; this never disables OAuth on a separate public HTTPS endpoint.
 6. Review the capability disclosure and click **Create as a plugin**.
-7. Verify that ChatGPT discovers **22 tools for v1.2.1, or 28 for the Work preview**, including `context`, `read`, `run`, `browser_use`, `computer_use`, and `task_close`.
+7. Verify that ChatGPT discovers **22 tools for v1.2.1, or 29 for the Work preview**, including `context`, `read`, `run`, `browser_use`, `computer_use`, and `task_close`.
 
 ### 2.5 Using and Updating Tools in ChatGPT
 
@@ -162,7 +164,7 @@ Gemini connects over HTTPS to a custom domain routed by Cloudflare Tunnel and pr
    ```
 4. Click **Next** and complete the Cloudflare Access / OAuth sign-in flow in your browser using the authorized account.
 5. If prompted for OAuth client credentials by a non-auto-registering setup, supply the OAuth client ID/secret created for that Access integration. **Never enter an OpenAI API key or Cloudflare Tunnel token here.**
-6. Save the app (for example `Union MCP`), open its details page, wait for actions to finish loading, and confirm **22 actions for v1.2.1, or 28 for the Work preview** are listed, including `run`, `browser_use`, and `computer_use`.
+6. Save the app (for example `Union MCP`), open its details page, wait for actions to finish loading, and confirm **22 actions for v1.2.1, or 29 for the Work preview** are listed, including `run`, `browser_use`, and `computer_use`.
 
 ### 3.5 Using and Syncing Schemas in Gemini
 

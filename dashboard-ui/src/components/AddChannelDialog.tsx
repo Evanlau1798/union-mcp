@@ -1,4 +1,5 @@
 import { t } from '@/i18n';
+import { w } from '@/work-admin/labels';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
 import { useLayoutEffect, useState } from 'react';
@@ -64,7 +65,6 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const [tunnelId, setTunnelId] = useState('');
   const [openaiExe, setOpenaiExe] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
-  const [password, setPassword] = useState('');
 
   const [createdSnippet, setCreatedSnippet] = useState<string | null>(null);
   const [createdName, setCreatedName] = useState('');
@@ -87,7 +87,6 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     setTunnelId('');
     setOpenaiExe('');
     setOpenaiKey('');
-    setPassword('');
     setError(null);
     setCreatedSnippet(null);
     setCreatedName('');
@@ -115,15 +114,15 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     setInstalling(true);
     setError(null);
     try {
-      const result=await api.installTunnel(missing,password);
+      const result=await api.installTunnel(missing);
       (missing==='cloudflared'?setCfExe:setOpenaiExe)(current=>current||result.path);
       toast.success(t('已安裝並驗證用戶端'));
     } catch(err){setError(err instanceof ApiError?err.message:t('安裝失敗，請手動指定用戶端路徑'));}
-    finally {setInstalling(false);setPassword('');}
+    finally {setInstalling(false);}
   }
 
   const handleClose = (nextOpen: boolean) => {
-    if (!nextOpen) {setCfToken('');setOpenaiKey('');setPassword('');}
+    if (!nextOpen) {setCfToken('');setOpenaiKey('');}
     onOpenChange(nextOpen);
   };
 
@@ -176,10 +175,9 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
         };
       }
 
-      const res = await api.createChannel(payload, password);
+      const res = await api.createChannel(payload);
       setCfToken('');
       setOpenaiKey('');
-      setPassword('');
       onCreated(res.channel);
       toast.success(t('已建立通道 {0}', res.channel.name));
 
@@ -192,7 +190,6 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('建立通道失敗，請檢查欄位內容'));
     } finally {
-      setPassword('');
       setSubmitting(false);
     }
   };
@@ -441,24 +438,9 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                 </div>
               ) : null}
 
-              <div className="flex flex-col gap-1.5">
-                <FieldLabel htmlFor="ch-password" label={t('控制台密碼')} hint={t('再次輸入以確認建立通道')} required />
-                <GlassInput {...fieldStyle}
-                  id="ch-password"
-                  size="md"
-                  required
-                  type="password"
-                  autoComplete="current-password"
-                  clearLabel={t('清除')}
-                  value={password}
-                  onValueChange={setPassword}
-                  className="w-full"
-                />
-              </div>
-
               {canInstall && missing && <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>{t('找不到')} {missing==='cloudflared'?'cloudflared':'OpenAI Tunnel'}{t('。輸入密碼後從官方 GitHub 安裝？')}</span>
-                <GlassButton type="button" disabled={!password || installing || submitting} onClick={installClient}>{installing?t('驗證中…'):t('下載並安裝')}</GlassButton>
+                <span>{t('找不到')} {missing==='cloudflared'?'cloudflared':'OpenAI Tunnel'} · {w('從官方 GitHub 下載並安裝')}</span>
+                <GlassButton type="button" disabled={installing || submitting} onClick={installClient}>{installing?t('驗證中…'):t('下載並安裝')}</GlassButton>
               </div>}
               {error ? (
                 <div

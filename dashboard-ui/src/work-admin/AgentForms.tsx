@@ -8,7 +8,7 @@ import { w } from './labels';
 
 type Agent = {
   id: string; name: string; platform: string; parent_id: string | null;
-  bio?: string | null; avatar?: string | null;
+  bio?: string | null; avatar?: string | null; scope?: string | null;
   archived: boolean; keep: boolean; last_seen: number;
   wake_at: number | null; interval_min: number; until: number | null; wake_status: string;
 };
@@ -24,7 +24,7 @@ export type Change = (input: { action: string; [field: string]: unknown }) => vo
 export const chip = { material: 'tinted', size: 'sm', pull: false, className: 'chip link' } as const;
 const input = { clearable: false, material: 'tinted', className: 'min-w-0 w-full', autoComplete: 'off' } as const;
 const none = () => ({ value: '-', label: w('無') });
-const option = (a: Agent) => ({
+export const option = (a: Agent) => ({
   value: a.id, label: [a.name, a.platform, a.id.slice(0, 8), a.archived && w('已封存')].filter(Boolean).join(' · '),
 });
 

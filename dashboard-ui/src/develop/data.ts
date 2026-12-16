@@ -3,6 +3,7 @@ import { request } from '../api';
 import type { Feed, Task } from '../work/data';
 
 export type Conversation = {
+  access?:'project'|'full';
   id:string; name:string; task_id:string; cwd:string; room_id:string; public_room_id?:string;
   pinned:number; archived:number; model?:string; effort?:string;
 };
@@ -16,7 +17,7 @@ export type Snapshot = Omit<NonNullable<Feed['data']>,'tasks'> & {
   tasks:Turn[]; sessions?:Conversation[]; queue?:Pending[]; nativeApprovals?:Approval[];
 };
 export type Project = {id:string;name:string;root:string;archived:boolean;registered?:boolean};
-export type Projects = {projects:Project[];local:boolean;home:Project|null};
+export type Projects = {projects:Project[];local:boolean;home:Project|null;default_access?:'project'|'full'};
 export type Model = {model:string;efforts:string[];defaultEffort:string;isDefault:boolean};
 export type ErrorHandler = (err:unknown)=>void;
 export function active(task:Turn) {
@@ -24,7 +25,7 @@ export function active(task:Turn) {
 }
 
 export function useResource<T>(url:string | undefined, error:ErrorHandler, revision=0) {
-  const [result, set] = useState<{url:string;data?:T}>();
+  const [result, set] = useState<{url:string;data?:T;error?:unknown}>();
   useEffect(() => {
     if (!url) { set(undefined); return; }
     const controller = new AbortController();
@@ -33,7 +34,7 @@ export function useResource<T>(url:string | undefined, error:ErrorHandler, revis
       if (!controller.signal.aborted) set({url,data});
     }).catch(err => {
       if (controller.signal.aborted) return;
-      set({url});
+      set({url,error:err});
       error(err);
     });
     return () => controller.abort();

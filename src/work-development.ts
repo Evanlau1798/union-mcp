@@ -24,6 +24,7 @@ export class WorkDevelopment extends WorkData {
       CREATE TABLE IF NOT EXISTS runtime_approvals(id TEXT PRIMARY KEY,task_id TEXT,summary TEXT,expires INTEGER,decision INTEGER);
       CREATE TABLE IF NOT EXISTS runtime_items(task TEXT,item TEXT,msg INTEGER UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
         phase TEXT,PRIMARY KEY(task,item));
+      CREATE TABLE IF NOT EXISTS dev_selected_access(session TEXT PRIMARY KEY,access TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS dev_access(task TEXT PRIMARY KEY,access TEXT NOT NULL CHECK(access IN ('project','full')));
       CREATE TABLE IF NOT EXISTS dev_turns(task TEXT PRIMARY KEY,model TEXT,effort TEXT,started INTEGER,ended INTEGER);
       CREATE TABLE IF NOT EXISTS dev_pending_titles(task TEXT PRIMARY KEY);
@@ -46,7 +47,7 @@ export class WorkDevelopment extends WorkData {
   protected override snapshot(actor:string,input:Row) {
     const state=super.snapshot(actor,input);
     if(actor!=='user')return state;
-    const sessions=this.all('SELECT * FROM dev_sessions ORDER BY pinned DESC,rowid DESC');
+    const sessions=this.all('SELECT s.*,coalesce(p.access,a.access) access FROM dev_sessions s LEFT JOIN dev_selected_access p ON p.session=s.id LEFT JOIN dev_access a ON s.task_id=a.task ORDER BY pinned DESC,s.rowid DESC');
     const byRoom=new Map(sessions.map(s=>[s.room_id,s]));
     const turns=new Map(this.all('SELECT * FROM dev_turns LEFT JOIN dev_access USING(task)').map(t=>[t.task,t]));
     for(const t of state.tasks){
@@ -164,6 +165,7 @@ export class WorkDevelopment extends WorkData {
     const effort=i.effort?str(i.effort,32):s.effort as string|null;
     const access=i.access??'project';
     check(access==='project'||access==='full');
+    if(i.access!==undefined||!previous)this.run('INSERT OR REPLACE INTO dev_selected_access VALUES(?,?)',id,access);
     const resume=access==='project' && previous && this.get("SELECT 1 FROM dev_access WHERE task=? AND access='project'",String(previous.id));
     const next=change({action:'codex_start',room_id:s.room_id,title:i.title,cwd:s.cwd,thread_id:resume?previous.thread_id:null});
     this.run('INSERT INTO dev_access(task,access) VALUES(?,?)',String(next.task_id),access);

@@ -1,0 +1,142 @@
+import { useEffect, useState } from 'react';
+import { ApiError, request } from '@/api';
+import { t, useLanguage } from '@/i18n';
+import { d } from '@/develop/labels';
+import { GlassButton, GlassInput, GlassSelect } from '@/components/liquid-glass';
+import {
+  GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle,
+} from '@/components/liquid-glass/glass-dialog';
+import { toast } from '@/components/liquid-glass/glass-toast';
+import { w } from './labels';
+
+type Preferences = { local: boolean; default_access: 'project' | 'full'; max_chain: number };
+type Policy = { days: number; capacity_mb: number; used_bytes: number };
+const preferencesUrl = '/api/work/preferences';
+const policyUrl = '/api/work/attachment-policy';
+
+function Limit({ label, value, set, min, max, disabled }: {
+  label: string; value: string; set: (v: string) => void; min: number; max: number; disabled: boolean;
+}) {
+  return <label>{label}
+    <GlassInput size="sm" material="tinted" clearable={false} type="number" className="number-field w-28"
+      aria-label={label} disabled={disabled} min={min} max={max} required value={value} onValueChange={set} />
+  </label>;
+}
+
+function Save({ title, warning, valid, save }: {
+  title: string; warning: string; valid: boolean; save: (password: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit() {
+    if (!valid || !password || busy) return;
+    setBusy(true);
+    setPassword('');
+    setError('');
+    try {
+      await save(password);
+      setOpen(false);
+      toast.success(t('已儲存。'));
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 403 ? err.message
+        : err instanceof ApiError && err.status === 429 ? t('密碼驗證失敗過多，請稍後重試。') : t('無法儲存'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <>
+    <GlassButton disabled={!valid} size="sm" material="tinted" className="chip primary self-end"
+      onClick={() => setOpen(true)}>{t('確認儲存')}</GlassButton>
+    <GlassDialog open={open} onOpenChange={next => {
+      if (!busy) { setOpen(next); setPassword(''); setError(''); }
+    }}>
+      <GlassDialogContent>
+        <GlassDialogTitle>{title}</GlassDialogTitle>
+        <GlassDialogDescription>{warning}</GlassDialogDescription>
+        <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void submit(); }}>
+          <label className="grid gap-2">{t('再次輸入控制台密碼')}
+            <GlassInput type="password" autoComplete="current-password" className="w-full" material="tinted"
+              disabled={busy} clearable={false} value={password} onValueChange={setPassword} required maxLength={256} />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <GlassDialogFooter>
+            <GlassDialogClose disabled={busy}>{t('取消')}</GlassDialogClose>
+            <GlassDialogClose type="submit" variant="solid" disabled={busy || !password}>{t('確認儲存')}</GlassDialogClose>
+          </GlassDialogFooter>
+        </form>
+      </GlassDialogContent>
+    </GlassDialog>
+  </>;
+}
+
+function Controls({ initial, policy }: { initial: Preferences; policy: Policy }) {
+  const { resolved } = useLanguage();
+  const [saved, setSaved] = useState(initial);
+  const [storage, setStorage] = useState(policy);
+  const [access, setAccess] = useState(initial.default_access);
+  const [chain, setChain] = useState(String(initial.max_chain));
+  const [days, setDays] = useState(policy.days);
+  const [capacity, setCapacity] = useState(String(policy.capacity_mb));
+  const local = initial.local;
+  const day = new Intl.NumberFormat(resolved, { style: 'unit', unit: 'day', unitDisplay: 'long' });
+  const full = access === 'full';
+  const accessNote = w('適用於所有專案的新開發對話。') + (full ? ' ' + d('AI 可執行命令、連網及修改專案外的檔案，執行前不會再詢問。') : '');
+  const shorter = days > 0 && (storage.days === 0 || days < storage.days);
+  const retentionNote = shorter ? w('縮短保留時間會立即刪除過期附件，無法復原。') : w('達到容量上限後將無法再上傳附件。');
+  return <>
+    <div className="panel settings-group">
+      <GlassSelect label={w('預設存取權')} tempo="quick" disabled={!local} value={access}
+        onValueChange={value => { if (value === 'project' || value === 'full') setAccess(value); }}
+        options={[{ value: 'project', label: d('專案內可寫') }, { value: 'full', label: d('完整存取') }]} />
+      <p role="status" className={full ? 'px-4 pb-3 text-sm text-red-700 dark:text-red-300' : 'muted px-4 pb-3 text-xs'}>{accessNote}</p>
+      <Limit label={w('Bot 連續回覆上限')} disabled={!local} min={1} max={100} value={chain} set={setChain} />
+      <p className="muted px-4 pb-3 text-xs">{w('達到上限後，Bot 需等你發言才能繼續互相回覆。')}</p>
+    </div>
+    {local && (access !== saved.default_access || +chain !== saved.max_chain) &&
+      <Save title={w('Work 權限與限制')} warning={accessNote} valid={Number.isInteger(+chain) && +chain >= 1 && +chain <= 100}
+        save={async password => {
+          setSaved(await request<Preferences>(preferencesUrl, {
+            method: 'PUT', body: JSON.stringify({ default_access: access, max_chain: +chain, password }), signal: AbortSignal.timeout(15000),
+          }));
+        }} />}
+    <h2 className="mt-3 px-1">{w('Work 附件')}</h2>
+    <div className="panel settings-group">
+      <GlassSelect label={t('保留時間')} tempo="quick" disabled={!local} value={String(days)}
+        onValueChange={value => { if (value) setDays(Number(value)); }}
+        options={[1, 7, 30, 90, 365, 0].map(n => ({ value: String(n), label: n ? day.format(n) : w('永久') }))} />
+      <Limit label={t('容量上限') + ' (MB)'} disabled={!local} min={100} max={102400} value={capacity} set={setCapacity} />
+      <p className="muted px-4 pb-3 text-xs">{t('已使用 {0} MB', (storage.used_bytes / 1048576).toFixed(2))} · {retentionNote}</p>
+    </div>
+    {local && (days !== storage.days || +capacity !== storage.capacity_mb) &&
+      <Save title={w('Work 附件')} warning={retentionNote} valid={Number.isInteger(+capacity) && +capacity >= 100 && +capacity <= 102400}
+        save={async password => {
+          setStorage(await request<Policy>(policyUrl, {
+            method: 'PUT', body: JSON.stringify({ days, capacity_mb: +capacity, password }), signal: AbortSignal.timeout(15000),
+          }));
+        }} />}
+    {!local && <p className="muted text-xs">{t('請在主機上進行此操作。')}</p>}
+  </>;
+}
+
+export function WorkSettings() {
+  const [data, setData] = useState<[Preferences, Policy]>();
+  const [failed, setFailed] = useState(false);
+  const [retry, refresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    setFailed(false);
+    Promise.all([request<Preferences>(preferencesUrl, { signal }), request<Policy>(policyUrl, { signal })])
+      .then(values => { if (!controller.signal.aborted) setData(values); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [retry]);
+  return <>
+    <h2 className="mt-3 px-1">{w('Work 權限與限制')}</h2>
+    {data ? <Controls initial={data[0]} policy={data[1]} /> : failed ?
+      <div role="alert">{w('無法讀取 Work 資料')} <GlassButton className="chip link" onClick={() => refresh(n => n + 1)}>{t('重試')}</GlassButton></div>
+      : <p role="status">{t('載入中…')}</p>}
+  </>;
+}

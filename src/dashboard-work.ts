@@ -1,3 +1,6 @@
+import {serveAttachments} from './work-attachments.js';
+import {preferences} from './work-sharing.js';
+import {workSettings} from './dashboard-work-settings.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
 import { sendJson, readJsonBody, baseSecurityHeaders } from './dashboard-http.js';
@@ -11,30 +14,33 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
   local:boolean, confirmPassword:(body:unknown)=>boolean) {
   const {pathname}=url;
   const method=req.method;
+  if(!local&&method!=='GET'&&['preferences','events','attachment-policy'].some(k=>pathname==='/api/work/'+k)){
+    sendJson(res,403,{code:'LOCAL_ONLY'});return true;
+  }
   if(pathname==='/api/work/models' && method==='GET'){
     sendJson(res,200,await workModelAvailability());
     return true;
   }
+  if(await serveAttachments(work.db,url,req,res,confirmPassword,local))return true;
+  if(await workSettings(work,pathname,req,res,local,confirmPassword))return true;
   async function browse(path:unknown){
     const data=await directories(path);
     sendJson(res,data?200:400,data??{code:'INVALID_PROJECT'});
     return true;
   }
   if(pathname==='/api/work/directories' && method==='GET'){
-    if(!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
     return browse(url.searchParams.get('path'));
   }
   if(pathname==='/api/work/projects' && (method==='GET'||method==='POST')){
     let root:string|undefined;
     if(method==='POST'){
       const body=z.record(z.string(),z.unknown()).parse(await readJsonBody(req));
-      if(!confirmPassword(body))return true;
       if(body.action==='browse')return browse(body.path);
       if(!changeProject(work.db,body)){sendJson(res,400,{code:'INVALID_PROJECT'});return true}
       if(body.action==='register')root=identify(String(body.root).trim())?.root;
     }
     const catalog=projectCatalog(work.db,local);
-    sendJson(res,200,{...catalog,project:catalog.projects.find(p=>p.root===root)});
+    sendJson(res,200,{...catalog,default_access:local?preferences(work.db).default_access:'project',project:catalog.projects.find(p=>p.root===root)});
     return true;
   }
   const diff=/^\/api\/work\/projects\/([\da-f-]{36})\/(diff|files)$/.exec(pathname);
@@ -53,10 +59,11 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
       sendJson(res,400,{code:'INVALID_ACCESS'});return true;
     }
     const home=input.action==='develop'&&!input.session_id&&typeof input.cwd==='string'&&input.cwd===homeDirectory()&&!projectRoot(work.db,input.cwd);
-    if(home||input.access==='full'){
-      if(input.access==='full'&&!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
-      if(!confirmPassword(input))return true;
+    if(input.action==='develop' && input.access===undefined){
+      const session=input.session_id?work.db.prepare('SELECT coalesce(p.access,a.access) access FROM dev_sessions s LEFT JOIN dev_selected_access p ON p.session=s.id JOIN dev_access a ON a.task=s.task_id WHERE s.id=?').get(String(input.session_id)):undefined;
+      input.access=local?(session?session.access:preferences(work.db).default_access):'project';
     }
+    if(input.access==='full'&&!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
     delete input.password;
     if(!local && (input.action==='steer'||input.action==='queue_steer') && work.steersFull(input)){
       sendJson(res,403,{code:'LOCAL_ONLY'});return true;

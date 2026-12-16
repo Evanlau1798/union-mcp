@@ -3,6 +3,7 @@ import { pendingRestart } from '@/useRestart';
 import { RestartControl } from './RestartControl';
 import { LanAccess } from './LanAccess';
 import {Preferences} from './Preferences';
+import { WorkSettings } from '@/work-admin/WorkSettings';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Copy01Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
@@ -165,6 +166,7 @@ export function SettingsView({
         <section className="flex min-w-0 flex-col gap-2">
           <LanAccess />
           <VersionPanel instances={snapshot.instances}/>
+          <WorkSettings />
           <h2 className="mt-3 px-1">{t('帳號與安全')}</h2>
           <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">

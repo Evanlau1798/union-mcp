@@ -2,13 +2,15 @@ import { createServer as createHttpServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
-import { accessKeys, authorized, type HttpConfig } from './http-access.js';
+import { accessKeys, accessOwner, authorized, type HttpConfig } from './http-access.js';
+import { openWorkEvents } from './work-events.js';
 import { type UnionHost } from './host.js';
 import { type HostObserver } from './host-observer.js';
 import { createServer } from './server-runtime.js';
 
 export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: HostObserver) {
   const loadKeys = accessKeys(config);
+  const events = openWorkEvents(accessOwner(config));
   const active = new Map<AbortController, WebStandardStreamableHTTPServerTransport | undefined>();
   let closing: Promise<void> | undefined;
   const server = createHttpServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (incoming, outgoing) => {
@@ -53,7 +55,9 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         maxRequestBodySize: 8 * 1024 * 1024,
       });
       active.set(abort, connection);
-      await createServer(host, abort.signal).connect(connection);
+      const mcp = createServer(host, abort.signal);
+      events?.register(mcp, abort.signal);
+      await mcp.connect(connection);
       const request = new Request(config.public_url + '/mcp', {
         method: 'POST', headers, signal: abort.signal,
       });
@@ -66,11 +70,14 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
       outgoing.end();
     } finally { active.delete(abort); observer?.setHttpInFlight(active.size); await connection?.close(); }
   });
-  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(config.port, '127.0.0.1', resolve));
+  try {
+    await new Promise<void>((resolve, reject) => server.once('error', reject).listen(config.port, '127.0.0.1', resolve));
+  } catch (error) { events?.close(); throw error; }
   return { close: () => {
     closing ??= (async () => {
       const drained = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       for (const abort of active.keys()) abort.abort();
+      events?.close();
       server.closeAllConnections();
       await Promise.all([drained, ...[...active.values()].map(connection => connection?.close())]);
     })();

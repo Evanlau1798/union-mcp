@@ -116,7 +116,7 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
     cwd: root, env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(dir, 'stdio-state') }, stderr: 'pipe' }));
   assert.deepEqual(await a.listTools(), await stdio.listTools(), 'HTTP cannot replace or narrow the public catalog');
   assert.equal(a.getInstructions(), stdio.getInstructions());
-  assert.equal((await a.listTools()).tools.length, 28);
+  assert.equal((await a.listTools()).tools.length, 29);
   const images = (await a.listResources()).resources;
   assert.ok(images.some(item => item.uri.startsWith('ui://union-mcp/')));
   const viewer = (await a.readResource({ uri: images[0].uri })).contents[0];

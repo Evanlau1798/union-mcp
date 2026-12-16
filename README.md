@@ -89,6 +89,7 @@ To connect a web agent to this PC, use [OpenAI Secure MCP Tunnel for ChatGPT](do
 | --- | --- |
 | Set up a client or optional integration | [Agent setup](docs/agent-setup.md) · [Configuration](docs/configuration.md) · [Examples](examples/) |
 | Explore the tools and how requests run | [Tools and architecture](docs/tools-and-architecture.md) |
+| Work with local Codex or paired bots in the 29-tool preview | [Work mode, attachments and live sharing](docs/dashboard.md#work-mode) · [Optional event subscriptions](docs/dashboard.md#work-event-subscriptions) |
 | Run Union MCP at sign-in and keep it up to date | [Windows autostart](docs/autostart.md) · [Updates](docs/updates.md) |
 | Resolve errors or report a vulnerability | [Troubleshooting](docs/troubleshooting.md) · [Security](SECURITY.md) |
 | Contribute changes | [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Brand policy](TRADEMARK.md) |

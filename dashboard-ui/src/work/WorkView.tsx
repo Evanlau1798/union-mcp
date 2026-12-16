@@ -3,12 +3,14 @@ import { Sidebar } from '../develop/Sidebar';
 import { ProjectManager } from '../develop/Projects';
 import { useResource, type Projects, type Snapshot } from '../develop/data';
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/react/dialog';
 import { GlassButton } from '../components/liquid-glass';
 import { useLanguage } from '../i18n';
 import type { WorkLocation } from '../navigation';
 import { Composer, chip } from './Composer';
 import { ConversationInfo } from './Conversation';
 import { Inbox, RoomEditor, type Edit } from './Inbox';
+import { DrawerButton, Navigation } from './Navigation';
 import { Welcome } from './Welcome';
 import { Messages } from './Messages';
 import { TaskPanel } from './TaskPanel';
@@ -33,6 +35,16 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const [wide, setWide] = useState(false);
   const [, updateDrafts] = useReducer(n => n + 1, 0);
   const [manage,showProjects] = useState(false);
+  const [drawer,setDrawer] = useState(false);
+  const showDrawer=()=>setDrawer(true);
+  useEffect(()=>setDrawer(false),[location]);
+  useEffect(()=>{
+    if(!drawer)return;
+    const desktop=matchMedia('(min-width: 768px)');
+    const dismiss=()=>setDrawer(false);
+    desktop.addEventListener('change',dismiss);
+    return ()=>desktop.removeEventListener('change',dismiss);
+  },[drawer]);
   const [generation,bump] = useState(0);
   const [panel,inspectLocal] = useState<Inspection>();
   const listing = useResource<Projects>('/api/work/projects',error,generation+refresh);
@@ -44,8 +56,9 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const projects=folders.filter(p=>!p.archived);
   const selected=location?.project;
   const useHome=!selected || selected==='home' || catalog?.projects.some(p=>p.id===selected && p.root===home?.root);
-  const manageProjects=catalog ? ()=>showProjects(true) : undefined;
-  const develop = (task?:string,project?:string) => open({room:'',develop:true,task,project});
+  const manageProjects=catalog ? ()=>{setDrawer(false);showProjects(true);} : undefined;
+  const navigate=(next:Location)=>{setDrawer(false);open(next);};
+  const develop = (task?:string,project?:string) => navigate({room:'',develop:true,task,project});
   const local = !!location?.develop;
   const id = local ? undefined : location?.room;
   const task = local ? undefined : location?.task;
@@ -110,6 +123,20 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
     setWide(false);
     if (afterBack) close();
   };
+  const sessions=new Map(raw?.sessions?.map(s=>[s.room_id,s]));
+  const targets=(raw?.rooms??[]).flatMap(r=>{
+    const s=sessions.get(r.id);
+    if(r.archived || s?.archived)return [];
+    const prefix=r.kind==='dm'?'@ ':r.kind==='group'?'# ':'';
+    return [{id:s?.id??r.id,name:s?.name??prefix+roomName(r,names)}];
+  });
+  const sidebar=<Inbox feed={query ? results : inbox} names={names} location={location} session={session}
+    edit={next=>{setDrawer(false);setEdit(next);}} open={navigate} reload={reload} search={search} develop={develop}
+    manage={manageProjects} dismiss={drawer?()=>setDrawer(false):undefined}
+    list={(query,archived)=>raw && <Sidebar data={raw} query={query} archived={archived}
+      projects={projects} current={local ? current?.session_id??current?.id : undefined}
+      choose={develop} start={p=>develop(undefined,p?.id)}/>}
+    setSearch={text => { session.set('inbox-search',text); setSearch(text); }}/>;
   return <div data-current="" className={local?'wk dev':'wk'} data-panel={details || inspecting ? 'task' : location ? 'chat' : 'inbox'}
     onClickCapture={e => {
       if (local || details || !(e.target instanceof Element)) return;
@@ -127,40 +154,28 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
       else close();
     }}
     data-wide={details && wide} data-page="work">
-    <Inbox feed={query ? results : inbox} names={names} location={location} session={session}
-      edit={setEdit} open={open} reload={reload} search={search} develop={develop}
-      manage={manageProjects}
-      list={(query,archived)=>raw && <Sidebar data={raw} query={query} archived={archived}
-        projects={projects} current={local ? current?.session_id??current?.id : undefined}
-        choose={develop} start={p=>develop(undefined,p?.id)} change={change}/>}
-      setSearch={text => { session.set('inbox-search',text); setSearch(text); }}/>
-    {manage && catalog && <ProjectManager projects={folders} local={catalog.local===true}
+    <Navigation value={{change,targets}}>
+      {drawer ? <Dialog open onOpenChange={setDrawer}>
+        <DialogBackdrop className="wk-shade"/>
+        <DialogContent className="wk wk-drawer" data-panel="inbox" aria-label={w('收件匣')}>{sidebar}</DialogContent>
+      </Dialog> : sidebar}
+    </Navigation>
+    {manage && catalog && <ProjectManager projects={folders}
       close={()=>showProjects(false)} choose={id=>{showProjects(false);develop(undefined,id);}}
       error={error} saved={()=>bump(v=>v+1)}/>}
     {data && edit && <RoomEditor agents={data.agents} edit={edit} close={() => setEdit(undefined)}
       enter={enter} change={change}/>}
     {!local && !id && data ? <Welcome agents={data.agents} rooms={data.rooms} change={change} enter={enter}
-      back={()=>open()} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :
+      back={showDrawer} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :
     local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
       taskId={location?.task} projectId={useHome ? base?.id : selected} projects={projects} listed={!!listing}
       panel={panel} inspect={inspectLocal} change={change} error={error} reload={reload}
-      open={develop} chat={enter} back={()=>open()} local={catalog?.local===true} manage={manageProjects}/> : room && data ? <>
+      open={develop} chat={enter} back={showDrawer} local={catalog?.local===true} manage={manageProjects}
+      defaultAccess={catalog?.default_access??'project'}/> : room && data ? <>
       <section className="wk-chat" aria-label={roomName(room,names)}>
         <div className="wk-header">
-          <button className="wk-link wk-back" onClick={() => open()}>‹ {w('返回')}</button>
+          <DrawerButton open={showDrawer}/>
           <h2 title={roomName(room,names)}>{roomName(room,names)}</h2>
-          <button type="button" className="wk-icon" aria-pressed={session.has('pin:'+room.id)}
-            aria-label={w(session.has('pin:'+room.id) ? '取消置頂' : '置頂對話')}
-            title={w(session.has('pin:'+room.id) ? '取消置頂' : '置頂對話')} onClick={() => {
-              const key = 'pin:'+room.id;
-              if (!session.delete(key)) session.set(key,true);
-              updateDrafts();
-            }}>
-            <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor"
-              strokeWidth="1.7" strokeLinejoin="round" fill={session.has('pin:'+room.id) ? 'currentColor' : 'none'}>
-              <path d="M8 3h8v2l-1 1v5l3 3v1H6v-1l3-3V6L8 5zM12 15v7"/>
-            </svg>
-          </button>
           <GlassButton {...chip} onClick={() => setEdit(room)}>{w('編輯')}</GlassButton>
           <GlassButton {...chip} aria-expanded={details} aria-label={w(details ? '收合' : '對話資訊')}
             onClick={() => details ? close() : choose(':info')}>
@@ -190,7 +205,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
         <path strokeLinejoin="round" d="M6 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4zM7 9h10M7 13h6"/>
       </svg>
       <h2>{w(!data ? inbox.failed ? '操作失敗' : '載入中' : '選擇對話')}</h2>
-      {id && <button className="wk-link" onClick={() => open()}>{w('返回')}</button>}
+      {location && <DrawerButton open={showDrawer}/>}
       {inbox.failed && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
     </section>}
   </div>;

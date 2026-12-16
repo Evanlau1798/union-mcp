@@ -1,7 +1,7 @@
 .dev .wk-chat > .wk-task { width:100%; flex:1; min-height:0; box-shadow:none; background:none; }
-.dev .wk-chat > .wk-task > .wk-header { display:none; }
 .dev .wk-chat > .wk-task .wk-context { padding:0 14px; }
 .dev :is(.wk-chat,.wk-inbox,.wk-task) { min-height:0; }
+.dev .wk-chat { container-type:inline-size; }
 .dev .wk-header { flex-shrink:0; }
 .dev .wk-tools,.dev-meta { flex-wrap:wrap; }
 .dev :is(.wk-icon,.wk-link,.dev-edit button,.dev-pending button):focus-visible { outline:2px solid var(--accent); }
@@ -17,6 +17,10 @@
 .dev-meta time { font-variant-numeric:tabular-nums; }
 .dev-turn { width:min(100%,190px); margin-inline-start:auto; }
 .dev-cwd { min-width:0; max-width:50%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; color:var(--muted); }
+@container (max-width:600px) {
+  .dev .wk-header:has(.dev-cwd) { flex-wrap:wrap; }
+  .dev .dev-cwd { order:1; flex:0 0 100%; max-width:100%; }
+}
 .dev-start { display:flex; flex-direction:column; }
 .dev-welcome { margin:auto; padding:24px 0; text-align:center; max-width:min(100%,46rem); }
 .dev-welcome > span { display:block; width:44px; height:44px; background:currentColor; opacity:.35; mask:url('/union.svg') center/contain; margin:0 auto 20px; }
@@ -25,6 +29,8 @@
 .dev-start .wk-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); }
 .dev-start label { min-width:0; }
 .dev .wk-chat > .chat-box { max-height:48%; overflow:auto; flex-shrink:0; }
+.dev .wk-chat .wk-timeline > .wk-scroll { padding:20px clamp(14px,3%,36px); }
+.dev .wk-chat > .chat-box,.dev .wk-chat .wk-session > .chat-box { width:min(100% - 24px,1080px); margin-inline:auto; }
 .dev-notice { padding:4px 12px; color:var(--muted); font-size:13px; text-align:center; }
 .wk-no-rooms:has(~ section), .wk-no-rooms:has(~ .dev-group) { display:none; }
 .dev .wk-compose .wk-tools > div { max-width:100%; }
@@ -52,6 +58,10 @@
   .dev .dev-inspector { max-width:min(45%,100% - 620px); }
 }
 @media (max-width:767px) {
+  /* Keep the virtualized row and its focus target mounted behind the inspector. */
+  .wk.dev[data-panel=task] { display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); }
+  .wk.dev[data-panel=task] > :is(.wk-chat,.dev-inspector) { grid-area:1/1; }
+  .wk.dev[data-panel=task] > .wk-chat { display:flex; visibility:hidden; }
   .dev .dev-inspector { width:100%!important; max-width:none; }
   .dev-handle { display:none; }
   .dev-edit button,.dev-pending button { min-height:44px; }

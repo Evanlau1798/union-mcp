@@ -8,6 +8,7 @@ import {
 } from '@/components/liquid-glass/glass-dialog';
 import { w } from './labels';
 import { Agents, Pair, chip, type Snapshot, type Change } from './AgentForms';
+import { EventSubscriptions } from './EventSubscriptions';
 import './admin.css';
 
 type Props = { inline: true; onChange?: never; pair?: never } | { inline?: false; onChange: () => void; pair?: boolean };
@@ -177,10 +178,12 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
               options={[
                 { value: 'agents', label: w('代理') },
                 { value: 'pair', label: w('配對') },
+                { value: 'events', label: w('事件') },
                 { value: 'approvals', label: w('待確認') + ' ' + data.approvals.length },
               ]} />
             {tab === 'agents' && <Agents data={data} change={change} />}
             {tab === 'pair' && <Pair data={data} change={change} />}
+            {tab === 'events' && <EventSubscriptions agents={data.agents} revision={revision} setBusy={setBusy} onChange={onChange} />}
             {tab === 'approvals' && <Approvals data={data} change={change} />}
             {!inline && <GlassButton {...chip} className="chip justify-self-start" onClick={refresh}>{w('重新整理')}</GlassButton>}
           </fieldset>}

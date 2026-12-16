@@ -49,14 +49,13 @@ export function ChannelEditor({
   actions: (done: (fn: () => void) => void) => React.ReactNode;
   channel: ChannelView;
   onClose: () => void;
-  onSave: (id: string, patch: Record<string, unknown>, password: string) => Promise<void>;
+  onSave: (id: string, patch: Record<string, unknown>) => Promise<void>;
 }) {
   const [name, setName] = useState(channel.name),
     [autostart, setAutostart] = useState(channel.autostart),
     [fields, setFields] = useState<Record<string, string>>({}),
     [providers, setProviders] = useState<Record<string, string>>({});
   const [initial, setInitial] = useState<Record<string, unknown> | null>(null),
-    [password, setPassword] = useState(''),
     [secret, setSecret] = useState(''),
     [error, setError] = useState(''),
     [saving, setSaving] = useState(false);
@@ -120,13 +119,12 @@ export function ChannelEditor({
       if (secret) patch[channel.kind === 'http_cloudflare' ? 'cloudflare_tunnel_token' : 'openai_api_key'] = secret;
     }
     try {
-      await onSave(channel.channel_id, patch, password);
+      await onSave(channel.channel_id, patch);
       setSecret('');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('儲存失敗'));
     } finally {
-      setPassword('');
       setSaving(false);
     }
   };
@@ -136,6 +134,7 @@ export function ChannelEditor({
       <GlassInput
         aria-label={label}
         type={type}
+        autoComplete={type === 'password' ? 'new-password' : undefined}
         value={value}
         onValueChange={set}
         clearable={false}
@@ -156,9 +155,7 @@ export function ChannelEditor({
           <GlassDialogTitle>{t('通道設定')}</GlassDialogTitle>
           <GlassDialogDescription>{channel.name}</GlassDialogDescription>
           <form
-            onChange={(e) => {
-              if (e.target.getAttribute('aria-label') !== t('確認修改密碼')) mark(true);
-            }}
+            onChange={() => mark(true)}
             className="flex min-h-0 min-w-0 flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault();
@@ -259,20 +256,6 @@ export function ChannelEditor({
                 <summary>{t('進階操作')}</summary>
                 {actions((fn) => dismiss(fn))}
               </details>
-              <label className="block min-w-0 space-y-1.5 text-xs">
-                <span>{t('再次輸入控制台密碼以確認修改')}</span>
-                <GlassInput
-                  aria-label={t('確認修改密碼')}
-                  type="password"
-                  material="tinted"
-                  autoComplete="current-password"
-                  value={password}
-                  onValueChange={setPassword}
-                  clearable={false}
-                  required
-                  className="w-full min-w-0 max-w-full"
-                />
-              </label>
               {error && (
                 <p role="alert" className="text-xs text-red-500">
                   {error}
@@ -281,7 +264,7 @@ export function ChannelEditor({
             </div>
             <GlassDialogFooter className="mx-0!">
               <GlassDialogClose disabled={saving}>{t('取消')}</GlassDialogClose>
-              <GlassDialogClose variant="solid" type="submit" disabled={saving || !initial || !password}>
+              <GlassDialogClose variant="solid" type="submit" disabled={saving || !initial}>
                 {saving ? t('儲存中…') : t('確認儲存')}
               </GlassDialogClose>
             </GlassDialogFooter>

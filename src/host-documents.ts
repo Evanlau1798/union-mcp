@@ -132,7 +132,7 @@ export class HostDocuments {
     const baseReady = [...context.documents.values()].filter(document => document.required).every(document => document.complete);
     if (!baseReady) return [];
     const capabilities = ['read.file', 'search', 'write', 'edit'];
-    if (context.work) capabilities.push('work', 'inbox', 'message', 'agent', 'steer', 'codex_start');
+    if (context.work) capabilities.push('read_chat', 'work', 'inbox', 'message', 'agent', 'steer', 'codex_start');
     if (context.documents.get('guide:native-exec')?.complete) {
       capabilities.push('run', 'job.input');
     }

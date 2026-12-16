@@ -133,7 +133,7 @@ test('work bounded standby, expiry and cancel are distinct from platform schedul
 test('agent loops and stale assignments cannot re-enter another task',async t=>{
  const {user,call,x,y,room_id}=await layout(t);
  const m=await user('send',{room_id,text:'start',mentions:[x]});
- for(let n=0;n<8;n++)await call(n%2?x:y,'send',{room_id,text:'ping',reply_to:m.message_id,mentions:[n%2?y:x]});
+ for(let n=0;n<10;n++)await call(n%2?x:y,'send',{room_id,text:'ping',reply_to:m.message_id,mentions:[n%2?y:x]});
  await assert.rejects(call(y,'send',{room_id,text:'ping',reply_to:m.message_id,mentions:[x]}));
  await user('send',{room_id,text:'continue'});
  const {task_id}=await user('task',{room_id,agent_id:x,title:'Scoped'});
@@ -181,4 +181,36 @@ test('handoff moves pending instructions, archived history can only be cleared b
  const s=await user('snapshot');
  assert.equal(s.messages.length+s.tasks.length,0);
  assert.equal(s.rooms.length,1);
+});
+test('live chat access follows target membership, not forwarded IDs; revocation and cursor',async t=>{
+ const {db,user,call,x,y,room_id}=await layout(t);
+ const {room_id:source}=await user('room',{name:'private',members:[]});
+ const send=text=>user('send',{room_id:source,text});
+ const read=opts=>db.call(x,{action:'read_chat',session_id:source,...opts});
+ await send('initial');
+ await assert.rejects(read());
+ await call(y,'send',{room_id,text:'union://session/'+source});
+ await assert.rejects(read());
+ await user('send',{room_id,text:'union://session/'+source,mentions:[x]});
+ const first=await read();
+ assert.equal(first.messages[0].text,'initial');
+ const latest=await send('new');
+ assert.deepEqual((await read({since:first.revision})).messages.map(m=>m.id),[latest.message_id]);
+ const page=await read({turn_limit:1});
+ assert.equal((await read({cursor:page.cursor})).messages[0].text,'initial');
+ await user('edit_room',{room_id,members:[y]});
+ await assert.rejects(read());
+ await user('edit_room',{room_id,members:[x,y]});
+ assert.equal((await read()).messages.length,2);
+ await user('revoke_share',{session_id:source,target_id:room_id});
+ await assert.rejects(read());
+});
+test('outbox enqueues once and agent identity cannot grant a share',async t=>{
+ const {db,user,call,x,room_id}=await layout(t);
+ const input={room_id,mentions:[x],text:'hi',operation_id:crypto.randomUUID()};
+ await user('send',input);await user('send',input);
+ assert.equal(db.db.prepare('select kind from work_notifications where actor=?').get(x).kind,'work.mentioned');
+ await assert.rejects(call(x,'share_chat',{session_id:room_id,target_id:room_id}));
+ await user('edit_room',{room_id,pinned:true});
+ assert.equal((await user('snapshot')).rooms[0].pinned,true);
 });

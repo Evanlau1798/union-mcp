@@ -8,7 +8,7 @@ import { workTools } from './work-mcp-contracts.js';
 
 const id = z.string().min(1).max(512);
 const nativePath = z.string().min(1).max(32767);
-const catalogSize = 28;
+const catalogSize = 22 + Object.keys(workTools).length;
 const openContext = z.strictObject({
   action: z.literal('open'), task: z.string().min(1).max(8192), cwd: nativePath, targets: z.array(nativePath).max(32).optional(),
   for_tools: z.array(id).min(1).max(catalogSize).optional().describe('Exact tools planned for this task. Bundle their static guides and required rules.'),
@@ -265,7 +265,7 @@ export const desktopGuides = ['guide:desktop', 'guide:native-exec', 'guide:mcp']
 export const downstreamGuides = ['guide:mcp', 'guide:native-exec'];
 const codex = ['guide:codex'], antigravity = ['guide:antigravity'], work = ['guide:work'];
 export const startupGuides: Record<ToolName, string[]> = {
-  work, inbox: work, message: work, agent: work, steer: work, codex_start: work,
+  read_chat:work, work, inbox: work, message: work, agent: work, steer: work, codex_start: work,
   context: [], read: [], search: [], write: [], edit: [], discover: [], task_close: [],
   run: ['guide:native-exec'], job: [], mcp: downstreamGuides,
   browser_use: browserGuides, computer_use: desktopGuides,

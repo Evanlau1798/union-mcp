@@ -3,6 +3,7 @@ import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { chip } from '../work/Composer';
 import { useFeed, type Change, type Msg, type Session } from '../work/data';
 import { Messages } from '../work/Messages';
+import { DrawerButton } from '../work/Navigation';
 import { TaskPanel } from '../work/TaskPanel';
 import { w } from '../work/words';
 import { useLocalModels } from './LocalModels';
@@ -18,6 +19,7 @@ type Props={
   version:string; session:Session; change:Change; error:ErrorHandler; reload:()=>void;
   data:Snapshot; failed:boolean; projects:Project[]; listed:boolean; back:()=>void; local:boolean; manage?:()=>void;
   panel?:Inspection; inspect:(panel?:Inspection)=>void;
+  defaultAccess:'project'|'full';
   taskId?:string; projectId?:string; open:(taskId?:string,project?:string)=>void; chat:(roomId:string)=>void;
 };
 function Clock({task}:{task:Turn}) {
@@ -32,7 +34,7 @@ function Clock({task}:{task:Turn}) {
   return <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>;
 }
 
-export function Develop({version,session,change,error,reload,data,failed,projects,listed,back,local,manage,panel,inspect,taskId,projectId,open,chat}:Props) {
+export function Develop({version,session,change,error,reload,data,failed,projects,listed,back,local,manage,panel,inspect,taskId,projectId,open,chat,defaultAccess}:Props) {
   const task=data?.tasks.find(t=>t.id===taskId);
   const room=data?.rooms.find(r=>r.id===task?.room_id);
   const conversation=data?.sessions?.find(s=>s.id===task?.session_id);
@@ -53,13 +55,13 @@ export function Develop({version,session,change,error,reload,data,failed,project
   names.set('user',w('我'));
   names.set('codex',w('本機 AI'));
   const history=conversation?data.tasks.filter(t=>t.session_id===conversation.id):[];
-  const linked=conversation?conversation.public_room_id:task?.room_id;
+  const linked=conversation?conversation.public_room_id:room?.kind==='group'?room.id:undefined;
   const latest=conversation?.task_id===taskId;
   const approvals=data.nativeApprovals?.filter(a=>a.task_id===taskId)??[];
   return <>
     <section className="wk-chat">
       <div className="wk-header">
-        <button className="wk-link" onClick={back}>‹ {w('返回')}</button>
+        <DrawerButton open={back}/>
         <h2 title={conversation?.name??task?.title}>{conversation?.name??task?.title??w('本機 AI')}</h2>
         {cwd && <code dir="ltr" className="dev-cwd" title={cwd}>{cwd}</code>}
         {linked && <button className="wk-link" onClick={()=>chat(linked)}>{d('工作群組')}</button>}
@@ -74,10 +76,10 @@ export function Develop({version,session,change,error,reload,data,failed,project
           {listed && !manage && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
         </div>
         <Input local={local} key={project?.id??'new'} status={status} onProject={manage} session={session} change={change} open={open}
-          rooms={data.rooms} project={project} models={models}/>
+          defaultAccess={defaultAccess} project={project} models={models}/>
       </div>:task&&room?<>
         <div className="dev-meta">
-          <strong>{names.get(task.agent_id)??task.agent_id}</strong>
+          {task.agent_id!=='codex' && <strong>{names.get(task.agent_id)??task.agent_id}</strong>}
           {task.access && <span>{d(task.access==='full'?'完整存取':'專案內可寫')}</span>}
           {conversation?.model && <span>{conversation.model} {conversation.effort}</span>}
           <span data-state={task.status}>{w(task.stop_requested&&['queued','running','waiting'].includes(task.status)?'stop':task.status)}</span>
@@ -88,12 +90,12 @@ export function Develop({version,session,change,error,reload,data,failed,project
         </div>
         <Approvals items={approvals} change={change}/>
         {conversation?<>
-          <Messages key={task.id} feed={feed} names={names} agents={data.agents} change={change} onTools={show} canClear={active(task)}/>
+          <Messages key={task.id} session={session} feed={feed} names={names} agents={data.agents} change={change} onTools={show} canClear={active(task)}/>
           {!latest?<button className="wk-link" onClick={()=>open(conversation.task_id)}>↓ {d('回到最新一輪')}</button>
             :conversation.archived?<p className="wk-empty">{w('已封存')}</p>
             :<>{notice}<Input local={local} status={status} key={conversation.id} session={session} change={change} open={open} turn={task} project={project}
-              conversation={conversation} queue={data.queue?.filter(q=>q.session_id===conversation.id)}/></>}
-        </>:<TaskPanel error={error} key={task.id} selected={task.id} tasks={data.tasks.filter(t=>t.room_id===room.id)} room={room}
+              defaultAccess={defaultAccess} conversation={conversation} queue={data.queue?.filter(q=>q.session_id===conversation.id)}/></>}
+        </>:<TaskPanel embedded error={error} session={session} key={task.id} selected={task.id} tasks={data.tasks.filter(t=>t.room_id===room.id)} room={room}
           names={names} agents={data.agents} feed={feed} toolFeed={feed} change={change} choose={id=>open(id||undefined)}
           close={()=>open()} expand={()=>show()} wide={false} switchTab={()=>show()} onTools={show}/>}
       </>:<p className="wk-empty">{w('沒有結果')}</p>}

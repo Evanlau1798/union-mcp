@@ -254,6 +254,7 @@ export class UnionHost implements ObservableHost {
 
   private async dispatch(name: ToolName, parsed: unknown, requestOptions: McpRequestOptions): Promise<Record<string, unknown>> {
     switch (name) {
+      case 'read_chat':
       case 'work':
       case 'inbox':
       case 'message':

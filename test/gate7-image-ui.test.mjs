@@ -26,7 +26,7 @@ test('image-producing MCP tools expose a local viewer that renders only the curr
     stderr: 'inherit',
   }));
   const catalog = await client.listTools();
-  assert.equal(catalog.tools.length, 28);
+  assert.equal(catalog.tools.length, 29);
   const imageTools = catalog.tools.filter(tool => ['browser_use', 'computer_use', 'mcp', 'job', 'message'].includes(tool.name));
   const uri = imageTools[0]._meta?.ui?.resourceUri;
   assert.match(uri ?? '', /^ui:\/\//, 'a native PNG needs a user-visible image resource');

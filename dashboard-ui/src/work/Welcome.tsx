@@ -6,6 +6,7 @@ import { Avatar } from '../work-admin/Avatar';
 import { WorkAdmin } from '../work-admin/WorkAdmin';
 import type { Agent, Change, Room } from './data';
 import { w } from './words';
+import { DrawerButton } from './Navigation';
 
 export function Welcome({agents,rooms,change,enter,back,local,group,reload}:{
   agents:Agent[]; rooms:Room[]; change:Change; enter:(room:string)=>void;
@@ -17,16 +18,16 @@ export function Welcome({agents,rooms,change,enter,back,local,group,reload}:{
   const bots = agents.filter(a=>!a.archived && !a.scope && a.id!=='codex' && a.id!=='user');
   async function message(peer:string, dm?:Room) {
     if (busy) return;
-    if (dm && !dm.archived) return enter(dm.id);
+    if (dm) return enter(dm.id);
     setBusy(true);
-    const result=await change(dm ? {action:'edit_room',room_id:dm.id,archived:false} : {action:'room',peer_id:peer});
+    const result=await change({action:'room',peer_id:peer});
     setBusy(false);
-    const room=dm?.id ?? result?.room_id;
+    const room=result?.room_id;
     if (mounted.current && result && room) enter(room);
   }
   return <section className="wk-chat">
     <div className="wk-header wk-welcome-mobile">
-      <button className="wk-link" onClick={back}>‹ {w('返回')}</button>
+      <DrawerButton open={back}/>
       <h2>{d('新對話')}</h2>
     </div>
     <div className="wk-scroll wk-welcome">
@@ -50,7 +51,7 @@ export function Welcome({agents,rooms,change,enter,back,local,group,reload}:{
             return <button key={a.id} disabled={busy} onClick={()=>message(a.id,dm)}>
               <Avatar agent={a}/>
               <span>{a.name}<small>{a.platform} · {a.id.slice(0,8)}</small></span>
-              {dm?.archived && <small className="ml-auto shrink-0">{w('取消封存')}</small>}
+              {dm?.archived && <small className="ml-auto shrink-0">{w('已封存')}</small>}
             </button>;
           })}
         </div> : <p className="wk-empty">{w('尚未配對機器人')}</p>}

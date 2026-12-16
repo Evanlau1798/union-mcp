@@ -5,8 +5,11 @@ import { conversationRows, TaskCard, type ConversationRow } from './Conversation
 import { Avatar } from '../work-admin/Avatar';
 import type { Agent, Change, Feed, Msg, Session } from './data';
 import { MentionText } from './mentions';
+import { sessionPattern } from './quote';
+import { SessionLink } from './SessionLink';
+import { TimelineAttachment } from './TimelineAttachment';
 import { groupTools, ToolRecord, ToolStack } from './ToolStack';
-import { w } from './words';
+import { w, visibleText } from './words';
 import { History, Picture } from './History';
 import { Formula, Mermaid } from './RichBlocks';
 
@@ -18,9 +21,19 @@ async function copy(text: string) {
   } catch { toast.error(t('無法存取剪貼簿，請手動選取複製')); }
 }
 function inline(text: string, { mentions, names, allowFormula }: Prose & {allowFormula:()=>boolean}) {
-  const prose = (value: string, key: number) => mentions.length && value.includes('@')
+  const plain = (value: string, key: number) => mentions.length && value.includes('@')
     ? <MentionText key={key} text={value} mentions={mentions} names={names}/> : value;
-  const tokens = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|(?<!!)\[[^\]\n]{1,256}\]\(https?:\/\/[^\s)]+\)|(?<!\\)\\\(.{1,2048}?\\\)|(?<![\\$])\$(?![\s$])(?:\\[^\n]|[^$\\\n])+(?<!\s)\$(?![\d$]))/gi;
+  function prose(value:string,key:number) {
+    const parts:ReactNode[]=[];
+    let start=0;
+    for (const match of value.matchAll(sessionPattern)) {
+      const id=match[1].toLowerCase();
+      parts.push(plain(value.slice(start,match.index),start),<SessionLink names={names} key={id+':'+match.index} id={id}/>);
+      start=match.index+match[0].length;
+    }
+    return start ? [...parts,plain(value.slice(start),start)] : plain(value,key);
+  }
+  const tokens = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|(?<!!)\[[^\]\n]{1,256}\]\((?:https?|union):\/\/[^\s)]+\)|(?<!\\)\\\(.{1,2048}?\\\)|(?<![\\$])\$(?![\s$])(?:\\[^\n]|[^$\\\n])+(?<!\s)\$(?![\d$]))/gi;
   return text.split(tokens).map((s,i) => {
     if (!(i % 2)) return prose(s,i);
     if (s.startsWith('`')) return <code key={i}>{s.slice(1,-1)}</code>;
@@ -33,10 +46,14 @@ function inline(text: string, { mentions, names, allowFormula }: Prose & {allowF
     }
     const end = s.indexOf('](');
     const href = s.slice(end+2,-1);
-    if (!URL.canParse(href)) return prose(s,i);
+    if (/^union:/i.test(href)) {
+      const [match]=href.matchAll(sessionPattern);
+      return match?.[0]===href ? <span key={href+':'+i}>{plain(s.slice(1,end),i)} <SessionLink names={names} id={match[1].toLowerCase()}/></span> : s;
+    }
+    if (!URL.canParse(href)) return plain(s,i);
     const url = new URL(href);
-    if (url.username || url.password) return prose(s,i);
-    return <a key={i} href={href} rel="noopener noreferrer" target="_blank">{prose(s.slice(1,end),i)}</a>;
+    if (url.username || url.password) return plain(s,i);
+    return <a key={i} href={href} rel="noopener noreferrer" target="_blank">{plain(s.slice(1,end),i)}</a>;
   });
 }
 
@@ -79,7 +96,7 @@ function tableAt(input: string[], i: number) {
   return { header, align, rows, end };
 }
 
-// User text stays in React text nodes. Links require explicit HTTP(S).
+// Only HTTP(S) becomes an external link. Session references open an in-app preview.
 const Markdown = memo(function Markdown(inputProps: Prose) {
   useLanguage();
   // Share the per-message limit across tables, inline math, and display blocks.
@@ -188,16 +205,29 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
     conversationRows(rows ?? [],feed.data?.tasks ?? [],target,boundary ?? firstUnread,resolved) :
     records ?? groupTools(rows ?? []), [records,rows,!!develop,feed.data?.tasks,target,boundary,firstUnread,resolved]);
   const last = rows?.at(-1);
-  const positionKey = !target && session && last ? 'scroll:'+last.room_id : undefined;
+  const positionKey = !target && !records && session && last
+    ? (develop ? 'scroll:'+last.room_id : 'scroll:task:'+last.task_id) : undefined;
   const restored = useRef(false);
   const anchor = positionKey && !restored.current
-    ? session?.get(positionKey) as {id:number; offset:number; last:number} | undefined : undefined;
+    ? session?.get(positionKey) as {id:number; offset:number; last:number; expanded?:Map<string,boolean>} | undefined : undefined;
+  const [expanded,setExpanded] = useState(()=>new Map<string,boolean>());
+  const toggling = useRef(false);
+  function toggle(id:string,value:boolean) {
+    // Expanding a long output should keep the clicked line in view, even at the live edge.
+    pinned.current=false;
+    toggling.current=true;
+    setExpanded(previous=>new Map(previous).set(id,value));
+  }
   const [seen,setSeen] = useState(0);
   const hit = rows?.find(m => m.id === target);
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || !rows) return;
     if (!restored.current && positionKey && el.clientHeight) {
+      if (anchor?.expanded && expanded!==anchor.expanded) {
+        setExpanded(anchor.expanded);
+        return;
+      }
       restored.current = true;
       const item = anchor && el.querySelector<HTMLElement>(`[data-message="${anchor.id}"]`);
       if (anchor && item) {
@@ -213,7 +243,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
       el.querySelector(`[data-message="${hit.id}"]`)?.scrollIntoView({ block:records ? 'start' : 'center' });
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 36;
     } else if (pinned.current && el.clientHeight) el.scrollTop = el.scrollHeight;
-  }, [hit, rows, records, positionKey, anchor]);
+  }, [hit, rows, records, positionKey, anchor, expanded]);
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
@@ -240,32 +270,37 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
     return () => { observer.disconnect(); document.removeEventListener('visibilitychange', mark); };
   }, [unread, last?.id, away, change]);
 
+  function remember(el:HTMLDivElement) {
+    if (!el.clientHeight) return;
+    pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
+    if (positionKey) {
+      if (pinned.current) session?.delete(positionKey);
+      else {
+        const top = el.getBoundingClientRect().top;
+        for (const item of el.querySelectorAll<HTMLElement>('[data-message]')) {
+          const rect = item.getBoundingClientRect();
+          if (rect.bottom <= top) continue;
+          session?.set(positionKey,{ id:Number(item.dataset.message), offset:rect.top-top, last:seen || last?.id, expanded });
+          break;
+        }
+      }
+    }
+    if (!away && !pinned.current) setSeen(last?.id ?? 0);
+    setAway(!pinned.current);
+  }
+  useLayoutEffect(()=>{
+    if (toggling.current && list.current) remember(list.current);
+    toggling.current=false;
+  },[expanded]);
   if (!rows) return <p role="status" className="wk-empty">{w(feed.failed ? '操作失敗' : '載入中')}</p>;
   const map = new Map(rows.map(m => [m.id, m]));
   const date = new Intl.DateTimeFormat(resolved, { ...(develop ? {} : {month:'short',day:'numeric'}), hour:'2-digit', minute:'2-digit' });
-  return <div className="wk-log">
-    <div className="wk-scroll" tabIndex={0} aria-label={w(records ? '工具紀錄' : '訊息')} ref={list} onScroll={e => {
-      const el = e.currentTarget;
-      pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
-      if (positionKey && el.clientHeight) {
-        if (pinned.current) session?.delete(positionKey);
-        else {
-          const top = el.getBoundingClientRect().top;
-          for (const item of el.querySelectorAll<HTMLElement>('[data-message]')) {
-            const rect = item.getBoundingClientRect();
-            if (rect.bottom <= top) continue;
-            session?.set(positionKey,{ id:Number(item.dataset.message), offset:rect.top-top, last:seen || last?.id });
-            break;
-          }
-        }
-      }
-      if (!away && !pinned.current) setSeen(last?.id ?? 0);
-      setAway(!pinned.current);
-    }}>
+  return <div className={develop?'wk-log':'wk-log wk-timeline'}>
+    <div className="wk-scroll" tabIndex={0} aria-label={w(records ? '工具紀錄' : '訊息')} ref={list} onScroll={e=>remember(e.currentTarget)}>
       {!records && <Earlier feed={feed}/>}
-      {!rows.length && <p className="wk-empty">{w('尚無訊息')}</p>}
+      {!history.length && <p className="wk-empty">{w('尚無訊息')}</p>}
       <History rows={history} target={target ?? anchor?.id} render={(row:ConversationRow) => {
-          const m = row.tools?.find(t => t.id === target) ?? row.tools?.at(-1) ?? row;
+          const m = row.tools?.find(t => t.id === target) ?? row;
           const own = m.sender_id === feed.data?.me;
           const image = m.image_id && '/api/work/images/' + encodeURIComponent(m.image_id);
           const kind = m.kind;
@@ -275,7 +310,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
             {row.divider && <div className="wk-divider">{row.divider}</div>}
             {row.unread && <div className="wk-divider wk-unread">{w('未讀')}</div>}
             <article data-message={m.id} data-own={own} data-hit={m.id === target}>
-            <div className="wk-byline">
+            {(develop || onReply) && <div className="wk-byline">
               {!row.continued && <Avatar agent={own ? { name:w('我') } : agents.find(a => a.id === m.sender_id)}/>}
               <strong className={row.continued ? 'sr-only' : ''}>{names.get(m.sender_id) ?? m.sender_id}</strong>
               <time dateTime={new Date(m.created_at).toISOString()}>{date.format(m.created_at)}</time>
@@ -292,21 +327,17 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
                   <path d="m10 5-7 6 7 6v-4c5 0 8 1 11 6 0-7-3-10-11-10V5Z"/>
                 </svg>
               </button>}
-            </div>
+            </div>}
             {row.card && develop ? <TaskCard task={row.card} names={names} summary={row.summary} develop={develop}/> :
-            row.tools && onTools ? <ToolStack message={m} count={row.tools.length} open={onTools}/> :
-            <div className="wk-bubble">
+            row.tools && onTools ? <ToolStack tools={row.tools} open={onTools} expanded={expanded} toggle={toggle}/> :
+            (m.text || m.reply_to || kind!=='message' && kind!=='image') && <div className="wk-bubble">
               {m.reply_to && <blockquote>{jump ? <button className="wk-quote" aria-label={w('前往原訊息')}
                 onClick={() => jump(m.reply_to!)}>{quote}</button> : quote}</blockquote>}
               {records ? <ToolRecord message={m}/> : <>
-                {kind !== 'commentary' && kind !== 'message' && kind !== 'image' && <b className="wk-kind">{w(kind)}</b>}
-                {kind !== 'stop' && <Markdown text={m.text} mentions={m.mentions} names={names}/>}
+                {kind !== 'commentary' && kind !== 'message' && kind !== 'image' &&
+                  (develop || (kind!=='result' && !(own && kind==='plan'))) && <b className="wk-kind">{w(kind)}</b>}
+                {kind !== 'stop' && <Markdown text={visibleText(m.text)} mentions={m.mentions} names={names}/>}
               </>}
-              {image && <button aria-label={w('圖片')} onClick={() => setPicture(image)}>
-                <img loading="lazy" src={image} alt={w('圖片')} onLoad={() => {
-                  if (pinned.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-                }}/>
-              </button>}
               {kind === 'steer' && <div className="wk-tags">
                 {w(m.state === 'adopted' ? '已採用' : m.state === 'cancelled' ? '已取消' : m.state === 'read' ? '已讀' : '等待採用')}
                 {canClear && m.state === 'stored' && <button onClick={() => void change({
@@ -314,6 +345,10 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
                 })}>{w('清除指示')}</button>}
               </div>}
             </div>}
+            {image && <button className="wk-photo" aria-label={w('圖片')} onClick={() => setPicture(image)}>
+              <img loading="lazy" src={image} alt={w('圖片')}/>
+            </button>}
+            {m.attachments?.map(file=><TimelineAttachment key={file.id} file={file} preview={setPicture}/>)}
           </article></div>;
       }}/>
     </div>

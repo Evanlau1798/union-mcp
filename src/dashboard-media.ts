@@ -17,7 +17,7 @@ const maxBytes = 16 * 1024 * 1024;
 const maxPending = 64 * 1024 * 1024;
 
 // Only the wrapped key crosses process boundaries. Neither key is passed in argv.
-function dpapi(input: Buffer, operation: 'Protect' | 'Unprotect'): Promise<Buffer> {
+export function dpapi(input: Buffer, operation: 'Protect' | 'Unprotect'): Promise<Buffer> {
   const script =
     "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Security; " +
     '$bytes=[Convert]::FromBase64String([Console]::In.ReadToEnd()); ' +

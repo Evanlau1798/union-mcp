@@ -24,7 +24,7 @@ type Props = {
   instances: InstanceView[];
   onOpenAdd: () => void;
   onImportAutostart: () => Promise<void>;
-  onEditChannel: (id: string, patch: Record<string, unknown>, password: string) => Promise<void>;
+  onEditChannel: (id: string, patch: Record<string, unknown>) => Promise<void>;
   onServiceAction: (channelId: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
   onDeleteChannel: (channelId: string) => Promise<void>;
   onOpenSettings: () => void;

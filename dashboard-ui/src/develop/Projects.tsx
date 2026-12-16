@@ -1,43 +1,39 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MenuItem } from '@ui-sdk/react/menu';
 import { Folder01Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { request } from '../api';
+import { ApiError, request } from '../api';
 import { GlassButton } from '../components/liquid-glass';
 import { GlassDialog, GlassDialogAction, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import { chip } from '../work/Composer';
 import { w } from '../work/words';
+import { RowMenu } from '../work/Navigation';
+import { nav } from '../work/navLabels';
 import { type ErrorHandler, type Project, useResource } from './data';
 import { d } from './labels';
 import './project-dialog.css';
 
 type Directories={path:string;parent:string|null;dirs:{name:string;path:string}[];roots:string[];truncated:boolean};
 
-function Password({busy,value,set}:{busy:boolean;value:string;set:(password:string)=>void}) {
-  return <label>{d('本機密碼')}<input type="password" autoComplete="off" required
-    value={value} disabled={busy} onChange={e=>set(e.target.value)}/></label>;
-}
-
 function AccessNotice() {
   return <p>{d('AI 可列出、讀取和編輯此資料夾及子資料夾的文字檔。常見憑證位置會被排除，其他私人檔案仍可能被讀取。')}</p>;
 }
 
 export function ConfirmHome({cwd,busy,cancel,submit}:{
-  cwd:string;busy:boolean;cancel:()=>void;submit:(password:string)=>void;
+  cwd:string;busy:boolean;cancel:()=>void;submit:()=>void;
 }) {
-  const [password,set]=useState('');
   return <GlassDialog open onOpenChange={open=>{if(!open&&!busy)cancel();}}>
     <GlassDialogContent>
       <GlassDialogTitle>{d('允許在家目錄工作？')}</GlassDialogTitle>
       <form className="wk-form dev-projects" onSubmit={e=>{
         e.preventDefault();
-        if(password&&!busy){submit(password);set('');}
+        if(!busy)submit();
       }}>
         <code dir="ltr">{cwd}</code>
         <AccessNotice/>
-        <Password busy={busy} value={password} set={set}/>
         <GlassDialogFooter>
           <GlassDialogClose disabled={busy}>{w('取消')}</GlassDialogClose>
-          <GlassDialogClose disabled={!password||busy} type="submit" variant="solid">{d('允許')}</GlassDialogClose>
+          <GlassDialogClose disabled={busy} type="submit" variant="solid">{d('允許')}</GlassDialogClose>
         </GlassDialogFooter>
       </form>
     </GlassDialogContent>
@@ -48,14 +44,13 @@ function Folder() {
   return <HugeiconsIcon icon={Folder01Icon} size={18} className="shrink-0" aria-hidden/>;
 }
 
-export function ProjectManager({projects,local,error,saved,close,choose}:{
-  projects:Project[]; local:boolean; error:ErrorHandler; saved:()=>void; close:()=>void; choose:(id:string)=>void;
+export function ProjectManager({projects,error,saved,close,choose}:{
+  projects:Project[]; error:ErrorHandler; saved:()=>void; close:()=>void; choose:(id:string)=>void;
 }) {
   const [edit,setEdit]=useState<Project|'add'>();
   const [root,setRoot]=useState('');
   const [name,rename]=useState('');
   const [busy,setBusy]=useState(false);
-  const [password,setPassword]=useState('');
   const [directory,setDirectory]=useState<Directories>();
   const [loading,setLoading]=useState(false);
   const pending=useRef<AbortController | null>(null);
@@ -68,21 +63,18 @@ export function ProjectManager({projects,local,error,saved,close,choose}:{
     pending.current?.abort();
     setLoading(false);
     setEdit(undefined);
-    setPassword('');
     setDirectory(undefined);
     setRoot('');
     rename('');
   }
   async function browse(path?:string) {
-    if(busy||loading||(!local&&!password))return;
+    if(busy||loading)return;
     const controller=new AbortController();
     pending.current=controller;
     setLoading(true);
     try {
       const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
-      const data=local
-        ? await request<Directories>('/api/work/directories'+(path?'?path='+encodeURIComponent(path):''),{signal})
-        : await request<Directories>('/api/work/projects',{method:'POST',signal,body:JSON.stringify({action:'browse',path,password})});
+      const data=await request<Directories>('/api/work/directories'+(path?'?path='+encodeURIComponent(path):''),{signal});
       if(controller.signal.aborted)return;
       setDirectory(data);
       setRoot(data.path);
@@ -91,20 +83,20 @@ export function ProjectManager({projects,local,error,saved,close,choose}:{
     } finally { if(!controller.signal.aborted)setLoading(false); }
   }
   const locked=busy||loading;
-  const canSubmit=!locked && !!password && (!!selected || (!!root.trim() && directory?.parent!==null));
+  const canSubmit=!locked && (!!selected || (!!root.trim() && directory?.parent!==null));
   async function submit() {
     if (!canSubmit) return;
     const input=selected?{action:'archive',id:selected.id,archived:!selected.archived}
       :{action:'register',root:root.trim(),name:name.trim()||undefined};
     setBusy(true);
     try {
-      const result=await request<{project?:Project}>('/api/work/projects',{method:'POST',body:JSON.stringify({...input,password}),
+      const result=await request<{project?:Project}>('/api/work/projects',{method:'POST',body:JSON.stringify(input),
         signal:AbortSignal.timeout(15000)});
       saved();
       if(!selected && result.project)choose(result.project.id);
       else close();
     } catch(e) { error(e); }
-    finally { setPassword(''); setBusy(false); }
+    finally { setBusy(false); }
   }
   function row(p:Project) {
     const archive=w(p.archived?'取消封存':'封存');
@@ -112,8 +104,9 @@ export function ProjectManager({projects,local,error,saved,close,choose}:{
       <button type="button" disabled={p.archived} onClick={()=>choose(p.id)}>
         <Folder/><span><strong>{p.name}</strong><small dir="ltr">{p.root}</small></span>
       </button>
-      {p.id!=='home' && <button type="button" className="wk-link" aria-label={archive+' · '+p.name}
-        onClick={()=>setEdit(p)}>{archive}</button>}
+      {p.id!=='home' && <RowMenu name={p.name}>
+        <MenuItem onSelect={()=>setEdit(p)}>{archive}</MenuItem>
+      </RowMenu>}
     </div>;
   }
   return <GlassDialog open onOpenChange={value=>{if(!value&&!busy)close();}}>
@@ -127,7 +120,7 @@ export function ProjectManager({projects,local,error,saved,close,choose}:{
         </div>
         <GlassDialogFooter>
           <GlassDialogClose>{w('取消')}</GlassDialogClose>
-          <GlassDialogAction onClick={()=>{setEdit('add');if(local)void browse();}}>{d('新增專案')}</GlassDialogAction>
+          <GlassDialogAction onClick={()=>{setEdit('add');void browse();}}>{d('新增專案')}</GlassDialogAction>
         </GlassDialogFooter>
       </> : <form className="wk-form dev-projects" onSubmit={e=>{e.preventDefault();void submit();}}>
         {selected ? <>
@@ -137,10 +130,9 @@ export function ProjectManager({projects,local,error,saved,close,choose}:{
           <div className="dev-path">
             <label>{w('工作目錄')}<input dir="ltr" required maxLength={32767} value={root} disabled={locked}
               onChange={e=>{setRoot(e.target.value);setDirectory(undefined);}}/></label>
-            <button className="wk-link" type="button" disabled={locked||(!local&&!password)}
+            <button className="wk-link" type="button" disabled={locked}
               onClick={()=>browse(root.trim()||undefined)}>{d('瀏覽')}</button>
           </div>
-          {!local && !directory && <p>{d('輸入密碼以瀏覽伺服器資料夾')}</p>}
           {loading && <p role="status">{w('載入中')}</p>}
           {directory && <div className="dev-folders" key={directory.path}>
             <div className="wk-tools">
@@ -157,9 +149,8 @@ export function ProjectManager({projects,local,error,saved,close,choose}:{
           <label>{w('名稱')}<input maxLength={100} placeholder={w('選填')} value={name} disabled={busy} onChange={e=>rename(e.target.value)}/></label>
         </>}
         {(!selected || selected.archived) && <AccessNotice/>}
-        <Password busy={locked} value={password} set={setPassword}/>
         <GlassDialogFooter>
-          <GlassDialogAction disabled={busy} onClick={back}>{w('返回')}</GlassDialogAction>
+          <GlassDialogAction disabled={busy} onClick={back}>{w('取消')}</GlassDialogAction>
           <GlassDialogClose disabled={!canSubmit} type="submit" variant="solid">{action}</GlassDialogClose>
         </GlassDialogFooter>
       </form>}
@@ -172,21 +163,23 @@ function origin(value?:Origin) {
   return d(value==='preexisting'?'執行前已存在':value==='during'?'執行期間有變更（來源未確認）':'來源未知');
 }
 type FileRow={origin?:Origin;path:string;added:number;removed:number;status:string;omitted:boolean};
+const unavailable=(e:unknown)=>e instanceof ApiError && e.status===404;
 export function Diff({project,error,taskId}:{project:Project;error:ErrorHandler;taskId:string}) {
   const [path,select]=useState('');
   const [version,reload]=useState(0);
   const url='/api/work/projects/'+encodeURIComponent(project.id)+'/diff?task='+encodeURIComponent(taskId);
-  const listing=useResource<{files:FileRow[];truncated:boolean}>(url,error,version);
+  const onError=useCallback((e:unknown)=>{if(!unavailable(e))error(e);},[error]);
+  const listing=useResource<{files:FileRow[];truncated:boolean}>(url,onError,version);
   const detail=useResource<{origin?:Origin;path:string;diff:string;truncated:boolean}>(
-    path?url+'&path='+encodeURIComponent(path):undefined,error,version);
+    path?url+'&path='+encodeURIComponent(path):undefined,onError,version);
   const result=path?detail:listing;
   return <div className="wk-scroll dev-diff">
     <div className="wk-tools">
-      {path && <button className="wk-link" onClick={()=>select('')}>‹ {w('返回')}</button>}
+      {path && <button className="wk-link" onClick={()=>select('')}>{nav('檔案清單')}</button>}
       <GlassButton {...chip} onClick={()=>reload(version+1)}>{w('重新載入')}</GlassButton>
     </div>
     <p>{d('工作目錄與HEAD的差異')}</p>
-    {!result?.data && <p role="status">{w(result?'操作失敗':'載入中')}</p>}
+    {!result?.data && <p role="status">{unavailable(result?.error)?nav('無法顯示差異'):w(result?'操作失敗':'載入中')}</p>}
     {path ? <>
       <strong>{path}</strong>{detail?.data && <p>{origin(detail.data.origin)}</p>}
       <pre>{detail?.data?.diff.split('\n').map((line,i)=><span key={i}

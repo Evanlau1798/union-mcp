@@ -13,7 +13,8 @@
 .dev-projects :is(button,summary):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .dev-projects button:disabled { opacity:.6; }
 .dev-project-row,.dev-path { display:flex; align-items:center; gap:6px; }
-.dev-project-row button:first-child,.dev-path label { flex:1; min-width:0; }
+.dev-project-row > button:first-child,.dev-path label { flex:1; min-width:0; }
+.dev-project-row .wk-more { justify-content:center; }
 .dev-path { align-items:end; }
 .dev-path button,.dev-project-row button,.dev-folders button {
   display:flex; align-items:center; gap:9px; min-height:42px; border-radius:12px; padding:7px 9px;

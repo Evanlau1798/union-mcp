@@ -1,4 +1,6 @@
 .dev .chat-box { container:dev-input / inline-size; }
+.dev .chat-box .wk-mentions { position:static; max-height:min(22dvh,180px); }
+.dev .chat-box .wk-icon { flex:none; }
 .dev .chat-box [role=combobox] { overflow:clip; }
 .dev-flat {
   display:flex; align-items:center; min-height:34px; max-width:100%; gap:5px; padding:4px 7px;
@@ -28,6 +30,7 @@
   .dev-access .truncate { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   .dev .chat-box [role=combobox] { padding-inline:6px; gap:3px; }
   .dev-model { flex:1; }
+  .dev .chat-box .wk-icon { width:32px; }
   .dev-model .dev-flat { margin-left:auto; }
   .dev .wk-tools:has(.dev-model) { gap:3px; }
   .dev-effort { margin-left:0; }

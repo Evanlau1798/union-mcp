@@ -40,7 +40,9 @@ function denial(method: string) {
 }
 
 type Approval = (params: Frame, signal: AbortSignal, expires: number) => Promise<boolean>;
-export function openCodex(notify: (method: string, params: Frame) => void, lost: () => void, approve?: Approval, project?:(params:Frame)=>unknown) {
+export type BeforeReply = (check:()=>boolean)=>void;
+type Tool = (params:Frame,beforeReply:BeforeReply)=>unknown;
+export function openCodex(notify: (method: string, params: Frame) => void, lost: () => void, approve?: Approval, tool?:Tool, project=false) {
   const home = directoryPath(process.env.CODEX_HOME ?? process.env.UNION_CODEX_DAEMON_HOME ?? path.join(homedir(), '.codex'));
   const env = { ...process.env, CODEX_HOME: home };
   // This new CLI process is not the packaged Core that launched the dashboard.
@@ -49,10 +51,13 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
       delete (env as NodeJS.ProcessEnv)[name];
     }
   }
-  const child = spawn(executable(), ['app-server', '--stdio', '-c', 'analytics.enabled=false'], {
+  // A cold app-server can connect built-in plugins before thread/start receives its config.
+  const defaults=project?['-c','features.plugins=false','-c','features.apps=false']:[];
+  const child = spawn(executable(), ['app-server', '--stdio', '-c', 'analytics.enabled=false',...defaults], {
     cwd: home, env, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'],
   });
   const pending = new Map<number, Pending>();
+  const tools = new Map<string | number, Frame>();
   const approvals = new Map<string | number, { control: AbortController; threadId: unknown; turnId: unknown }>();
   function cancelApprovals() {
     for (const {control} of approvals.values()) control.abort();
@@ -71,6 +76,7 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
   function close(reason: Error = unavailable()) {
     if (!closed) {
       closed = true;
+      tools.clear();
       cancelApprovals();
       for (const request of pending.values()) {
         clearTimeout(request.timer);
@@ -116,17 +122,31 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
     void check(params, control.signal, expires).then(finish, () => finish(false));
   }
 
+  async function callTool(id:string|number, params:Frame) {
+    let text:string | undefined;
+    if (tools.size < 4) {
+      tools.set(id,params);
+      try {
+        const checks:(()=>boolean)[]=[];
+        const result=tool!(params,check=>checks.push(check));
+        const output=result instanceof Promise ? await result : result;
+        if(output && tools.get(id)===params && checks.every(check=>check()))text=JSON.stringify(output);
+      } catch { /* Never expose native, database or attachment errors. */ }
+      if(tools.get(id)!==params)return;
+      tools.delete(id);
+    }
+    send({id,result:{success:!!text,contentItems:[{type:'inputText',text:text ||
+      'Tool unavailable or access denied. Check the arguments and current permissions.'}]}});
+  }
+
   function receive(frame: Frame) {
     const { id, method, params, result, error } = frame;
     if (typeof method === 'string') {
       if (id !== undefined) {
         if (typeof id !== 'string' && typeof id !== 'number') throw unavailable();
-        if (approvals.has(id)) throw unavailable();
-        if (project && method==='item/tool/call' && params && typeof params==='object'){
-          let output;
-          try { output=project(params as Frame); } catch { /* Never return native file errors. */ }
-          send({id,result:{success:!!output,contentItems:[{type:'inputText',text:output?JSON.stringify(output):
-            'Project operation refused. Check the relative path, file size, permissions and revision.'}]}});
+        if (approvals.has(id) || tools.has(id)) throw unavailable();
+        if (tool && method==='item/tool/call' && params && typeof params==='object'){
+          void callTool(id,params as Frame).catch(()=>fail(unavailable()));
           return;
         }
         if (approve && method === 'item/commandExecution/requestApproval' && params && typeof params === 'object'
@@ -137,6 +157,7 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
         if (typeof requestId !== 'string' && typeof requestId !== 'number') return;
         const approval = approvals.get(requestId);
         if (approval && approval.threadId === threadId) approval.control.abort('resolved');
+        if (tools.get(requestId)?.threadId === threadId) tools.delete(requestId);
         return;
       }
       if (params && typeof params === 'object') notify(id === undefined ? method : 'denied', params as Frame);

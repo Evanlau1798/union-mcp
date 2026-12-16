@@ -17,7 +17,7 @@ import { toolDefinitions } from '../dist/contracts.js';
 const harnessDirectory = fileURLToPath(new URL('../harness/', import.meta.url));
 const token = 'secret-pairing-token';
 const work = { mode: 'work', work_token: token };
-const names = ['work', 'inbox', 'message', 'agent', 'steer', 'codex_start'];
+const names = ['work', 'inbox', 'message', 'agent', 'steer', 'codex_start', 'read_chat'];
 const own = { id: 'mine', agent_id: 'me', status: 'running' };
 function sandbox(t, options = {}) {
   const cwd = mkdtempSync(path.join(tmpdir(), 'union-mcp-work-'));
@@ -101,13 +101,13 @@ test('Work pairing binds one actor, injects guide and snapshot, and checks rotat
   await assert.rejects(host.call('work', { context_id, ...query }), { code: 'CONTEXT_CLOSED' });
 });
 
-test('Work schemas cover six closed routes, pending receipts, UUIDs, media limits and task-bound pairing', async t => {
+test('Work schemas cover closed routes, pending receipts, UUIDs, media limits and task-bound pairing', async t => {
   const { host, open, calls } = fixture(t);
   const ids = Object.keys(toolDefinitions);
-  assert.equal(ids.length, 28);
+  assert.equal(ids.length, 29);
   const { context_id, cwd } = await open({ ...work, for_tools: ids });
   const tools = await host.call('discover', { kind: 'schema', context_id, ids });
-  assert.equal(tools.tools.length, 28);
+  assert.equal(tools.tools.length, 29);
   for (const name of names) assert(tools.tools.some(tool => tool.name === name));
   const task_id = own.id, room_id = 'r';
   const pair = { action: 'pair', name: 'child', platform: 'Dots', task_id };
@@ -198,7 +198,7 @@ test('Work gates documents, selects only an assigned task and preserves normal r
   assert(!calls.some(c => c.input.kind === 'tool' && c.input.task_id === 'other'));
   WorkStore.prototype.call.mock.mockImplementation(async () => { throw Error('private-error'); });
   const reply = await host.call('discover', { kind: 'tools', context_id });
-  assert.equal(reply.tools.length, 28);
+  assert.equal(reply.tools.length, 29);
   assert.equal(reply.work_hint, 37);
 });
 
@@ -400,4 +400,17 @@ test('paired MCP image round trip uses Work storage and keeps all image bytes ou
   const requests = telemetry.listRequests();
   assert(requests.every(r => !r.has_images && telemetry.media.list(r.request_id).length === 0));
   assert(!JSON.stringify(requests).includes(bytes));
+});
+test('MCP read_chat receives live shared results without granting access after revocation',async t=>{
+  const {client,call,user,room_id,work_token,cwd}=await connected(t);
+  const {room_id:source}=await user('room',{name:'Review'});
+  const {context_id}=await call('context',{action:'open',cwd,task:'review',mode:'work',work_token,for_tools:['read_chat']});
+  const args={context_id,session_id:'union://session/'+source};
+  const link={session_id:source,target_id:room_id};
+  await user('share_chat',link);
+  await user('send',{room_id:source,text:'private-proof'});
+  const result=await call('read_chat',args);
+  assert.equal(result.messages.at(-1).text,'private-proof');
+  await user('revoke_share',link);
+  assert.equal((await client.callTool({name:'read_chat',arguments:args})).isError,true);
 });

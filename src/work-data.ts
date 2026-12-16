@@ -1,3 +1,4 @@
+import {messageAttachments} from './work-attachments.js';
 import {DatabaseSync, type SQLInputValue} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {mkdirSync} from 'node:fs';
@@ -19,7 +20,7 @@ export function num(value:unknown,max=Number.MAX_SAFE_INTEGER){
   return value;
 }
 export function clean(value:unknown,max=16000){
-  const text=str(value,max).replace(/\buw_[a-f0-9]{64}\b/gi,'[REDACTED]');
+  const text=str(value,max).replace(/\b(?:uw|uevt)_[a-f0-9]{64}\b/gi,'[REDACTED]');
   // Markdown links and tool status labels are prose, not truncated JSON arrays.
   const prose=/^\[(?:running|failed|declined|unconfirmed|success)\b[^\]]*\] |^\[[^\]\n]+\]\(/.test(text);
   const result=String(JSON.parse(redactPreview(prose?'Work: '+text:text,128000).preview));
@@ -96,7 +97,7 @@ export class WorkData {
       JOIN rooms r ON m.room_id=r.id WHERE d.actor=? AND d.state='stored' AND NOT r.archived`,actor)!.n);
   }
   protected rows(rows:Row[]):Row[]{
-    return rows.map(m=>({...m,mentions:JSON.parse(String(m.mentions))}));
+    return rows.map(m=>({...m,attachments:messageAttachments(this.db,Number(m.id)),mentions:JSON.parse(String(m.mentions))}));
   }
   protected pending(actor:string,after:number){
     const rows=this.all(`SELECT m.* FROM messages m JOIN delivery d ON d.msg=m.id JOIN rooms r ON m.room_id=r.id
@@ -106,9 +107,9 @@ export class WorkData {
   }
   protected snapshot(actor:string,input:Row){
     const params:SQLInputValue[]=actor==='user'?[]:[actor];
-    const rooms=this.all(`SELECT r.*,(SELECT count(*) FROM messages m WHERE m.room_id=r.id AND m.sender_id<>a.actor AND m.id>a.seen) unread
+    const rooms=this.all(`SELECT r.*,EXISTS(SELECT 1 FROM work_pins WHERE room=r.id) pinned,(SELECT count(*) FROM messages m WHERE m.room_id=r.id AND m.sender_id<>a.actor AND m.id>a.seen) unread
       FROM rooms r JOIN members a ON r.id=a.room WHERE a.actor=? ORDER BY r.rowid DESC`,actor)
-      .map(r=>({...r,archived:!!r.archived,members:this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor)}));
+      .map(r=>({...r,pinned:!!r.pinned,archived:!!r.archived,members:this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor)}));
     const tasks=this.all('SELECT * FROM tasks WHERE '+this.visible(actor)+' ORDER BY created_at DESC',...params);
     const details=actor==='user'?',(SELECT detail FROM tool_details WHERE msg=messages.id) AS detail,(SELECT phase FROM runtime_items WHERE msg=messages.id) AS phase':'';
     let sql='SELECT *'+details+' FROM messages WHERE '+this.visible(actor);

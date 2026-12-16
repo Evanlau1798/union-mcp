@@ -135,7 +135,9 @@ export function createDashboardRoutes(deps:Dependencies){
     }
 
     if(process.env.UNION_MCP_WORK_PREVIEW==='1' && isMutation &&
-      !['/api/work','/api/work/projects','/api/auth/logout','/api/language','/api/site-theme','/api/monitoring','/api/monitoring/clear','/api/version/check'].includes(pathname)){
+      !['/api/work','/api/work/projects','/api/work/directories','/api/work/attachments','/api/work/events',
+        '/api/work/preferences','/api/work/attachment-policy','/api/auth/logout','/api/language','/api/site-theme',
+        '/api/monitoring','/api/monitoring/clear','/api/version/check'].includes(pathname)){
       sendJson(res,403,{code:'PREVIEW_ONLY',message:'Service changes are disabled in Work preview.'});
       return;
     }
@@ -424,8 +426,7 @@ export function createDashboardRoutes(deps:Dependencies){
       if (remote) { sendJson(res,403,{code:'LOCAL_ONLY',message:'請在主機安裝用戶端。'});return; }
       if (method === 'GET') { sendJson(res,200,channels.tunnelClients());return; }
       if (method === 'POST') {
-        const body=z.object({client:z.enum(['cloudflared','openai']),password:z.string().max(256)}).strict().parse(await readJsonBody(req));
-        if (!confirmPassword(body)) return;
+        const body=z.object({client:z.enum(['cloudflared','openai']),password:z.string().max(256).optional()}).strict().parse(await readJsonBody(req));
         try {sendJson(res,200,{path:await channels.installTunnel(body.client)});}
         catch {sendJson(res,502,{code:'INSTALL_FAILED',message:'下載或驗證失敗，請檢查網路，或手動指定官方用戶端。'});}
         return;
@@ -438,9 +439,7 @@ export function createDashboardRoutes(deps:Dependencies){
     }
 
     if (pathname === '/api/channels' && method === 'POST') {
-      const body = await readJsonBody(req);
-      if(!confirmPassword(body))return;
-      const {password:_,...input}=body as Record<string,unknown>;
+      const {password:_,...input}=z.record(z.string(),z.unknown()).parse(await readJsonBody(req));
       const created = await mutateChannel(()=>channels.createChannel(input));
       deps.invalidateServices();
       sendJson(res, 201, created);
@@ -472,9 +471,7 @@ export function createDashboardRoutes(deps:Dependencies){
     if(configMatch&&method==='GET'){sendJson(res,200,{configuration:channels.getConfiguration(decodeURIComponent(configMatch[1]!))});return;}
     if (channelMatch && method === 'PATCH') {
       const channelId = decodeURIComponent(channelMatch[1]!);
-      const body = await readJsonBody(req);
-      if(!confirmPassword(body))return;
-      const {password:_,...patch}=body as Record<string,unknown>;
+      const {password:_,...patch}=z.record(z.string(),z.unknown()).parse(await readJsonBody(req));
       const updated = await mutateChannel(()=>channels.updateChannel(channelId, patch));
       deps.invalidateServices();
       sendJson(res, 200, { channel: updated });

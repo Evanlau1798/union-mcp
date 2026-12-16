@@ -1,0 +1,27 @@
+import { languageState } from '../i18n';
+
+const labels = {
+  加入附件:['Add attachments','添加附件','添付ファイルを追加'],
+  附件:['Attachments','附件','添付ファイル'],
+  '最多 10 個附件，每個上限 25 MB，合計 50 MB。':[
+    'Up to 10 attachments, 25 MB each and 50 MB total.',
+    '最多 10 个附件，每个上限 25 MB，合计 50 MB。','最大10件、1件あたり25 MB、合計50 MBまでです。'],
+  '無法上傳空白檔案。':['Empty files cannot be uploaded.','无法上传空文件。','空のファイルはアップロードできません。'],
+  上傳中:['Uploading','上传中','アップロード中'],
+  上傳失敗:['Upload failed','上传失败','アップロード失敗'],
+  重試:['Retry','重试','再試行'],
+  移除:['Remove','移除','削除'],
+  放大圖片:['Enlarge image','放大图片','画像を拡大'],
+  關閉:['Close','关闭','閉じる'],
+  分享對話:['Share conversation','分享会话','会話を共有'],
+  '傳送後，目前和未來的成員都能即時查看連結中的對話及後續訊息。':[
+    'Once sent, current and future members can view linked conversations and new messages as they arrive.',
+    '发送后，当前和未来的成员都能实时查看链接中的会话和后续消息。',
+    '送信すると、現在および今後のメンバーがリンク先の会話と新着メッセージをリアルタイムで閲覧できます。'],
+  '允許這個對話完整存取？':['Allow full access for this conversation?','允许此会话完全访问？','この会話にフルアクセスを許可しますか？'],
+} as const;
+
+export function c(key:keyof typeof labels) {
+  const lang=languageState().resolved;
+  return lang==='zh-TW'?key:labels[key][{en:0,'zh-CN':1,ja:2}[lang]];
+}

@@ -1,3 +1,5 @@
+import {pruneNotifications} from './work-events.js';
+import {cleanupAttachments} from './work-attachments.js';
 import {WorkStore} from './work-store.js';
 import {WorkDispatch} from './work-dispatch.js';
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
@@ -383,10 +385,16 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   if (existsSync(lanHandoff)) void lan.resume(lanHandoff);
 
   // Initial prune, tray status export, and background timers
-  try { store.prune(); work.media.prune(); } catch { /* Best-effort startup prune. */ }
+  const prune=()=>{
+    store.prune();
+    cleanupAttachments(work.db);
+    pruneNotifications(work.db);
+    work.media.prune();
+  };
+  try { prune(); } catch { /* Best-effort startup prune. */ }
   writeTrayStatus(true);
   const pruneTimer = setInterval(() => {
-    try { store.prune(); work.media.prune(); work.media.checkpoint(); } catch { /* Best-effort prune. */ }
+    try { prune(); work.media.checkpoint(); } catch { /* Best-effort prune. */ }
   }, options.pruneIntervalMs ?? 5 * 60 * 1000);
   pruneTimer.unref?.();
 

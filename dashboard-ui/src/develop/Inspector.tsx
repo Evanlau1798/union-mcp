@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GlassTabs } from '../components/liquid-glass';
 import type { Change, Feed, Session } from '../work/data';
 import { Messages } from '../work/Messages';
+import { toolKind } from '../work/ToolStack';
 import { w } from '../work/words';
 import { Agents } from './Agents';
 import type { ErrorHandler, Project, Snapshot, Turn } from './data';
@@ -18,8 +19,8 @@ export function Inspector({value,select,close,feed,data,names,change,open,task,p
   const panel=useRef<HTMLElement>(null);
   const drag=useRef(0);
   const messages=feed.data?.messages??[];
-  const tools=messages.filter(m=>['tool','file','search','mcp'].includes(m.kind));
-  const plans=messages.filter(m=>m.kind==='plan');
+  const tools=messages.filter(m=>toolKind(m.kind));
+  const plans=messages.filter(m=>m.kind==='plan' && m.sender_id!==data.me);
   const options:{value:Panel;label:string}[]=[{value:'agents',label:w('成員')}];
   if(project)options.unshift({value:'diff',label:d('變更')});
   if(tools.length)options.push({value:'tools',label:w('工具紀錄')});

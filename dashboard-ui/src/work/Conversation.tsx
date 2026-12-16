@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n';
 import { Avatar } from '../work-admin/Avatar';
 import type { Agent, Msg, Room, Task } from './data';
-import type { HistoryRow } from './ToolStack';
+import { routineStatus, type HistoryRow } from './ToolStack';
+import { sessionLinks } from './quote';
 import { w } from './words';
 
 export type ConversationRow = HistoryRow & {
@@ -18,7 +19,7 @@ export function conversationRows(rows: Msg[], tasks: Task[], target: number | un
   const visible: ConversationRow[] = [];
   for (const m of rows) {
     const task = m.task_id && byId.get(m.task_id);
-    if (!task || m.kind === 'message' || m.image_id ||
+    if (!task || m.kind === 'message' || m.image_id || m.attachments?.length || sessionLinks(m.text).length ||
         (task.room_id !== m.room_id && task.public_room_id !== m.room_id)) {
       visible.push({ ...m });
       continue;
@@ -30,7 +31,7 @@ export function conversationRows(rows: Msg[], tasks: Task[], target: number | un
       visible.push(row);
     }
     if (m.id === target) Object.assign(row,m);
-    if (m.kind === 'result' || m.kind === 'commentary' || m.kind === 'status') row.summary = m.text;
+    if (m.kind === 'result' || m.kind === 'commentary' || m.kind === 'status' && !routineStatus(m)) row.summary = m.text;
   }
   const date = new Intl.DateTimeFormat(locale,{dateStyle:'medium'});
   let day = '';
@@ -82,8 +83,8 @@ export function ConversationInfo({ room, agents, names, tasks, close, choose, de
   useLanguage();
   return <aside className="wk-task wk-room-info" aria-label={w('對話資訊')}>
     <div className="wk-header">
-      <button type="button" className="wk-link" onClick={close}>‹ {w('返回')}</button>
       <h2>{w('對話資訊')}</h2>
+      <button type="button" className="wk-icon" aria-label={w('收合')} onClick={close}>×</button>
     </div>
     <div className="wk-scroll">
       <h3>{w('成員')} · {room.members.length}</h3>

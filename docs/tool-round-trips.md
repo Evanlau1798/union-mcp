@@ -1,4 +1,4 @@
-# Fewer calls with the 22 Union MCP tools
+# Fewer calls with the 29 Union MCP tools in the Work preview
 
 Start with the tools you expect to use. The host picks their static guides, includes applicable rules first and sends each document once per bundle. This does not dispatch any of the selected tools. The examples below use JSON arguments. Replace paths and IDs with values from the current session.
 
@@ -44,6 +44,13 @@ The last path also works with `include_guides:["guide:browser"]`. A synthetic lo
 | `antigravity_list` | Narrow persisted results by source and search before paging. | Keep app, IDE and CLI histories separate. |
 | `antigravity_status` | Use for metadata alone. Skip it when the read result already answers the question. | Saved state cannot establish live execution. |
 | `antigravity_read` | Reuse the included conversation metadata with public message text. | Follow `next_action` for long messages before paging older steps. |
+| `read_chat` | Read the newest page first. Pass its `revision` as `since` next time to catch updated messages. | Check access, task status and truncation. Use `cursor` for older pages. |
+| `work` | Reuse the opening snapshot. Request only the required attachment pages with `action:"read_attachment"`. | Check assignments and follow `next` as the offset until null. |
+| `inbox` | Wait up to 30000 ms with the last delivery cursor. | Check pending instructions and stops before marking messages adopted. |
+| `message` | Use the known room ID for replies or retrieve an image by ID. | Check audience and reply target. Protect private links. |
+| `agent` | Read your profile and wake preferences in the snapshot before changing them. | Keep pairing tokens private. Verify actual client wake separately. |
+| `steer` | Target the exact active task. | A stop request needs confirmation. |
+| `codex_start` | Reuse the known authorized room, working directory and verified thread ID. | Check approval and actual execution separately. |
 | `task_close` | Close once and inspect all owned-job dispositions. | Retention is the default. Cancellation requires intent and may still be pending. |
 
 ## Files and job output

@@ -207,8 +207,8 @@ export function App() {
     }
   };
 
-  const handleEditChannel=async(id:string,patch:Record<string,unknown>,password:string)=>{
-    try{const result=await api.updateChannel(id,{...patch,password});await refreshOverview();toast.success(result.channel.config.requires_restart?t('已儲存；連線參數與憑證需重啟後套用。'):t('已儲存。'));}
+  const handleEditChannel=async(id:string,patch:Record<string,unknown>)=>{
+    try{const result=await api.updateChannel(id,patch);await refreshOverview();toast.success(result.channel.config.requires_restart?t('已儲存；連線參數與憑證需重啟後套用。'):t('已儲存。'));}
     catch(err){handleApiError(err,t('修改通道失敗'));throw err;}
   };
 

@@ -73,6 +73,12 @@ Review the global slow request threshold and screenshot retention. Screenshots c
 
 For a phone, enable LAN access on the PC on a trusted private network. Open the displayed HTTPS URL and compare the certificate fingerprint before signing in. Only permanent access can resume after a supported update on the same verified network and port. Recheck the fingerprint. Timed access and ordinary restarts require manual activation.
 
+In the 29-tool Work preview, signed-in users can manage projects and channels without another password prompt. Changing Work defaults, bot reply limits or attachment retention and capacity still requires password confirmation on the host PC.
+
+Choose Work mode and verify the project path. Project access allows file operations without shell commands. Full access can run commands, use the network and change files outside the project without further prompts. Use Share to… only if everyone in the destination can read past and future messages and attachments. Sending a session link in your message can grant the same access. Revoke it under Manage sharing.
+
+For optional wake, use the protected HTTP channel and point UNION_MCP_WORK_DB at the same private database as the dashboard. In Bots → Events, select Direct messages and save. Enter the pairing code in a compatible client's private subscription settings within five minutes. Once active, choose Test wake. Verify delivery and agent startup in the client. A successful test send only confirms that the dashboard sent a DM.
+
 ## Updates and migration
 
 1. Wait for active and queued work to finish. Preserve the existing data directory and startup settings. Check for updates in Settings. A v1.1.1 source installation first builds the release once. With the fixed updater, select “Switch to prebuilt version” when offered. Existing ZIP installations use signed package updates.

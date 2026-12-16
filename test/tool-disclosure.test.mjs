@@ -24,7 +24,7 @@ test('the complete Union catalog discloses external effects and cancellation con
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
     'agent', 'antigravity_list', 'antigravity_read', 'antigravity_status',
     'browser_use', 'codex_list', 'codex_read', 'codex_resume', 'codex_send', 'codex_start', 'codex_status', 'codex_stop', 'codex_watch',
-    'computer_use', 'context', 'discover', 'edit', 'inbox', 'job', 'mcp', 'message', 'read', 'run', 'search', 'steer', 'task_close', 'work', 'write',
+    'computer_use', 'context', 'discover', 'edit', 'inbox', 'job', 'mcp', 'message', 'read', 'read_chat', 'run', 'search', 'steer', 'task_close', 'work', 'write',
   ]);
   const byName = new Map(tools.map(tool => [tool.name, tool]));
   const disclosures = {

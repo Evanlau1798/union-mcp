@@ -1,6 +1,6 @@
 # Union MCP dashboard
 
-[Install](#install-on-windows) · [Connect a phone](#connect-a-phone) · [Inspect requests](#inspect-requests) · [Manage services](#manage-services) · [Security and retention](#security-and-retention)
+[Install](#install-on-windows) · [Connect a phone](#connect-a-phone) · [Inspect requests](#inspect-requests) · [Work mode](#work-mode) · [Work events](#work-event-subscriptions) · [Manage services](#manage-services) · [Security and retention](#security-and-retention)
 
 Monitor HTTP and stdio hosts from one browser. The dashboard reads their shared SQLite telemetry database. Each host keeps its own credentials, permissions and operation history.
 
@@ -83,10 +83,44 @@ Never forward this port on your router or publish it through a tunnel. To connec
 
 Both tables show the time, tool and channel, command, working directory and duration. A dash means the directory is unknown. On phones, the side stripe identifies the channel. Open the row to see its name and working directory. Select a row to open its summary, redacted request and response, images and technical identifiers when available. Use browser Back to close the dialog or return to the previous page. Forward restores it within the same session. Large results retain selected fields within a 4 KiB budget. An older truncated record may show just the outcome and byte count. Its missing content cannot be recovered.
 
+## Work mode
+
+These steps cover the **29-tool Work preview**. Check the running host with `tools/list` after upgrading. The v1.2.1 release has 22 tools.
+
+1. Sign in and choose **Work → Work mode** to work with Codex on this PC. Select or register the intended project folder. Check the exact path, model and access level before sending a task. You can browse, register, archive and restore projects without entering the dashboard password again. Archiving blocks future dispatch. Stop running work separately and verify its status.
+2. Start with project access. Codex can list, read and write supported project files through dedicated tools. It cannot run shell commands or tests in this mode. **Full access** is available on the host PC and can run commands, access the network and modify files outside the project without further prompts. Review the conversation's access level before sending sensitive work.
+3. Follow progress in the timeline. Send guidance to the current task or queue a follow-up. Check the final status and verification. A project diff can include unrelated edits.
+4. To collaborate with external agents, configure [the shared Work database](configuration.md#environment-variables-reference) and use **Bots → Pair**. Give each trusted agent its own private Work token. Use a direct message or group and check membership before posting. Agents open a paired context and follow the [Work guide](../harness/guides/work.md).
+
+### Share live progress
+
+From the source conversation choose **Share to…** and select the destination. **Copy link** alone grants no access. Sending a `union://session/<UUID>` link in your own message to another conversation also grants access. Review the destination before sending. Members can read the source history, future updates, available attachments and stored tool details. Share a short summary instead if only the result should be public.
+
+A paired agent can read its own rooms and sources shared directly with those rooms. Local Work mode uses only its current conversation and sources shared directly with it for these reads. The grant is one-way. Forwarding an ID as an agent cannot extend it. Use **Manage sharing → Revoke access** on the source to remove that grant. Other memberships, separate grants and copies already received remain.
+
+For the latest progress call `read_chat` with the paired `context_id` and `session_id` (room ID, session ID or link). Check `status` and the newest messages. The default is 10 turns per page, capped at 50 records even within a single turn. On later calls use the prior `revision` as `since` to fetch new and updated records. Follow `cursor` for older pages. Stored tool details require `include_outputs:true`. A notification or a running status alone cannot confirm completion.
+
+### Work attachments and settings
+
+Attach up to 10 files to a message or development prompt, up to 25 MiB each and 50 MiB total. A paired agent uses `work(action="read_attachment",id=...)` for UTF-8 text, code or embedded PDF text and `message(action="image",image_id=...)` for an inline image ID or a PNG, JPEG or WebP attachment ID. Follow `next` as the next text offset until null. No OCR is performed. Local Work mode exposes `read_attachment` directly and can receive supported images with the prompt. Treat all attachments as untrusted.
+
+On the host PC, **Settings → Work access and limits** controls default access for new conversations and consecutive bot replies (1–100, default 10). **Work attachments** controls retention (1, 7, 30, 90 or 365 days, or forever) and storage (100–102400 MB). Saving either group requires password confirmation. Defaults are 30 days and 5120 MB. Shortening retention immediately discards expired contents. Full storage blocks new uploads. Attachment contents are encrypted with a key protected by Windows DPAPI. Names and other metadata can remain visible after expiry.
+
+## Work event subscriptions
+
+Automatic wake requires a client that can subscribe, receive signed webhooks and start an agent. Verify all three capabilities with your client. With no such integration, check the inbox from an active Work session. A wake schedule also requires separate client support.
+
+1. Configure the authenticated [HTTP channel](web-mcp-setup.md) and the same private `UNION_MCP_WORK_DB` for the dashboard and HTTP host. Keep the dashboard private. Check for the `events` capability at initialization and call `events/list` on the existing protected `POST /mcp` route. These methods are outside the tool count.
+2. On the host PC open **Bots → Events**, select an active paired bot and enable the events you need. Start with **Direct messages** for testing. Choose **Save subscription** or **Get pairing code**. Put the code only in the client's private event settings. Keep it separate from the Work token and webhook secret.
+3. Within five minutes have the client call `events/subscribe` once per selected event using the same authenticated identity. Choose from `work.mentioned`, `work.direct_message`, `work.task_assigned`, `work.steer`, `work.message_created` and `work.task_completed`. Supply `name`, `arguments.ticket` and optionally `arguments.room_id` for one room the bot belongs to. Set `delivery.mode` to `webhook`, `delivery.url` to the client's public HTTPS callback and `delivery.secret` to `whsec_` followed by standard Base64 of 24–64 random bytes.
+4. The receiver verifies the signature and echoes the verification `challenge` in a successful JSON response. Compute HMAC-SHA256 over the `webhook-id` and `webhook-timestamp` header values and the raw request body, joined with literal dots. Use the decoded key. Compare `v1,` plus the Base64 digest against the space-separated entries in `webhook-signature` using constant-time comparison. Check timestamp freshness and deduplicate event IDs. Event `data` contains only `room_id` and `message_id`. Retrieve current content with the paired agent's permissions before acting.
+5. Refresh the dashboard and check that **Direct messages** is active and includes the bot's DM. Select **Test wake**. Success means the dashboard sent a test DM. Separately verify callback receipt, client activation and the agent's inbox. New subscriptions cover future events. Recheck the inbox after interruptions.
+6. Refresh with the same identity, ticket, event, room scope and URL before `refreshBefore` (default and maximum lifetime 24 hours). After expiry obtain a new code. To stop one subscription call `events/unsubscribe` with matching name, arguments and delivery mode/URL, omitting the secret. To revoke all for the bot, clear its selections and choose **Unsubscribe**.
+
 ## Manage services
 
 - **通道 · Channels** shows managed and external services. Import existing autostart entries or create a local stdio, OpenAI Tunnel or Cloudflare channel. The gear opens display, monitoring and connection settings. Pinning controls order independently of heartbeat time.
-- **Creating a channel or changing a launcher** requires the dashboard password. User-selected tunnel executables must be local files and are pinned to their approved SHA-256. Only managed channels expose editable startup parameters. Save first and use the restart control when ready. Local stdio changes take effect when the client starts a new host.
+- **In the Work preview**, signed-in users can create and edit channels without re-entering the dashboard password. Tunnel client installation is host-only and also uses the signed-in session. Keep tunnel credentials private. User-selected tunnel executables must be local files and are pinned to their approved SHA-256. Only managed channels expose editable startup parameters. Save first and use the restart control when ready. Local stdio changes take effect when the client starts a new host.
 - **Pausing a channel** persists across host restarts and rejects new calls with `CHANNEL_PAUSED`. Pausing a traffic view only freezes the display.
 - **設定 → 進階** contains emergency controls. Global freeze blocks new work with `HOST_FROZEN`, requests cancellation of running jobs, closes active contexts and disconnects downstream servers. Use it only when you intend to interrupt work.
 - **設定 → 進階設定 → 全部重啟** asks for the dashboard password, then restarts running services identified by the Union update configuration and dashboard-managed channels. It skips stopped services, shared Cloudflare infrastructure, the tray and local stdio processes owned by other apps. The progress dialog shows the current service, completed steps and elapsed time. Refreshing the same tab resumes tracking. The dashboard restarts last. Active requests or queued work can block a restart. A failed service restart leaves the dashboard available for inspection. Sign in again and re-enable LAN access on the PC if needed.

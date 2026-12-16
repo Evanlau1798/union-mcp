@@ -5,13 +5,13 @@ import { useLocalModels } from '../develop/LocalModels';
 import { d } from '../develop/labels';
 import { ChatBox, SendButton } from './ChatBox';
 import { chip, primary } from './Composer';
-import type { Agent, Change, Feed, Msg, Room, Task } from './data';
+import type { Agent, Change, Feed, Msg, Room, Session, Task } from './data';
 import { Messages } from './Messages';
 import { groupTools, type ToolSelection } from './ToolStack';
 import { w } from './words';
 
 type Props = {
-  error: ErrorHandler;
+  error: ErrorHandler; session?:Session; embedded?:boolean;
   room: Room; tasks: Task[]; agents: Agent[]; selected: string; feed: Feed; change: Change;
   choose: (id: string) => void; close: () => void; expand: () => void; wide: boolean; names: Map<string,string>;
   tool?: ToolSelection; toolFeed: Feed; switchTab: (tab: ToolSelection['tab']) => void;
@@ -88,7 +88,7 @@ function Instructions({ task, change }: { task:Task; change:Change }) {
 }
 
 export function TaskPanel({ error, room, tasks, agents, selected, feed, change, choose, close, expand, wide, names,
-  tool, toolFeed, switchTab, onTools, onReply }: Props) {
+  tool, toolFeed, switchTab, onTools, onReply, session, embedded }: Props) {
   const task = tasks.find(t => t.id === selected);
   const [resume, setResume] = useState<Task>();
   const active = !room.archived && task && ['queued','waiting','running'].includes(task.status);
@@ -102,11 +102,12 @@ export function TaskPanel({ error, room, tasks, agents, selected, feed, change, 
     panel.current?.querySelector<HTMLElement>('.wk-scroll')?.focus({ preventScroll:true });
   }, [tool?.id, !!records]);
   return <section className="wk-task" aria-label={w('詳情')}>
-    <div className="wk-header">
-      <button className="wk-link" onClick={showing && tool.fromTask ? () => switchTab('task') : close}>‹ {w('返回')}</button>
+    {!embedded && <div className="wk-header">
+      {showing && tool.fromTask && <button className="wk-icon" aria-label={w('返回')} onClick={() => switchTab('task')}>‹</button>}
       <h2>{w('詳情')}</h2>
       <button className="wk-link wk-wide" onClick={expand}>{w(wide ? '收合' : '全寬')}</button>
-    </div>
+      <button className="wk-icon" aria-label={w('收合')} onClick={close}>×</button>
+    </div>}
     {tool && <GlassTabs size="sm" className="detail-tabs wk-tool-tabs" aria-label={w('詳情')}
       value={tool.tab} onValueChange={switchTab} options={[
         { value:'task', label:w('工作階段') }, { value:'tools', label:w('工具紀錄') },
@@ -124,15 +125,15 @@ export function TaskPanel({ error, room, tasks, agents, selected, feed, change, 
             ...tasks.map(t => ({value:t.id,label:w(t.status)+' · '+t.title}))]}/>
       </div>
       {selected && !task ? <p className="wk-empty">{w('載入中')}</p> : task && !resume ? <>
-        <div className="wk-info">
-          <strong>{names.get(task.agent_id) ?? task.agent_id} · {w(task.status)}</strong>
-          {task.cwd && <code>{task.cwd}</code>}
+        {(!embedded || task.thread_id) && <div className="wk-info">
+          {!embedded && <strong>{names.get(task.agent_id) ?? task.agent_id} · {w(task.status)}</strong>}
+          {!embedded && task.cwd && <code>{task.cwd}</code>}
           {task.thread_id && <code>{w('執行緒')} · {task.thread_id}</code>}
           {!room.archived && !active && task.thread_id && <GlassButton {...chip} onClick={() => setResume(task)}>
             {w('續接')}
           </GlassButton>}
-        </div>
-        <Messages key={task.id} feed={feed} change={change} names={names} agents={agents} canClear={active} onTools={onTools}/>
+        </div>}
+        <Messages key={task.id} session={session} feed={feed} change={change} names={names} agents={agents} canClear={active} onTools={onTools}/>
         {active && <Instructions key={task.id} change={change} task={task}/>}
       </> : <div className="wk-scroll">
         {resume && <button className="wk-link" onClick={() => setResume(undefined)}>{w('取消')}</button>}

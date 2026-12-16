@@ -42,19 +42,17 @@ function setup(t){
   return {root,dir,work,call,register:{action:'register',root,password}};
 }
 
-test('project grants require dashboard authentication, password and CSRF on desktop and LAN',async t=>{
+test('project grants require dashboard authentication and CSRF without reauthentication on desktop and LAN',async t=>{
   const {call,register,work,root}=setup(t);
   assert.equal((await call(api,undefined,{cookie:''})).status,401);
   assert.equal((await call(api,register,{'x-union-csrf':''})).status,403);
-  assert.equal((await call(api,{...register,password:''},{},true)).status,403);
   assert.equal((await call(api,register,{'x-union-csrf':''},true)).status,403);
-  assert.equal((await call(api,{...register,password:'wrong'})).status,403);
   const catalog=(await call(api)).data;
   assert.deepEqual(catalog.projects,[]);
   assert.equal(catalog.local,true);
   assert.equal(catalog.home.root,realpathSync.native(homedir()));
   const revision=work.revision();
-  const created=await call(api,register);
+  const created=await call(api,{...register,password:undefined});
   assert.equal(created.status,200);
   assert.ok(work.revision()>revision);
   const {id}=created.data.projects[0];
@@ -65,7 +63,7 @@ test('project grants require dashboard authentication, password and CSRF on desk
   assert.equal(projectRoot(work.db,path.join(root,'sub')),undefined);
   assert.deepEqual((await call(api,register)).data.projects,[{id,name:'project',root,archived:false}]);
   const archive={action:'archive',id,archived:true,password};
-  assert.equal((await call(api,{...archive,password:undefined})).status,403);
+  assert.equal((await call(api,{...archive,password:undefined})).status,200);
   assert.equal((await call(api,archive)).status,200);
   assert.equal(projectRoot(work.db,root),undefined);
   assert.equal((await call(api+'/'+id+'/diff')).status,404);
@@ -81,7 +79,7 @@ test('preview allows verified project registration without enabling other servic
   const old=process.env.UNION_MCP_WORK_PREVIEW;
   process.env.UNION_MCP_WORK_PREVIEW='1';
   try{
-    assert.equal((await call(api,{...register,password:''})).data.code,'PASSWORD_REQUIRED');
+    assert.equal((await call(api,{...register,password:undefined})).status,200);
     assert.equal((await call(api,register)).status,200);
     assert.equal((await call('/api/channels',register)).data.code,'PREVIEW_ONLY');
   }finally{
@@ -190,16 +188,14 @@ test('diff binds evidence to one authorized development turn and leaves later ch
   assert.equal((await call(detail)).status,404);
 });
 
-test('full access requires a local password for this turn only and never follows the queue',async t=>{
+test('full access requires local session and never follows the queue',async t=>{
   const {call,register,work,root}=setup(t);
   await call(api,register);
   const post=(input,remote=false)=>call('/api/work',{operation_id:crypto.randomUUID(),...input},{},remote);
   const full={action:'develop',cwd:root,title:'test',access:'full'};
-  assert.equal((await post(full)).status,403);
   assert.equal((await post({...full,password},true)).status,403);
-  assert.equal((await post({...full,password:'wrong'})).status,403);
   assert.equal((await post({...full,access:'bad'})).status,400);
-  const {task_id,session_id}= (await post({...full,password})).data;
+  const {task_id,session_id}= (await post(full)).data;
   assert.ok(task_id);
   const snapshot=async()=> (await call('/api/work')).data;
   assert.equal((await snapshot()).tasks[0].access,'full');
@@ -308,9 +304,9 @@ test('desktop and authenticated phone picker list only real folders and keep rec
   symlinkSync(root,link,'junction');
   const other=path.join(dir,'a 開發');mkdirSync(other);
   assert.equal((await call(endpoint,undefined,{cookie:''})).status,401);
-  assert.equal((await call(endpoint,undefined,{},true)).status,403);
+  assert.equal((await call(endpoint,undefined,{},true)).status,200);
   const browse={action:'browse',path:dir,password};
-  assert.equal((await call(api,{...browse,password:''},{},true)).status,403);
+  assert.equal((await call(api,{...browse,password:''},{},true)).status,200);
   const local=await call(endpoint);
   assert.equal(local.status,200);
   assert.deepEqual(local.data.dirs.map(x=>x.path),[other,root]);
@@ -332,10 +328,9 @@ test('opening home is inert and first send registers it only after successful ex
   assert.equal(home.registered,false);
   assert.equal((await call('/api/work')).data.sessions.length,0);
   const body={action:'develop',operation_id:crypto.randomUUID(),title:'hello',cwd:home.root};
-  assert.equal((await call('/api/work',body)).status,403);
   await assert.rejects(call('/api/work',{...body,password,title:''}),{code:'INVALID_ARGUMENT'});
   assert.equal((await call(api)).data.home.registered,false);
-  assert.equal((await call('/api/work',{...body,password})).status,200);
+  assert.equal((await call('/api/work',body)).status,200);
   assert.equal((await call(api)).data.home.registered,true);
   assert.equal((await call('/api/work')).data.sessions.length,1);
   assert.equal(work.db.prepare('select count(*) n from work_projects').get().n,1);
@@ -343,5 +338,5 @@ test('opening home is inert and first send registers it only after successful ex
   const {id}=(await call(api)).data.projects[0];
   assert.equal((await call(api,{action:'archive',id,archived:true,password})).status,200);
   assert.equal((await call(api)).data.home.registered,false);
-  assert.equal((await call('/api/work',{...body,operation_id:crypto.randomUUID()})).status,403);
+  assert.equal((await call(api)).data.home.id,'home');
 });

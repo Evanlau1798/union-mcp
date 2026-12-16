@@ -5,15 +5,17 @@ import { validImage } from './dashboard-media.js';
 import { UnionError } from './errors.js';
 import { directoryPath, isWithin } from './native.js';
 import { redactCliString } from './telemetry-display-redact.js';
-import { openCodex } from './work-codex-rpc.js';
+import { openCodex, type BeforeReply } from './work-codex-rpc.js';
 
 type Rpc = ReturnType<typeof openCodex>;
 type Approval = { id:string; item_id:string; kind:'command'; text:string; cwd:string; expires_at:number };
 export type Task = {
   id:string; title:string; cwd:string; thread_id:string | null;
-  access?:'project'|'full'; authorized?:()=>boolean;
+  access?:'project'|'full'; authorized?:(threadId?:string,running?:boolean)=>boolean;
+  read?:(tool:string,args:unknown,beforeReply:BeforeReply)=>unknown;
   root?:string; model?:string; effort?:string; context?:string; images?:string[]; stream?:boolean;
   onTitle?:(name:string)=>void;
+  onStage?:(stage:string)=>void;
   approve?:(request:Approval, signal:AbortSignal) => Promise<boolean>;
 };
 export type Emit = (event: {
@@ -112,6 +114,7 @@ export function sessionText(text:string,onTitle?:Task['onTitle']){
   return end<0?'':value.slice(end+1);
 }
 
+export const maxImages=4, maxImageChars=6*1024*1024;
 export function contextInput({context,images=[],onTitle}:Task) {
   const parts = [];
   if (context !== undefined) {
@@ -119,10 +122,10 @@ export function contextInput({context,images=[],onTitle}:Task) {
     if (context.trim()) parts.push({type:'text',text:context,text_elements:[]});
   }
   if(onTitle)parts.push({type:'text',text:`Start your first commentary with a separate line: ${titleMarker} <concise task title in the user's language, at most 36 characters, no secrets>. Then continue normally.`,text_elements:[]});
-  if (!Array.isArray(images) || images.length>4) throw invalid();
+  if (!Array.isArray(images) || images.length>maxImages) throw invalid();
   let size=0;
   for(const url of images) {
-    if(typeof url!=='string' || (size+=url.length)>6*1024*1024) throw invalid();
+    if(typeof url!=='string' || (size+=url.length)>maxImageChars) throw invalid();
     const match=/^data:(image\/(?:png|jpeg|webp));base64,([a-zA-Z0-9+/]+=*)$/.exec(url);
     if (!match) throw invalid();
     const bytes=Buffer.from(match[2],'base64');
@@ -136,7 +139,7 @@ export function visible(text:string) {
   // The closing quote can arrive several deltas later. Never preview a quoted credential suffix.
   text = text.replace(/(?:token|password|passwd|authorization|cookie|secret|api[_-]?key|credential|passphrase)["']?\s*[:=]\s*["'][\s\S]*/i,'[REDACTED]');
   const [message] = publicTurn({id:'',items:[{type:'agentMessage',text:redactCliString(text)}]},16000).messages;
-  return message.text.replace(/uw_[a-f0-9]{1,64}/gi,'[REDACTED]');
+  return message.text.replace(/(?:uw|uevt)_[a-f0-9]{1,64}/gi,'[REDACTED]');
 }
 
 export function itemId(value:unknown):value is string {

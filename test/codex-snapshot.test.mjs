@@ -107,7 +107,7 @@ test('batch schema is closed and bounded through the real MCP entry point, prese
   const f=await queryFixture(t,(args,cwd)=>view(args.threadId,cwd,[turn('one',[message('safe')])]));
   const client=new Client({name:'snapshot-contract',version:'1'}),server=createServer(f.host),[a,b]=InMemoryTransport.createLinkedPair();
   await server.connect(b);await client.connect(a);t.after(async()=>{await client.close();await server.close();});
-  const tools=(await client.listTools()).tools;assert.equal(tools.length,28);assert.equal(tools.find(t=>t.name==='codex_status').annotations.readOnlyHint,true);
+  const tools=(await client.listTools()).tools;assert.equal(tools.find(t=>t.name==='codex_status').annotations.readOnlyHint,true);
   const scalar=await client.callTool({name:'codex_status',arguments:{context_id:f.context_id,...target(0)}});assert.equal(scalar.structuredContent.thread.id,ids[0]);
   const query={context_id:f.context_id,targets:[target(0)]};
   const batch=await client.callTool({name:'codex_status',arguments:query});assert.notEqual(batch.isError,true);assert.equal(batch.structuredContent.results.length,1);

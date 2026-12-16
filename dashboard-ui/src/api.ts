@@ -99,7 +99,7 @@ export async function request<T>(url: string, init: RequestInit = {}): Promise<T
     ...(init.headers as Record<string, string> | undefined),
   };
   if (method !== 'GET' && method !== 'HEAD') {
-    headers['Content-Type'] = 'application/json';
+    headers['Content-Type'] = init.body instanceof Blob ? 'application/octet-stream' : 'application/json';
     if (currentCsrf) headers['X-Union-CSRF'] = currentCsrf;
   }
   const response = await fetch(url, {
@@ -240,11 +240,11 @@ export const api = {
   },
 
   tunnelClients:()=>request<{openai:string|null;cloudflared:string|null}>('/api/tunnel-clients'),
-  installTunnel:(client:string,password:string)=>request<{path:string}>('/api/tunnel-clients',{method:'POST',body:JSON.stringify({client,password})}),
-  createChannel(payload: Record<string, unknown>, password: string): Promise<{ channel: ChannelView }> {
+  installTunnel:(client:string)=>request<{path:string}>('/api/tunnel-clients',{method:'POST',body:JSON.stringify({client})}),
+  createChannel(payload: Record<string, unknown>): Promise<{ channel: ChannelView }> {
     return request('/api/channels', {
       method: 'POST',
-      body: JSON.stringify({ ...payload, password }),
+      body: JSON.stringify(payload),
     });
   },
 
