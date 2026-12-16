@@ -20,6 +20,10 @@ function localImage(value: unknown): value is string {
     /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
+export function UserAvatar() {
+  return <span aria-hidden="true" className="wk-avatar wk-user-avatar size-10 shrink-0"/>;
+}
+
 export function Avatar({ agent }: { agent: Identity | undefined }) {
   const [failedCustom, setFailedCustom] = useState<string>();
   const [failedBrand, setFailedBrand] = useState<string>();

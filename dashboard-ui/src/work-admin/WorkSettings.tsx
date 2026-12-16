@@ -18,7 +18,7 @@ function Limit({ label, value, set, min, max, disabled }: {
   label: string; value: string; set: (v: string) => void; min: number; max: number; disabled: boolean;
 }) {
   return <label>{label}
-    <GlassInput size="sm" material="tinted" clearable={false} type="number" className="number-field w-28"
+    <GlassInput size="sm" material="tinted" clearable={false} type="number" className="number-field"
       aria-label={label} disabled={disabled} min={min} max={max} required value={value} onValueChange={set} />
   </label>;
 }
@@ -86,13 +86,13 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
   const shorter = days > 0 && (storage.days === 0 || days < storage.days);
   const retentionNote = shorter ? w('縮短保留時間會立即刪除過期附件，無法復原。') : w('達到容量上限後將無法再上傳附件。');
   return <>
-    <div className="panel settings-group">
+    <div className="panel settings-group work-settings">
       <GlassSelect label={w('預設存取權')} tempo="quick" disabled={!local} value={access}
         onValueChange={value => { if (value === 'project' || value === 'full') setAccess(value); }}
         options={[{ value: 'project', label: d('專案內可寫') }, { value: 'full', label: d('完整存取') }]} />
-      <p role="status" className={full ? 'px-4 pb-3 text-sm text-red-700 dark:text-red-300' : 'muted px-4 pb-3 text-xs'}>{accessNote}</p>
+      <p role="status" className={full ? 'text-sm text-red-700 dark:text-red-300' : 'muted text-xs'}>{accessNote}</p>
       <Limit label={w('Bot 連續回覆上限')} disabled={!local} min={1} max={100} value={chain} set={setChain} />
-      <p className="muted px-4 pb-3 text-xs">{w('達到上限後，Bot 需等你發言才能繼續互相回覆。')}</p>
+      <p className="muted text-xs">{w('達到上限後，Bot 需等你發言才能繼續互相回覆。')}</p>
     </div>
     {local && (access !== saved.default_access || +chain !== saved.max_chain) &&
       <Save title={w('Work 權限與限制')} warning={accessNote} valid={Number.isInteger(+chain) && +chain >= 1 && +chain <= 100}
@@ -102,12 +102,12 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
           }));
         }} />}
     <h2 className="mt-3 px-1">{w('Work 附件')}</h2>
-    <div className="panel settings-group">
+    <div className="panel settings-group work-settings">
       <GlassSelect label={t('保留時間')} tempo="quick" disabled={!local} value={String(days)}
         onValueChange={value => { if (value) setDays(Number(value)); }}
         options={[1, 7, 30, 90, 365, 0].map(n => ({ value: String(n), label: n ? day.format(n) : w('永久') }))} />
       <Limit label={t('容量上限') + ' (MB)'} disabled={!local} min={100} max={102400} value={capacity} set={setCapacity} />
-      <p className="muted px-4 pb-3 text-xs">{t('已使用 {0} MB', (storage.used_bytes / 1048576).toFixed(2))} · {retentionNote}</p>
+      <p className="muted text-xs">{t('已使用 {0} MB', (storage.used_bytes / 1048576).toFixed(2))} · {retentionNote}</p>
     </div>
     {local && (days !== storage.days || +capacity !== storage.capacity_mb) &&
       <Save title={w('Work 附件')} warning={retentionNote} valid={Number.isInteger(+capacity) && +capacity >= 100 && +capacity <= 102400}

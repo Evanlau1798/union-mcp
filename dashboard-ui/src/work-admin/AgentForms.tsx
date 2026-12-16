@@ -138,7 +138,7 @@ function Wake({ agent, change }: { agent: Agent; change: Change }) {
             {w('我已確認平台能在期限到達時自行停止。')}
           </label>
         </>}
-        <p className="muted text-xs">{standby ? w('期限從取得指令時起算。請立即複製到 Dots 執行，持續輪詢至期限結束。') : w('取得指令後，複製到 Dots 執行。')}</p>
+        <p className="muted text-xs">{standby ? w('取得指令後即開始倒數。請貼到此 Bot 的對話中執行。待命只適用於仍在運作的工作階段。') : w('請將指令交給支援排程的 Bot 執行。')}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <GlassButton {...chip} onClick={() => change({ ...params, wake_at: null, interval_min: 0, until: null })}>{w('關閉喚醒')}</GlassButton>
           <GlassButton {...chip} className="chip primary" type="submit" disabled={!valid(afterDelay)}>{w('取得指令')}</GlassButton>

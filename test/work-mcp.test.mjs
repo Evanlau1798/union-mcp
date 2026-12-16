@@ -202,8 +202,8 @@ test('Work gates documents, selects only an assigned task and preserves normal r
   assert.equal(reply.work_hint, 37);
 });
 
-async function connected(t) {
-  const { cwd, db, host, cleanup } = sandbox(t);
+async function connected(t, options) {
+  const { cwd, db, host, cleanup } = sandbox(t, options);
   const dbPath = path.join(cwd, 'observer.sqlite');
   const channelId = 'work-test';
   const observer = new HostObserver(host, { dbPath, channelId, transport: 'stdio', pollIntervalMs: 0 });
@@ -226,6 +226,48 @@ async function connected(t) {
     return reply.structuredContent;
   };
   return { host, client, call, user, telemetry, channelId, agent_id, room_id, work_token, cwd };
+}
+
+test('MCP accepts bounded long polls and an optional exact standby deadline',async t=>{
+  const {call,user,client,cwd,work_token,agent_id,room_id}=await connected(t);
+  const {context_id}=await call('context',{action:'open',cwd,task:'standby',mode:'work',work_token});
+  const wake_at=Date.now(),until=wake_at+60000;
+  await user('wake',{agent_id,wake_at,until});
+  const args={action:'wait',context_id,after:0,wait_ms:300000};
+  for(const change of [{wait_ms:300001},{wait_ms:-1},{wait_ms:0.5},{standby_until:'invalid'}]){
+    assert.equal((await client.callTool({name:'inbox',arguments:{...args,...change}})).isError,true);
+  }
+  const {message_id}=await user('send',{room_id,text:'hello'});
+  assert.equal((await call('inbox',args)).cursor,message_id);
+  const delivery=await call('inbox',{...args,standby_until:until});
+  assert.equal(delivery.work_hint,1);
+  assert.equal(delivery.messages[0].id,message_id);
+  await user('wake',{agent_id,wake_at:null});
+  assert.equal((await call('inbox',{...args,standby_until:until})).standby_ended,true);
+});
+
+for (const [action,code] of [['task_close','CONTEXT_CLOSED'],['refresh','SCOPE_CHANGED'],['expiry','CONTEXT_EXPIRED']]) {
+test(action+' during a Work poll prevents subsequent delivery', {timeout:5000}, async t=>{
+  let now=Date.now();
+  const {call,user,client,cwd,work_token,room_id}=await connected(t,{now:()=>now,ttlMs:1000});
+  const {context_id}=await call('context',{action:'open',cwd,task:'wait',mode:'work',work_token});
+  const started=Promise.withResolvers();
+  const pending=WorkStore.prototype.pending;
+  t.mock.method(WorkStore.prototype,'pending',function(...args){
+    started.resolve();
+    return pending.apply(this,args);
+  });
+  const poll=client.callTool({name:'inbox',arguments:{context_id,action:'wait',after:0,wait_ms:2000}});
+  await started.promise;
+  if(action==='expiry')now+=1000;
+  else if(action==='refresh')await call('context',{action,context_id});
+  else await call(action,{context_id});
+  await user('send',{room_id,text:'private after close'});
+  const result=await poll;
+  assert.equal(result.isError,true);
+  assert.equal(result.structuredContent.code,code);
+  assert.doesNotMatch(JSON.stringify(result),/private after close/);
+});
 }
 
 test('real MCP transport pairs through the isolated SQLite store and protects previews even when paused', async t => {
@@ -434,10 +476,21 @@ test('paired group peers can continue an addressed thread by message ID and read
     await user('send',{room_id:source,text:'progress '+n});
     const chat=await call('read_chat',{context_id:recipient,session_id:source});
     assert.equal(chat.messages.at(-1).text,'progress '+n);
-    previous=(await send(recipient,{text:'ack '+n,reply_to:previous})).message_id;
+    const reply={text:'ack '+n,reply_to:previous,ack_reply:true,operation_id:randomUUID()};
+    if(!n){
+      const bad=await client.callTool({name:'message',arguments:{action:'send',context_id:recipient,room_id,...reply,mentions:['missing']}});
+      assert.equal(bad.isError,true);
+      assert.deepEqual((await inbox(recipient,0)).map(m=>m.id),[previous]);
+    }
+    if(n===1)await call('inbox',{action:'ack',context_id:recipient,operation_id:randomUUID(),message_id:previous,state:'adopted'});
+    previous=(await send(recipient,reply)).message_id;
+    if(n===1)assert.equal((await user('snapshot',{room_id})).messages.find(m=>m.id===reply.reply_to).state,'adopted');
+    assert.equal((await send(recipient,reply)).message_id,previous);
+    assert.deepEqual(await inbox(recipient,0),[]);
   }
   await send(peer,{text:'no notification',reply_to:previous,mentions:[]});
   const broadcast=await send(dots,{text:'notice'});
+  await assert.rejects(send(peer,{text:'unauthorized',reply_to:broadcast.message_id,ack_reply:true}));
   await send(peer,{text:'unaddressed',reply_to:broadcast.message_id});
   assert.deepEqual(await inbox(dots,previous),[]);
   const foreign=await user('send',{room_id:source,text:'elsewhere'});

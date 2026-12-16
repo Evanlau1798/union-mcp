@@ -145,6 +145,18 @@ export class WorkMcp {
       input.cwd = target;
     }
     this.state.docs.assertReady(context, this.state.docs.synchronize(context, target));
+    if (input.action === 'wait') {
+      const guard = () => {
+        if (signal?.aborted) throw new UnionError('WORK_CANCELLED', 'Inbox wait cancelled.');
+        if (!this.store || this.path !== process.env.UNION_MCP_WORK_DB) throw disabled();
+        if (this.state.contexts.get(context_id) !== context) throw new UnionError('SCOPE_CHANGED', 'Work scope changed during the inbox wait.');
+        // getContext renews active contexts. Only ask it to classify a closed or expired context.
+        if (context.state !== 'active' || this.state.now() >= context.expiresAt) this.state.getContext(context_id);
+      };
+      const result = await this.store.wait(actor, input, signal, guard).finally(guard);
+      this.authenticate(binding.token, actor);
+      return result;
+    }
     if (input.action === 'delegate' && input.task_id !== binding.taskId) {
       throw new UnionError('INVALID_ARGUMENT', 'Open the parent task context before delegating.');
     }

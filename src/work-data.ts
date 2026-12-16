@@ -15,6 +15,10 @@ export function str(value:unknown,max=128){
   check(typeof value==='string' && value.trim() && value.length<=max && !value.includes('\0'),'Missing or invalid Work field.');
   return value.trim();
 }
+export function ids(value:unknown){
+  check(Array.isArray(value)&&value.length<=100);
+  return [...new Set(value.map(id=>str(id)))];
+}
 export function num(value:unknown,max=Number.MAX_SAFE_INTEGER){
   check(typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=max);
   return value;

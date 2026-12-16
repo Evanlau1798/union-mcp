@@ -41,6 +41,16 @@
 .settings-pane > section > h2:first-child { margin-top: 0; }
 .settings-pane > details[open] > summary { margin-bottom: 12px; }
 
+.settings-group.work-settings > label { border-top: 1px solid var(--edge); }
+.settings-group.work-settings > div:has(> [role=combobox]) { padding-block: 10px; }
+.settings-group.work-settings > p { border-top: 0; padding: 0 18px 10px; text-wrap: pretty; }
+.settings-group.work-settings :is([role=combobox], .number-field) { flex: 0 0 8.25rem; max-width: 52%; }
+.work-settings [role=combobox] .truncate { text-wrap: balance; line-height: 1.25; }
+
+@media (max-width: 639px) {
+  .settings-group.work-settings > p { padding-inline: 14px; }
+}
+
 /* The update dialog uses the top layer but still needs visible ancestors on resume. */
 .settings-view:not([data-group="about"]) .settings-version > section > :is(h2, .panel) { display: none; }
 

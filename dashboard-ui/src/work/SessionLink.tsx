@@ -1,3 +1,4 @@
+import {LinkLabel} from './SessionDirectory';
 import {nav} from './navLabels';
 import {useEffect,useState} from 'react';
 import {request} from '../api';
@@ -45,6 +46,6 @@ function Preview({id,names}:Props){
 }
 export function SessionLink({id,names}:Props){
   const [open,set]=useState(false);
-  return <><button className="wk-link" title={id} onClick={()=>set(true)}>↗ {w('工作階段')} · {id.slice(0,8)}</button>
+  return <><button className="wk-link wk-session-link" title={'union://session/'+id} onClick={()=>set(true)}><LinkLabel id={id}/></button>
     {open&&<GlassDialog open onOpenChange={set}><Preview id={id} names={names}/></GlassDialog>}</>;
 }

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createConfirm, GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
-import { roomName, useFeed } from './data';
-import type { Snapshot } from '../develop/data';
+import { ChatIcon, LinkLabel, SessionSearch } from './SessionDirectory';
 import { c } from './composerWords';
-import { sessionLinks } from './quote';
+import { sessionLinks, sessionPattern } from './quote';
 import { toast } from '../components/liquid-glass/glass-toast';
 import type { Agent, Draft, Room } from './data';
 import {
@@ -12,7 +11,6 @@ import {
 import { w } from './words';
 import { Avatar } from '../work-admin/Avatar';
 
-const ignore=()=>{}; // An inline retry control handles failed catalogs.
 const warning='傳送後，目前和未來的成員都能即時查看連結中的對話及後續訊息。';
 
 export function useShare() {
@@ -32,10 +30,14 @@ export function useShare() {
   };
 }
 
-export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)=>void,disabled:boolean,
+function withLinks(text:string,links:string[]){
+  return [text,...links.map(id=>'union://session/'+id)].filter(Boolean).join('\n');
+}
+
+export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'|'links'>)=>void,disabled:boolean,
   exclude?:string,room?:Room,agents:Agent[]=[]) {
   const share=useShare();
-  const [version,retry]=useState(0);
+  const [search,setSearch]=useState<Position>();
   const box=useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -52,26 +54,23 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)
   const hits = mentionHits(draft.text,directory);
   const trigger = position && mentionTrigger(draft.text,position,hits);
   const query=trigger?.query.toLowerCase()??'';
-  const links=sessionLinks(draft.text);
-  const catalog=useFeed((trigger&&!disabled)||links.length?'':null,String(version),ignore,true);
-  const data=catalog.data as Snapshot|undefined;
-  const allNames=new Map(data?.agents.map(a=>[a.id,a.name]));
-  allNames.set('user',w('我'));
-  allNames.set('codex',w('本機 AI'));
-  const entries=[
-    ...(data?.sessions??[]).map(s=>({id:s.id,label:s.name,archived:s.archived})),
-    ...(data?.rooms??[]).filter(r=>r.kind!=='development')
-      .map(r=>({id:r.id,archived:r.archived,label:(r.kind==='dm'?'@':'#')+' '+roomName(r,allNames)})),
-  ].filter(s=>s.id!==exclude);
-  const byId=/^[0-9a-f]{8}(?:-[0-9a-f-]*)?$/.test(query);
-  const tag=(s:typeof entries[number])=>(s.archived?w('已封存')+' · ':'')+s.id.slice(0,8);
-  const matches=trigger && !disabled ? [
-    ...mentionOptions(members,directory.handles,query),
-    ...entries.filter(s=>s.id.startsWith(query) || ('session '+s.label).toLowerCase().includes(query)),
-  ] : [];
-  const options=byId?matches.filter(a=>a.id.startsWith(query)):matches;
+  const raw=sessionLinks(draft.text);
+  const links=draft.links??[];
+  const message=withLinks(draft.text,links);
+  const options:(Agent|'session')[]=trigger&&!disabled?mentionOptions(members,directory.handles,query):[];
+  if(trigger&&!disabled&&'session'.startsWith(query)){
+    if(query)options.unshift('session');
+    else options.push('session');
+  }
   const selected = active < options.length ? active : 0;
-  const menu = !!trigger && !disabled && (!!options.length || !query || query==='session' || (byId && !data));
+  const menu = !!trigger && !search && !!options.length;
+
+  useLayoutEffect(()=>{
+    if(position?.typing && trigger && query==='session' && !disabled && !composing.current){
+      setSearch(trigger);
+      setPosition(null);
+    }
+  },[position,draft.text,disabled]);
 
   function syncScroll() {
     if (box.current && mirror.current) mirror.current.scrollTop = box.current.scrollTop;
@@ -115,13 +114,29 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)
     input.addEventListener('selectionchange',moved);
     return () => input.removeEventListener('selectionchange',moved);
   }, [suggest]);
-  function choose(agent: Agent|{id:string;label:string}) {
-    if (!trigger || disabled || composing.current) return false;
-    const prefix=draft.text.slice(0,trigger.start);
-    const link=prefix+(prefix&&!/\s$/.test(prefix)?' ':'')+'union://session/'+agent.id+' ';
-    const next='label' in agent ? {text:link+draft.text.slice(trigger.end),caret:link.length,handle:''}
-      : completeMention(draft.text,trigger,agent.id,directory);
+  function attach(ids:string[],start:number,end:number,insert=''){
+    const text=draft.text.slice(0,start)+insert+draft.text.slice(end);
+    const next=[...new Set([...links,...ids])];
+    if(!box.current||withLinks(text,next).length>box.current.maxLength){
+      toast.error(w('超過訊息長度'));
+      return;
+    }
+    caret.current=start+insert.length;
     setPosition(null);
+    save({text,links:next});
+  }
+  function close(){
+    setSearch(undefined);
+    box.current?.focus({preventScroll:true});
+  }
+  function choose(agent:Agent|'session') {
+    if (!trigger || disabled || composing.current) return false;
+    setPosition(null);
+    if(agent==='session'){
+      setSearch(trigger);
+      return true;
+    }
+    const next=completeMention(draft.text,trigger,agent.id,directory);
     if (!next || !box.current || next.text.length > box.current.maxLength) {
       toast.error(w('超過訊息長度'));
       return false;
@@ -132,32 +147,48 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)
   }
 
   return {
-    box, composing, hits, members,
-    confirm:()=>!links.length || share.ask(),
+    box, composing, hits, members, message,
+    paste(e:React.ClipboardEvent<HTMLTextAreaElement>){
+      if(disabled||e.clipboardData.files.length||composing.current)return false;
+      const value=e.clipboardData.getData('text/plain');
+      const ids=sessionLinks(value);
+      if(!ids.length)return false;
+      e.preventDefault();
+      const {selectionStart,selectionEnd}=e.currentTarget;
+      attach(ids,selectionStart,selectionEnd,value.replace(sessionPattern,''));
+      return true;
+    },
+    confirm:()=>{
+      if(box.current && message.length>box.current.maxLength){
+        toast.error(w('超過訊息長度'));
+        return false;
+      }
+      return (!raw.length&&!links.length) || share.ask();
+    },
     dismiss:()=>setPosition(null),
     preview:<>
-      {!!links.length && <>
+      {search && <SessionSearch exclude={exclude} close={close} choose={id=>{
+        if(!disabled)attach([id],search.start,search.end);
+        close();
+      }}/>}
+      {(!!links.length||!!raw.length) && <>
         <div className="chat-chips">
-          {links.map(id=>{
-            const item=entries.find(s=>s.id===id);
-            return <span key={id} className="chat-chip" title={'union://session/'+id}>
-              <span className="truncate">{item?.label??'@Session'}</span>
-              <small className="shrink-0">{item?tag(item):id.slice(0,8)}</small>
-            </span>;
-          })}
+          {[...new Set([...links,...raw])].map(id=><span key={id} className="chat-chip" title={'union://session/'+id}>
+            <LinkLabel id={id}/>
+            {links.includes(id)&&<button type="button" aria-label={c('移除')+' · '+id.slice(0,8)} disabled={disabled}
+              onClick={()=>{save({text:draft.text,links:links.filter(x=>x!==id)});box.current?.focus()}}>×</button>}
+          </span>)}
         </div>
         <small role="alert" className="block">{c(warning)}</small>
         {share.dialog}
       </>}
       {menu && <div ref={list} id={listId} className="wk-mentions glass-tools" role="listbox"
-        aria-label={w('提及')+' / @Session'} onMouseDown={e=>e.preventDefault()}>
-        {options.map((a,i)=><div key={a.id} role="option" id={listId+'-'+i} aria-selected={selected===i}
+        aria-label={w('提及')+' / @session'} onMouseDown={e=>e.preventDefault()}>
+        {options.map((a,i)=><div key={a==='session'?a:a.id} role="option" id={listId+'-'+i} aria-selected={selected===i}
           onMouseMove={()=>setActive(i)} onClick={()=>choose(a)}>
-          {'label' in a?<><small>@Session</small><span className="truncate" title={a.id}>{a.label}</span><small>{tag(a)}</small></>
+          {a==='session'?<><ChatIcon/><span>@session</span><small>{w('選擇對話')} ›</small></>
             :<><Avatar agent={a}/><span className="truncate">@{directory.handles.get(a.id)}</span><small title={a.id}>{a.platform} · {a.id.slice(0,8)}</small></>}
         </div>)}
-        {catalog.failed?<button type="button" onClick={()=>retry(n=>n+1)}>{w('重新載入')}</button>
-          :!options.length&&<small>{w(data?'沒有結果':'載入中')}</small>}
       </div>}
     </>,
     mirror:<div className="wk-mirror" aria-hidden="true" ref={mirror}>

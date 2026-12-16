@@ -13,6 +13,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { workSettings } from '../dist/dashboard-work-settings.js';
 import { serveHttp } from '../dist/http-server.js';
 import { WorkStore } from '../dist/work-store.js';
+import { UnionHost } from '../dist/host.js';
+import { fileURLToPath } from 'node:url';
 
 const names = ['work.mentioned', 'work.direct_message', 'work.task_assigned', 'work.steer',
   'work.message_created', 'work.task_completed'];
@@ -23,7 +25,7 @@ const params = (ticket, name = names[1]) => ({
   name, arguments: { ticket }, delivery: { mode: 'webhook', url, secret: secret() }, cursor: null,
 });
 
-async function endpoint(t, configured) {
+async function endpoint(t, configured, host = {}) {
   const previous = process.env.UNION_MCP_WORK_DB;
   if (configured) process.env.UNION_MCP_WORK_DB = configured === true ? ':memory:' : configured;
   else delete process.env.UNION_MCP_WORK_DB;
@@ -48,11 +50,11 @@ async function endpoint(t, configured) {
     assert.equal(dest, config.issuer + '/cdn-cgi/access/certs');
     return Response.json({ keys: [key] });
   });
-  const http = await serveHttp({}, config);
+  const http = await serveHttp(host, config);
   t.after(() => http.close());
-  const call = async (method, args = {}, auth = token) => {
+  const call = async (method, args = {}, auth = token, signal) => {
     const res = await local('http://127.0.0.1:' + port + '/mcp', {
-      method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': auth, 'content-type': 'application/json',
+      method: 'POST', signal, headers: { 'Cf-Access-Jwt-Assertion': auth, 'content-type': 'application/json',
         accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: args }),
     });
@@ -60,6 +62,38 @@ async function endpoint(t, configured) {
   };
   return Object.assign(call, { close: async () => { await http.close(); restore(); } });
 }
+
+test('HTTP disconnect cancels a paired inbox wait without consuming later deliveries', {timeout:7000}, async t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'work-poll-')), db=join(cwd,'work.sqlite');
+  const host=new UnionHost({harnessDirectory:fileURLToPath(new URL('../harness/',import.meta.url)),stateDirectory:join(cwd,'state')});
+  const store=new WorkStore(db);
+  let call;
+  try {
+    const user=(action,input)=>store.call('user',{action,...input,operation_id:randomUUID()});
+    const {agent_id,token:work_token}=await user('pair',{name:'waiting'});
+    const {room_id}=await user('room',{peer_id:agent_id});
+    const {promise:entered,resolve:start}=Promise.withResolvers(), done=Promise.withResolvers();
+    call=await endpoint(t,db,{async call(name,args,options){
+      try {return await host.call(name,args,options)}
+      catch(error){done.resolve(error.code);throw error}
+    }});
+    const {context_id}=await host.call('context',{action:'open',mode:'work',work_token,cwd,task:'wait'});
+    const pending=WorkStore.prototype.pending;
+    t.mock.method(WorkStore.prototype,'pending',function(...args){start();return pending.apply(this,args)});
+    const controller=new AbortController(), args={context_id,action:'wait',after:0,wait_ms:300000};
+    const request=call('tools/call',{name:'inbox',arguments:args},undefined,controller.signal);
+    await entered;
+    controller.abort();
+    await assert.rejects(request,{name:'AbortError'});
+    assert.equal(await done.promise,'WORK_CANCELLED');
+    const {message_id}=await user('send',{room_id,text:'after disconnect'});
+    assert.equal((await host.call('inbox',{...args,wait_ms:0})).cursor,message_id);
+    assert.equal(store.hint(agent_id),1);
+  } finally {
+    await call?.close();await host.shutdown();store.close();
+    rmSync(cwd,{recursive:true,force:true,maxRetries:5});
+  }
+});
 
 for (const enabled of [false, true]) test('HTTP discovery, configured Work = ' + enabled, async t => {
   const call = await endpoint(t, enabled);

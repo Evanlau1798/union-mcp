@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n';
-import { Avatar } from '../work-admin/Avatar';
+import { Avatar, UserAvatar } from '../work-admin/Avatar';
 import type { Agent, Msg, Room, Task } from './data';
 import { routineStatus, type HistoryRow } from './ToolStack';
 import { sessionLinks } from './quote';
@@ -92,7 +92,7 @@ export function ConversationInfo({ room, agents, names, tasks, close, choose, de
         const agent = agents.find(a => a.id === id);
         const name = names.get(id) ?? id;
         return <div key={id} className="wk-member">
-          <Avatar agent={agent ?? {name}}/>
+          {id === 'user' ? <UserAvatar/> : <Avatar agent={agent ?? {name}}/>}
           <div><strong>{name}</strong> <small>{agent?.platform} {agent?.archived && w('已封存')}</small>
             {agent?.bio && <p>{agent.bio}</p>}
           </div>

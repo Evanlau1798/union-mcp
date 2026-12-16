@@ -3,7 +3,8 @@ import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './
 import {canReadFile,initSharing,readChat,linkMessage,preferences,findRoom,share,listShares,enqueue} from './work-sharing.js';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {check,clean,hash,num,str,terminal,type Row} from './work-data.js';
+import {check,clean,hash,ids,num,str,terminal,type Row} from './work-data.js';
+import {inboxWaitMax,wakeInstruction} from './work-mcp-contracts.js';
 import {grantHome} from './work-projects.js';
 import {WorkDevelopment} from './work-development.js';
 import {WorkDelegation} from './work-delegation.js';
@@ -12,11 +13,6 @@ import {DashboardMedia,validImage} from './dashboard-media.js';
 const tokens=()=> 'uw_'+randomBytes(32).toString('hex');
 const control=['authorize','pair','task','delegate','steer','stop','codex_start','clear'];
 const kinds=['message','tool','plan','file','search','mcp','image','commentary','status','result'];
-function ids(value:unknown){
-  check(Array.isArray(value)&&value.length<=100);
-  return [...new Set(value.map(id=>str(id)))];
-}
-
 export class WorkStore extends WorkDevelopment {
   readonly media:DashboardMedia;
   private readonly delegation=new WorkDelegation(this.db);
@@ -25,6 +21,32 @@ export class WorkStore extends WorkDevelopment {
     initSharing(this.db);
     initAttachments(this.db);
     this.media=new DashboardMedia(this.db,Date.now,true);
+  }
+  async wait(actor:string,input:Row,signal?:AbortSignal,guard?:()=>void):Promise<Row>{
+    const deadline=performance.now()+num(input.wait_ms??0,actor==='user'?30000:inboxWaitMax);
+    const until=input.standby_until===undefined?undefined:num(input.standby_until,8640000000000000);
+    const after=num(input.after??0);
+    const key=this.get('SELECT secret FROM agents WHERE id=?',actor)?.secret;
+    let rev=-1;
+    for(;;){
+      signal?.throwIfAborted();
+      guard?.();
+      const remaining=Math.min(deadline-performance.now(),until===undefined?Infinity:until-Date.now());
+      const current=this.revision();
+      if(rev!==current||remaining<=0){
+        this.db.exec('BEGIN');
+        try{
+          const agent=this.get('SELECT secret,wake_at,until,interval_min FROM agents WHERE id=? AND NOT archived',actor);
+          check((actor==='user'||agent)&&agent?.secret===key);
+          if(until!==undefined&&(agent?.until!==until||agent.interval_min||!agent.wake_at||Number(agent.wake_at)>Date.now()||Date.now()>=until))
+            return {messages:[],cursor:after,standby_ended:true};
+          const out=this.pending(actor,after);
+          if(out.messages.length||remaining<=0)return out;
+          rev=current;
+        }finally{this.db.exec('COMMIT')}
+      }
+      await delay(Math.min(300,remaining),undefined,{signal});
+    }
   }
   async call(actor:string,input:Row,signal?:AbortSignal,authorizeHome=false):Promise<Row>{
     this.active(actor);
@@ -40,24 +62,7 @@ export class WorkStore extends WorkDevelopment {
         return result;
       }finally{this.db.exec('COMMIT')}
     }
-    if(action==='wait'){
-      const deadline=Date.now()+num(input.wait_ms??0,30000);
-      const after=num(input.after??0);
-      const key=this.get('SELECT secret FROM agents WHERE id=?',actor)?.secret;
-      let rev=-1;
-      for(;;){
-        if(signal?.aborted)throw new Error('Cancelled');
-        const current=this.revision();
-        if(rev!==current||Date.now()>=deadline){
-          this.active(actor);
-          check(this.get('SELECT secret FROM agents WHERE id=?',actor)?.secret===key);
-          const out=this.pending(actor,after);
-          if(out.messages.length||Date.now()>=deadline)return out;
-          rev=current;
-        }
-        await delay(Math.min(300,deadline-Date.now()),undefined,{signal});
-      }
-    }
+    if(action==='wait')return this.wait(actor,input,signal);
     if(action==='image'){
       const id=str(input.image_id);
       const image=await this.image(actor,id);
@@ -244,16 +249,8 @@ export class WorkStore extends WorkDevelopment {
         const interval=num(i.interval_min??0,60),until=i.until==null?null:num(i.until,8640000000000000);
         check([0,1,5,15,30,60].includes(interval)&&(!interval||at&&until&&until>at),'An interval needs an end time.');
         check(!until||at&&until>at);
-        const instruction=at&&until&&!interval?
-          'Union MCP Work: stay available until '+new Date(until).toISOString()+
-          '. Use inbox.wait with wait_ms up to 20000, limited to remaining time. Acknowledge each delivery. Stop on cancellation, expiry or connection failure. Do not create a schedule.':
-          at?
-          'Union MCP Work: check your own inbox at '+new Date(at).toISOString()+
-          (interval?' and every '+interval+' min':' once')+(until?' until '+new Date(until).toISOString()+' (hard stop)':'')+
-          '. Do not schedule if automatic expiry is unavailable. Confirm via wake_report.':
-          'Cancel only your Union MCP Work inbox schedule and confirm cancellation via wake_report.';
         this.run('UPDATE agents SET wake_at=?,interval_min=?,until=?,wake_status=? WHERE id=?',at,interval,until,'pending',id);
-        return {instruction};
+        return {instruction:wakeInstruction(at,until,interval)};
       }
       return {agent_id:id};
     }
@@ -345,6 +342,10 @@ export class WorkStore extends WorkDevelopment {
       }
       const task=i.task_id?str(i.task_id):null;
       if(task)check(this.task(actor,task).room_id===id);
+      if(i.ack_reply===true){
+        check(!user && !!num(i.reply_to));
+        this.change(actor,{action:'ack',message_id:i.reply_to,state:'read'},null);
+      }
       const to=room.kind==='dm'?this.members(id).filter(a=>a!=='user'||room.dm?.toString().split(':').includes('user')):ids(i.mentions??[]);
       if(!user&&room.kind==='group'&&i.mentions===undefined&&i.reply_to){
         const peer=this.get(`SELECT m.sender_id FROM messages m JOIN delivery d ON d.msg=m.id
@@ -359,7 +360,8 @@ export class WorkStore extends WorkDevelopment {
       const m=this.get('SELECT * FROM messages WHERE id=?',id);
       check(m&&m.state!=='cancelled'&&['read','adopted'].includes(state));
       this.room(actor,String(m.room_id));
-      check(this.run("UPDATE delivery SET state=? WHERE actor=? AND msg=? AND state!='adopted'",state,actor,id).changes);
+      check(this.run(`UPDATE delivery SET state=CASE WHEN state='adopted' THEN state ELSE ? END
+        WHERE actor=? AND msg=? AND state!='cancelled'`,state,actor,id).changes);
       this.run("UPDATE messages SET state=? WHERE id=? AND state!='adopted'",state,id);
       return {message_id:id};
     }

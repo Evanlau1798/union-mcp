@@ -1,6 +1,7 @@
 import { languageState } from '../i18n';
 
 const labels = {
+  '搜尋名稱或 ID':['Search by name or ID','搜索名称或 ID','名前または ID で検索'],
   '輸入訊息，@ 提及成員或引用對話':['Write a message. Type @ to mention a member or link a chat.','输入消息，@ 提及成员或引用会话','メッセージを入力。@ でメンバーにメンション、または会話を引用'],
   '輸入訊息，@ 引用對話':['Write a message. Type @ to link a chat.','输入消息，@ 引用会话','メッセージを入力。@ で会話を引用'],
   加入附件:['Add attachments','添加附件','添付ファイルを追加'],

@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type React
 import { t, useLanguage } from '../i18n';
 import { toast } from '../components/liquid-glass/glass-toast';
 import { conversationRows, TaskCard, type ConversationRow } from './Conversation';
-import { Avatar } from '../work-admin/Avatar';
+import { Avatar, UserAvatar } from '../work-admin/Avatar';
 import type { Agent, Change, Feed, Msg, Session } from './data';
 import { MentionText } from './mentions';
 import { sessionPattern } from './quote';
@@ -292,7 +292,9 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
     if (toggling.current && list.current) remember(list.current);
     toggling.current=false;
   },[expanded]);
-  if (!rows) return <p role="status" className="wk-empty">{w(feed.failed ? '操作失敗' : '載入中')}</p>;
+  if (!rows) return <div className="wk-log">
+    <p role="status" className="wk-empty">{w(feed.failed ? '操作失敗' : '載入中')}</p>
+  </div>;
   const map = new Map(rows.map(m => [m.id, m]));
   const date = new Intl.DateTimeFormat(resolved, { ...(develop ? {} : {month:'short',day:'numeric'}), hour:'2-digit', minute:'2-digit' });
   return <div className={develop?'wk-log':'wk-log wk-timeline'}>
@@ -311,7 +313,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
             {row.unread && <div className="wk-divider wk-unread">{w('未讀')}</div>}
             <article data-message={m.id} data-own={own} data-hit={m.id === target}>
             {(develop || onReply) && <div className="wk-byline">
-              {!row.continued && <Avatar agent={own ? { name:w('我') } : agents.find(a => a.id === m.sender_id)}/>}
+              {!row.continued && (own ? <UserAvatar/> : <Avatar agent={agents.find(a => a.id === m.sender_id)}/>)}
               <strong className={row.continued ? 'sr-only' : ''}>{names.get(m.sender_id) ?? m.sender_id}</strong>
               <time dateTime={new Date(m.created_at).toISOString()}>{date.format(m.created_at)}</time>
               {develop && !row.card && m.text && <button type="button" className="wk-copy" aria-label={w('複製訊息')}

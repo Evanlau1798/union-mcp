@@ -18,6 +18,20 @@ const image = z.string().max(Math.ceil(limit / 3) * 4 + 32)
 const status = z.enum(['running', 'waiting', 'completed', 'failed', 'unknown', 'stopped']);
 const kind = z.enum(['message', 'commentary', 'tool', 'file', 'search', 'mcp', 'image', 'result', 'plan', 'status']);
 const effects = { readOnly: false, destructive: true } as const;
+export const inboxWaitMax = 300000;
+
+export function wakeInstruction(at:number|null, until:number|null, interval:number) {
+  if (!at) return 'Cancel only your Union MCP Work inbox schedule and confirm cancellation via wake_report.';
+  if (until && !interval) {
+    return 'Union MCP Work: stay available in this active session until ' + new Date(until).toISOString() +
+      '. Use inbox.wait with standby_until=' + until + ', after=0 then the returned cursor, and wait_ms up to ' +
+      inboxWaitMax + ' only on verified long connections. Otherwise use 20000 or less. Stay below every timeout and the remaining time. ' +
+      'Acknowledge each delivery. Stop on standby_ended, cancellation, expiry, denied approval or disconnect. Do not create a schedule.';
+  }
+  return 'Union MCP Work: check your own inbox at ' + new Date(at).toISOString() +
+    (interval ? ' and every ' + interval + ' min' : ' once') + (until ? ' until ' + new Date(until).toISOString() + ' (hard stop)' : '') +
+    '. Do not schedule if automatic expiry is unavailable. Confirm via wake_report.';
+}
 
 export const workTools = {
   read_chat: {
@@ -43,7 +57,9 @@ export const workTools = {
     ...effects,
     description: 'Wait for Work deliveries or update room read position and acknowledge read or adopted instructions. Acknowledgement changes delivery state.',
     schema: z.union([
-      z.strictObject({ context_id, action: z.literal('wait'), after: sequence, wait_ms: sequence.max(30000) }),
+      z.strictObject({ context_id, action: z.literal('wait'), after: sequence,
+        wait_ms: sequence.max(inboxWaitMax).describe('Return on delivery. Stay below client and proxy timeouts. Use 20000 or less if unknown.'),
+        standby_until: sequence.max(8640000000000000).optional().describe('For dashboard standby only, pass its exact Unix ms deadline. Stop on standby_ended.') }),
       z.strictObject({ ...change, action: z.literal('read'), room_id: id, through: sequence }),
       z.strictObject({ ...change, action: z.literal('ack'), message_id: sequence, state: z.enum(['read', 'adopted']) }),
     ]),
@@ -55,7 +71,8 @@ export const workTools = {
       z.strictObject({ ...change, action: z.literal('room'), peer_id: id }),
       z.strictObject({ context_id, action: z.literal('image'), image_id: id }),
       z.strictObject({ ...change, action: z.literal('send'), room_id: id, text, mentions: members.optional(),
-        reply_to: sequence.optional(), task_id: id.optional(), image }),
+        reply_to: sequence.optional(), ack_reply: z.boolean().optional().describe('Mark only reply_to read atomically with this send. Requires a delivery to you.'),
+        task_id: id.optional(), image }),
     ]),
   },
   agent: {

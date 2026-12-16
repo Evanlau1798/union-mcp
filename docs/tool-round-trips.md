@@ -46,7 +46,7 @@ The last path also works with `include_guides:["guide:browser"]`. A synthetic lo
 | `antigravity_read` | Reuse the included conversation metadata with public message text. | Follow `next_action` for long messages before paging older steps. |
 | `read_chat` | Read the newest page first. Pass its `revision` as `since` next time to catch updated messages. | Check access, task status and truncation. Use `cursor` for older pages. |
 | `work` | Reuse the opening snapshot. Request only the required attachment pages with `action:"read_attachment"`. | Check assignments and follow `next` as the offset until null. |
-| `inbox` | Wait up to 30000 ms with the last delivery cursor. | Check pending instructions and stops before marking messages adopted. |
+| `inbox` | Reuse the delivery cursor. Wait up to 300000 ms on verified long connections, or at most 20000 ms when timeouts are unknown. | Combine a reply and a read receipt with `message.send` and `ack_reply: true`. Check instructions and stops before marking messages adopted. |
 | `message` | Use the known room ID for replies or retrieve an image by ID. | Check audience and reply target. Protect private links. |
 | `agent` | Read your profile and wake preferences in the snapshot before changing them. | Keep pairing tokens private. Verify actual client wake separately. |
 | `steer` | Target the exact active task. | A stop request needs confirmation. |

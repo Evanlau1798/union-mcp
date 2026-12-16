@@ -36,7 +36,7 @@ export type Share = { target_id:string; name:string };
 type Result = { pending?: boolean; id?: string; room_id?: string; message_id?: number; task_id?: string; shares?:Share[] };
 export type Change = (input: Record<string, unknown>, password?: string) => Promise<Result | undefined>;
 export type Draft = {
-  text: string; reply?: Msg; mentions?: Record<string,string>; image?: string; filename?: string;
+  text: string; links?: string[]; reply?: Msg; mentions?: Record<string,string>; image?: string; filename?: string;
   attachments?: Attachment[]; files?: File[];
 };
 export type Session = Map<string, unknown>;

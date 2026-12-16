@@ -6,6 +6,8 @@
 }
 .chat-box .wk-compose > .wk-tools { gap:6px; min-width:0; align-items:center; flex-wrap:nowrap; }
 .chat-box .wk-icon { flex:none; }
+/* Browsers also match :focus-visible on pointer-focused textareas. */
+.chat-box textarea[data-pointer-focus]:focus { outline:none; }
 .chat-box .wk-editor textarea,.chat-box .wk-compose > textarea {
   min-height:calc(2lh + 10px); max-height:35dvh; resize:none; text-align:start;
 }

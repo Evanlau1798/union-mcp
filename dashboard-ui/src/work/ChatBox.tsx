@@ -6,7 +6,11 @@ export function ChatBox({tools,children,onDragOver,onDrop}:{
   onDragOver?:DragEventHandler<HTMLDivElement>; onDrop?:DragEventHandler<HTMLDivElement>;
 }) {
   return <div className="chat-box" onDragOver={onDragOver} onDrop={onDrop}>
-    <div className="wk-compose glass-tools">
+    <div className="wk-compose glass-tools"
+      onPointerDown={e=>{
+        if (e.target instanceof HTMLTextAreaElement && !e.target.disabled) e.target.dataset.pointerFocus = '';
+      }}
+      onBlur={e=>{ if (e.target instanceof HTMLTextAreaElement) delete e.target.dataset.pointerFocus; }}>
       {children}
       <div className="wk-tools">{tools}</div>
     </div>

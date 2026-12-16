@@ -19,12 +19,12 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   const [sending,setSending]=useState(false);
   const picker=usePicker(draft,save,sending,room.id,room,agents);
   const files=useFiles(draft.files,files=>save({files}),sending,send);
-  const ready=!!draft.text.trim() || !!draft.files?.length;
+  const ready=!!picker.message.trim() || !!draft.files?.length;
 
   function save(patch: Partial<Draft>) {
     const next = { ...(session.get(key) as Draft ?? { text:'' }), ...patch };
     const had = session.has(key);
-    if (next.text || next.reply || next.files?.length) session.set(key, next);
+    if (next.text || next.links?.length || next.reply || next.files?.length) session.set(key, next);
     else session.delete(key);
     setDraft(next);
     if (had !== session.has(key)) onDraft();
@@ -43,7 +43,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
       if (!await picker.confirm() || !picker.box.current) return;
       const attachments=await files.upload();
       if (!attachments || session.get(key)!==draft) return;
-      const result=await change({action:'send',room_id:room.id,text:draft.text.trim()?draft.text:'',attachments,
+      const result=await change({action:'send',room_id:room.id,text:picker.message.trim()?picker.message:'',attachments,
         mentions:[...new Set(picker.hits.map(h=>h.id))],reply_to:draft.reply?.id});
       if (result && session.get(key)===draft) {
         session.delete(key);
@@ -72,7 +72,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     <div className="wk-editor">
       {picker.mirror}
       <textarea {...picker.props} rows={1} maxLength={16000} readOnly={sending}
-        placeholder={c(bots?'輸入訊息，@ 提及成員或引用對話':'輸入訊息，@ 引用對話')} aria-label={w('訊息')} onPaste={files.onPaste}
+        placeholder={c(bots?'輸入訊息，@ 提及成員或引用對話':'輸入訊息，@ 引用對話')} aria-label={w('訊息')} onPaste={e=>{if(!picker.paste(e))files.onPaste(e)}}
         onKeyDown={e=>{
           if (picker.handled(e)) return;
           if (e.key==='Escape' && !sending && draft.reply) {

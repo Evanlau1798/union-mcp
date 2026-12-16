@@ -1,3 +1,4 @@
+import {SessionDirectory, type Entry} from './SessionDirectory';
 import { Develop, type Inspection } from '../develop/Develop';
 import { Sidebar } from '../develop/Sidebar';
 import { ProjectManager } from '../develop/Projects';
@@ -28,7 +29,7 @@ type Props = {
 };
 export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location:historyEntry, open }: Props) {
   const location=historyEntry && !session.has('deleted:'+(historyEntry.develop?historyEntry.task:historyEntry.room)) ? historyEntry : undefined;
-  useLanguage();
+  const language=useLanguage();
   const { change, refresh, reload, error } = useWork(session, onUnauthorized);
   const [search, setSearch] = useState(() => String(session.get('inbox-search') ?? ''));
   const [query, setQuery] = useState(search.trim());
@@ -143,9 +144,12 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const room = data?.rooms.find(r => r.id === id);
   const tasks = data?.tasks.filter(t => t.room_id === id) ?? [];
   const related = data?.tasks.filter(t => t.room_id === id || t.public_room_id === id) ?? [];
-  const names = new Map(data?.agents.map(a => [a.id,a.name]));
-  names.set('user',w('我'));
-  names.set('codex',w('本機 AI'));
+  const names = useMemo(()=>{
+    const result=new Map(raw?.agents.map(a=>[a.id,a.name]));
+    result.set('user',w('我'));
+    result.set('codex',w('本機 AI'));
+    return result;
+  },[raw,language]);
   const enter = (room: string) => open({ room });
   const latest = () => {
     if (!id) return;
@@ -167,13 +171,18 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
     setWide(false);
     if (afterBack) close();
   };
-  const sessions=new Map(raw?.sessions?.map(s=>[s.room_id,s]));
-  const targets=(raw?.rooms??[]).flatMap(r=>{
-    const s=sessions.get(r.id);
-    if(r.archived || s?.archived)return [];
-    const prefix=r.kind==='dm'?'@ ':r.kind==='group'?'# ':'';
-    return [{id:s?.id??r.id,name:s?.name??prefix+roomName(r,names)}];
-  });
+  const {directory,targets}=useMemo(()=>{
+    const directory=new Map<string,Entry>();
+    const sessions=new Map(raw?.sessions?.map(s=>[s.room_id,s]));
+    for(const r of raw?.rooms??[]){
+      const s=sessions.get(r.id);
+      if(!s && r.kind==='development')continue;
+      const id=s?.id??r.id;
+      const prefix=r.kind==='dm'?'@ ':r.kind==='group'?'# ':'';
+      directory.set(id,{id,name:s?.name??prefix+roomName(r,names),archived:!!(r.archived||s?.archived)});
+    }
+    return {directory,targets:Array.from(directory.values()).filter(t=>!t.archived)};
+  },[raw,names]);
   const sidebar=<Inbox feed={query ? results : inbox} names={names} location={location} session={session}
     edit={next=>{setDrawer(false);setEdit(next);}} open={navigate} reload={reload} search={search} develop={develop}
     manage={manageProjects} dismiss={drawer?()=>setDrawer(false):undefined}
@@ -196,6 +205,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
       else close();
     }}
     data-wide={details && wide} data-page="work">
+    <SessionDirectory value={directory}>
     <Navigation value={{change,targets,deleted}}>
       {drawer ? <Dialog open onOpenChange={setDrawer}>
         <DialogBackdrop className="wk-shade"/>
@@ -250,5 +260,6 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
       {location && <DrawerButton open={showDrawer}/>}
       {inbox.failed && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
     </section>}
+    </SessionDirectory>
   </div>;
 });

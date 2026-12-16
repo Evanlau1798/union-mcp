@@ -28,7 +28,7 @@ function Output({ result, done }: { result: Receipt; done: () => void }) {
   }
   return (
     <section className="grid gap-3 wrap-anywhere" data-glass-skip="">
-      <p role="status">{result.token ? w('配對權杖僅顯示這一次，請妥善保存。') : w('將指令貼到 Dots 執行，再查看平台回報。')}</p>
+      <p role="status">{result.token ? w('配對權杖僅顯示這一次，請妥善保存。') : w('將指令貼到此 Bot 的對話中，再確認平台回報。')}</p>
       {result.agent_id && <code className="muted text-xs">{result.agent_id}</code>}
       <code className="select-all rounded-2xl bg-(--wash) p-3 text-sm whitespace-pre-wrap">{value}</code>
       {message && <p role="status">{message}</p>}

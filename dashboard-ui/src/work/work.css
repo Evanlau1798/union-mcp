@@ -96,6 +96,7 @@
 }
 .wk-count { grid-column:3; grid-row:1/3; font-size:12px; padding:2px 7px; background:#0967df; color:white; border-radius:99px; }
 .wk-row .wk-avatar { grid-row:1/3; grid-column:1; }
+.wk-user-avatar { background:light-dark(#000,#fff); mask:url('/union.svg') center/contain no-repeat; }
 .wk-pin { color:var(--accent); font-size:10px; }
 .wk-attention, .wk-card { display:grid; gap:6px; padding:12px; border-radius:16px; background:var(--wash); }
 .wk-attention small, .wk-member small, .wk-member p, .wk-card small { color:var(--muted); }

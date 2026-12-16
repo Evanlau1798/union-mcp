@@ -86,7 +86,7 @@ type Props = {
   onProject?:()=>void; children?:ReactNode;
   status?:'ready'|'signed_out'|'unavailable'|'loading';
 };
-type Draft = {text:string; files?:File[]; model?:string; effort?:string};
+type Draft = {text:string; links?:string[]; files?:File[]; model?:string; effort?:string};
 
 function reasoning(model:Model, preferred?:string) {
   if (preferred && model.efforts.includes(preferred)) return preferred;
@@ -142,6 +142,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
   const [selector,setSelector]=useState('');
   const control=(id:string)=>({open:selector===id,onOpenChange:(opened:boolean)=>setSelector(opened?id:'')});
   const attached=!!draft.files?.length;
+  const linked=!!draft.links?.length;
   async function compact(){
     if(!conversation?.compactable || access!=='project' || queue?.length || cannotSend){
       toast.info(d('請在可續接的專案對話完成後使用 /compact。'));
@@ -154,7 +155,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
     }finally{setBusy(false)}
   }
   const commands=workCommands({
-    file:!!source && source.id!=='home',running,local,attached,existing:!!conversation,
+    file:!!source && source.id!=='home',running,local,attached:attached||linked,existing:!!conversation,
     model:!!modelId && !!models?.length,effort:!!effort,select:setSelector,compact,
     status:()=>toast.info([turn?w(turn.status):d('新對話'),modelId,effort,
       d(access==='project'?'專案內可寫':'完整存取'),source?.root??conversation?.cwd].filter(Boolean).join(' · ')),
@@ -171,7 +172,8 @@ export function Input({local,session,change,open,turn,conversation,queue,project
     dismiss(false);
     option.run?.();
   }
-  const valid=running ? !!text&&!attached : !!(text||attached)&&!!(conversation||source);
+  const message=picker.message.trim();
+  const valid=running ? !!message&&!attached : !!(message||attached)&&!!(conversation||source);
   async function send(action:string,approved=false) {
     if (action==='stop') {
       if (busy || !running || turn.stop_requested) return;
@@ -194,10 +196,10 @@ export function Input({local,session,change,open,turn,conversation,queue,project
       const attachments=action==='develop'?await files.upload():[];
       if (!mounted.current || !attachments) return;
       const input=action==='develop'
-        ? {title:text||c('附件'),access,attachments,model:model?.model,effort,
+        ? {title:message||c('附件'),access,attachments,model:model?.model,effort,
           ...(conversation ? {session_id:conversation.id} : {cwd:source?.root})}
-        : action==='enqueue'?{session_id:conversation?.id,text,effort}
-        : action==='stop'?{task_id:turn?.id}:{task_id:turn?.id,text,effort:nextEffort};
+        : action==='enqueue'?{session_id:conversation?.id,text:message,effort}
+        : action==='stop'?{task_id:turn?.id}:{task_id:turn?.id,text:message,effort:nextEffort};
       const result=await change({action,...input});
       if (result && action!=='stop') {
         if (session.get(key)===draft) session.delete(key);
@@ -287,7 +289,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
             update({text:e.target.value});
             picker.suggest(e.currentTarget,'typing');
           }}
-          onPaste={files.onPaste}
+          onPaste={e=>{if(!picker.paste(e))files.onPaste(e)}}
           onKeyDown={e=>{
             if(picker.handled(e)) return;
             if(menu){
