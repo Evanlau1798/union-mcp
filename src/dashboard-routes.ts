@@ -135,11 +135,10 @@ export function createDashboardRoutes(deps:Dependencies){
     }
 
     if(process.env.UNION_MCP_WORK_PREVIEW==='1' && isMutation &&
-      !['/api/work','/api/auth/logout','/api/language','/api/site-theme','/api/monitoring','/api/monitoring/clear','/api/version/check'].includes(pathname)){
+      !['/api/work','/api/work/projects','/api/auth/logout','/api/language','/api/site-theme','/api/monitoring','/api/monitoring/clear','/api/version/check'].includes(pathname)){
       sendJson(res,403,{code:'PREVIEW_ONLY',message:'Service changes are disabled in Work preview.'});
       return;
     }
-    if (pathname.startsWith('/api/work') && await serveWork(deps.work,pathname,req,res)) return;
     if (pathname === '/api/language' && (method === 'GET' || method === 'PUT')) {
       const value = await dashboardLanguage(auth.authPath, isMutation ? await readJsonBody(req) : undefined);
       if (isMutation) {
@@ -164,6 +163,7 @@ export function createDashboardRoutes(deps:Dependencies){
       if(!result.ok){sendJson(res,result.status,{code:result.code,message:result.status===429?'密碼驗證失敗過多，請稍後重試。':'密碼不正確，未套用修改。'});return false;}
       return true;
     };
+    if (pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword)) return;
     if (pathname === '/api/lan') {
       if (remote) {
         if (method === 'GET') sendJson(res, 200, {remote:true});

@@ -6,6 +6,7 @@ import {
   completeMention, Highlight, manualTrigger, mentionDirectory, mentionHits, mentionOptions, mentionTrigger, type Position,
 } from './mentions';
 import { w } from './words';
+import { Avatar } from '../work-admin/Avatar';
 
 export const primary = { material: 'tinted', size: 'sm', className: 'chip primary', pull: false } as const;
 export const chip = { ...primary, className: 'chip' } as const;
@@ -90,7 +91,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   }
 
   function save(patch: Partial<Draft>) {
-    const next = { ...draft, ...patch };
+    const next = { ...(session.get(key) as Draft ?? { text:'' }), ...patch };
     const had = session.has(key);
     if (next.text || next.reply || next.image) session.set(key, next);
     else session.delete(key);
@@ -135,7 +136,13 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     setSending(false);
     requestAnimationFrame(() => box.current?.focus());
   }
-  return <div className="wk-compose glass-tools">
+  return <div className="wk-compose glass-tools"
+    onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+    onDrop={e => {
+      if (!e.dataTransfer.files.length) return;
+      e.preventDefault();
+      attach(e.dataTransfer.files[0]);
+    }}>
     {draft.reply && <button className="wk-preview" disabled={disabled} onClick={() => save({ reply:undefined })}>
       <span>{w('回覆')} · {draft.reply.text}</span> ×
     </button>}
@@ -145,7 +152,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
       aria-label={w('提及')} onMouseDown={e => e.preventDefault()}>
       {options.map((a,i) => <div key={a.id} role="option" id={listId+'-'+i} aria-selected={selected === i}
         onMouseMove={() => setActive(i)} onClick={() => choose(a)}>
-        <span>@{directory.handles.get(a.id)}</span><small>{a.platform}</small>
+        <Avatar agent={a}/><span>@{directory.handles.get(a.id)}</span><small>{a.platform}</small>
       </div>)}
     </div>}
     <div className="wk-editor">
@@ -179,6 +186,10 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
               if (choose(options[selected]) || e.key === 'Enter') e.preventDefault();
               return;
             }
+          }
+          if (e.key === 'Escape' && !disabled && draft.reply) {
+            e.preventDefault();
+            save({ reply:undefined });
           }
           if (e.key === 'Enter' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) {
             e.preventDefault();

@@ -3,6 +3,7 @@ import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import type { WorkLocation } from '../navigation';
 import { WorkAdmin } from '../work-admin/WorkAdmin';
+import { Avatar } from '../work-admin/Avatar';
 import { chip, primary } from './Composer';
 import { roomName, type Agent, type Change, type Feed, type Room, type Session } from './data';
 import { Earlier } from './Messages';
@@ -72,42 +73,54 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
   </GlassDialog>;
 }
 
-const filters = ['收件匣','未讀','提及我','群組','私訊','工作階段','已封存'] as const;
-export function Inbox({ feed, names, session, location, open, edit, reload, search, setSearch }: {
+const filters = ['收件匣','未讀','提及我','待處理','群組','私訊','工作階段','已封存'] as const;
+export function Inbox({ feed, names, session, location, open, edit, reload, search, setSearch, develop }: {
+  develop: (taskId:string) => void;
   feed: Feed; names: Map<string,string>; session: Session; location?: WorkLocation;
   open: (location: WorkLocation) => void; edit: (edit: Edit) => void; reload: () => void;
   search: string; setSearch: (value:string) => void;
 }) {
-  const [filter, select] = useState<typeof filters[number]>('收件匣');
+  const [filter, select] = useState<typeof filters[number]>(() => session.get('inbox-filter') as typeof filters[number] ?? '收件匣');
   const data = feed.data;
   const rooms = new Map(data?.rooms.map(r => [r.id,r]));
   const recent = new Map(data?.messages.map(m => [m.room_id,m]));
-  const results = !!search.trim() || filter === '提及我';
+  const query = search.trim().toLowerCase();
+  const results = !!query || filter === '提及我';
+  const pinned = (id:string) => session.has('pin:'+id);
+  const pending = data?.tasks.filter(t => ['waiting','unknown','failed'].includes(t.status)) ?? [];
+  const attention = pending.length + (data?.approvals.length ?? 0);
   const visible = data?.rooms.filter(r => {
+    if (query) return roomName(r,names).toLowerCase().includes(query);
     if (filter === '已封存') return r.archived;
     if (r.archived) return false;
     if (filter === '未讀') return r.unread > 0;
     if (filter === '私訊') return r.kind === 'dm';
     if (filter === '群組') return r.kind === 'group';
     return true;
-  }).sort((a,b) => (recent.get(b.id)?.id ?? 0) - (recent.get(a.id)?.id ?? 0));
+  }).sort((a,b) => Number(pinned(b.id)) - Number(pinned(a.id)) || (recent.get(b.id)?.id ?? 0) - (recent.get(a.id)?.id ?? 0));
   const sessions = filter === '工作階段';
-  const items = results ? data?.messages.filter(m => search.trim() || m.mentions.includes(data.me)).reverse().map(m =>
+  const matches = results ? data?.messages.filter(m => query ? m.text.toLowerCase().includes(query) :
+    m.mentions.includes(data.me) && !rooms.get(m.room_id)?.archived).reverse().map(m =>
     <button className="wk-row" key={m.id} onClick={() => open({ room:m.room_id, message:m.id })}>
       <strong>{names.get(m.sender_id) ?? m.sender_id}</strong>
-      <small>{rooms.get(m.room_id)?.name} · {m.text}</small>
-    </button>) : sessions ? data?.tasks.map(t =>
+      <small>{roomName(rooms.get(m.room_id)!,names)} · {m.text}</small>
+    </button>) : [];
+  const items = !query && filter === '提及我' ? matches : !query && (sessions || filter === '待處理') ?
+    (sessions ? data?.tasks : pending)?.map(t =>
     <button className="wk-row" key={t.id} aria-current={location?.task === t.id}
-      onClick={() => open({ room:t.room_id, task:t.id })}>
+      onClick={() => rooms.has(t.room_id) ? open({ room:t.room_id, task:t.id }) : develop(t.id)}>
       <strong>{t.title}</strong>
       <small>{names.get(t.agent_id) ?? t.agent_id} · {w(t.status)}</small>
     </button>) : visible?.map(r => {
       const m = recent.get(r.id);
+      const peer = r.kind === 'dm' && data?.agents.find(a => r.members.includes(a.id));
+      const preview = m?.task_id && m.kind !== 'message' ? data?.tasks.find(t => t.id === m.task_id) : undefined;
       return <button className="wk-row" key={r.id} aria-current={location?.room === r.id}
         onClick={() => open({ room:r.id })}>
-        <span className="wk-initial" aria-hidden="true">{r.kind === 'dm' ? '@' : '#'}</span>
-        <strong>{roomName(r,names)}</strong>
-        <small>{session.has('draft:' + r.id) ? w('草稿') : m?.text || r.members.map(id => names.get(id)).join(', ')}</small>
+        {peer ? <Avatar agent={peer}/> : <span className="wk-initial" aria-hidden="true">{r.kind === 'dm' ? '@' : '#'}</span>}
+        <strong>{pinned(r.id) && <span className="wk-pin" aria-label={w('已置頂')} title={w('已置頂')}>◆ </span>}{roomName(r,names)}</strong>
+        <small>{session.has('draft:' + r.id) ? w('草稿') : preview ? w(preview.status)+' · '+preview.title :
+          m?.text || r.members.map(id => names.get(id)).join(', ')}</small>
         {r.unread > 0 && <span className="wk-count" aria-label={w('未讀') + ' ' + r.unread}>{r.unread}</span>}
       </button>;
     });
@@ -123,20 +136,26 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
     }
   }}>
     <div className="wk-header">
-      <h1>{w('工作區')}</h1>
+      <h1>{w('收件匣')}</h1>
       <WorkAdmin onChange={reload}/>
     </div>
     <div className="wk-filters">
-      <input type="search" aria-label={w('搜尋')} placeholder={w('搜尋')} maxLength={256}
+      <input type="search" aria-label={w('搜尋')} placeholder={w('搜尋對話與訊息')} maxLength={256}
         value={search} onChange={e => setSearch(e.target.value)}/>
       <GlassSelect label={w('收件匣')} hideLabel tempo="quick" value={filter}
-        options={filters.map(value => ({ value, label:w(value) }))}
+        options={filters.map(value => ({ value, label:w(value)+(value === '待處理' && attention ? ' · '+attention : '') }))}
         onValueChange={value => {
-          if (value) { setSearch(''); select(value as typeof filter); }
+          if (value) { session.set('inbox-filter',value); setSearch(''); select(value as typeof filter); }
         }}/>
     </div>
     <div className="wk-scroll">
-      {items?.length ? items : <p className="wk-empty">{w(feed.failed ? '操作失敗' : !data ? '載入中'
+      {!query && filter === '待處理' && !!data?.approvals.length && <div className="wk-attention">
+        <strong>{w('等待核准')} · {data.approvals.length}</strong>
+        <small>{w('核准提示')}</small>
+      </div>}
+      {items}
+      {query && matches}
+      {!items?.length && !matches?.length && (query || filter !== '待處理' || !attention) && <p className="wk-empty">{w(feed.failed ? '操作失敗' : !data ? '載入中'
         : !data.rooms.length ? '新對話提示' : '沒有結果')}</p>}
       {results && <Earlier feed={feed}/>}
       {feed.failed && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}

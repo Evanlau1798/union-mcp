@@ -21,13 +21,13 @@ export function num(value:unknown,max=Number.MAX_SAFE_INTEGER){
 export function clean(value:unknown,max=16000){
   const text=str(value,max).replace(/\buw_[a-f0-9]{64}\b/gi,'[REDACTED]');
   // Markdown links and tool status labels are prose, not truncated JSON arrays.
-  const prose=/^\[(?:failed|declined|unconfirmed|success)\b[^\]]*\] |^\[[^\]\n]+\]\(/.test(text);
+  const prose=/^\[(?:running|failed|declined|unconfirmed|success)\b[^\]]*\] |^\[[^\]\n]+\]\(/.test(text);
   const result=String(JSON.parse(redactPreview(prose?'Work: '+text:text,128000).preview));
   return prose?result.replace(/^Work: /,''):result;
 }
 export const terminal=['completed','stopped','unknown','failed'];
 export class WorkData {
-  protected db:DatabaseSync;
+  readonly db:DatabaseSync;
   constructor(file:string){
     mkdirSync(dirname(file),{recursive:true});
     this.db=new DatabaseSync(file);
@@ -110,7 +110,7 @@ export class WorkData {
       FROM rooms r JOIN members a ON r.id=a.room WHERE a.actor=? ORDER BY r.rowid DESC`,actor)
       .map(r=>({...r,archived:!!r.archived,members:this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor)}));
     const tasks=this.all('SELECT * FROM tasks WHERE '+this.visible(actor)+' ORDER BY created_at DESC',...params);
-    const details=actor==='user'?',(SELECT detail FROM tool_details WHERE msg=messages.id) AS detail':'';
+    const details=actor==='user'?',(SELECT detail FROM tool_details WHERE msg=messages.id) AS detail,(SELECT phase FROM runtime_items WHERE msg=messages.id) AS phase':'';
     let sql='SELECT *'+details+' FROM messages WHERE '+this.visible(actor);
     if(input.room_id){sql+=' AND room_id=?';params.push(str(input.room_id))}
     if(input.task_id){sql+=' AND task_id=?';params.push(str(input.task_id))}
@@ -119,7 +119,7 @@ export class WorkData {
     const messages=this.rows(this.all(sql+' ORDER BY id DESC LIMIT 120',...params).reverse());
     const peers=new Set(rooms.flatMap(r=>r.members));
     const agents=this.all(`SELECT id,name,platform,parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status,
-      coalesce(bio,'') bio ${actor==='user'?",coalesce(avatar,'') avatar":''} FROM agents LEFT JOIN profiles USING(id)`)
+      coalesce(bio,'') bio ${actor==='user'?",scope,coalesce(avatar,'') avatar":''} FROM agents LEFT JOIN profiles USING(id)`)
       .filter(a=>actor==='user'||a.id===actor||peers.has(a.id))
       .map(a=>actor==='user'||a.id===actor ? {...a,keep:!!a.keep,archived:!!a.archived}
         : {id:a.id,name:a.name,platform:a.platform,bio:a.bio,archived:!!a.archived});

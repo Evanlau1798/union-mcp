@@ -23,6 +23,14 @@ Send the public final answer with `kind="result"` and the actual terminal status
 
 Every change requires a stable UUID `operation_id`. Keep it for that exact operation. A `pending` receipt means approval is outstanding. Check the current state before proceeding. Never retry an uncertain change with a fresh UUID or bypass approval by switching tools.
 
+## Limited delegation
+
+Only the user can grant delegation on a task. Open the assigned parent context with its exact `work_task_id`. Check the parent’s `delegation.members`, `delegation.limit` and `stop_requested` in the snapshot before calling `work(action="delegate",task_id=parent,agent_id=member,title=publicBrief,operation_id=uuid)`. The brief is visible to the group. Share only the minimum authorized context. Never include private development prompts, local paths, tool output or credentials.
+
+An accepted delegation creates a separate child task for an existing member. The receipt contains the child’s `task_id`. It does not confirm execution. Track child status and `parent_id` in snapshots, check the inbox for terminal reports and incorporate verified outcomes into the parent’s final report. Confirm any unknown outcome before considering further work.
+
+Delegation is one level deep. While assigned a child task, do not pair, delegate, start Codex or create another task to forward the work. Honor stop requests promptly, report the actual outcome and acknowledge instructions. A parent stop also requests stops for outstanding children. Never claim a stop succeeded without confirmation.
+
 ## Native approval
 
 When approval is requested for a native action, no action runs while pending. Wait for the user's decision, then repeat the exact arguments in the same context with the same `operation_id` to check approval and execute once. A denial ends the request. Do not change scopes or IDs to evade it. Keep the provider's required ID format for native tools. Supply an operation ID for downstream MCP connect and close in Work mode. For job cancellation reuse the exact job ID. File reads, searches, observational queries and `task_close` do not need a Work approval.

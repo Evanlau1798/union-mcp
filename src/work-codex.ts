@@ -1,12 +1,13 @@
 import * as z from 'zod/v4';
-import { isLocalCodex, publicTurn } from './codex-observation.js';
+import { isLocalCodex } from './codex-observation.js';
 import { UnionError } from './errors.js';
-import { directoryPath, isWithin } from './native.js';
+import { isWithin } from './native.js';
 import { redactCliString } from './telemetry-display-redact.js';
 import { openCodex } from './work-codex-rpc.js';
+import { commandApproval, contextInput, initialize, invalid, itemId, localDirectory, models, toolDetail, validate, visible,
+  type Emit, type Task } from './work-runtime.js';
+export { listWorkModels, type Task } from './work-runtime.js';
 
-type Task = { id: string; title: string; cwd: string; thread_id: string | null };
-type Emit = (event: { text: string; kind?: string; status?: string; thread_id?: string }) => void;
 type Frame = Record<string, unknown>;
 type Active = {
   rpc: ReturnType<typeof openCodex>; threadId: string | null; turnId?: string; emit: Emit;
@@ -17,7 +18,7 @@ const thread = z.object({
   kind: z.string().optional(), hostId: z.string().optional(),
 });
 const session = z.object({
-  thread, cwd: z.string(), approvalPolicy: z.literal('never'),
+  thread, cwd: z.string(), approvalPolicy: z.enum(['never','on-request']), approvalsReviewer:z.string().optional(), model:z.string().optional(),
   sandbox: z.discriminatedUnion('type', [
     z.object({ type: z.literal('readOnly'), networkAccess: z.literal(false) }),
     z.object({ type: z.literal('workspaceWrite'), networkAccess: z.literal(false), writableRoots: z.array(z.string()),
@@ -25,23 +26,8 @@ const session = z.object({
   ]),
 });
 const turnId = z.string().min(1).max(512);
-const invalid = () => new UnionError('CODEX_IDENTITY_MISMATCH', 'Cannot confirm the Codex session, working directory or permissions.');
 const inactive = () => new UnionError('CODEX_NOT_ACTIVE', 'The requested Codex turn is not active.');
 const input = (text: string) => [{ type: 'text', text, text_elements: [] }];
-
-function validate<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success) throw invalid();
-  return result.data;
-}
-
-function localDirectory(value: string) {
-  // Refuse network shares before a native path lookup can initiate authentication.
-  if (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(value)) throw invalid();
-  const resolved = directoryPath(value);
-  if (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(resolved)) throw invalid();
-  return resolved;
-}
 
 function verifyThread(value: z.infer<typeof thread>, cwd: string, expected: string | null) {
   if (!isLocalCodex(value) || (expected && value.id !== expected) || localDirectory(value.cwd) !== cwd) throw invalid();
@@ -58,15 +44,20 @@ function diagnostic(value: unknown) {
   if (/verification failed|failed to find expected lines/i.test(value)) return 'patch context mismatch';
 }
 
-function itemEvent(raw: unknown, emit: Emit, diagnostics?: Map<string, string>) {
+function itemEvent(raw: unknown, emit: Emit, diagnostics?: Map<string, string>, phase?: 'started' | 'completed', cwd?: string) {
   if (!raw || typeof raw !== 'object') return;
   const item = raw as Frame;
-  function show(kind: string, value: unknown) {
+  function show(kind: string, value: unknown, detail?:string) {
     if (typeof value !== 'string' || !value.trim()) return;
-    const [message] = publicTurn({ id: '', items: [{ type: 'agentMessage', text: value }] }, 16000).messages;
-    emit({ kind, text: message.text.replace(/\buw_[a-f0-9]{64}\b/gi, '[REDACTED]') });
+    emit({ kind, text: visible(value), ...(phase && itemId(item.id) ? { item_id:item.id, phase } : {}),
+      ...(detail ? {detail} : {}) });
   }
   function operation(kind: string, label: unknown) {
+    const summary = typeof label === 'string' && label ? redactCliString(label) : kind;
+    if (phase === 'started') {
+      show(kind, '[running] ' + summary);
+      return;
+    }
     const exit = Number.isSafeInteger(item.exitCode) ? item.exitCode : undefined;
     const declined = item.status === 'declined';
     const failed = declined || item.status === 'failed' || item.success === false || (exit !== undefined && exit !== 0);
@@ -76,16 +67,17 @@ function itemEvent(raw: unknown, emit: Emit, diagnostics?: Map<string, string>) 
       ?? (typeof item.id === 'string' ? diagnostics?.get(item.id) : undefined);
     if (typeof item.id === 'string') diagnostics?.delete(item.id);
     const details = [state, exit !== undefined && 'exit ' + exit, failed && reason].filter(Boolean).join(' · ');
-    show(kind, '[' + details + '] ' + (typeof label === 'string' && label ? redactCliString(label) : kind));
+    show(kind, '[' + details + '] ' + summary, phase === 'completed' && cwd ? toolDetail(item,cwd) : undefined);
     return !ok;
   }
   switch (item.type) {
     case 'agentMessage':
+      if (phase === 'started') return;
       if (item.phase == null) show('message', item.text);
       else if (item.phase === 'commentary') show('commentary', item.text);
       else if (item.phase === 'final_answer' || item.phase === 'final') show('result', item.text);
       break;
-    case 'plan': show('plan', item.text); break;
+    case 'plan': if (phase !== 'started') show('plan', item.text); break;
     case 'commandExecution': return operation('tool', item.command);
     case 'dynamicToolCall':
     case 'collabAgentToolCall': return operation('tool', item.tool);
@@ -93,7 +85,7 @@ function itemEvent(raw: unknown, emit: Emit, diagnostics?: Map<string, string>) 
       ? item.changes.map(change => change?.path).join('\n') : '');
     case 'mcpToolCall':
       return operation('mcp', typeof item.server === 'string' && typeof item.tool === 'string' ? item.server + '/' + item.tool : '');
-    case 'webSearch': show('search', item.query); break;
+    case 'webSearch': show('search', item.query || 'webSearch'); break;
   }
 }
 
@@ -111,23 +103,29 @@ export class WorkCodex {
     if (status) run.emit({ kind: 'status', text, status });
   }
 
-  async start({ id, cwd, title, thread_id }: Task, emit: Emit): Promise<void> {
+  async start(task: Task, emit: Emit): Promise<void> {
+    const { id, title, thread_id, model, effort, approve, stream } = task;
     if (this.closed || !id || !title.trim() || this.active.has(id)) throw inactive();
     const occupied = (target: string) => [process.env.CODEX_THREAD_ID, process.env.UNION_CODEX_CALLER_THREAD_ID,
       ...[...this.active.values()].map(run => run.threadId)].some(value => value?.toLowerCase() === target.toLowerCase());
     if (thread_id !== null && (!z.uuid().safeParse(thread_id).success || occupied(thread_id))) throw invalid();
-    const root = process.env.UNION_MCP_WORK_ROOT;
-    cwd = localDirectory(cwd);
+    const root = task.root ?? process.env.UNION_MCP_WORK_ROOT;
+    const cwd = localDirectory(task.cwd);
+    const context = contextInput(task);
+    const approval = approve ? {approvalPolicy:'on-request', approvalsReviewer:'user'} : {approvalPolicy:'never'};
     const write = root !== undefined;
     if (write && !isWithin(cwd, localDirectory(root))) throw invalid();
 
     // The server may send a complete short turn before returning the turn/start receipt.
     const early: [string, Frame][] = [];
+    const messages = new Map<string,{kind:string; text:string; last:number}>();
+    const operations = new Set<string>();
     const diagnostics = new Map<string, string>();
     let unconfirmed = false, downgraded = false;
     const receive = (method: string, params: Frame) => {
       if (params.threadId !== run.threadId || this.active.get(id) !== run) return;
       if (!['turn/completed', 'turn/plan/updated', 'item/completed', 'denied',
+        ...(stream ? ['item/started','item/agentMessage/delta'] : []),
         'item/fileChange/outputDelta', 'item/commandExecution/outputDelta'].includes(method)) return;
       if (!run.turnId) {
         if (early.length >= 128) throw invalid();
@@ -139,7 +137,7 @@ export class WorkCodex {
         if (turn?.id !== run.turnId) return;
         const status = turn.status === 'interrupted' ? 'stopped' : turn.status === 'completed' ? 'completed'
           : turn.status === 'failed' ? 'failed' : 'unknown';
-        if (status === 'completed' && (unconfirmed || downgraded)) {
+        if (status === 'completed' && (unconfirmed || downgraded || operations.size || run.rpc.awaitingApproval(run.threadId,run.turnId))) {
           const reason = downgraded ? 'read-only sandbox' : 'failed or unconfirmed operations';
           this.release(id, run, 'unknown', 'Codex turn completed with ' + reason + '. Work outcome unverified.');
           return;
@@ -151,7 +149,44 @@ export class WorkCodex {
           const reason = diagnostic(params.delta);
           if (reason) diagnostics.set(params.itemId, reason);
         }
-        if (method === 'item/completed' && itemEvent(params.item, emit, diagnostics)) unconfirmed = true;
+        if (method === 'item/started') {
+          const item = params.item as Frame | undefined;
+          if (!item || !itemId(item.id)) return;
+          if (item.type === 'agentMessage') {
+            const kind = item.phase === 'commentary' ? 'commentary'
+              : item.phase === 'final_answer' || item.phase === 'final' ? 'result' : undefined;
+            if (kind && messages.size < 16) messages.set(item.id,{kind,text:'',last:0});
+          } else {
+            if (['commandExecution','fileChange','dynamicToolCall','mcpToolCall','collabAgentToolCall'].includes(String(item.type))) {
+              operations.add(item.id);
+            }
+            itemEvent(item,emit,diagnostics,'started');
+          }
+        }
+        if (method === 'item/agentMessage/delta' && itemId(params.itemId) && typeof params.delta === 'string') {
+          const msg=messages.get(params.itemId);
+          if (!msg || msg.text.length >= 16000) return;
+          msg.text += params.delta.slice(0,16000-msg.text.length);
+          const now=Date.now();
+          if(now-msg.last<100) return;
+          // Re-redact the entire prefix and withhold unfinished credentials across chunk boundaries.
+          const safe=visible(msg.text);
+          let end=safe.length;
+          while (end && /[A-Za-z0-9_./+=-]/.test(safe[end-1])) end--;
+          const text=safe.slice(0,end);
+          if(text.trim()){
+            msg.last=now;
+            emit({kind:msg.kind,item_id:params.itemId,phase:'delta',text});
+          }
+        }
+        if (method === 'item/completed') {
+          const key=(params.item as Frame | undefined)?.id;
+          if (itemId(key)) {
+            messages.delete(key);
+            operations.delete(key);
+          }
+          if (itemEvent(params.item, emit, diagnostics, stream ? 'completed' : undefined, cwd)) unconfirmed = true;
+        }
         if (method === 'denied') {
           unconfirmed = true;
           emit({ kind: 'status', text: 'Codex approval declined.' });
@@ -161,14 +196,20 @@ export class WorkCodex {
         }
       }
     };
-    const rpc = openCodex(receive, () => this.release(id, run, run.turnId ? 'unknown' : undefined));
+    const rpc = openCodex(receive, () => this.release(id, run, run.turnId ? 'unknown' : undefined),
+      approve ? async (params, signal, expires) => {
+        const active = () => !signal.aborted && !this.closed && this.active.get(id) === run && !run.interrupt &&
+          !!run.turnId && run.threadId === params.threadId && run.turnId === params.turnId;
+        if (!active()) return false;
+        const request = commandApproval(params,cwd,expires);
+        return !!request && await approve(request,signal) === true && active();
+      } : undefined);
     const run: Active = { rpc, threadId: thread_id, emit };
     this.active.set(id, run);
     try {
-      const init = validate(z.object({ userAgent: z.string().min(1), codexHome: z.string() }),
-        await rpc.request('initialize', { clientInfo: { name: 'union-mcp-work', version: '1' } }));
-      if (directoryPath(init.codexHome) !== rpc.home) throw invalid();
-      rpc.send({ method: 'initialized' });
+      await initialize(rpc);
+      const catalog = model !== undefined || effort !== undefined ? await models(rpc) : undefined;
+      if (model !== undefined && !catalog?.some(row=>row.model===model)) throw invalid();
       if (thread_id) {
         const result = await rpc.request('thread/read', { threadId: thread_id, includeTurns: false });
         verifyThread(validate(z.object({ thread }), result).thread, cwd, thread_id);
@@ -184,11 +225,14 @@ export class WorkCodex {
         // Without a Windows sandbox Codex silently lowers workspace-write to read-only.
         if (allowWrite && settings.windows?.sandbox == null) config['windows.sandbox'] = 'unelevated';
       }
-      const options = { cwd, approvalPolicy: 'never', sandbox: allowWrite ? 'workspace-write' : 'read-only', config };
+      const options = { cwd, ...approval, model, sandbox: allowWrite ? 'workspace-write' : 'read-only', config };
       const opened = validate(session, thread_id
         ? await rpc.request('thread/resume', { ...options, threadId: thread_id, excludeTurns: true })
         : await rpc.request('thread/start', options));
       verifyThread(opened.thread, cwd, thread_id);
+      if (opened.approvalPolicy !== approval.approvalPolicy || (approve && opened.approvalsReviewer !== 'user')
+        || (model !== undefined && opened.model !== model)
+        || (effort !== undefined && !catalog?.find(row=>row.model===opened.model)?.efforts.includes(effort))) throw invalid();
       const { sandbox } = opened;
       if (localDirectory(opened.cwd) !== cwd || (!thread_id && occupied(opened.thread.id)) ||
         (sandbox.type === 'workspaceWrite' && (!allowWrite || sandbox.writableRoots.some(path => !isWithin(localDirectory(path), cwd))))) {
@@ -196,7 +240,7 @@ export class WorkCodex {
       }
       run.threadId = opened.thread.id;
       const result = await rpc.request('turn/start', {
-        threadId: run.threadId, input: input(title), cwd, approvalPolicy: 'never', sandboxPolicy: sandbox,
+        threadId: run.threadId, input: [...input(title), ...context], cwd, ...approval, model, effort, sandboxPolicy: sandbox,
       });
       if (this.active.get(id) !== run) throw inactive();
       run.turnId = validate(z.object({ turn: z.object({ id: turnId, status: z.literal('inProgress') }) }), result).turn.id;
@@ -223,6 +267,7 @@ export class WorkCodex {
   async stop(id: string): Promise<void> {
     const run = this.active.get(id);
     if (!run?.turnId) throw inactive();
+    run.rpc.cancelApprovals();
     run.interrupt ??= run.rpc.request('turn/interrupt', { threadId: run.threadId, turnId: run.turnId }, 5000)
       .then(result => { validate(z.object({}), result); });
     // An interrupted turn/completed can arrive before the interrupt response.

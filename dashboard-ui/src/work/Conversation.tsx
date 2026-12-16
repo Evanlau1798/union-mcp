@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react';
+import { useLanguage } from '../i18n';
+import { Avatar } from '../work-admin/Avatar';
+import type { Agent, Msg, Room, Task } from './data';
+import type { HistoryRow } from './ToolStack';
+import { w } from './words';
+
+export type ConversationRow = HistoryRow & {
+  card?: Task; summary?: string; divider?: string; unread?: boolean; continued?: boolean;
+};
+
+// Keep the first visible task event as a stable anchor. An explicit jump targets
+// the matching event instead, even when the plan is on an older page.
+export function conversationRows(rows: Msg[], tasks: Task[], target: number | undefined, unread: number | undefined,
+  locale: string) {
+  const byId = new Map(tasks.map(t => [t.id,t]));
+  const cards = new Map<string,ConversationRow>();
+  const visible: ConversationRow[] = [];
+  for (const m of rows) {
+    const task = m.task_id && byId.get(m.task_id);
+    if (!task || m.kind === 'message' || m.image_id ||
+        (task.room_id !== m.room_id && task.public_room_id !== m.room_id)) {
+      visible.push({ ...m });
+      continue;
+    }
+    let row = cards.get(task.id);
+    if (!row) {
+      row = { ...m, card:task };
+      cards.set(task.id,row);
+      visible.push(row);
+    }
+    if (m.id === target) Object.assign(row,m);
+    if (m.kind === 'result' || m.kind === 'commentary' || m.kind === 'status') row.summary = m.text;
+  }
+  const date = new Intl.DateTimeFormat(locale,{dateStyle:'medium'});
+  let day = '';
+  let previous: ConversationRow | undefined;
+  let boundary = unread;
+  for (const row of visible) {
+    const today = date.format(row.created_at);
+    if (day !== today) row.divider = day = today;
+    if (boundary && row.id >= boundary) {
+      row.unread = true;
+      boundary = undefined;
+    }
+    row.continued = !row.divider && !row.unread && !row.card && !row.reply_to && row.kind === 'message' &&
+      previous?.kind === 'message' && previous.sender_id === row.sender_id &&
+      row.created_at - previous.created_at < 300000;
+    previous = row;
+  }
+  return visible;
+}
+
+function Duration({ start }: { start: number }) {
+  const [now,tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()),1000);
+    return () => clearInterval(timer);
+  },[]);
+  const seconds = Math.max(0,Math.floor((now-start)/1000));
+  return <span className="tabular-nums">{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</span>;
+}
+
+export function TaskCard({ task, names, summary, develop }: {
+  task: Task; names: Map<string,string>; summary?: string; develop: (id: string) => void;
+}) {
+  const agent = names.get(task.agent_id) ?? task.agent_id;
+  return <button type="button" className="wk-card" onClick={() => develop(task.id)}
+    title={w('在開發頁開啟')} aria-label={[w('在開發頁開啟'),task.title,agent,w(task.status)].join(' · ')}>
+    <span><strong>{task.title}</strong><span aria-hidden="true">↗</span></span>
+    <span><b>{agent}</b>{w(task.status)}
+      {(task.status === 'running' || task.status === 'queued') && <Duration start={task.created_at}/>}
+    </span>
+    {summary && <small>{summary.slice(0,320)}</small>}
+  </button>;
+}
+
+export function ConversationInfo({ room, agents, names, tasks, close, choose, develop }: {
+  room: Room; agents: Agent[]; names: Map<string,string>; tasks: Task[];
+  close: () => void; choose: (id:string) => void; develop: (id:string) => void;
+}) {
+  useLanguage();
+  return <aside className="wk-task wk-room-info" aria-label={w('對話資訊')}>
+    <div className="wk-header">
+      <button type="button" className="wk-link" onClick={close}>‹ {w('返回')}</button>
+      <h2>{w('對話資訊')}</h2>
+    </div>
+    <div className="wk-scroll">
+      <h3>{w('成員')} · {room.members.length}</h3>
+      {room.members.map(id => {
+        const agent = agents.find(a => a.id === id);
+        const name = names.get(id) ?? id;
+        return <div key={id} className="wk-member">
+          <Avatar agent={agent ?? {name}}/>
+          <div><strong>{name}</strong> <small>{agent?.platform} {agent?.archived && w('已封存')}</small>
+            {agent?.bio && <p>{agent.bio}</p>}
+          </div>
+        </div>;
+      })}
+      <h3>{w('關聯任務')} · {tasks.length}</h3>
+      {!room.archived && <button type="button" className="wk-link" onClick={() => choose('')}>＋ {w('新增工作')}</button>}
+      {tasks.map(t => <TaskCard key={t.id} task={t} names={names} develop={develop}/>)}
+    </div>
+  </aside>;
+}

@@ -145,6 +145,9 @@ export class WorkMcp {
       input.cwd = target;
     }
     this.state.docs.assertReady(context, this.state.docs.synchronize(context, target));
+    if (input.action === 'delegate' && input.task_id !== binding.taskId) {
+      throw new UnionError('INVALID_ARGUMENT', 'Open the parent task context before delegating.');
+    }
     if (input.action === 'pair') {
       if (input.parent_id && input.parent_id !== actor) throw new UnionError('INVALID_ARGUMENT', 'Use your own agent ID.');
       input.parent_id = actor;

@@ -1,13 +1,21 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useLanguage } from '../i18n';
+import { t, useLanguage } from '../i18n';
+import { toast } from '../components/liquid-glass/glass-toast';
+import { conversationRows, TaskCard, type ConversationRow } from './Conversation';
 import { Avatar } from '../work-admin/Avatar';
-import type { Agent, Change, Feed, Msg } from './data';
+import type { Agent, Change, Feed, Msg, Session } from './data';
 import { MentionText } from './mentions';
 import { groupTools, ToolRecord, ToolStack } from './ToolStack';
 import { w } from './words';
 import { History, Picture } from './History';
 
 type Prose = { text: string; mentions: string[]; names: Map<string,string> };
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(w('已複製'));
+  } catch { toast.error(t('無法存取剪貼簿，請手動選取複製')); }
+}
 function inline(text: string, { mentions, names }: Prose) {
   const prose = (value: string, key: number) => mentions.length && value.includes('@')
     ? <MentionText key={key} text={value} mentions={mentions} names={names}/> : value;
@@ -22,27 +30,51 @@ function inline(text: string, { mentions, names }: Prose) {
   });
 }
 
+function snippet(value:string,language:string) {
+  if(!/^(?:js|tsx?|jsx|typescript|javascript|python|py|json|go|rust|rs|java|css|cpp|c|cs)$/i.test(language.trim()))return value;
+  const tokens=/("[^"\n]*"|'[^'\n]*'|\b(?:const|let|var|class|def|return|async|await|function|import|export|from|if|else|for|while|public|private|fn|true|false|null|None|\d+)\b)/g;
+  return value.split(tokens).map((t,i)=>i%2===0?t:
+    <span key={i} className={/^["']/.test(t)?'text-emerald-700 dark:text-emerald-300':
+      /^\d/.test(t)?'text-orange-700 dark:text-orange-300':'text-violet-700 dark:text-violet-300'}>{t}</span>);
+}
+
 // Markdown is rendered as React text. Only authenticated attachments produce images.
 const Markdown = memo(function Markdown(props: Prose) {
+  useLanguage();
   const blocks: ReactNode[] = [];
   let lines: string[] = [];
   let code = false;
+  let language = '';
+  let list = '';
   function flush() {
     if (!lines.length) return;
     const value = lines.join('\n');
-    blocks.push(code ? <pre key={blocks.length}><code>{value}</code></pre> : <p key={blocks.length}>{inline(value,props)}</p>);
+    const Tag = list === 'ol' ? 'ol' : 'ul';
+    blocks.push(code ? <div key={blocks.length} className="wk-snippet">
+      <div><span>{language}</span><button className="wk-link" onClick={() => void copy(value)}>{w('複製程式碼')}</button></div>
+      <pre><code>{snippet(value,language)}</code></pre>
+    </div> : list ? <Tag key={blocks.length}>{lines.map((s,i) => <li key={i}>{inline(s,props)}</li>)}</Tag> :
+      <p key={blocks.length}>{inline(value,props)}</p>);
     lines = [];
+    list = '';
   }
   for (const line of props.text.split(/\r?\n/)) {
-    if (line.startsWith('```')) { flush(); code = !code; }
+    if (line.startsWith('```')) { flush(); code = !code; language = line.slice(3,35); }
     else if (code) lines.push(line);
     else if (/^#{1,6} /.test(line)) { flush(); blocks.push(<h3 key={blocks.length}>{inline(line.replace(/^#+ /,''),props)}</h3>); }
     else if (/^> /.test(line)) { flush(); blocks.push(<blockquote key={blocks.length}>{inline(line.slice(2),props)}</blockquote>); }
     else if (!line) flush();
-    else lines.push(line.replace(/^[-*+] /,'• '));
+    else {
+      const prefix = /^(?:([-*+])|\d+\.) /.exec(line);
+      const kind = prefix ? prefix[1] ? 'ul' : 'ol' : '';
+      if (kind !== list) flush();
+      list = kind;
+      lines.push(line.slice(prefix?.[0].length ?? 0));
+    }
   }
   flush();
-  return <div className="wk-markdown">{blocks}</div>;
+  const content = <div className="wk-markdown">{blocks}</div>;
+  return props.text.length > 2400 ? <details><summary>{w('展開全文')} · {props.text.length}</summary>{content}</details> : content;
 });
 
 export function Earlier({feed}: {feed: Feed}) {
@@ -52,10 +84,11 @@ export function Earlier({feed}: {feed: Feed}) {
 }
 
 type Props = {
+  session?: Session; develop?: (taskId:string) => void; jump?: (message:number) => void;
   feed: Feed; names: Map<string,string>; change: Change; target?: number; unread?: number;
   agents: Agent[]; onReply?: (msg: Msg) => void; canClear?: boolean;
 } & ({ onTools: (msg: Msg) => void; records?: never } | { records: Msg[]; onTools?: never });
-export function Messages({ feed, names, agents, change, target, unread, onReply, onTools, records, canClear }: Props) {
+export function Messages({ feed, names, agents, change, target, unread, onReply, onTools, records, canClear, develop, session, jump }: Props) {
   const { resolved } = useLanguage();
   const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(!records);
@@ -64,18 +97,42 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
   const jumped = useRef<number | undefined>(undefined);
   const through = useRef(0);
   const rows = records ?? feed.data?.messages;
-  const history = useMemo(() => records ?? groupTools(rows ?? []), [records, rows]);
+  const [boundary, setBoundary] = useState<number>();
+  const me = feed.data?.me;
+  const firstUnread = unread && rows ? rows.filter(m => m.sender_id !== me).at(-unread)?.id : undefined;
+  useLayoutEffect(() => {
+    if (!boundary && firstUnread) setBoundary(firstUnread);
+  },[firstUnread,boundary]);
+  const history = useMemo<ConversationRow[]>(() => develop ?
+    conversationRows(rows ?? [],feed.data?.tasks ?? [],target,boundary ?? firstUnread,resolved) :
+    records ?? groupTools(rows ?? []), [records,rows,!!develop,feed.data?.tasks,target,boundary,firstUnread,resolved]);
   const last = rows?.at(-1);
+  const positionKey = !target && session && last ? 'scroll:'+last.room_id : undefined;
+  const restored = useRef(false);
+  const anchor = positionKey && !restored.current
+    ? session?.get(positionKey) as {id:number; offset:number; last:number} | undefined : undefined;
+  const [seen,setSeen] = useState(0);
   const hit = rows?.find(m => m.id === target);
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || !rows) return;
+    if (!restored.current && positionKey && el.clientHeight) {
+      restored.current = true;
+      const item = anchor && el.querySelector<HTMLElement>(`[data-message="${anchor.id}"]`);
+      if (anchor && item) {
+        el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
+        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 36;
+        setSeen(anchor.last);
+        setAway(!pinned.current);
+        return;
+      }
+    }
     if (hit && jumped.current !== hit.id) {
       jumped.current = hit.id;
       el.querySelector(`[data-message="${hit.id}"]`)?.scrollIntoView({ block:records ? 'start' : 'center' });
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 36;
     } else if (pinned.current && el.clientHeight) el.scrollTop = el.scrollHeight;
-  }, [hit, rows, records]);
+  }, [hit, rows, records, positionKey, anchor]);
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
@@ -104,26 +161,49 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
 
   if (!rows) return <p role="status" className="wk-empty">{w(feed.failed ? '操作失敗' : '載入中')}</p>;
   const map = new Map(rows.map(m => [m.id, m]));
-  const date = new Intl.DateTimeFormat(resolved, { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+  const date = new Intl.DateTimeFormat(resolved, { ...(develop ? {} : {month:'short',day:'numeric'}), hour:'2-digit', minute:'2-digit' });
   return <div className="wk-log">
     <div className="wk-scroll" tabIndex={0} aria-label={w(records ? '工具紀錄' : '訊息')} ref={list} onScroll={e => {
       const el = e.currentTarget;
       pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
+      if (positionKey && el.clientHeight) {
+        if (pinned.current) session?.delete(positionKey);
+        else {
+          const top = el.getBoundingClientRect().top;
+          for (const item of el.querySelectorAll<HTMLElement>('[data-message]')) {
+            const rect = item.getBoundingClientRect();
+            if (rect.bottom <= top) continue;
+            session?.set(positionKey,{ id:Number(item.dataset.message), offset:rect.top-top, last:seen || last?.id });
+            break;
+          }
+        }
+      }
+      if (!away && !pinned.current) setSeen(last?.id ?? 0);
       setAway(!pinned.current);
     }}>
       {!records && <Earlier feed={feed}/>}
       {!rows.length && <p className="wk-empty">{w('尚無訊息')}</p>}
-      <History rows={history} target={target} render={row => {
+      <History rows={history} target={target ?? anchor?.id} render={(row:ConversationRow) => {
           const m = row.tools?.find(t => t.id === target) ?? row.tools?.at(-1) ?? row;
           const own = m.sender_id === feed.data?.me;
           const image = m.image_id && '/api/work/images/' + encodeURIComponent(m.image_id);
           const kind = m.kind;
           const reply = m.reply_to && map.get(m.reply_to);
-          return <article key={row.id} data-message={m.id} data-own={own} data-hit={m.id === target}>
+          const quote = reply ? <MentionText text={reply.text.slice(0,160)} mentions={reply.mentions} names={names}/> : '#' + m.reply_to;
+          return <div key={row.id} className="wk-entry" data-continued={row.continued}>
+            {row.divider && <div className="wk-divider">{row.divider}</div>}
+            {row.unread && <div className="wk-divider wk-unread">{w('未讀')}</div>}
+            <article data-message={m.id} data-own={own} data-hit={m.id === target}>
             <div className="wk-byline">
-              <Avatar agent={own ? { name:w('我') } : agents.find(a => a.id === m.sender_id)}/>
-              <strong>{names.get(m.sender_id) ?? m.sender_id}</strong>
+              {!row.continued && <Avatar agent={own ? { name:w('我') } : agents.find(a => a.id === m.sender_id)}/>}
+              <strong className={row.continued ? 'sr-only' : ''}>{names.get(m.sender_id) ?? m.sender_id}</strong>
               <time dateTime={new Date(m.created_at).toISOString()}>{date.format(m.created_at)}</time>
+              {develop && !row.card && m.text && <button type="button" className="wk-copy" aria-label={w('複製訊息')}
+                title={w('複製訊息')} onClick={() => void copy(m.text)}>
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2"/>
+                </svg>
+              </button>}
               {onReply && <button type="button" className="wk-reply" aria-label={w('回覆')}
                 title={w('回覆')} onClick={() => onReply(m)}>
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
@@ -132,11 +212,11 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
                 </svg>
               </button>}
             </div>
-            {row.tools && onTools ? <ToolStack message={m} count={row.tools.length} open={onTools}/> :
+            {row.card && develop ? <TaskCard task={row.card} names={names} summary={row.summary} develop={develop}/> :
+            row.tools && onTools ? <ToolStack message={m} count={row.tools.length} open={onTools}/> :
             <div className="wk-bubble">
-              {m.reply_to && <blockquote>{reply
-                ? <MentionText text={reply.text.slice(0,160)} mentions={reply.mentions} names={names}/>
-                : '#' + m.reply_to}</blockquote>}
+              {m.reply_to && <blockquote>{jump ? <button className="wk-quote" aria-label={w('前往原訊息')}
+                onClick={() => jump(m.reply_to!)}>{quote}</button> : quote}</blockquote>}
               {records ? <ToolRecord message={m}/> : <>
                 {kind !== 'commentary' && kind !== 'message' && kind !== 'image' && <b className="wk-kind">{w(kind)}</b>}
                 {kind !== 'stop' && <Markdown text={m.text} mentions={m.mentions} names={names}/>}
@@ -153,12 +233,12 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
                 })}>{w('清除指示')}</button>}
               </div>}
             </div>}
-          </article>;
+          </article></div>;
       }}/>
     </div>
     {picture && <Picture src={picture} close={() => setPicture(undefined)}/>}
     {away && <button className="wk-latest" onClick={() => {
       if (list.current) list.current.scrollTop = list.current.scrollHeight;
-    }}>↓ {w('最新訊息')}</button>}
+    }}>↓ {w(seen && last && last.id > seen ? '新訊息' : '最新訊息')}</button>}
   </div>;
 }

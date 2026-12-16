@@ -2,9 +2,37 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
 import { sendJson, readJsonBody, baseSecurityHeaders } from './dashboard-http.js';
 import type { WorkStore } from './work-store.js';
+import { activeRoot, changeProject, projects } from './work-projects.js';
+import { projectDiff, projectFiles } from './work-projects-diff.js';
+import { listWorkModels } from './work-codex.js';
 
-export async function serveWork(work:WorkStore, pathname:string, req:IncomingMessage, res:ServerResponse) {
+export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, res:ServerResponse,
+  local:boolean, confirmPassword:(body:unknown)=>boolean) {
+  const {pathname}=url;
   const method=req.method;
+  if(pathname==='/api/work/models' && method==='GET'){
+    sendJson(res,200,{models:await listWorkModels()});
+    return true;
+  }
+  if(pathname==='/api/work/projects' && (method==='GET'||method==='POST')){
+    if(method==='POST'){
+      if(!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
+      const body=await readJsonBody(req);
+      if(!confirmPassword(body))return true;
+      if(!changeProject(work.db,body)){sendJson(res,400,{code:'INVALID_PROJECT'});return true}
+    }
+    sendJson(res,200,{projects:projects(work.db),local});
+    return true;
+  }
+  const diff=/^\/api\/work\/projects\/([\da-f-]{36})\/(diff|files)$/.exec(pathname);
+  if(diff && method==='GET'){
+    const lookup=()=>activeRoot(work.db,diff[1]);
+    const root=lookup();
+    const result=root && (diff[2]==='files'?await projectFiles(root,url.searchParams.get('q')??''):await projectDiff(work.db,root,url.searchParams.get('path'),url.searchParams.get('task')));
+    if(!result||lookup()!==root)sendJson(res,404,{code:'DIFF_UNAVAILABLE'});
+    else sendJson(res,200,result);
+    return true;
+  }
   if (pathname === '/api/work' && (method==='GET'||method==='POST')){
     const input=method==='GET'?{action:'snapshot'}:z.record(z.string(),z.unknown()).parse(await readJsonBody(req,3*1024*1024));
     const controller=new AbortController();

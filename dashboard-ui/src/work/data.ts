@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, request } from '../api';
 import { toast } from '../components/liquid-glass/glass-toast';
 import { w } from './words';
@@ -9,14 +9,15 @@ export type Agent = {
   last_seen: number; wake_at: number | null; interval_min: number; until: number | null;
 };
 export type Room = {
-  id: string; name: string; kind: 'dm' | 'group'; members: string[]; archived: boolean; unread: number;
+  id: string; name: string; kind: 'dm' | 'group' | 'development'; members: string[]; archived: boolean; unread: number;
 };
 export type Task = {
   id: string; room_id: string; title: string; agent_id: string; creator_id: string;
-  cwd: string; thread_id: string | null; created_at: number;
+  cwd: string; thread_id: string | null; created_at: number; public_room_id?: string | null;
   status: 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'unknown' | 'stopped';
 };
 export type Msg = {
+  phase?: 'started' | 'delta' | 'completed';
   detail?: string;
   id: number; room_id: string; sender_id: string; text: string; task_id: string | null;
   reply_to: number | null; mentions: string[]; created_at: number; state: string; image_id?: string | null;
@@ -77,7 +78,27 @@ function merge(a: Msg[], b: Msg[]) {
 }
 
 type Page = { key: string; data: Snapshot; more: boolean };
-export function useFeed(key: string | null, version: string, error: (e: unknown) => void) {
+// Project after merging pages. Private rows still count toward the server's pagination boundary.
+function conversations(data: Snapshot) {
+  const rooms = data.rooms.filter(r => r.kind === 'dm' || r.kind === 'group');
+  const ids = new Set(rooms.map(r => r.id));
+  const messages = data.messages.filter(m => ids.has(m.room_id));
+  const plans = new Map(messages.filter(m => m.kind === 'plan' && m.task_id).map(m => [m.task_id,m]));
+  const tasks: Task[] = [];
+  for (const t of data.tasks) {
+    if (ids.has(t.room_id)) tasks.push(t);
+    else if (t.public_room_id && ids.has(t.public_room_id)) {
+      const plan = plans.get(t.id);
+      tasks.push({ id:t.id, room_id:t.room_id, public_room_id:t.public_room_id,
+        title:plan?.room_id === t.public_room_id ? plan.text : w('工作階段'),
+        agent_id:t.agent_id, creator_id:t.creator_id, created_at:t.created_at, status:t.status, cwd:'', thread_id:null });
+    }
+  }
+  const { me, revision, ask, agents, approvals, cursor } = data;
+  return { me, revision, ask, agents, approvals, cursor, rooms, messages, tasks };
+}
+
+export function useFeed(key: string | null, version: string, error: (e: unknown) => void, development = false) {
   const [page, update] = useState<Page>();
   const [failed, setFailed] = useState(false);
   const [paging, setPaging] = useState(false);
@@ -125,6 +146,7 @@ export function useFeed(key: string | null, version: string, error: (e: unknown)
       if (!controller.signal.aborted) { older.current = null; setPaging(false); }
     }
   }
-  return { data: current?.data, more: current?.more, earlier, paging, failed };
+  const data = useMemo(() => current && (development ? current.data : conversations(current.data)), [current, development]);
+  return { data, more: current?.more, earlier, paging, failed };
 }
 export type Feed = ReturnType<typeof useFeed>;

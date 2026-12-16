@@ -39,7 +39,8 @@ function denial(method: string) {
   }
 }
 
-export function openCodex(notify: (method: string, params: Frame) => void, lost: () => void) {
+type Approval = (params: Frame, signal: AbortSignal, expires: number) => Promise<boolean>;
+export function openCodex(notify: (method: string, params: Frame) => void, lost: () => void, approve?: Approval) {
   const home = directoryPath(process.env.CODEX_HOME ?? process.env.UNION_CODEX_DAEMON_HOME ?? path.join(homedir(), '.codex'));
   const env = { ...process.env, CODEX_HOME: home };
   // This new CLI process is not the packaged Core that launched the dashboard.
@@ -52,6 +53,13 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
     cwd: home, env, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'],
   });
   const pending = new Map<number, Pending>();
+  const approvals = new Map<string | number, { control: AbortController; threadId: unknown; turnId: unknown }>();
+  function cancelApprovals() {
+    for (const {control} of approvals.values()) control.abort();
+  }
+  function awaitingApproval(threadId: string | null, turnId: string) {
+    return [...approvals.values()].some(a => a.threadId === threadId && a.turnId === turnId);
+  }
   let sequence = 0, buffer = '', closed = false;
   let killTimer: NodeJS.Timeout | undefined;
   const exited = new Promise<void>(resolve => child.once('close', () => {
@@ -63,6 +71,7 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
   function close(reason: Error = unavailable()) {
     if (!closed) {
       closed = true;
+      cancelApprovals();
       for (const request of pending.values()) {
         clearTimeout(request.timer);
         request.reject(reason);
@@ -87,12 +96,41 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
     child.stdin.write(JSON.stringify(frame) + '\n');
   }
 
+  function review(id: string | number, params: Frame, check: Approval) {
+    const control = new AbortController();
+    approvals.set(id, {control,threadId:params.threadId,turnId:params.turnId});
+    const expires = Date.now() + 120000;
+    const timer = setTimeout(() => control.abort(), 120000);
+    function finish(accepted: boolean) {
+      if (approvals.get(id)?.control !== control) return;
+      approvals.delete(id);
+      clearTimeout(timer);
+      if (closed || control.signal.reason === 'resolved') return;
+      try {
+        const ok = accepted === true && !control.signal.aborted && Date.now() < expires;
+        send({ id, result: { decision: ok ? 'accept' : 'decline' } });
+        if (!ok) notify('denied', params);
+      } catch { fail(unavailable()); }
+    }
+    control.signal.addEventListener('abort', () => finish(false), { once: true });
+    void check(params, control.signal, expires).then(finish, () => finish(false));
+  }
+
   function receive(frame: Frame) {
     const { id, method, params, result, error } = frame;
     if (typeof method === 'string') {
       if (id !== undefined) {
         if (typeof id !== 'string' && typeof id !== 'number') throw unavailable();
+        if (approvals.has(id)) throw unavailable();
+        if (approve && method === 'item/commandExecution/requestApproval' && params && typeof params === 'object'
+          && approvals.size < 8) return review(id, params as Frame, approve);
         send({ id, ...denial(method) });
+      } else if (method === 'serverRequest/resolved' && params && typeof params === 'object') {
+        const {requestId,threadId} = params as Frame;
+        if (typeof requestId !== 'string' && typeof requestId !== 'number') return;
+        const approval = approvals.get(requestId);
+        if (approval && approval.threadId === threadId) approval.control.abort('resolved');
+        return;
       }
       if (params && typeof params === 'object') notify(id === undefined ? method : 'denied', params as Frame);
       return;
@@ -128,7 +166,7 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
     }
   });
   return {
-    home, close, send,
+    home, close, send, cancelApprovals, awaitingApproval,
     request(method: string, params: Frame, timeout = 30000) {
       return new Promise<unknown>((resolve, reject) => {
         if (closed) throw unavailable();

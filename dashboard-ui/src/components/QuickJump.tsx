@@ -1,17 +1,43 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
+import type { WorkLocation } from '../navigation';
+import type { Snapshot, Projects } from '../develop/data';
+import { roomName } from '../work/data';
+import { request } from '../api';
 import { t } from '../i18n';
 import { GlassDialog, GlassDialogContent, GlassDialogTitle } from './liquid-glass/glass-dialog';
 
-type Item = { value: string; label: string; icon: ReactNode };
+type Item = { value: string; label: string; icon: ReactNode; where?: WorkLocation };
 
-export function QuickJump({ pages, go }: { pages: Item[]; go: (value: string) => void }) {
+export function QuickJump({ pages, go, openWork }: { openWork?:(where:WorkLocation)=>void; pages: Item[]; go: (value: string) => void }) {
   const [open, show] = useState(false);
   const [query, search] = useState('');
   const [index, select] = useState(0);
   const id = useId();
   const title = t('快速切換');
-  const items = pages.filter(p => (p.label + ' ' + p.value).toLowerCase().includes(query.trim().toLowerCase()));
+  const [extra,setExtra] = useState<Item[]>([]);
+  useEffect(()=>{
+    if (!open || !openWork) return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    void Promise.all([request<Snapshot>('/api/work',{signal}),request<Projects>('/api/work/projects',{signal})])
+      .then(([data,projects])=>{
+        if(signal.aborted)return;
+        const names=new Map(data.agents.map(a=>[a.id,a.name]));
+        setExtra([
+          ...data.rooms.filter(r=>!r.archived&&r.kind!=='development').map(r=>({
+            label:roomName(r,names),icon:r.kind==='group'?'#':'@',value:r.id,where:{room:r.id}})),
+          ...projects.projects.filter(p=>!p.archived).map(p=>({
+            label:p.name,icon:'▤',value:p.id,where:{room:'',develop:true,project:p.id}})),
+          ...(data.sessions??[]).filter(s=>!s.archived).map(s=>({
+            label:s.name,icon:'›_',value:s.id,where:{room:'',develop:true,task:s.task_id}}))
+        ]);
+      }).catch(()=>{if(!signal.aborted)setExtra([])});
+    return ()=>controller.abort();
+  },[open,openWork]);
+  useEffect(()=>{if(open)document.getElementById(id+index)?.scrollIntoView({block:'nearest'})},[id,index,open]);
+  const items = [...pages,...extra].filter(p => (p.label + ' ' + p.value).toLowerCase().includes(query.trim().toLowerCase()));
   function launch() {
+    setExtra([]);
     search('');
     select(0);
     show(true);
@@ -39,7 +65,7 @@ export function QuickJump({ pages, go }: { pages: Item[]; go: (value: string) =>
   }, []);
   function choose(item: Item) {
     show(false);
-    go(item.value);
+    if(item.where)openWork?.(item.where);else go(item.value);
   }
   return <>
     <button type="button" onClick={launch} aria-label={title} title={title}
@@ -67,11 +93,11 @@ export function QuickJump({ pages, go }: { pages: Item[]; go: (value: string) =>
               choose(items[index]);
             }
           }}/>
-        <div id={id} role="listbox" aria-label={t('主導覽')} className="grid">
+        <div id={id} role="listbox" aria-label={t('主導覽')} className="grid max-h-[52dvh] overflow-auto">
           {items.map((item, i) => <button key={item.value} id={id + i} type="button" role="option"
             tabIndex={-1} aria-selected={i === index} onClick={() => choose(item)} onPointerMove={() => select(i)}
             className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm [&_svg]:size-4 aria-selected:bg-blue-500 aria-selected:text-white">
-            {item.icon}{item.label}
+            {item.icon}<span className="truncate">{item.label}</span>
           </button>)}
           {!items.length && <div role="status" className="text-sm opacity-70 p-2">{t('找不到頁面')}</div>}
         </div>

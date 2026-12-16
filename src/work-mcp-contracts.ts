@@ -22,11 +22,12 @@ const effects = { readOnly: false, destructive: true } as const;
 export const workTools = {
   work: {
     ...effects,
-    description: 'In a paired Work context, inspect a snapshot, assign a task or report public progress (commentary) and the final answer (result). Task assignment can start agent work. Read guide:work first.',
+    description: 'In a paired Work context, inspect a snapshot, assign a task, delegate one level to an authorized group member or report public progress (commentary) and the final answer (result). Task assignment can start agent work. Read guide:work first.',
     schema: z.union([
       z.strictObject({ context_id, action: z.literal('snapshot'), room_id: id.optional(), task_id: id.optional(),
         before: sequence.optional(), search: z.string().min(1).max(256).optional() }),
       z.strictObject({ ...change, action: z.literal('task'), room_id: id, agent_id: id, title: text, cwd: cwd.optional() }),
+      z.strictObject({ ...task, action: z.literal('delegate'), agent_id: id, title: text.max(4096) }),
       z.strictObject({ ...task, action: z.literal('report'), text, kind: kind.optional(), status: status.optional(), image }),
     ]),
   },

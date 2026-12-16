@@ -1,0 +1,90 @@
+import {randomUUID} from 'node:crypto';
+import {lstatSync,realpathSync} from 'node:fs';
+import path from 'node:path';
+import type {DatabaseSync} from 'node:sqlite';
+import * as z from 'zod/v4';
+import {absolutePath} from './native.js';
+
+const change=z.discriminatedUnion('action',[
+  z.strictObject({action:z.literal('register'),root:z.string().trim().min(1).max(32767),
+    name:z.string().trim().min(1).max(128).optional(),password:z.string()}),
+  z.strictObject({action:z.literal('archive'),id:z.uuid(),archived:z.boolean(),password:z.string()}),
+]);
+
+function init(db:DatabaseSync){
+  db.exec('CREATE TABLE IF NOT EXISTS work_projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,root TEXT UNIQUE NOT NULL,identity TEXT NOT NULL,archived INTEGER NOT NULL)');
+}
+
+// Resolve one component at a time so even a junction targeting a network share is rejected before traversal.
+function identify(value:string){
+  try{
+    if(!value||/^[\\/]{2}|[\x00-\x1f]|(?:^|[\\/])\.\.?(?:[\\/]|$)/.test(value))return;
+    const target=path.resolve(absolutePath(value));
+    let current=path.parse(target).root;
+    if(target===current)return;
+    for(const component of target.slice(current.length).split(path.sep)){
+      current=path.join(current,component);
+      if(!lstatSync(current).isDirectory())return;
+    }
+    const root=realpathSync.native(current);
+    if(path.relative(root,current))return;
+    const stat=lstatSync(root,{bigint:true});
+    if(stat.isDirectory()&&stat.ino)return {root,identity:[stat.dev,stat.ino,stat.birthtimeNs].join(':')};
+  }catch{ /* Missing, replaced or inaccessible directories have no grant. */ }
+}
+
+export function projectRoot(db:DatabaseSync,cwd:string):string|undefined{
+  if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_projects'").get())return;
+  // Only probe a directory already registered by the user.
+  const grant=db.prepare('SELECT root,identity FROM work_projects WHERE root=? AND archived=0').get(cwd);
+  if(!grant)return;
+  const dir=identify(cwd);
+  if(dir?.root===cwd&&dir.identity===grant.identity)return cwd;
+}
+
+export function projects(db:DatabaseSync){
+  init(db);
+  return db.prepare('SELECT id,name,root,archived FROM work_projects ORDER BY archived,name,id').all()
+    .map(row=>({...row,archived:Boolean(row.archived)}));
+}
+
+export function changeProject(db:DatabaseSync,body:unknown){
+  const {data}=change.safeParse(body);
+  if(!data)return false;
+  init(db);
+  db.exec('BEGIN IMMEDIATE');
+  let committed=false;
+  try{
+    if(data.action==='register'){
+      const dir=identify(data.root);
+      if(!dir)return false;
+      db.prepare('INSERT INTO work_projects(id,name,root,identity,archived) VALUES(?,?,?,?,0) ON CONFLICT(root) DO UPDATE SET name=excluded.name,identity=excluded.identity,archived=0')
+        .run(randomUUID(),data.name??path.basename(dir.root),dir.root,dir.identity);
+    }else{
+      const row=db.prepare('SELECT root,identity FROM work_projects WHERE id=?').get(data.id);
+      if(!row||(!data.archived&&identify(String(row.root))?.identity!==row.identity))return false;
+      db.prepare('UPDATE work_projects SET archived=? WHERE id=?').run(Number(data.archived),data.id);
+      if(data.archived){
+        const pending=`SELECT c.msg FROM commands c JOIN dev_turns d ON d.task=c.task JOIN tasks t ON t.id=d.task
+          WHERE t.cwd=? AND c.action IN ('start','steer') AND c.state IN ('queued','attaching')`;
+        const root=String(row.root);
+        db.prepare("UPDATE messages SET state='cancelled' WHERE id IN ("+pending+")").run(root);
+        db.prepare("DELETE FROM delivery WHERE msg IN ("+pending+")").run(root);
+        db.prepare(`UPDATE tasks SET status='stopped' WHERE status='queued' AND id IN
+          (SELECT task FROM commands WHERE action='start' AND msg IN (${pending}))`).run(root);
+        db.prepare("UPDATE commands SET state='cancelled' WHERE msg IN ("+pending+")").run(root);
+      }
+    }
+    db.exec('UPDATE config SET rev=rev+1;COMMIT');
+    committed=true;
+    return true;
+  }finally{
+    if(!committed)db.exec('ROLLBACK');
+  }
+}
+
+export function activeRoot(db:DatabaseSync,id:string){
+  init(db);
+  const project=db.prepare('SELECT root FROM work_projects WHERE id=? AND archived=0').get(id);
+  if(project)return projectRoot(db,String(project.root));
+}

@@ -1,0 +1,242 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import path from 'node:path';
+import { setImmediate as tick } from 'node:timers/promises';
+import * as runtime from '../dist/work-codex.js';
+
+function fixture(t) {
+  const cwd = realpathSync('.');
+  const task = { id:'task', title:'inspect', cwd, thread_id:null, stream:true };
+  const thread = { id:randomUUID(), cwd, status:{type:'idle'} };
+  const turn = { id:randomUUID(), status:'inProgress' };
+  const env = process.env;
+  process.env = { ...env, CODEX_HOME:cwd, UNION_CODEX_DAEMON_EXECUTABLE:process.execPath };
+  delete process.env.UNION_MCP_WORK_ROOT;
+  const client = new runtime.WorkCodex();
+  const calls = [], events = [];
+  const overrides = {};
+  const model = {model:'example',isDefault:true,hidden:false,defaultReasoningEffort:'high',
+    supportedReasoningEfforts:[{reasoningEffort:'high'}]};
+  let child;
+  const send = frame => child.stdout.write(JSON.stringify(frame)+'\n');
+  const emit = (method, params, id) => send({ id,method,params:{threadId:thread.id,turnId:turn.id,...params} });
+  const mock = t.mock.method(childProcess,'spawn',()=>{
+    child = Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),exitCode:null,signalCode:null});
+    const current = child;
+    current.stdin.once('end',()=>current.emit('close',0));
+    createInterface({input:current.stdin}).on('line',line=>{
+      const call=JSON.parse(line);
+      calls.push(call);
+      const {id,method,params}=call;
+      if (id===undefined || !method) return;
+      const session = {thread,cwd,model:model.model,approvalPolicy:params.approvalPolicy,approvalsReviewer:params.approvalsReviewer,
+        sandbox:{type:'readOnly',networkAccess:false},...overrides};
+      const result = {
+        initialize:{userAgent:'codex',codexHome:cwd}, 'config/read':{config:{}},
+        'thread/start':session, 'turn/start':{turn}, 'turn/interrupt':{},
+        'model/list':params.cursor ? {data:[model],nextCursor:null} : {data:[{...model,hidden:true}],nextCursor:'next'}
+      }[method];
+      send({id,result});
+    });
+    return current;
+  });
+  syncBuiltinESMExports();
+  t.after(async()=>{
+    await client.close();
+    process.env=env;
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const ask = (n,params={})=>emit('item/commandExecution/requestApproval',{itemId:'item'+n,command:'pwd',cwd,...params},n);
+  const response = id=>calls.find(c=>c.id===id && !c.method)?.result.decision;
+  return {client,task,turn,events,calls,overrides,emit,ask,response,start:()=>client.start(task,e=>events.push(e))};
+}
+
+test('only known public items stream, with stable snapshots and no split tokens or raw tool output',async t=>{
+  const {start,events,emit}=fixture(t);
+  await start();
+  const begin=(id,phase)=>emit('item/started',{item:{type:'agentMessage',id,phase,text:''}});
+  const delta=(itemId,delta)=>emit('item/agentMessage/delta',{itemId,delta});
+  begin('hidden','analysis');
+  begin('partial','commentary');
+  delta('partial','Checking settings: password="hidden private phrase ');
+  delta('hidden','private data ');
+  delta('unbound','private data ');
+  begin('shown','commentary');
+  emit('item/agentMessage/delta',{turnId:'stale',itemId:'shown',delta:'private data '});
+  delta('shown','Checking the build. uw_'+'a'.repeat(24));
+  assert.equal(events.at(-1).phase,'delta');
+  assert.match(events.at(-1).text,/Checking/);
+  delta('shown','a'.repeat(40)+' now ');
+  emit('item/completed',{item:{type:'agentMessage',phase:'commentary',id:'shown',text:'Checked'}});
+  delta('shown','private late ');
+  const command = {id:'cmd',type:'commandExecution',command:'pwd',aggregatedOutput:'private data'};
+  emit('item/started',{item:command});
+  emit('item/completed',{item:{...command,status:'completed'}});
+  assert.deepEqual(events.slice(-3).map(e=>[e.kind,e.item_id,e.phase]),
+    [['commentary','shown','completed'],['tool','cmd','started'],['tool','cmd','completed']]);
+  assert.doesNotMatch(JSON.stringify(events),/uw_|aaaa|private/);
+});
+
+test('root, model, effort and user context flow into the correct sandbox and turn',async t=>{
+  const {task,start,calls}=fixture(t);
+  const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  Object.assign(task,{root:task.cwd,model:'example',effort:'high',context:'reference',images:[image]});
+  await start();
+  const session=calls.find(c=>c.method==='thread/start').params;
+  const turn=calls.find(c=>c.method==='turn/start').params;
+  assert.equal(session.sandbox,'workspace-write');
+  assert.equal(session.model,'example');
+  assert.equal(turn.model,'example');
+  assert.equal(turn.effort,'high');
+  assert.equal(turn.input[0].text,task.title);
+  assert.match(turn.input[1].text,/reference/);
+  assert.deepEqual(turn.input[2],{type:'image',url:image});
+});
+
+test('explicit root overrides environment and blocks escapes, remote images and unsupported effort',async t=>{
+  const {task,start,calls}=fixture(t);
+  process.env.UNION_MCP_WORK_ROOT=task.cwd;
+  task.root=path.join(task.cwd,'test');
+  await assert.rejects(start());
+  task.root=task.cwd;
+  task.images=['https://example.invalid/image.png'];
+  await assert.rejects(start());
+  task.images=[];
+  Object.assign(task,{model:'example',effort:'wrong'});
+  await assert.rejects(start());
+  assert.ok(!calls.some(c=>c.method==='turn/start'));
+});
+
+test('model discovery follows pagination and excludes hidden entries',async t=>{
+  fixture(t);
+  assert.equal(typeof runtime.listWorkModels,'function');
+  assert.deepEqual(await runtime.listWorkModels(),[{model:'example',efforts:['high'],defaultEffort:'high',isDefault:true}]);
+});
+
+test('explicit user reviewer permits one matching command, rejects opaque, remote and foreign requests',async t=>{
+  const {task,start,calls,ask,response,emit}=fixture(t);
+  const seen=[];
+  task.approve=async request=>{seen.push(request);return true};
+  await start();
+  for(const c of calls.filter(c=>['thread/start','turn/start'].includes(c.method))){
+    assert.equal(c.params.approvalPolicy,'on-request');
+    assert.equal(c.params.approvalsReviewer,'user');
+  }
+  ask(101,{environmentId:'local',availableDecisions:['accept','cancel']});
+  ask(102,{turnId:'other'});
+  ask(103,{command:'run --token hidden'});
+  ask(104,{cwd:path.dirname(task.cwd)});
+  ask(105,{kind:'writeStdin'});
+  ask(106,{networkApprovalContext:{host:'example.invalid'}});
+  emit('item/fileChange/requestApproval',{itemId:'file'},107);
+  ask(108,{environmentId:'remote'});
+  ask(109,{availableDecisions:['cancel']});
+  await tick();
+  assert.equal(seen.length,1);
+  assert.equal(seen[0].text,'pwd');
+  assert.equal(response(101),'accept');
+  for(let n=102;n<=109;n++)assert.equal(response(n),'decline');
+});
+
+test('approval timeout, thrown handler and stop cannot result in late acceptance',async t=>{
+  const {task,start,ask,client,response}=fixture(t);
+  t.mock.timers.enable({apis:['setTimeout']});
+  const held=[];
+  task.approve=(request,signal)=>{
+    if(request.item_id==='item103')throw Error('denied');
+    return new Promise(resolve=>held.push({signal,resolve}));
+  };
+  await start();
+  ask(101);
+  await tick();
+  assert.equal(held.length,1);
+  t.mock.timers.tick(120001);
+  await tick();
+  assert.equal(held[0].signal.aborted,true);
+  assert.equal(response(101),'decline');
+  ask(103);
+  await tick();
+  assert.equal(response(103),'decline');
+  ask(102);
+  await tick();
+  await client.stop(task.id);
+  for(const h of held){assert.ok(h.signal.aborted);h.resolve(true)}
+  await tick();
+  assert.equal(response(102),'decline');
+});
+
+test('unexpected reviewer never gets an interactive turn',async t=>{
+  const {task,start,overrides,calls}=fixture(t);
+  task.approve=async()=>true;
+  overrides.approvalsReviewer='auto_review';
+  await assert.rejects(start());
+  assert.ok(!calls.some(c=>c.method==='turn/start'));
+});
+
+test('server withdrawal cancels only its own pending approval and never sends a stale reply',async t=>{
+  const {task,start,ask,emit,response}=fixture(t);
+  let finish,signal;
+  task.approve=(_,s)=>new Promise(resolve=>{finish=resolve;signal=s});
+  await start();
+  ask(201);
+  await tick();
+  emit('serverRequest/resolved',{requestId:201,threadId:'other'});
+  assert.equal(signal.aborted,false);
+  emit('serverRequest/resolved',{requestId:201});
+  assert.equal(signal.aborted,true);
+  finish(true);
+  await tick();
+  assert.equal(response(201),undefined);
+});
+
+test('completion with an open approval or incomplete command cannot claim success',async t=>{
+  const {task,start,ask,emit,events,turn}=fixture(t);
+  task.approve=()=>new Promise(()=>{});
+  await start();
+  emit('item/started',{item:{id:'c',type:'commandExecution',command:'pwd'}});
+  ask(202);
+  emit('turn/completed',{turn:{...turn,status:'completed'}});
+  assert.equal(events.at(-1).status,'unknown');
+});
+
+test('stream details only include confirmed cwd, duration and regenerated output statistics',async t=>{
+  const {task,start,emit,events}=fixture(t);
+  await start();
+  const cmd={type:'commandExecution',id:'cmd',status:'completed',command:'node --test',cwd:task.cwd,
+    durationMs:1742,exitCode:0,aggregatedOutput:'# tests 3\n# pass 3\n# fail 0\n'};
+  emit('item/started',{item:cmd});
+  assert.equal(events.at(-1).detail,undefined);
+  emit('item/completed',{item:cmd});
+  const detail=events.at(-1).detail;
+  assert.ok(detail?.includes(task.cwd));
+  assert.match(detail,/1742 ms/);
+  assert.match(detail,/pass 3.*fail 0/);
+  assert.match(detail,/exit 0/);
+  const output='secret contents 🔒\ntoken=hidden\n# tests 3\n# pass 3\n# fail 0\n';
+  emit('item/completed',{item:{...cmd,id:'unknown',aggregatedOutput:output,cwd:path.join(task.cwd,'secret')}});
+  assert.ok(events.at(-1).detail.includes(Buffer.byteLength(output)+' B'));
+  assert.doesNotMatch(events.at(-1).detail,/secret|token|hidden|pass 3|cwd/);
+  emit('item/completed',{item:{type:'mcpToolCall',id:'mcp',status:'completed',server:'local',tool:'read',
+    durationMs:54,result:'private',arguments:{token:'private'}}});
+  assert.equal(events.at(-1).detail,'duration: 54 ms');
+  emit('item/completed',{item:{...cmd,id:'bad',durationMs:-12,aggregatedOutput:null}});
+  assert.doesNotMatch(events.at(-1).detail,/duration|output/);
+});
+
+test('legacy callbacks never get tool details',async t=>{
+  const {task,start,emit,events}=fixture(t);
+  delete task.stream;
+  await start();
+  emit('item/completed',{item:{type:'commandExecution',id:'legacy',status:'completed',cwd:task.cwd,
+    command:'pwd',durationMs:10,aggregatedOutput:'secret'}});
+  assert.equal(events.at(-1).detail,undefined);
+  assert.doesNotMatch(JSON.stringify(events),/secret/);
+});

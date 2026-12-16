@@ -1,18 +1,21 @@
 import {randomBytes, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {WorkData,check,clean,hash,num,str,terminal,type Row} from './work-data.js';
+import {check,clean,hash,num,str,terminal,type Row} from './work-data.js';
+import {WorkDevelopment} from './work-development.js';
+import {WorkDelegation} from './work-delegation.js';
 import {DashboardMedia,validImage} from './dashboard-media.js';
 
 const tokens=()=> 'uw_'+randomBytes(32).toString('hex');
-const control=['authorize','pair','task','steer','stop','codex_start','clear'];
+const control=['authorize','pair','task','delegate','steer','stop','codex_start','clear'];
 const kinds=['message','tool','plan','file','search','mcp','image','commentary','status','result'];
 function ids(value:unknown){
   check(Array.isArray(value)&&value.length<=100);
   return [...new Set(value.map(id=>str(id)))];
 }
 
-export class WorkStore extends WorkData {
+export class WorkStore extends WorkDevelopment {
   readonly media:DashboardMedia;
+  private readonly delegation=new WorkDelegation(this.db);
   constructor(file:string){
     super(file);
     this.media=new DashboardMedia(this.db,Date.now,true);
@@ -22,7 +25,11 @@ export class WorkStore extends WorkData {
     const action=str(input.action);
     if(action==='snapshot'){
       this.db.exec('BEGIN');
-      try{return this.snapshot(actor,input)}finally{this.db.exec('COMMIT')}
+      try{
+        const result=this.snapshot(actor,input);
+        this.delegation.decorate(actor,result.tasks,result.messages);
+        return result;
+      }finally{this.db.exec('COMMIT')}
     }
     if(action==='wait'){
       const deadline=Date.now()+num(input.wait_ms??0,30000);
@@ -53,7 +60,7 @@ export class WorkStore extends WorkData {
     const image=input.image;
     let block:{mimeType:string,data:string}|undefined;
     if(image!=null){
-      check(['send','report'].includes(action)&&typeof image==='string'&&image.length<=2796300);
+      check(['send','report','develop'].includes(action)&&typeof image==='string'&&image.length<=2796300);
       const match=/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(image);
       check(match&&Buffer.byteLength(match[2],'base64')<=2097152&&this.media.policy().enabled,'Invalid or disabled image.');
       block={data:match[2],mimeType:match[1]};
@@ -69,12 +76,16 @@ export class WorkStore extends WorkData {
       }
       let result:Row;
       if(actor!=='user'&&control.includes(action)&&this.ask()){
+        if(action==='delegate')this.delegation.target(actor,this.task(actor,str(input.task_id)),input);
         const id=randomUUID();
         check(!block && JSON.stringify(input).length<64000);
         this.run('INSERT INTO approvals VALUES(?,?,?,?,?,?)',id,actor,action,
           clean(input.summary||input.title||input.text||input.name||input.task_id||action).slice(0,512),Date.now(),JSON.stringify(input));
         result={pending:true,id};
       }else result=this.change(actor,input,block?randomUUID():null);
+      if(block&&action==='develop'){
+        this.run("UPDATE commands SET state='attaching' WHERE msg=? AND action='start'",num(result.message_id));
+      }
       const {token,...safe}=result;
       this.run('INSERT INTO receipts VALUES(?,?,?,?)',actor,op,digest,JSON.stringify(safe));
       return result;
@@ -82,8 +93,16 @@ export class WorkStore extends WorkData {
     if(block&&out.image_id){
       const id=String(out.image_id);
       if(!this.media.list(id).length){
-        await this.media.save(id,'input',[block]);
-        this.tx(()=>{});
+        try{await this.media.save(id,'input',[block])}
+        finally{
+          this.tx(()=>{
+            if(action!=='develop')return;
+            const ready=this.media.list(id).length>0;
+            const changed=this.run("UPDATE commands SET state=? WHERE msg=? AND state='attaching'",
+              ready?'queued':'cancelled',num(out.message_id)).changes;
+            if(changed&&!ready)this.run("UPDATE tasks SET status='failed' WHERE id=?",str(out.task_id));
+          });
+        }
       }
       check(this.media.list(id).length,'Attachment unavailable.');
     }
@@ -120,7 +139,10 @@ export class WorkStore extends WorkData {
     for(const a of targets)this.run('INSERT INTO delivery VALUES(?,?,?)',id,a,'stored');
     return {message_id:id,image_id:image};
   }
+  public advance(){this.nextTurn(request=>this.change('user',request,null))}
   private change(actor:string,i:Row,image:string|null):Row{
+    const extra=this.extension(actor,i,request=>this.change('user',request,null),image);
+    if(extra)return extra;
     const user=actor==='user';
     const action=str(i.action);
     const now=Date.now();
@@ -149,6 +171,7 @@ export class WorkStore extends WorkData {
       check(user||(parent===actor&&task));
       if(task){
         const t=this.task(actor,task);
+        check(!this.delegation.parent(task));
         check((user||t.agent_id===actor)&&!t.native&&!terminal.includes(String(t.status)));
         check(this.room(actor,String(t.room_id)).kind==='group');
         this.run('INSERT INTO members(room,actor) VALUES(?,?)',String(t.room_id),id);
@@ -217,6 +240,23 @@ export class WorkStore extends WorkData {
       return {agent_id:id};
     }
     const scope=this.get('SELECT scope FROM agents WHERE id=?',actor)?.scope;
+    if(!user&&['delegate','task','codex_start'].includes(action)){
+      check(!this.get(`SELECT 1 FROM task_children c JOIN tasks t ON t.id=c.child
+        WHERE t.agent_id=? AND t.status IN ('queued','running','waiting')`,actor),
+        'Delegated agents cannot reassign work while a child task is active.');
+    }
+    if(action==='delegation'||action==='delegate'){
+      const task=str(i.task_id),parent=this.task(actor,task);
+      if(action==='delegation'){
+        check(user);
+        return this.delegation.configure(parent,ids(i.members),num(i.limit??3,3));
+      }
+      check(!scope);
+      const room=this.delegation.target(actor,parent,i);
+      const result=this.change(actor,{action:'task',room_id:room,agent_id:i.agent_id,title:i.title},null);
+      this.run('INSERT INTO task_children(parent,child) VALUES(?,?)',task,String(result.task_id));
+      return {...result,room_id:room};
+    }
     if(action==='room'){
       check(!scope);
       const peer=i.peer_id?str(i.peer_id):null;
@@ -298,6 +338,9 @@ export class WorkStore extends WorkData {
       const title=clean(i.title,4096),id=randomUUID(),cwd=i.cwd?str(i.cwd,32767):'';
       if(native){
         check(!scope&&cwd);
+        if(i.thread_id)check(!this.get(
+          'SELECT 1 FROM tasks t JOIN dev_sessions d ON t.room_id=d.room_id WHERE t.thread_id=? AND t.room_id<>?',
+          str(i.thread_id,512),room));
         if(!user&&i.thread_id)check(this.get(
           'SELECT 1 FROM tasks WHERE native AND thread_id=? AND creator_id=? AND room_id=? AND cwd=?',
           str(i.thread_id,512),actor,room,cwd));
@@ -323,11 +366,13 @@ export class WorkStore extends WorkData {
         this.run('UPDATE tasks SET status=? WHERE id=?',status,task);
         if(terminal.includes(status))this.run('UPDATE agents SET archived=1 WHERE id=? AND scope=? AND NOT keep',actor,task);
       }
-      const result=this.post(actor,room,clean(i.text||(image?'📷':'')),kind,task,[],null,image);
+      const notify=terminal.includes(String(i.status))?this.delegation.recipient(task):[];
+      const result=this.post(actor,room,clean(i.text||(image?'📷':'')),kind,task,notify,null,image);
       if(kind==='tool'&&i.detail)this.run('INSERT INTO tool_details VALUES(?,?)',result.message_id,clean(i.detail));
       return result;
     }
     check(user||actor===t.creator_id);
+    if(!user)this.delegation.checkControl(actor,t,action);
     if(action==='clear'){
       const msg=num(i.message_id);
       check(this.run("UPDATE messages SET state='cancelled' WHERE id=? AND task_id=? AND kind='steer' AND state='stored' AND NOT EXISTS(SELECT 1 FROM commands WHERE msg=? AND state!='queued')",msg,task,msg).changes);
@@ -336,24 +381,49 @@ export class WorkStore extends WorkData {
       return {};
     }
     check(action==='steer'||action==='stop');
+    if(action==='steer')this.checkSteer(task);
+    if(action==='stop'){
+      const previous=this.delegation.stop(task);
+      if(previous)return {message_id:previous,image_id:null};
+      for(const child of this.delegation.children(task)){
+        if(!this.delegation.stop(String(child.id)))
+          this.post(actor,String(child.room_id),'Stop','stop',String(child.id),[String(child.agent_id)]);
+      }
+    }
     const result=this.post(actor,room,action==='steer'?clean(i.text):'Stop',action,task,[agent]);
+    if(t.native&&action==='stop'&&this.get("SELECT 1 FROM commands WHERE task=? AND action='start' AND state IN ('queued','attaching')",task)){
+      this.run("UPDATE tasks SET status='stopped' WHERE id=?",task);
+      this.run("UPDATE commands SET state='cancelled' WHERE task=? AND state IN ('queued','attaching')",task);
+      this.run("UPDATE messages SET state='cancelled' WHERE id IN (SELECT msg FROM commands WHERE task=? AND state='cancelled')",task);
+      this.run("UPDATE messages SET state='adopted' WHERE id=?",result.message_id);
+      this.run("UPDATE delivery SET state='cancelled' WHERE msg IN (SELECT msg FROM commands WHERE task=? AND state='cancelled')",task);
+      this.run("UPDATE delivery SET state='adopted' WHERE msg=?",result.message_id);
+      return result;
+    }
     if(t.native)this.run('INSERT INTO commands(task,action,msg) VALUES(?,?,?)',task,action,result.message_id);
     return result;
   }
 
   recover(){
     this.tx(()=>{
+      this.run("UPDATE tasks SET status='failed' WHERE id IN (SELECT task FROM commands WHERE state='attaching')");
+      this.run("UPDATE commands SET state='cancelled' WHERE state='attaching'");
       this.run("UPDATE tasks SET status='unknown' WHERE native AND (status IN ('running','waiting') OR id IN (SELECT task FROM commands WHERE state='dispatching'))");
       this.run("UPDATE commands SET state='unknown' WHERE state='dispatching' OR (state='queued' AND task IN (SELECT id FROM tasks WHERE status='unknown'))");
     });
   }
   claim(){
-    if(!this.get("SELECT 1 FROM commands WHERE state='queued'"))return;
+    const eligible=`FROM commands c JOIN tasks t ON t.id=c.task JOIN messages m ON m.id=c.msg
+      WHERE c.state='queued' AND (c.action!='steer' OR t.status!='queued') AND (c.action!='start' OR NOT EXISTS(
+        SELECT 1 FROM tasks other WHERE other.id<>t.id AND other.native
+          AND other.status IN ('running','waiting') AND other.cwd=t.cwd COLLATE NOCASE))
+      ORDER BY c.id LIMIT 1`;
+    if(!this.get('SELECT 1 '+eligible))return;
     return this.tx(()=>{
-      const cmd=this.get(`SELECT c.*,t.title,t.cwd,t.thread_id,t.status,t.room_id,m.text,m.sender_id
-        FROM commands c JOIN tasks t ON t.id=c.task JOIN messages m ON m.id=c.msg WHERE c.state='queued' ORDER BY c.id LIMIT 1`);
+      const cmd=this.get('SELECT c.*,t.title,t.cwd,t.thread_id,t.status,t.room_id,m.text,m.sender_id '+eligible);
       if(!cmd)return;
       try{
+        if(cmd.action==='steer')this.checkSteer(String(cmd.task));
         const actor=String(cmd.sender_id);
         this.active(actor);
         this.room(actor,String(cmd.room_id));
@@ -361,6 +431,7 @@ export class WorkStore extends WorkData {
       }catch{
         this.run("UPDATE commands SET state='cancelled' WHERE id=?",Number(cmd.id));
         this.run("UPDATE messages SET state='cancelled' WHERE id=?",Number(cmd.msg));
+        this.run('DELETE FROM delivery WHERE msg=?',Number(cmd.msg));
         if(cmd.action==='start')this.run("UPDATE tasks SET status='failed' WHERE id=?",String(cmd.task));
         return;
       }
@@ -376,12 +447,13 @@ export class WorkStore extends WorkData {
       if(cmd.action==='start')this.run("UPDATE tasks SET status=? WHERE id=? AND status='queued'",ok?'running':'unknown',String(cmd.task));
     });
   }
-  event(id:string,event:{text:string;kind?:string;status?:string;thread_id?:string}){
+  event(id:string,event:{text:string;kind?:string;status?:string;thread_id?:string;item_id?:string;phase?:'started'|'delta'|'completed'}){
     this.tx(()=>{
       const t=this.get('SELECT * FROM tasks WHERE id=? AND native',id);
       if(!t||terminal.includes(String(t.status)))return;
       if(event.thread_id)check(!t.thread_id||t.thread_id===event.thread_id);
       this.run('UPDATE tasks SET thread_id=coalesce(?,thread_id),status=coalesce(?,status) WHERE id=?',event.thread_id??null,event.status??null,id);
+      if(this.recordItem(id,event))return;
       if(event.text.trim())this.post('codex',String(t.room_id),event.text.slice(0,16000),event.kind||'status',id,[]);
     });
   }

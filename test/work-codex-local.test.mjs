@@ -73,11 +73,11 @@ stream_max_retries = 0
       UNION_CODEX_DAEMON_EXECUTABLE: env.UNION_TEST_WORK_CODEX, CODEX_HOME: home,
     };
     const task = { id: 'new', title: 'Reply OK without using tools.', cwd, thread_id: null };
-    for (const id of ['new', 'resume']) {
+    for (const id of ['new', 'resume', 'interactive']) {
       const events = [];
       let done;
       const completed = new Promise(resolve => { done = resolve; });
-      await client.start({ ...task, id }, event => {
+      await client.start({ ...task, id, ...(id==='interactive'?{stream:true,approve:async()=>false}:{}) }, event => {
         events.push(event);
         if (['failed', 'unknown', 'completed', 'stopped'].includes(event.status)) done();
       });

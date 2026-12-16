@@ -3,6 +3,7 @@ import { GlassButton } from '../components/liquid-glass';
 import { useLanguage } from '../i18n';
 import type { WorkLocation } from '../navigation';
 import { Composer, chip } from './Composer';
+import { ConversationInfo } from './Conversation';
 import { Inbox, RoomEditor, type Edit } from './Inbox';
 import { Messages } from './Messages';
 import { TaskPanel } from './TaskPanel';
@@ -16,18 +17,20 @@ type Location = WorkLocation & { tool?: ToolSelection };
 type Props = {
   revision: number | null; onUnauthorized: () => void; session: Session;
   location?: Location; open: (next?: Location) => void;
+  develop: (taskId: string) => void;
 };
-export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location, open }: Props) {
+export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location, open, develop }: Props) {
   useLanguage();
   const { change, refresh, reload, error } = useWork(session, onUnauthorized);
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState(() => String(session.get('inbox-search') ?? ''));
+  const [query, setQuery] = useState(search.trim());
   const [edit, setEdit] = useState<Edit>();
   const [reply, setReply] = useState<{ message: Msg; afterBack: boolean }>();
   const [wide, setWide] = useState(false);
   const [, updateDrafts] = useReducer(n => n + 1, 0);
   const id = location?.room;
   const task = location?.task;
+  const info = task === ':info';
   const target = location?.message;
   const tool = location?.tool;
   const details = task !== undefined;
@@ -36,7 +39,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const inbox = useFeed('', version, error);
   const results = useFeed(query ? JSON.stringify({ search:query }) : null, version, error);
   const chat = useFeed(id ? JSON.stringify({ room_id:id, before:target ? target+1 : undefined }) : null, version, error);
-  const timeline = useFeed(task ? JSON.stringify({ room_id:id, task_id:task }) : null, version, error);
+  const timeline = useFeed(task && !info ? JSON.stringify({ room_id:id, task_id:task }) : null, version, error);
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 220);
     return () => clearTimeout(timer);
@@ -58,9 +61,15 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const data = inbox.data;
   const room = data?.rooms.find(r => r.id === id);
   const tasks = data?.tasks.filter(t => t.room_id === id) ?? [];
+  const related = data?.tasks.filter(t => t.room_id === id || t.public_room_id === id) ?? [];
   const names = new Map(data?.agents.map(a => [a.id,a.name]));
   names.set('user',w('我'));
   const enter = (room: string) => open({ room });
+  const latest = () => {
+    if (!id) return;
+    session.delete('scroll:'+id);
+    enter(id);
+  };
   const close = () => { if (id) open({ room:id, message:target }); };
   const choose = (task: string) => { if (id) open({ room:id, task, message:target }); };
   const inspect = (m: Msg, fromTask: boolean) => open({
@@ -91,7 +100,8 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
     }}
     data-wide={details && wide} data-page="work">
     <Inbox feed={query ? results : inbox} names={names} location={location} session={session}
-      edit={setEdit} open={open} reload={reload} search={search} setSearch={setSearch}/>
+      edit={setEdit} open={open} reload={reload} search={search} develop={develop}
+      setSearch={text => { session.set('inbox-search',text); setSearch(text); }}/>
     {data && edit && <RoomEditor agents={data.agents} edit={edit} close={() => setEdit(undefined)}
       enter={enter} change={change}/>}
     {room && data ? <>
@@ -99,23 +109,39 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
         <div className="wk-header">
           <button className="wk-link wk-back" onClick={() => open()}>‹ {w('返回')}</button>
           <h2 title={roomName(room,names)}>{roomName(room,names)}</h2>
+          <button type="button" className="wk-icon" aria-pressed={session.has('pin:'+room.id)}
+            aria-label={w(session.has('pin:'+room.id) ? '取消置頂' : '置頂對話')}
+            title={w(session.has('pin:'+room.id) ? '取消置頂' : '置頂對話')} onClick={() => {
+              const key = 'pin:'+room.id;
+              if (!session.delete(key)) session.set(key,true);
+              updateDrafts();
+            }}>
+            <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor"
+              strokeWidth="1.7" strokeLinejoin="round" fill={session.has('pin:'+room.id) ? 'currentColor' : 'none'}>
+              <path d="M8 3h8v2l-1 1v5l3 3v1H6v-1l3-3V6L8 5zM12 15v7"/>
+            </svg>
+          </button>
           <GlassButton {...chip} onClick={() => setEdit(room)}>{w('編輯')}</GlassButton>
-          <GlassButton {...chip} aria-expanded={details} onClick={() => details ? close() : choose(tasks[0]?.id ?? '')}>
+          <GlassButton {...chip} aria-expanded={details} aria-label={w(details ? '收合' : '對話資訊')}
+            onClick={() => details ? close() : choose(':info')}>
             {w(details ? '收合' : '詳情')}
           </GlassButton>
         </div>
         {(chat.failed || timeline.failed || inbox.failed) && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
         <Messages key={room.id + '/' + target} feed={chat} change={change} target={target}
           names={names} agents={data.agents} unread={target ? 0 : room.unread}
+          session={session} develop={develop} jump={message => open({room:room.id,message})}
           onReply={replyTo} onTools={m => inspect(m,false)}/>
-        {target && <button className="wk-link" onClick={() => enter(room.id)}>↓ {w('最新訊息')}</button>}
+        {target && <button className="wk-link" onClick={latest}>↓ {w('最新訊息')}</button>}
         {room.archived ? <p className="wk-empty">{w('已封存')}</p> :
           <Composer key={room.id} room={room} agents={data.agents} change={change} session={session}
-            onSent={() => { if (target) enter(room.id); }}
+            onSent={() => { if (target) latest(); }}
             reply={reply?.message.room_id === room.id && !(details && reply.afterBack) ? reply.message : undefined}
             resetReply={() => setReply(undefined)} onDraft={updateDrafts}/>}
       </section>
-      {details && <TaskPanel key={room.id + '/' + task} room={room} tasks={tasks} agents={data.agents} selected={task}
+      {info && <ConversationInfo room={room} agents={data.agents} names={names} tasks={related}
+        close={close} choose={choose} develop={develop}/>}
+      {details && !info && <TaskPanel key={room.id + '/' + task} room={room} tasks={tasks} agents={data.agents} selected={task}
         feed={timeline} change={change} choose={choose} close={close} expand={() => setWide(!wide)}
         tool={tool} toolFeed={tool?.fromTask ? timeline : chat} switchTab={switchTab} onTools={m => inspect(m,true)}
         onReply={replyTo} wide={wide} names={names}/>}

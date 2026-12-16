@@ -59,6 +59,7 @@ const tabs = () => [
 }));
 
 type Props = {
+  openWork?: (where:import('../navigation').WorkLocation)=>void;
   tab: TabKey;
   onTabChange: (tab: TabKey) => void;
   theme: ThemeMode;
@@ -74,7 +75,7 @@ type Props = {
 
 export function TopBar({
   tab,
-  onTabChange,
+  onTabChange, openWork,
   theme,
   onToggleTheme,
   username,
@@ -172,7 +173,7 @@ export function TopBar({
               <span className="hidden lg:inline text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">{t('連線中')}</span>
             ) : null}
           </a>
-          <QuickJump pages={tabs()} go={value => onTabChange(value as TabKey)} />
+          <QuickJump openWork={openWork} pages={tabs()} go={value => onTabChange(value as TabKey)} />
           </div>
 
           <nav ref={mobileNav} aria-label={t('主導覽')} className="fixed inset-x-0 bottom-0 flex justify-center px-1 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">
