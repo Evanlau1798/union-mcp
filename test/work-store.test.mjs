@@ -127,8 +127,13 @@ test('work bounded standby, expiry and cancel are distinct from platform schedul
  assert.match(w.instruction,/wait_ms.*300000/);
  assert.match(w.instruction,new RegExp('standby_until='+until));
  assert.match(w.instruction,/20000/);
+ assert.match(w.instruction,/ack_reply/);
+ assert.match(w.instruction,/task_close/);
  const r=await user('wake',{agent_id:x,wake_at,until,interval_min:1});
  assert.match(r.instruction,/automatic expiry/);
+ assert.match(r.instruction,/inbox_after=0/);
+ assert.match(r.instruction,/inbox_wait_ms/);
+ assert.match(r.instruction,/overlap/);
  await user('wake',{agent_id:x,wake_at:null});
  assert.equal((await user('snapshot')).agents.find(a=>a.id===x).until,null);
 });

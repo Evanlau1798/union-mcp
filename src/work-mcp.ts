@@ -7,6 +7,7 @@ import type { ContextState, HostState } from './host-state.js';
 import { absolutePath, directoryPath } from './native.js';
 import type { WorkRequest } from './work-mcp-contracts.js';
 import type { WorkStore } from './work-store.js';
+import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
 
 export type WorkBinding = { actor: string; token: string; taskId?: string; connection?: string };
@@ -123,7 +124,9 @@ export class WorkMcp {
   }
 
   private received(actor: string, result: Row) {
-    recordEventRead(this.store!.db, actor, (result.messages as Row[]).map(m => Number(m.id)));
+    const ids = (result.messages as Row[]).map(m => Number(m.id));
+    recordRetrieval(this.store!.db, actor, ids);
+    recordEventRead(this.store!.db, actor, ids);
   }
 
   private boundCall(binding: WorkBinding, input: Row, signal?: AbortSignal) {
@@ -145,7 +148,14 @@ export class WorkMcp {
     const token = bot ? '' : request.work_token ?? '';
     const connection = bot?.id;
     const actor = this.authenticate({ token, actor: bot?.actor, connection });
-    const { inbox_after, inbox_message_id } = request;
+    const { inbox_after, inbox_message_id, inbox_wait_ms } = request;
+    if (inbox_wait_ms !== undefined) {
+      if (inbox_after === undefined || inbox_message_id !== undefined)
+        throw new UnionError('INVALID_ARGUMENT', 'Use inbox_wait_ms with inbox_after only.');
+      const validate = () => this.authenticate({ token, actor, connection });
+      await this.store.wait(actor, { after: inbox_after, wait_ms: inbox_wait_ms }, signal, bot ? validate : undefined);
+      validate();
+    }
     const work = await this.store.call(actor, { action: 'snapshot', inbox_after, inbox_message_id }, signal);
     const taskId = assignment(work, actor, request.work_task_id);
     const binding = { actor, token, taskId, connection };
@@ -153,7 +163,7 @@ export class WorkMcp {
     if (bot) this.authenticate(binding);
     const work_hint = this.store.hint(actor);
     const context = this.state.context(request, binding);
-    if (inbox_after !== undefined || inbox_message_id !== undefined) this.received(actor, work);
+    this.received(actor, work);
     return { ...context, work, work_hint };
   }
 
@@ -192,7 +202,7 @@ export class WorkMcp {
     }
     const result = await this.boundCall(binding, input, signal);
     if (binding.connection !== undefined) this.authenticate(binding);
-    if (input.action === 'get') {
+    if (input.action === 'get' || input.action === 'read_chat' || input.action === 'snapshot') {
       signal?.throwIfAborted();
       this.received(actor, result);
     }

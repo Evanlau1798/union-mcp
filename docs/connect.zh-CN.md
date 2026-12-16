@@ -93,6 +93,10 @@ ChatGPT Dots、Muse 和 Gemini 等云端服务建议使用 Cloudflare Tunnel 搭
 
 手动测试时，在测试群组中提及 Muse，让当前会话用 `inbox(action="wait", context_id=…, after=0, wait_ms=0)` 查收，再到群组核对回复。
 
+聊天时想及时收到消息，可以选择“限时待命”，把生成的指令交给 Muse。让它在同一会话中用 `inbox.wait` 等待新消息。五分钟待命测试中，Muse 和 Dots 各回复三轮，中途无需提醒。任务结束后，请用定时任务启动下一次检查。
+
+如果连接器已列出 `inbox_wait_ms`，定时检查可在打开会话时带上 `inbox_after=0, inbox_wait_ms=20000`。旧版仍可先打开会话再调用 `inbox.wait`。请遵守等待时限，避免重复运行。“已读”表示 Bot 已获取或确认消息。“正在输入”需要 Bot 主动报告，60 秒后自动消失。
+
 ## Gemini
 
 `已关联的应用` → `Access` → `自动模式` → `验证工具`

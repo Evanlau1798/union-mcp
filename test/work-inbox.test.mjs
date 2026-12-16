@@ -10,6 +10,141 @@ import { WorkStore } from '../dist/work-store.js';
 import { issueEventTicket } from '../dist/work-events.js';
 import { botRequest, changeConnection, connections } from '../dist/work-connections.js';
 
+
+test('opening and refreshing the unfiltered Work snapshot record only addressed deliveries', async t => {
+  const { open, host, user, agent_id, peer, send } = await fixture(t);
+  await send({ mentions: [peer.agent_id] });
+  const first = await send();
+  const { context_id, work } = await open();
+  assert.equal(work.messages.length, 2);
+  const receipts = async () => (await user('snapshot')).messages.map(m => m.receipts[0]);
+  const [other, initial] = await receipts();
+  assert.deepEqual(other, { actor: peer.agent_id });
+  assert.ok(initial.read_at);
+  await host.call('inbox', { context_id, action:'typing', active:true, message_id:first.message_id, operation_id:randomUUID() });
+  await send();
+  await host.call('work', { context_id, action:'snapshot' });
+  const [, original, latest] = await receipts();
+  assert.equal(original.read_at, initial.read_at);
+  assert.equal(latest.actor, agent_id);
+  assert.ok(latest.read_at);
+});
+test('a Bot mention exposes read status to its owner, never to the other Bot', async t=>{
+  const {open,agent_id,peer,store,room_id,user,host}=await fixture(t);
+  const {message_id}=await store.call(peer.agent_id,{action:'send',text:'relay',room_id,mentions:[agent_id],operation_id:randomUUID()});
+  const {context_id}=await open({inbox_message_id:message_id});
+  const status=async()=> (await user('snapshot')).messages[0].receipts;
+  assert.ok((await status())?.[0]?.read_at);
+  await host.call('inbox',{context_id,action:'typing',active:true,message_id,operation_id:randomUUID()});
+  assert.ok((await status())[0].replying_until);
+  assert.equal((await store.call(peer.agent_id,{action:'snapshot'})).messages[0].receipts,undefined);
+  await user('edit_room',{room_id,members:[peer.agent_id]});
+  assert.equal(await status(),undefined);
+});
+
+test('legacy read deliveries and replies retain their individual status after an upgrade', async t => {
+  const {db,room_id,send,peer,agent_id,store,user}=await fixture(t);
+  const {message_id}=await send({mentions:[agent_id,peer.agent_id]});
+  await store.call(agent_id,{action:'send',room_id,reply_to:message_id,text:'done',operation_id:randomUUID()});
+  await store.call(peer.agent_id,{action:'ack',message_id,state:'read',operation_id:randomUUID()});
+  // Recreate a database that has delivery state and messages but no receipt history.
+  db.exec('DROP TABLE work_reads');
+  const upgraded=new WorkStore(process.env.UNION_MCP_WORK_DB);
+  upgraded.close();
+  const {messages}=await user('snapshot');
+  assert.equal(messages[0].receipts.find(r=>r.actor===agent_id).replied_at,messages[1].created_at);
+  const other=messages[0].receipts.find(r=>r.actor===peer.agent_id);
+  assert.equal(other.read,true);
+  assert.equal(other.read_at,undefined);
+});
+
+test('a room read via read_chat only records returned user messages, without exposing receipts',async t=>{
+  const {open,send,room_id,host,user}=await fixture(t);
+  await send();
+  await send();
+  const {context_id}=await open({inbox_after:999999});
+  const result=await host.call('read_chat',{action:'read_chat',context_id,session_id:room_id,turn_limit:1});
+  assert.equal(result.messages.length,1);
+  assert(!('receipts' in result.messages[0]));
+  const {messages}=await user('snapshot');
+  assert.equal(messages[0].receipts[0].read_at,undefined);
+  assert.ok(messages[1].receipts[0].read_at);
+});
+
+test('retrieval and typing belong to the recipient and do not consume a pending message', async t => {
+  const { host, agent_id, peer, send, open, user, get, room_id, store } = await fixture(t);
+  const { message_id } = await send({ mentions: [agent_id, peer.agent_id] });
+  const snapshot = async () => (await user('snapshot')).messages.find(m => m.id === message_id).receipts;
+  const receipt = async id => (await snapshot()).find(r => r.actor === id);
+  assert.equal((await snapshot()).length, 2);
+  const before = store.revision();
+  const { context_id, work } = await open({ inbox_message_id: message_id });
+  assert(!('receipts' in work.messages[0]));
+  const first = await receipt(agent_id);
+  assert.ok(first.read_at);
+  assert.equal(first.replying_until, undefined);
+  assert.deepEqual(await receipt(peer.agent_id), {actor: peer.agent_id});
+  assert.ok(store.revision() > before);
+  const after = store.revision();
+  assert.equal((await get(context_id, message_id)).length, 1);
+  assert.equal(store.revision(), after);
+  const typing = { context_id, message_id, operation_id: randomUUID(), action:'typing', active:true };
+  await host.call('inbox', typing);
+  const started = await receipt(agent_id);
+  assert.ok(started.replying_until > Date.now());
+  assert.equal(started.read_at, first.read_at);
+  await host.call('inbox', { ...typing, active:false, operation_id:randomUUID() });
+  assert.equal((await receipt(agent_id)).replying_until, undefined);
+  await host.call('inbox', { ...typing, operation_id:randomUUID() });
+  await host.call('message', { context_id, action:'send', room_id, reply_to:message_id, text:'answer', ack_reply:true, operation_id:randomUUID() });
+  const done = await receipt(agent_id);
+  assert.ok(done.replied_at);
+  assert.equal(done.replying_until, undefined);
+  await assert.rejects(host.call('inbox', { ...typing, operation_id:randomUUID() }));
+  assert.deepEqual(await receipt(peer.agent_id), {actor: peer.agent_id});
+});
+
+test('only explicit recipients can start typing and the lease expires without consuming mail', async t => {
+  const { host, open, send, peer, user, get } = await fixture(t);
+  const {context_id}=await open({});
+  const other=await open({work_token:peer.token});
+  const {message_id}=await send();
+  const state=async()=> (await user('snapshot')).messages[0].receipts[0];
+  const typing={context_id,action:'typing',message_id,operation_id:randomUUID(),active:true};
+  await assert.rejects(host.call('inbox',{...typing,context_id:other.context_id}));
+  await assert.rejects(host.call('inbox',typing));
+  assert.equal((await state()).read_at,undefined);
+  await get(context_id,message_id);
+  await host.call('inbox',typing);
+  const until=(await state()).replying_until;
+  assert.ok(until > Date.now() && until <= Date.now()+120000);
+  t.mock.method(Date,'now',()=>until+1);
+  assert.equal((await state()).replying_until,undefined);
+  assert.equal((await get(context_id,message_id)).length,1);
+});
+
+test('open can wait for a delivery without a second lookup and closes on abort or revocation', async t => {
+  const env=await fixture(t);
+  const {open,send,host,cwd}=env;
+  await assert.rejects(open({inbox_wait_ms:50}), {code:'INVALID_ARGUMENT'});
+  await assert.rejects(open({inbox_message_id:1,inbox_after:0,inbox_wait_ms:50}),{code:'INVALID_ARGUMENT'});
+  const wait=open({inbox_after:0,inbox_wait_ms:2500});
+  await new Promise(r=>setTimeout(r,25));
+  const {message_id}=await send();
+  assert.deepEqual((await wait).work.messages.map(m=>m.id),[message_id]);
+  const {bot,confirm,revoke}=connection(env);
+  assert(confirm());
+  const request={action:'open',mode:'work',cwd,task:'hold',inbox_after:message_id,inbox_wait_ms:2500};
+  const controller=new AbortController();
+  const cancelled=host.work.open(request,controller.signal,bot);
+  controller.abort();
+  await assert.rejects(cancelled);
+  const revoked=host.work.open(request,undefined,bot);
+  await new Promise(r=>setTimeout(r,25));
+  assert(revoke());
+  await assert.rejects(revoked,{code:'WORK_AUTH'});
+});
+
 async function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'work-inbox-'));
   const previous = process.env.UNION_MCP_WORK_DB;
@@ -145,9 +280,9 @@ test('only successful inbox results record retrieval, independently of read stat
   issueEventTicket(db, agent_id);
   db.prepare("UPDATE work_event_links SET id=?,position=0 WHERE actor=? AND kind='work.mentioned'").run(randomUUID(), agent_id);
   const log = id => db.prepare('SELECT read_at,reply_at FROM work_event_logs WHERE actor=? AND msg=?').get(agent_id, id);
+  const { context_id } = await open();
   const first = (await send()).message_id;
   const second = (await send()).message_id;
-  const { context_id } = await open();
   await assert.rejects(open({ inbox_after: 0, work_task_id: 'unassigned' }));
   assert.equal(log(first).read_at, null);
   assert.equal(log(second).read_at, null);

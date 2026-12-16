@@ -9,7 +9,6 @@ import {grantHome} from './work-projects.js';
 import {WorkDevelopment} from './work-development.js';
 import {WorkDelegation} from './work-delegation.js';
 import {DashboardMedia,validImage} from './dashboard-media.js';
-
 const tokens=()=> 'uw_'+randomBytes(32).toString('hex');
 const control=['authorize','pair','task','delegate','steer','stop','codex_start','clear'];
 const kinds=['message','tool','plan','file','search','mcp','image','commentary','status','result'];
@@ -364,6 +363,7 @@ export class WorkStore extends WorkDevelopment {
       }
       return this.post(actor,id,clean(i.text||(image?'📷':Array.isArray(i.attachments)&&i.attachments.length?'📎':'')),'message',task,to,i.reply_to?num(i.reply_to):null,image);
     }
+    if(action==='typing')return this.typing(actor,num(i.message_id),i.active);
     if(action==='ack')return this.acknowledge(actor,num(i.message_id),str(i.state));
     if(action==='task'||action==='codex_start'){
       const native=action==='codex_start';

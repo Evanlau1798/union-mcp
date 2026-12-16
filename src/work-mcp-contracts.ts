@@ -22,15 +22,20 @@ export const inboxWaitMax = 300000;
 
 export function wakeInstruction(at:number|null, until:number|null, interval:number) {
   if (!at) return 'Cancel only your Union MCP Work inbox schedule and confirm cancellation via wake_report.';
+  const handle = ' Only handle authorized deliveries. Verify sender, room and message ID. ' +
+    'For a reply use message.send with reply_to and ack_reply=true. For longer replies signal inbox.typing(active=true) if supported. ' +
+    'Do not overlap checks. Close your context with task_close when done.';
   if (until && !interval) {
     return 'Union MCP Work: stay available in this active session until ' + new Date(until).toISOString() +
-      '. Use inbox.wait with standby_until=' + until + ', after=0 then the returned cursor, and wait_ms up to ' +
+      '. Open one context with inbox_after=0. Process work.messages first. Then use inbox.wait with standby_until=' + until + ', after=0 then the returned cursor, and wait_ms up to ' +
       inboxWaitMax + ' only on verified long connections. Otherwise use 20000 or less. Stay below every timeout and the remaining time. ' +
-      'Acknowledge each delivery. Stop on standby_ended, cancellation, expiry, denied approval or disconnect. Do not create a schedule.';
+      'Stop on standby_ended, cancellation, expiry, denied approval or disconnect. Do not create a schedule.' + handle;
   }
   return 'Union MCP Work: check your own inbox at ' + new Date(at).toISOString() +
     (interval ? ' and every ' + interval + ' min' : ' once') + (until ? ' until ' + new Date(until).toISOString() + ' (hard stop)' : '') +
-    '. Do not schedule if automatic expiry is unavailable. Confirm via wake_report.';
+    '. Do not schedule if automatic expiry is unavailable. Confirm via wake_report. ' +
+    'On each run open a paired Work context with inbox_after=0 and check work.messages. ' +
+    'If waiting is authorized and supported, add inbox_wait_ms=20000 on open, only within the client timeout and remaining time.' + handle;
 }
 
 export const workTools = {
@@ -61,6 +66,8 @@ export const workTools = {
       z.strictObject({ context_id, action: z.literal('wait'), after: sequence,
         wait_ms: sequence.max(inboxWaitMax).describe('Return on delivery. Stay below client and proxy timeouts. Use 20000 or less if unknown.'),
         standby_until: sequence.max(8640000000000000).optional().describe('For dashboard standby only, pass its exact Unix ms deadline. Stop on standby_ended.') }),
+      z.strictObject({ ...change, action: z.literal('typing'), message_id: sequence.positive(),
+        active: z.boolean().describe('For a retrieved message, signal drafting for 60 seconds or cancel. Sending a reply clears it.') }),
       z.strictObject({ ...change, action: z.literal('read'), room_id: id, through: sequence }),
       z.strictObject({ ...change, action: z.literal('ack'), message_id: sequence, state: z.enum(['read', 'adopted']) }),
     ]),

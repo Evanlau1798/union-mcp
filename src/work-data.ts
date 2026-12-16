@@ -1,3 +1,4 @@
+import {installReceipts,attachReceipts} from './work-receipts.js';
 import {messageAttachments} from './work-attachments.js';
 import {DatabaseSync, type SQLInputValue} from 'node:sqlite';
 import {createHash} from 'node:crypto';
@@ -60,6 +61,7 @@ export class WorkData {
       CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY REFERENCES agents(id),bio TEXT NOT NULL,avatar TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tool_details(msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,detail TEXT NOT NULL);
     `);
+    installReceipts(this.db);
   }
   close(){this.db.close()}
   protected run(sql:string,...p:SQLInputValue[]){return this.db.prepare(sql).run(...p)}
@@ -105,6 +107,15 @@ export class WorkData {
   protected rows(rows:Row[]):Row[]{
     return rows.map(m=>({...m,attachments:messageAttachments(this.db,Number(m.id)),mentions:JSON.parse(String(m.mentions))}));
   }
+  protected typing(actor:string,id:number,active:unknown){
+    check(actor!=='user'&&typeof active==='boolean');
+    const until=active?Date.now()+60000:null;
+    check(this.run(`UPDATE work_reads SET replying_until=? WHERE msg=? AND actor=? AND replied_at IS NULL
+      AND EXISTS(SELECT 1 FROM messages m JOIN rooms r ON r.id=m.room_id JOIN members a ON a.room=r.id
+        WHERE m.id=work_reads.msg AND a.actor=work_reads.actor AND NOT r.archived
+          AND m.kind='message' AND m.state!='cancelled')`,until,id,actor).changes);
+    return {message_id:id,replying_until:until};
+  }
   protected acknowledge(actor:string,id:number,state:string,reply=false){
     const m=this.get('SELECT room_id,state FROM messages WHERE id=?',id);
     check(m&&m.state!=='cancelled'&&['read','adopted'].includes(state));
@@ -147,6 +158,7 @@ export class WorkData {
     if(input.before){sql+=' AND id<?';params.push(num(input.before))}
     if(input.search){sql+=' AND instr(lower(text),lower(?))';params.push(str(input.search,256))}
     const messages=this.rows(this.all(sql+' ORDER BY id DESC LIMIT 120',...params).reverse());
+    if(actor==='user')attachReceipts(this.db,messages);
     const peers=new Set(rooms.flatMap(r=>r.members));
     const agents=this.all(`SELECT id,name,platform,parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status,
       coalesce(bio,'') bio ${actor==='user'?",scope,coalesce(avatar,'') avatar":''} FROM agents LEFT JOIN profiles USING(id)`)

@@ -3,7 +3,7 @@ import { t, useLanguage } from '../i18n';
 import { MenuItem } from '@ui-sdk/react/menu';
 import { RowMenu } from './Navigation';
 import { toast } from '../components/liquid-glass/glass-toast';
-import { conversationRows, TaskCard, type ConversationRow } from './Conversation';
+import { conversationRows, Receipts, TaskCard, type ConversationRow } from './Conversation';
 import { Avatar, UserAvatar } from '../work-admin/Avatar';
 import type { Agent, Change, Feed, Msg, Session } from './data';
 import { MentionText } from './mentions';
@@ -212,6 +212,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
   const destination = original && (history.find(row => row.id === quoteId || row.tools?.some(t => t.id === quoteId))
     ?? history.find(row => row.card?.id === original.task_id));
   const last = rows?.at(-1);
+  const group = develop && feed.data?.rooms.find(r => r.id === last?.room_id)?.kind === 'group';
   const positionKey = !target && !records && session && last
     ? (develop ? 'scroll:'+last.room_id : 'scroll:task:'+last.task_id) : undefined;
   const restored = useRef(false);
@@ -377,6 +378,8 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
               {onReply && <MenuItem onSelect={() => onReply(m)}>{w('回覆')}</MenuItem>}
             </RowMenu>}
             </div>
+            {develop && !!m.receipts?.length &&
+              <Receipts receipts={m.receipts} group={!!group} names={names}/>}
           </article></div>;
       }}/>
     </div>

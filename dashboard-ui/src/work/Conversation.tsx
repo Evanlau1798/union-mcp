@@ -52,6 +52,40 @@ export function conversationRows(rows: Msg[], tasks: Task[], target: number | un
   return visible;
 }
 
+export function Receipts({ receipts, group, names }: {
+  receipts: NonNullable<Msg['receipts']>; group: boolean; names: Map<string,string>;
+}) {
+  const [, refresh] = useState(0);
+  const now = Date.now();
+  let next = Infinity;
+  let read = 0;
+  let typing = 0;
+  const states = receipts.map(({actor, read: seen, read_at, replying_until, replied_at}) => {
+    const replied = replied_at != null;
+    const opened = seen || read_at != null || replied;
+    if (opened) read++;
+    const writing = !replied && replying_until != null && replying_until > now;
+    if (writing) {
+      next = Math.min(next, replying_until);
+      typing++;
+    }
+    return { actor, label: w(replied ? '已回覆' : writing ? '撰寫中' : opened ? '已讀' : '未讀') };
+  });
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => refresh(n => n + 1), Math.min(next - Date.now(), 2147483647));
+    return () => clearTimeout(timer);
+  });
+  if (!group && states.length === 1)
+    return <span className="wk-receipts" role="status">{states[0].label}</span>;
+  return <details className="wk-receipts">
+    <summary><span aria-live="polite">{w('已讀')} {read}/{states.length}{typing > 0 && ` · ${w('撰寫中')} ${typing}`}</span></summary>
+    <ul>{states.map(({actor,label}) => <li key={actor}>
+      <bdi>{names.get(actor) || actor}</bdi><span>{label}</span>
+    </li>)}</ul>
+  </details>;
+}
+
 function Duration({ start }: { start: number }) {
   const [now,tick] = useState(Date.now);
   useEffect(() => {

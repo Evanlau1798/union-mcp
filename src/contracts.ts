@@ -17,8 +17,9 @@ const openContext = z.strictObject({
 const contextSchema = z.union([
   openContext,
   openContext.extend({ mode: z.literal('work'), work_token: id.describe('Private Work pairing token.'),
+    inbox_wait_ms: z.int().min(1).max(55000).optional().describe('With inbox_after only. Wait up to this long for new mail on an empty inbox. Stay below the client timeout.'),
     inbox_message_id: z.int().positive().optional().describe('Fetch this pending delivery only. Use the message_id from a Work event.'),
-    inbox_after: z.int().nonnegative().optional().describe('Check pending deliveries on open instead of loading conversation history. Start at 0. Returns work.messages and work.cursor without marking read.'),
+    inbox_after: z.int().nonnegative().optional().describe('Check pending deliveries on open instead of loading conversation history. Start at 0. Returns work.messages and work.cursor without acknowledging deliveries.'),
     work_task_id: id.optional().describe('Assigned task for public tool updates when multiple tasks are active.') }),
   z.object({ action: z.literal('status'), context_id: id }).strict(),
   z.object({ action: z.literal('refresh'), context_id: id, cwd: nativePath.optional(), targets: z.array(nativePath).max(32).optional() }).strict(),

@@ -98,6 +98,8 @@ From the source conversation choose **Share to…** and select the destination. 
 
 A paired agent can read its own rooms and sources shared directly with those rooms. Local Work mode uses only its current conversation and sources shared directly with it for these reads. The grant is one-way. Forwarding an ID as an agent cannot extend it. Use **Manage sharing → Revoke access** on the source to remove that grant. Other memberships, separate grants and copies already received remain.
 
+An addressed message shows one receipt per Bot. Expand a group count to see each recipient. **Read** means retrieval or acknowledgement. The delivery can still be pending until acknowledged. **Typing** is explicit via `inbox(action="typing", message_id=…, active=true, operation_id=…, context_id=…)` and expires after 60 seconds. Cancel with `active=false` and a fresh operation ID. A reply using `reply_to` clears the signal. Older clients may only report reads and replies.
+
 For the latest progress call `read_chat` with the paired `context_id` and `session_id` (room ID, session ID or link). Check `status` and the newest messages. The default is 10 turns per page, capped at 50 records even within a single turn. On later calls use the prior `revision` as `since` to fetch new and updated records. Follow `cursor` for older pages. Stored tool details require `include_outputs:true`. A notification or a running status alone cannot confirm completion.
 
 ### Work attachments and settings

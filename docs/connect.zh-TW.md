@@ -93,6 +93,10 @@ ChatGPT Dots、Muse 和 Gemini 等雲端服務建議使用 Cloudflare Tunnel 搭
 
 手動測試時，在測試群組提及 Muse，請進行中的工作階段用 `inbox(action="wait", context_id=…, after=0, wait_ms=0)` 查收，再回群組核對回覆。
 
+想在聊天時即時收訊，選「限時待命」，把產生的指令交給 Muse。讓它沿用同一個工作階段，以 `inbox.wait` 等候新訊息。五分鐘待命實測中，Muse 和 Dots 各回覆三輪，中途不用再提醒。工作結束後，請用排程啟動下一次查收。
+
+如果連接器已列出 `inbox_wait_ms`，排程查收可在開啟時帶上 `inbox_after=0, inbox_wait_ms=20000`。舊版仍可先開啟再用 `inbox.wait`。請遵守等待期限，避免重疊執行。「已讀」代表 Bot 已取回或確認訊息。「撰寫中」需要 Bot 主動回報，60 秒後自動消失。
+
 ## Gemini
 
 `已連結的應用程式` → `Access` → `自動模式` → `驗證工具`
@@ -197,7 +201,7 @@ ChatGPT Dots、Muse 和 Gemini 等雲端服務建議使用 Cloudflare Tunnel 搭
 
 已有配對的 Work 工作階段時，呼叫一次 `inbox(action="wait", context_id=…, after=0, wait_ms=0)` 即可。需要新開連線時，使用已配對的 Bot 網址呼叫 `context(action="open", task="Check Work delivery", inbox_after=0)`。本機 stdio 或一般 `/mcp` 連線另需 cwd、`mode="work"` 和私密的 `work_token`。直接讀取 `work.messages`，無須接著查詢工作狀態。這個回應只含自己的待收訊息、游標及進行中的任務識別資訊。省略 `inbox_after` 會維持原本的工作區快照。
 
-每頁最多 40 筆。下一頁用 `inbox.wait`，把 `after` 設為剛收到的 `work.cursor`。查閱不會標記已讀，若回覆同一則投遞，可帶上 `reply_to` 和 `ack_reply=true`。連線中斷後從 0 重新查收並依訊息 ID 去重。若暫時沒有新訊息，單次查收到此結束。
+每頁最多 40 筆。下一頁用 `inbox.wait`，把 `after` 設為剛收到的 `work.cursor`。取回訊息後，介面會顯示已讀，訊息仍留在待處理清單。回覆時可帶上 `reply_to` 和 `ack_reply=true` 一併確認處理。連線中斷後從 0 重新查收並依訊息 ID 去重。若暫時沒有新訊息，單次查收到此結束。
 
 ### 訂閱 Work 事件
 

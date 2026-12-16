@@ -19,6 +19,7 @@ export type Task = {
 };
 export type Attachment = { id:string; name:string; mime:string; size:number; expired?:boolean };
 export type Msg = {
+  receipts?: { actor: string; read?: boolean; read_at?: number; replying_until?: number; replied_at?: number }[];
   attachments?: Attachment[];
   phase?: 'started' | 'delta' | 'completed';
   detail?: string;
