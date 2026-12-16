@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod/v4';
 import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
-import { packageVersion, toolDefinitions, type ToolName } from './contracts.js';
+import { botContextSchema, packageVersion, toolDefinitions, type ToolName } from './contracts.js';
 import { UnionError } from './errors.js';
 import { UnionHost, type UnionHostOptions } from './host.js';
 import { imageResourceUri, imageToolNames, registerImageResource } from './image-ui.js';
@@ -13,7 +13,7 @@ const skillSourcesSchema = z.array(z.object({
   scope: z.enum(['global', 'project']),
 }).strict()).refine(sources => new Set(sources.map(source => source.source)).size === sources.length);
 
-export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDirectory' | 'updateChecker'> = {}): UnionHost {
+export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDirectory' | 'updateChecker'> = {}, bot?:UnionHost['bot']): UnionHost {
   const codexCaller = process.env.UNION_CODEX_CALLER_THREAD_ID;
   const daemonHome = process.env.UNION_CODEX_DAEMON_HOME;
   const daemonExecutable = process.env.UNION_CODEX_DAEMON_EXECUTABLE;
@@ -38,12 +38,12 @@ export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDir
     ...(desktop && desktopHash ? { desktopProvider: { executable: desktop, sha256: desktopHash } } : {}),
     ...(cua && cuaHash ? { cuaDesktopProvider: { executable: cua, sha256: cuaHash } } : {}),
     ...overrides,
-  });
+  },bot);
 }
 
-export function createServer(host: UnionHost, requestSignal?: AbortSignal): McpServer {
+export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCatalog=!!host.bot): McpServer {
   const updateInstructions = ' At context initialization inspect update_check. When an update is available, include an installation reminder in your final user-facing response after task_close. Do not install automatically; use the repository update script from an external terminal only after the user requests it.';
-  const workInstructions = ' Optional Union MCP Work collaboration requires context.open with mode="work" and work_token. Read guide:work before messaging, assigning tasks or requesting Codex execution via codex_start.';
+  const workInstructions = botCatalog ? ' This connection is already paired to one Work Bot. Call context(action="open", task="Check message", inbox_message_id=message_id) directly on a Work event. Never ask for a token. Read the returned rules and guide. Reply only if the delivery is still pending. Close using task_close.' : ' Optional Union MCP Work collaboration requires context.open with mode="work" and work_token. Read guide:work before messaging, assigning tasks or requesting Codex execution via codex_start.';
   const server = new McpServer({ name: 'union-mcp', version: packageVersion }, {
     instructions: 'Union MCP is a user-authorized local tool integration running with the native OS account permissions, not an OS sandbox. Its complete fixed tool catalog provides file reading/search/writing/editing, native programs and shell commands, process jobs and stdin/cancellation, skill metadata and documents, Antigravity persisted public history queries without app/session control, downstream MCP tools/resources/prompts including Unity, existing Codex agent thread query/send/resume/stop, Ego Browser JavaScript on an explicit TaskSpace, and desktop capture/input. Execution, downstream calls, browser/desktop input, and Codex messages can change files, applications or remote services. Open a context with a native cwd and for_tools with exact planned tool names (e.g. ["browser_use"] for Ego), or include_guides:[] for rules only. For Ego then call browser_use(action="guide",inline=true). inline_documents are complete read(document) results delivered together. Read them in order. Fetch pending_document_ids or missing/truncated bodies with read from the start through EOF, reducing max_bytes if needed. Never skip applicable rules or guides. Use exact target identities and stable operation IDs; an unknown result is not permission to replay. discover returns metadata within this fixed public interface; it does not add public tools.' + workInstructions + updateInstructions,
   });
@@ -51,13 +51,17 @@ export function createServer(host: UnionHost, requestSignal?: AbortSignal): McpS
   for (const name of Object.keys(toolDefinitions) as ToolName[]) {
     const definition = toolDefinitions[name];
     server.registerTool(name, {
-      description: definition.description,
-      inputSchema: definition.schema,
+      description: botCatalog && name==='context' ? 'Open a paired Work context. For events use action=open, task and inbox_message_id. The Work directory is the default cwd.' : definition.description,
+      inputSchema: botCatalog && name==='context' ? botContextSchema : definition.schema,
       annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true },
       ...(imageToolNames.has(name) ? { _meta: { ui: { resourceUri: imageResourceUri } } } : {}),
     }, async (args: unknown, ctx: ServerContext): Promise<CallToolResult> => {
       try {
         const progressToken = ctx.mcpReq._meta?.progressToken;
+        if(botCatalog&&!host.bot)throw new UnionError('WORK_AUTH','Confirm this connection on the host first.');
+        if(host.bot && name==='context' && (args as {action:string}).action==='open'){
+          args={cwd:process.env.UNION_MCP_WORK_ROOT||process.cwd(),...args as object,mode:'work',work_token:'paired'};
+        }
         const data = await host.call(name, args, {
           signal: requestSignal ? AbortSignal.any([requestSignal, ctx.mcpReq.signal]) : ctx.mcpReq.signal,
           onprogress: progressToken === undefined ? undefined : progress => ctx.mcpReq.notify({

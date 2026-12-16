@@ -25,8 +25,8 @@ export function num(value:unknown,max=Number.MAX_SAFE_INTEGER){
 }
 export function clean(value:unknown,max=16000){
   const text=str(value,max).replace(/\b(?:uw|uevt)_[a-f0-9]{64}\b/gi,'[REDACTED]');
-  // Markdown links and tool status labels are prose, not truncated JSON arrays.
-  const prose=/^\[(?:running|failed|declined|unconfirmed|success)\b[^\]]*\] |^\[[^\]\n]+\]\(/.test(text);
+  // Keep wake codes like 123456e12345 literal through JSON-aware redaction.
+  const prose=/^[0-9a-f]{12}$/i.test(text)||/^\[(?:running|failed|declined|unconfirmed|success)\b[^\]]*\] |^\[[^\]\n]+\]\(/.test(text);
   const result=String(JSON.parse(redactPreview(prose?'Work: '+text:text,128000).preview));
   return prose?result.replace(/^Work: /,''):result;
 }
@@ -52,6 +52,8 @@ export class WorkData {
       CREATE INDEX IF NOT EXISTS chat ON messages(room_id,id);
       CREATE TABLE IF NOT EXISTS delivery(msg INTEGER,actor TEXT,state TEXT,PRIMARY KEY(msg,actor));
       CREATE INDEX IF NOT EXISTS unread ON delivery(actor,state,msg);
+      CREATE TABLE IF NOT EXISTS work_reply_acks(msg INTEGER,actor TEXT,PRIMARY KEY(msg,actor),
+        FOREIGN KEY(msg,actor) REFERENCES delivery(msg,actor) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS receipts(actor TEXT,op TEXT,digest TEXT,result TEXT,PRIMARY KEY(actor,op));
       CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,actor TEXT,action TEXT,summary TEXT,created_at INTEGER,input TEXT);
       CREATE TABLE IF NOT EXISTS commands(id INTEGER PRIMARY KEY AUTOINCREMENT,task TEXT,action TEXT,msg INTEGER,state TEXT DEFAULT 'queued');
@@ -103,17 +105,34 @@ export class WorkData {
   protected rows(rows:Row[]):Row[]{
     return rows.map(m=>({...m,attachments:messageAttachments(this.db,Number(m.id)),mentions:JSON.parse(String(m.mentions))}));
   }
-  protected pending(actor:string,after:number){
+  protected acknowledge(actor:string,id:number,state:string,reply=false){
+    const m=this.get('SELECT room_id,state FROM messages WHERE id=?',id);
+    check(m&&m.state!=='cancelled'&&['read','adopted'].includes(state));
+    this.room(actor,String(m.room_id));
+    check(this.run(`UPDATE delivery SET state=CASE WHEN state='adopted' THEN state ELSE ? END
+      WHERE actor=? AND msg=? AND state!='cancelled'`,state,actor,id).changes);
+    if(reply)check(this.run('INSERT OR IGNORE INTO work_reply_acks VALUES(?,?)',id,actor).changes,
+      'This delivery already has an acknowledged reply.');
+    this.run("UPDATE messages SET state=? WHERE id=? AND state!='adopted'",state,id);
+    return {message_id:id};
+  }
+  protected pending(actor:string,bound:number,exact=false){
     const rows=this.all(`SELECT m.* FROM messages m JOIN delivery d ON d.msg=m.id JOIN rooms r ON m.room_id=r.id
       JOIN members a ON a.actor=d.actor AND a.room=r.id
-      WHERE d.actor=? AND m.id>? AND d.state='stored' AND NOT r.archived ORDER BY m.id LIMIT 40`,actor,after);
-    return {messages:this.rows(rows),cursor:rows.at(-1)?.id??after};
+      WHERE d.actor=? AND d.msg${exact?'=':'>'}? AND d.state='stored' AND m.state!='cancelled'
+      AND NOT r.archived ORDER BY d.msg LIMIT 40`,actor,bound);
+    return {messages:this.rows(rows),cursor:rows.at(-1)?.id??bound};
   }
-  protected inboxSnapshot(actor:string,after:number){
-    check(actor!=='user');
+  protected deliveryView(actor:string,input:Row){
+    const exact=input.inbox_message_id!==undefined;
+    if(!exact&&input.inbox_after===undefined)return this.snapshot(actor,input);
+    check(actor!=='user'&&(!exact||input.inbox_after===undefined));
+    const bound=num(exact?input.inbox_message_id:input.inbox_after);
+    check(!exact||bound>0);
     const tasks=this.all(`SELECT id,agent_id,status FROM tasks WHERE agent_id=? AND status IN ('queued','running','waiting')
       AND ${this.visible(actor)} ORDER BY created_at DESC`,actor,actor);
-    return {me:actor,tasks,...this.pending(actor,after)};
+    const {messages,cursor}=this.pending(actor,bound,exact);
+    return {me:actor,tasks,messages,...(exact?{}:{cursor})};
   }
   protected snapshot(actor:string,input:Row){
     const params:SQLInputValue[]=actor==='user'?[]:[actor];

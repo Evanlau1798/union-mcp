@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, request } from '@/api';
+import { t, useLanguage } from '@/i18n';
+import { GlassButton } from '@/components/liquid-glass';
+import { toast } from '@/components/liquid-glass/glass-toast';
+import { chip, isDots, platformLabel, platforms } from './AgentForms';
+import { w } from './labels';
+
+export type BotProps = { id: string; setBusy: (busy: boolean) => void };
+type Connection = {
+  agent_id: string; url: string; status: 'pending' | 'requested' | 'paired';
+  requested_at?: number; paired_at?: number; last_seen?: number;
+};
+type Catalog = { local: boolean; origin?: string; connections: Connection[] };
+
+export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interval: number) {
+  const [data, setData] = useState<T>();
+  const [failed, fail] = useState(false);
+  const [error, report] = useState('');
+  const [revision, reload] = useState(0);
+  const reading = useRef<AbortController | null>(null);
+  const posting = useRef(false);
+  useEffect(() => {
+    async function read() {
+      if (posting.current || reading.current) return;
+      const controller = reading.current = new AbortController();
+      try {
+        const value = await request<T>(path, {
+          cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        });
+        if (!controller.signal.aborted) { setData(value); fail(false); }
+      } catch {
+        if (!controller.signal.aborted) fail(true);
+      } finally {
+        if (reading.current === controller) reading.current = null;
+      }
+    }
+    void read();
+    const timer = setInterval(() => { if (!document.hidden) void read(); }, interval);
+    return () => {
+      clearInterval(timer);
+      reading.current?.abort();
+      reading.current = null;
+    };
+  }, [path, revision, interval]);
+  async function post(body: { action: string; agent_id: string; [field: string]: unknown }) {
+    if (posting.current || failed) return;
+    posting.current = true;
+    reading.current?.abort();
+    report('');
+    setBusy(true);
+    try {
+      const result = await request<T>(path, {
+        method: 'POST', signal: AbortSignal.timeout(15000), body: JSON.stringify(body),
+      });
+      setData(result);
+      return result;
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : '';
+      report(code === 'LOCAL_ONLY' ? t('請在主機上進行此操作。')
+        : code === 'WORK_DENIED' || code === 'WORK_INVALID' ? w('請重新整理並確認目前的連線。')
+        : code === 'DM_ARCHIVED' ? w('請先在工作區還原已封存的私訊。')
+        : body.action === 'test' && code === 'INVALID_ARGUMENT' ? w('未能傳送測試私訊，請重新整理並確認私訊訂閱。')
+        : w('無法確認操作結果'));
+      reload(n => n + 1);
+    } finally {
+      posting.current = false;
+      setBusy(false);
+    }
+  }
+  const feedback = <>
+    {!data && !failed && <p role="status">{t('載入中…')}</p>}
+    {(failed || error) && <p role="alert">{failed ? w('無法讀取 Work 資料') : error}</p>}
+    <GlassButton {...chip} className="chip link justify-self-start" onClick={() => {
+      report(''); reload(n => n + 1);
+    }}>{failed ? t('重試') : w('重新整理')}</GlassButton>
+  </>;
+  return { data: failed ? undefined : data, post, feedback };
+}
+
+export function CopyButton({ value, label }: { value: string; label: string }) {
+  const [failed, fail] = useState(false);
+  return <>
+    <GlassButton {...chip} onClick={async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        fail(false);
+        toast.success(w('已複製'));
+      } catch { fail(true); }
+    }}>{label}</GlassButton>
+    {failed && <p role="alert" className="basis-full">{t('無法存取剪貼簿，請手動選取複製')}</p>}
+  </>;
+}
+
+const isMuse = (platform: string) => /^muse(\.ai)?$/i.test(platform);
+
+function Setup({ platform }: { platform: string }) {
+  const name = isDots(platform) ? 'ChatGPT Dots' : platform;
+  const other = platforms.filter(p => p.toLowerCase() !== name.toLowerCase());
+  return <div className="grid gap-2 text-sm wrap-anywhere">
+    {[name, ...other].map(p => <details key={p} open={p === name} className="rounded-2xl bg-(--wash) p-3">
+      <summary className="font-medium">Cloudflare Tunnel · {platformLabel(p)} · {w('安裝檢查')}</summary>
+      <ol className="mt-2 list-decimal space-y-2 pl-5">
+        <li>{w('用 Access 登入原則保護 HTTPS 網址，開啟 Managed OAuth 和動態用戶端註冊（DCR）。')}</li>
+        {isDots(p) ? <>
+          <li>{w('在 ChatGPT 網頁新增自訂 MCP 伺服器，貼上此 Bot 的完整網址。在同一表單的進階 OAuth 設定，從 DCR 切到手動設定用戶端，複製專屬回呼網址。')}</li>
+          <li>{w('在 Access 應用程式的 Managed OAuth 重新導向 URI 清單中，原樣加入這個回呼網址，保留既有項目。')}</li>
+          <li>{w('回到原表單，切回 DCR 再建立並授權外掛。回來確認配對，接著設定「訊息接收」。')}</li>
+        </> : isMuse(p) ? <>
+          <li>{w('請在 Muse 私人連接器設定對話確認專屬 OAuth 回呼網址，再將完整網址加入 Access 允許清單。')}</li>
+          <li>{w('Muse Web 沒有獨立的網址欄。取得使用者明確授權後，僅在自己的 Muse 私人連接器設定對話提供此 Bot 不含密碼的 HTTPS 網址。勿公開網址或傳送任何憑證。')}</li>
+          <li>{w('請 Muse 使用 Streamable HTTP 和 Access OAuth。核對主機後授權，再回來確認配對。')}</li>
+        </> : <>
+          <li>{w('僅在 Access 登記此平台提供的精確 OAuth 回呼網址，保留既有項目。')}</li>
+          <li>{w('若平台支援遠端 MCP，請新增此 Bot 的專屬網址，透過 Access 登入後在這裡確認配對。')}</li>
+        </>}
+      </ol>
+      {!isDots(p) && !isMuse(p) && <p className="mt-2">{w('此平台的 MCP Events 支援與自動喚醒能力尚未確認。')}</p>}
+      <p className="mt-2"><strong>{w('原生排程')}</strong> · {w('若平台支援排程，可在「資料 → 喚醒設定」取得指令。請在平台確認執行時間和停止期限。')}</p>
+      {isMuse(p) && <p>{w('Muse 實測最短間隔為 1 分鐘，30 秒會被拒絕。排程不保證即時查收，尚未確認支援 MCP Events。')}</p>}
+      <p className="mt-2"><strong>{w('手動查收')}</strong> · {w('開啟對話，請 Bot 使用已配對的連接器查收一次 Work 未讀訊息。')}</p>
+    </details>)}
+    <details className="rounded-2xl bg-(--wash) p-3">
+      <summary className="font-medium">{w('本機連線（stdio）')}</summary>
+      <p className="mt-2">{w('不開放外部通道時，請用 stdio 和私下保存的 Work 權杖。遺失時可在「資料」重新配對。請勿將權杖貼到對話中。')}</p>
+    </details>
+  </div>;
+}
+
+export function BotConnection({ id, platform, setBusy, children }: BotProps & { platform: string; children?: React.ReactNode }) {
+  const { resolved } = useLanguage();
+  const { data, post, feedback } = useCatalog<Catalog>('/api/work/connections', setBusy, 5000);
+  const connection = data?.connections.find(c => c.agent_id === id);
+  const stale = connection && !connection.url.startsWith(data?.origin + '/');
+  const expired = connection?.status === 'requested' && connection.requested_at != null
+    && Date.now() - connection.requested_at > 300000;
+  const [confirm, setConfirm] = useState<{ action: 'revoke' | 'rotate'; url: string }>();
+  const time = (at?: number) => at ? ' · ' + new Date(at).toLocaleString(resolved) : '';
+  const change = (action: 'create' | 'confirm' | 'rotate' | 'revoke') => {
+    setConfirm(undefined);
+    void post({ action, agent_id: id, url: connection?.url });
+  };
+  return <>
+    {data && (!data.local ? <p className="muted">{t('請在主機上進行此操作。')}</p>
+      : !data.origin ? <p className="wrap-anywhere">{w('請先在「通道」設定 Cloudflare Tunnel。')} {w('請將 UNION_MCP_WORK_ORIGIN 設為通道的 HTTPS 來源，不含路徑。')}</p>
+      : !connection ? <div className="flex flex-wrap items-center justify-between gap-2">
+        <code className="muted text-xs wrap-anywhere">{data.origin}</code>
+        <GlassButton {...chip} className="chip primary" onClick={() => change('create')}>{w('建立連線')}</GlassButton>
+      </div> : <section className="grid min-w-0 grid-cols-1 gap-2 wrap-anywhere" data-glass-skip="">
+        {stale ? <p role="alert">{w('通道來源已變更。請重新產生網址以重建連線，或撤銷舊連線。')}</p> : <>
+          <strong role="status">{connection.status === 'paired' ? w('已配對') + time(connection.paired_at)
+            : connection.status === 'requested' ? w(expired ? '已到期' : '收到配對要求') + time(connection.requested_at) : w('等待外掛連線')}</strong>
+          {connection.last_seen && <p className="muted text-xs">{w('上次連線')}{time(connection.last_seen)}</p>}
+          <code className="select-all rounded-xl bg-(--wash) p-2 text-xs">{connection.url}</code>
+          <p className="muted text-xs">{isMuse(platform)
+            ? w('僅限明確授權的 Muse 私人連接器設定對話使用。勿公開網址或傳送憑證。')
+            : w('此網址僅供自己的外掛設定使用，勿貼到對話中。')}</p>
+        </>}
+        {confirm?.url === connection.url ? <>
+          <p role="alert">{w(confirm.action === 'rotate' ? '重新產生網址' : '撤銷連線')} · {w('原網址和事件訂閱將立即失效。')}</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <GlassButton {...chip} onClick={() => setConfirm(undefined)}>{t('取消')}</GlassButton>
+            <GlassButton {...chip} className="chip danger" onClick={() => change(confirm.action)}>{t('確認')}</GlassButton>
+          </div>
+        </> : <>
+          {!stale && connection.status === 'requested' && <p>{w('只確認你剛發起的要求。若來源不明，請撤銷連線。')} {w('請在五分鐘內確認。逾時請重新產生網址。')}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            {!stale && <CopyButton value={connection.url} label={w('複製網址')} />}
+            <GlassButton {...chip} onClick={() => setConfirm({ action: 'rotate', url: connection.url })}>{w('重新產生網址')}</GlassButton>
+            <GlassButton {...chip} className="chip danger" onClick={() => setConfirm({ action: 'revoke', url: connection.url })}>{w('撤銷連線')}</GlassButton>
+            {!stale && connection.status === 'requested' && !expired && <GlassButton {...chip} className="chip primary" onClick={() => change('confirm')}>{w('確認配對')}</GlassButton>}
+          </div>
+        </>}
+      </section>)}
+    {feedback}
+    {children}
+    <Setup platform={platform} />
+  </>;
+}

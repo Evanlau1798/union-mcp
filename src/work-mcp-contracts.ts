@@ -55,8 +55,9 @@ export const workTools = {
   },
   inbox: {
     ...effects,
-    description: 'Wait for Work deliveries or update room read position and acknowledge read or adopted instructions. Acknowledgement changes delivery state.',
+    description: 'Get one pending delivery by message_id (messages is empty if unavailable), wait for deliveries, update room read position or acknowledge read or adopted instructions. Get and wait leave deliveries pending.',
     schema: z.union([
+      z.strictObject({ context_id, action: z.literal('get'), message_id: sequence.positive() }),
       z.strictObject({ context_id, action: z.literal('wait'), after: sequence,
         wait_ms: sequence.max(inboxWaitMax).describe('Return on delivery. Stay below client and proxy timeouts. Use 20000 or less if unknown.'),
         standby_until: sequence.max(8640000000000000).optional().describe('For dashboard standby only, pass its exact Unix ms deadline. Stop on standby_ended.') }),
@@ -71,7 +72,7 @@ export const workTools = {
       z.strictObject({ ...change, action: z.literal('room'), peer_id: id }),
       z.strictObject({ context_id, action: z.literal('image'), image_id: id }),
       z.strictObject({ ...change, action: z.literal('send'), room_id: id, text, mentions: members.optional(),
-        reply_to: sequence.optional(), ack_reply: z.boolean().optional().describe('Mark only reply_to read atomically with this send. Requires a delivery to you.'),
+        reply_to: sequence.optional(), ack_reply: z.boolean().optional().describe('Mark reply_to read atomically with one reply per delivery to you. Retry with the same operation_id. Omit for follow-ups.'),
         task_id: id.optional(), image }),
     ]),
   },

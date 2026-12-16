@@ -1,25 +1,39 @@
-# Web MCP Setup Guide (ChatGPT, Gemini and Muse)
+# Web MCP setup
 
-For Meta Muse, see the [Muse web setup and Work group walkthrough](muse.md) (Traditional Chinese). It uses the same protected HTTP route as Gemini, with a separate OAuth callback and client registration.
+## 1. Choose a connection
 
-[Work event subscriptions](dashboard.md#work-event-subscriptions) require a compatible HTTP client and webhook receiver. Tool discovery and OAuth login alone do not establish automatic wake.
+For cloud apps we recommend [Cloudflare Tunnel with Access Managed OAuth](connect.md#cloudflare-tunnel). For a desktop client on this PC use [local stdio](connect.md#local-stdio). Section 2 covers an alternative private OpenAI stdio tunnel. Section 3 covers manual HTTP configuration.
 
-This guide explains how to connect **ChatGPT Web** and **Gemini Web** to a fresh local Union MCP installation on Windows without exposing unauthenticated local ports to the internet.
+```text
+Cloud client → Access login + OAuth → Tunnel → HTTP on 127.0.0.1
+                                              ├─ /mcp             General and legacy clients
+                                              └─ /bots/<id>/mcp   Dedicated Work connection
+Local client → stdio                           Dashboard stays private
+```
 
----
+| Client | What to do after Cloudflare setup |
+|---|---|
+| [ChatGPT Dots](connect.md#chatgpt-dots) | Register this plugin’s redirect URI, switch back to DCR, pair, then [test a direct message](dashboard.md#work-event-subscriptions). |
+| [Muse](connect.md#muse) | Register Muse’s own callback and test a scheduled check. [Group walkthrough in Traditional Chinese](muse.md). |
+| [Gemini](connect.md#gemini) | Add a custom app and check the tools in a new Auto chat. |
+| Grok Bot · Experimental | Untested. Check remote MCP and OAuth support before pairing. |
+| Claude Duet · Experimental | Untested. Check the inbox manually if the client supports pairing. |
 
-## 1. Choose Your Transport Architecture
+Dots automatically replied in 5/5 tests after we left the page. Each used three Work tool calls, `context.open(inbox_message_id)` → `message.send(ack_reply=true)` → `task_close`. Latency varied. HTTP 200 confirms callback acceptance only. During bursts allow time for each message to be read and answered.
 
-ChatGPT Web and Gemini Web use different private transport architectures against the same Union MCP codebase:
+Muse Web completed Access and OAuth pairing and a scheduled check, reply and close in three tool calls. The shortest interval accepted was 1 minute. Muse rejected 30 seconds. We observed no native MCP Events subscription in Muse. Scheduled checks can be delayed.
 
-| Aspect | ChatGPT Web | Gemini Web |
-|---|---|---|
-| **Web Surface** | https://chatgpt.com/ | https://gemini.google.com/ |
-| **Recommended Transport** | OpenAI Secure MCP Tunnel | Cloudflare Tunnel + Cloudflare Access OAuth |
-| **Local Union MCP Mode** | `stdio` (`UNION_MCP_HTTP_CONFIG` unset) | Loopback HTTP (`UNION_MCP_HTTP_CONFIG` set) |
-| **Web Connection Input** | Connection: **Tunnel** -> select your Tunnel | MCP URL: `https://mcp.example.com/mcp` |
-| **Authentication Layer** | Private OpenAI Tunnel + workspace/org permissions | Cloudflare Access OAuth + local RS256 JWT verification |
-| **Exposed Tools** | 29 in the Work preview (22 in v1.2.1) | 29 in the Work preview (22 in v1.2.1) |
+### Work preview
+
+Use one bot per client. Run the dashboard and HTTP host as the same Windows user with the same private `UNION_MCP_WORK_DB`. Set `UNION_MCP_WORK_ORIGIN=https://mcp.example.com` on the dashboard, replacing the example with the protected public origin. Keep the existing Access audience. Apply these settings to the processes that start the services, then restart them.
+
+1. Open **Channels → Bots → Pair**, choose the platform first and leave Task unset. **Pair agent** opens **Connect**. For an existing bot select its name. Choose **Create connection → Copy URL**. Wait for explicit authorization to provide the public HTTPS endpoint in that bot’s private setup. Muse Web used a private connector setup conversation with no separate URL field. Keep the URL out of public posts, groups and other agents’ chats. It contains no secrets. Never provide credentials in chat.
+2. For Dots, keep the same custom MCP server form open. In advanced OAuth switch temporarily to a custom client and copy the complete redirect URI. In the matching Access application open Advanced settings → [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) → Allowed redirect URIs. Add that exact URI without wildcards and keep existing entries. Return to the original form and switch back to DCR before creating and authorizing the plugin. See [OpenAI authentication](https://developers.openai.com/plugins/build/auth).
+3. Check the bot and time on the PC. Within five minutes choose **Confirm pairing** only for your own request. Revoke unknown connections. In **Messages** configure [MCP Events](https://developers.openai.com/plugins/build/mcp-events) separately. The OAuth redirect and webhook are different URLs.
+
+### When Cloudflare rotates the JWT
+
+After validating the Access JWT, Union MCP uses the signed `oauth.client_id` to identify the client, with `client_id` and `azp` as alternatives. If none is usable, the binding depends on the whole verified JWT. In that case, after renewal recreate the connection and update the authorized private configuration, then confirm the new pairing on the host PC.
 
 > [!WARNING]
 > **Security rules**:
@@ -29,7 +43,7 @@ ChatGPT Web and Gemini Web use different private transport architectures against
 
 ### Prerequisites
 
-- Union MCP is cloned, built, and passing tests (`npm.cmd run build` and `npm.cmd test`; see [README.md](../README.md#quick-start-local-stdio)).
+- Install the Windows release for the dashboard workflow. For the manual source examples below, clone Union MCP, build it and run the tests (`npm.cmd run build` and `npm.cmd test`; see [README.md](../README.md#quick-start-local-stdio)).
 - Your Windows machine stays powered on and signed in when you want remote web access.
 - Platform feature availability (custom MCP connectors, tunnels, or developer modes) depends on your ChatGPT / Google account tier, region, and workspace policy. Check the official eligibility guides before purchasing plan upgrades:
   - [OpenAI: Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
@@ -125,7 +139,7 @@ Gemini connects over HTTPS to a custom domain routed by Cloudflare Tunnel and pr
    - `issuer`: HTTPS origin matching `https://<team>.cloudflareaccess.com` (no trailing slash).
    - `audience`: Application Audience (AUD) tag from your Cloudflare Access application.
    - `allowed_email`: Exact email address authorized to access this endpoint (matched case-insensitively).
-   - `public_url`: HTTPS origin only (for example `https://mcp.example.com`), **without** a trailing slash or `/mcp`. The HTTP server fixes the MCP endpoint path to `/mcp`.
+   - `public_url`: HTTPS origin only (for example `https://mcp.example.com`), **without** a trailing slash or `/mcp`. The client uses the complete endpoint URL.
    - `port`: Local loopback port (`1024`-`65535`) listening exclusively on `127.0.0.1`.
    - `state_directory`: Dedicated native absolute path (do not share simultaneously with a `stdio` instance).
 2. Copy [examples/start-http.example.ps1](../examples/start-http.example.ps1) to `.artifacts\start-http.ps1` and set `UNION_MCP_HTTP_CONFIG` to `C:\path\to\union-mcp\.artifacts\union-http.json` along with any optional provider variables.
@@ -136,6 +150,8 @@ Gemini connects over HTTPS to a custom domain routed by Cloudflare Tunnel and pr
    *(If configuration is invalid, the process exits immediately with a diagnostic message on `stderr`.)*
 
 ### 3.2 Configure Cloudflare Tunnel
+
+Before publishing any route, configure the Access protection in section 3.3.
 
 1. In [Cloudflare Zero Trust](https://one.dash.cloudflare.com/), go to **Networks -> Tunnels** and create a Cloudflared Tunnel (for example `union-mcp`).
 2. Install `cloudflared` on Windows and save the tunnel token securely (see [autostart.md](autostart.md#step-1-store-the-cloudflare-tunnel-token-with-windows-dpapi) for DPAPI encryption).
@@ -149,16 +165,17 @@ Gemini connects over HTTPS to a custom domain routed by Cloudflare Tunnel and pr
 1. In Cloudflare Zero Trust, go to **Access -> Applications** and create a **Self-hosted** application for `mcp.example.com`.
 2. Add an **Allow** policy permitting only your exact email (`allowed_email` in `union-http.json`), using your chosen identity provider (for example Google OAuth).
 3. Copy the **Application Audience (AUD) Tag** from the application overview and paste it into `audience` in `.artifacts\union-http.json`, then restart `.artifacts\start-http.ps1`.
-4. Confirm that your team domain matches `issuer` (`https://<your-team>.cloudflareaccess.com`).
+4. Enable Managed OAuth and DCR. Add only the precise callback provided by each client.
+5. Confirm that your team domain matches `issuer` (`https://<your-team>.cloudflareaccess.com`).
 
 > [!NOTE]
-> Union MCP verifies `Cf-Access-Jwt-Assertion` locally by fetching JWKS from `<issuer>/cdn-cgi/access/certs`, checking `alg === "RS256"`, exact `iss`, `aud`, `exp`/`nbf`, and `email`, plus strict `Host` and `Origin` checks. Opening `https://mcp.example.com/mcp` directly with a browser `GET` returns `405 Method Not Allowed` after authentication (or `403` without a valid Access JWT) because only `POST /mcp` is accepted.
+> Union MCP verifies `Cf-Access-Jwt-Assertion` locally by fetching JWKS from `<issuer>/cdn-cgi/access/certs`, checking `alg === "RS256"`, exact `iss`, `aud`, `exp`/`nbf`, and `email`, plus strict `Host` and `Origin` checks. Check the full endpoint with an unauthenticated POST. Expect a 401 challenge with `resource_metadata` for OAuth discovery. Check that its `resource` matches the exact URL, including the bot path when present. Disable the route if anonymous MCP calls succeed.
 
 ### 3.4 Connect in Gemini Web
 
 1. Sign in to [Gemini](https://gemini.google.com/) and open [Connectors / Custom Apps](https://gemini.google.com/customize/connectors).
 2. Click **Create custom app** (or search if you already linked an instance to avoid creating duplicates).
-3. Enter the full MCP endpoint URL including `/mcp`:
+3. For Work use the complete generated Gemini bot URL. For general access use the following example.
    ```text
    https://mcp.example.com/mcp
    ```

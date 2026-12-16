@@ -23,6 +23,14 @@ export async function readHttpConfig(configPath: string): Promise<HttpConfig> {
   return configSchema.parse(JSON.parse(await readFile(absolutePath(configPath), 'utf8')));
 }
 
+// Only call after verifying the Access assertion. A refreshed session without a client claim needs a new pairing.
+export function connectorProof(token:string,config:HttpConfig) {
+  const claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8'));
+  const client=claims.oauth?.client_id??claims.client_id??claims.azp;
+  const identity=typeof client==='string'&&client?['client',client]:['session',token];
+  return sha256(JSON.stringify([accessOwner(config),claims.sub,...identity]));
+}
+
 export function accessOwner(config: HttpConfig): string {
   return 'cloudflare:' + sha256(JSON.stringify([config.issuer, config.audience, config.allowed_email.toLowerCase()]));
 }

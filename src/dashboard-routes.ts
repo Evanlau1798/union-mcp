@@ -136,7 +136,7 @@ export function createDashboardRoutes(deps:Dependencies){
 
     if(process.env.UNION_MCP_WORK_PREVIEW==='1' && isMutation &&
       !['/api/work','/api/work/projects','/api/work/directories','/api/work/attachments','/api/work/events',
-        '/api/work/preferences','/api/work/attachment-policy','/api/auth/logout','/api/language','/api/site-theme',
+        '/api/work/connections','/api/work/preferences','/api/work/attachment-policy','/api/auth/logout','/api/language','/api/site-theme',
         '/api/monitoring','/api/monitoring/clear','/api/version/check'].includes(pathname)){
       sendJson(res,403,{code:'PREVIEW_ONLY',message:'Service changes are disabled in Work preview.'});
       return;

@@ -1,6 +1,6 @@
 # Union MCP
 
-[English](README.md) · **繁體中文** · [快速開始](#快速開始本機-stdio) · [控制台](docs/dashboard.md) · [網頁端連線](docs/web-mcp-setup.md)
+[English](README.md) · **繁體中文** · [雲端連線](#雲端連線) · [本機 stdio](#快速開始本機-stdio) · [控制台](docs/dashboard.md) · [網頁端連線](docs/web-mcp-setup.md)
 
 Union MCP 讓 AI Agent 在你的 Windows 電腦上搜尋檔案、執行命令，並使用其他支援 Model Context Protocol（MCP）的伺服器。你可以在控制台查看正在執行的工具、檢視請求細節，必要時也能緊急停止操作。
 
@@ -33,6 +33,16 @@ irm https://union-mcp.evanlau1798.com/install | iex
 ```
 
 [通道設定](docs/connect.zh-TW.md) · [Agent 文件](https://union-mcp.evanlau1798.com/llms.zh-TW.txt) · [升級與回復](docs/updates.md)
+
+## 雲端連線
+
+雲端服務建議使用 [Cloudflare Tunnel 搭配 Access Managed OAuth](docs/connect.zh-TW.md#cloudflare-tunnel)。控制台留在本機。只在同一台電腦上連線時，可改用下方的 stdio。
+
+Work 預覽版請在「通道 → Bots → 配對」先選平台，任務維持「無」。按「配對代理」後會直接開啟「連線配對」。建立連線後，先取得使用者授權，再將專屬的 `/bots/<id>/mcp` 完整網址用於該用戶端的私人設定。完成 Access 授權後，回主機確認配對，再開啟「訊息接收」。勿在對話中提供憑證。一般與相容連線沿用 `/mcp`。
+
+[ChatGPT Dots](docs/connect.zh-TW.md#chatgpt-dots) 實測離頁後 5 次均自動回覆，延遲不一。[Muse Web](docs/muse.md) 可使用原生排程查收，實測最短間隔為 1 分鐘。一般工具可參閱 [Gemini 自訂應用程式](docs/connect.zh-TW.md#gemini)。
+
+Grok Bot 和 Claude Duet 仍屬實驗性，尚未實測，無法保證自動喚醒。
 
 ## 快速開始（本機 stdio）
 
@@ -82,7 +92,7 @@ npm.cmd test
 
 要[用手機查看控制台](docs/dashboard.md#connect-a-phone)，請在電腦開啟「設定 → 區域網路 → 允許區網連入」。手機須與電腦位於同一私人子網路，登入前請核對 HTTPS 憑證指紋。此功能預設關閉。開啟時可選擇自動關閉時間（預設 8 小時），或選「永不」取消計時。重啟控制台仍會關閉區網連入。MCP 服務仍只接受本機連線。
 
-若要讓網頁端 Agent 連到這台電腦，ChatGPT 請使用 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel)，Gemini 請使用 [Cloudflare Tunnel 搭配 Access OAuth](docs/web-mcp-setup.md#3-gemini-web-cloudflare-tunnel--access-oauth)。Muse 可沿用 Gemini 的通道，請參閱[網頁版安裝與 Work 群組對話教學](docs/muse.md)。
+若工作區已使用 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel)，可保留這條 stdio 通道。Dots 事件請使用上方的雲端連線。
 
 ## 文件導覽
 

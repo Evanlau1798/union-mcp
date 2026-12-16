@@ -1,16 +1,30 @@
+import { channel } from 'node:diagnostics_channel';
+import { join } from 'node:path';
+import { botRequest,paired } from './work-connections.js';
+import { sha256 } from './documents.js';
 import { createServer as createHttpServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
-import { accessKeys, accessOwner, authorized, type HttpConfig } from './http-access.js';
+import { accessKeys, accessOwner, authorized, connectorProof, type HttpConfig } from './http-access.js';
 import { openWorkEvents } from './work-events.js';
 import { type UnionHost } from './host.js';
 import { type HostObserver } from './host-observer.js';
-import { createServer } from './server-runtime.js';
+import { createHost, createServer } from './server-runtime.js';
 
+const rpc=channel('union-mcp.bot-rpc');
 export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: HostObserver) {
   const loadKeys = accessKeys(config);
   const events = openWorkEvents(accessOwner(config));
+  const bots=new Map<string,UnionHost>();
+  const sweep=events && setInterval(()=>{
+    for(const [key,child] of bots)try{
+      if(!paired(events.db,child.bot!.actor,key)){
+        bots.delete(key);
+        void host.detachBot(child,true).catch(()=>console.error('union-mcp: Bot cleanup failed.'));
+      }
+    }catch{ /* Retry after the current database writer completes. */ }
+  },2000).unref();
   const active = new Map<AbortController, WebStandardStreamableHTTPServerTransport | undefined>();
   let closing: Promise<void> | undefined;
   const server = createHttpServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (incoming, outgoing) => {
@@ -21,7 +35,8 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
     observer?.setHttpInFlight(active.size);
     outgoing.once('close', () => { if (!outgoing.writableFinished) abort.abort(); });
     try {
-      if (incoming.url !== '/mcp') { outgoing.writeHead(404).end(); return; }
+      const id=/^\/bots\/([a-f0-9]{48})\/mcp$/.exec(incoming.url??'')?.[1];
+      if (incoming.url !== '/mcp' && !(id && events)) { outgoing.writeHead(404).end(); return; }
       const validHost = [new URL(config.public_url).host, `127.0.0.1:${config.port}`].includes(incoming.headers.host ?? '');
       const origin = incoming.headers.origin;
       if (!validHost || (origin !== undefined && origin !== config.public_url) ||
@@ -50,15 +65,37 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         }));
         return;
       }
+      let target=host, actor:string|undefined;
+      if(id && events){
+        const bot=botRequest(events.db,id,config.public_url,connectorProof(incoming.headers['cf-access-jwt-assertion'] as string,config));
+        if(rpc.hasSubscribers){
+          const start=Date.now(), method=body?.method,tool=method==='tools/call'?body?.params?.name:undefined;
+          outgoing.once('finish',()=>rpc.publish({start,ms:Date.now()-start,actor:bot?.actor,method,tool,status:outgoing.statusCode}));
+        }
+        if(!bot||(!bot.confirmed&&!['initialize','notifications/initialized','server/discover','tools/list','events/list','ping'].includes(body?.method))){
+          outgoing.writeHead(403).end();return;
+        }
+        actor=bot.actor;
+        if(bot.confirmed){
+          let child=bots.get(id);
+          if(!child){
+            const key=sha256(id);
+            child=createHost({owner:accessOwner(config)+':'+key,stateDirectory:join(config.state_directory,'bots',key)},bot);
+            host.attachBot(child);
+            bots.set(id,child);
+          }
+          target=child;
+        }
+      }
       connection = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined, enableJsonResponse: body?.params?._meta?.progressToken === undefined,
         maxRequestBodySize: 8 * 1024 * 1024,
       });
       active.set(abort, connection);
-      const mcp = createServer(host, abort.signal);
-      events?.register(mcp, abort.signal);
+      const mcp = createServer(target,abort.signal,!!actor);
+      events?.register(mcp,abort.signal,actor,id&&actor?()=>paired(events.db,actor!,id):undefined);
       await mcp.connect(connection);
-      const request = new Request(config.public_url + '/mcp', {
+      const request = new Request(config.public_url + incoming.url, {
         method: 'POST', headers, signal: abort.signal,
       });
       const response = await connection.handleRequest(request, { parsedBody: body });
@@ -72,14 +109,16 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
   });
   try {
     await new Promise<void>((resolve, reject) => server.once('error', reject).listen(config.port, '127.0.0.1', resolve));
-  } catch (error) { events?.close(); throw error; }
+  } catch (error) { clearInterval(sweep);events?.close(); throw error; }
   return { close: () => {
     closing ??= (async () => {
       const drained = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       for (const abort of active.keys()) abort.abort();
-      events?.close();
+      clearInterval(sweep);
       server.closeAllConnections();
       await Promise.all([drained, ...[...active.values()].map(connection => connection?.close())]);
+      events?.close();
+      await Promise.all([...bots.values()].map(child=>host.detachBot(child)));
     })();
     return closing;
   } };

@@ -24,13 +24,25 @@ export type Change = (input: { action: string; [field: string]: unknown }) => vo
 export const chip = { material: 'tinted', size: 'sm', pull: false, className: 'chip link' } as const;
 const input = { clearable: false, material: 'tinted', className: 'min-w-0 w-full', autoComplete: 'off' } as const;
 const none = () => ({ value: '-', label: w('無') });
+export const platforms = ['ChatGPT Dots', 'Muse', 'Grok Bot', 'Claude Duet'];
+export function isDots(value: string) {
+  return /^(chatgpt[ _-]*)?dots$/i.test(value?.trim());
+}
+export function platformLabel(value: string) {
+  if (!/^(grok[ _-]*bot|claude[ _-]*duet)$/i.test(value?.trim())) return value;
+  return languageState().resolved === 'en' ? value + ' (' + w('實驗性') + ')' : value + '（' + w('實驗性') + '）';
+}
+
 export const option = (a: Agent) => ({
-  value: a.id, label: [a.name, a.platform, a.id.slice(0, 8), a.archived && w('已封存')].filter(Boolean).join(' · '),
+  value: a.id, label: [a.name, platformLabel(a.platform), a.id.slice(0, 8), a.archived && w('已封存')].filter(Boolean).join(' · '),
 });
 
 export function Pair({ data, change }: { data: Snapshot; change: Change }) {
-  const [name, setName] = useState('');
-  const [platform, setPlatform] = useState('Dots');
+  const [choice, select] = useState(platforms[0]);
+  const [custom, setCustom] = useState('');
+  const [editedName, setName] = useState<string>();
+  const platform = choice === 'custom' ? custom : choice;
+  const name = editedName ?? platform;
   const [parent, setParent] = useState('-');
   const [task, setTask] = useState('-');
   const agents = data.agents.filter(a => !a.archived && a.id !== 'codex');
@@ -46,18 +58,25 @@ export function Pair({ data, change }: { data: Snapshot; change: Change }) {
       if (valid) change({ action: 'pair', name: name.trim(), platform: platform.trim(),
         parent_id: parent === '-' ? undefined : parent, task_id: task === '-' ? undefined : task });
     }}>
+      <GlassSelect tempo="quick" label={w('平台')} value={choice}
+        options={[...platforms.map(value => ({ value, label: platformLabel(value) })), { value: 'custom', label: w('自訂') }]}
+        onValueChange={value => {
+          if (!value) return;
+          if (!editedName?.trim()) setName(undefined);
+          select(value);
+        }} />
+      {choice === 'custom' && <label className="grid gap-2">{w('自訂平台')}
+        <GlassInput {...input} required maxLength={64} value={custom} onValueChange={setCustom} />
+      </label>}
       <label className="grid gap-2">{w('代理名稱')}
         <GlassInput {...input} required maxLength={80} value={name} onValueChange={setName} />
-      </label>
-      <label className="grid gap-2">{w('平台')}
-        <GlassInput {...input} required maxLength={64} value={platform} onValueChange={setPlatform} />
       </label>
       <GlassSelect tempo="quick" label={w('上層代理')} options={[none(), ...agents.map(option)]}
         value={parent} onValueChange={v => { setParent(v ?? '-'); setTask('-'); }} />
       <GlassSelect tempo="quick" label={w('任務')} value={task} onValueChange={v => setTask(v ?? '-')}
         options={[none(), ...tasks.map(item => ({ value: item.id, label: item.title + ' · ' + item.id.slice(0, 8) }))]} />
       {task !== '-' && <p className="muted text-xs">{w('新代理將接手此任務並加入對話。')}</p>}
-      <p className="muted text-xs">{w('配對後請私下複製權杖，勿貼到對話中。')}</p>
+      <p className="muted text-xs">{w(task === '-' ? '配對後可設定 Cloudflare 連線或使用手動權杖。' : '配對後請私下複製權杖，勿貼到對話中。')}</p>
       <GlassButton {...chip} className="chip primary justify-self-end" type="submit" disabled={!valid}>{w('配對代理')}</GlassButton>
     </form>
   );
@@ -241,7 +260,7 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
           onClick={() => change({ ...archive, archived: !agent.archived })}>{agent.archived ? w('還原') : w('封存')}</GlassButton>
       </div>
       {rotate && !agent.archived && <div className="space-y-2">
-        <p role="alert">{w('重發後，原權杖立即失效。')}</p>
+        <p role="alert">{w('重發後，原權杖立即失效。')} {agent.scope == null && w('原網址和事件訂閱將立即失效。')}</p>
         <div className="flex justify-end gap-2">
           <GlassButton {...chip} onClick={() => setRotate(false)}>{t('取消')}</GlassButton>
           <GlassButton {...chip} className="chip danger" onClick={() => {
@@ -263,7 +282,7 @@ function AgentRow({ agent, edit }: { agent: Agent; edit: (id: string) => void })
         <Avatar agent={agent} />
         <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
           <strong>{agent.name}</strong>
-          <span className="muted text-xs">{agent.platform} · {agent.id.slice(0, 8)}</span>
+          <span className="muted text-xs">{platformLabel(agent.platform)} · {agent.id.slice(0, 8)}</span>
           {agent.bio && <span className="line-clamp-2 whitespace-pre-wrap">{agent.bio}</span>}
           {agent.id !== 'codex' && <span className="text-xs text-(--accent)" aria-live="polite">
             {agent.archived ? w('已封存') : w('喚醒狀態') + ' · ' + report(agent.wake_status)}

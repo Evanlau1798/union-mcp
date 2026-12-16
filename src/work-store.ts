@@ -22,6 +22,14 @@ export class WorkStore extends WorkDevelopment {
     initAttachments(this.db);
     this.media=new DashboardMedia(this.db,Date.now,true);
   }
+  sendWakeTest(actor:string,room_id:string,text:string){
+    this.tx(()=>{
+      const {message_id}=this.change('user',{action:'send',room_id,text},null);
+      check(this.run(`INSERT OR REPLACE INTO work_event_tests(actor,msg,created,expires)
+        SELECT ?,id,created_at,created_at+120000 FROM messages WHERE id=? AND sender_id='user' AND text=?`,
+        actor,num(message_id),text).changes);
+    });
+  }
   async wait(actor:string,input:Row,signal?:AbortSignal,guard?:()=>void):Promise<Row>{
     const deadline=performance.now()+num(input.wait_ms??0,actor==='user'?30000:inboxWaitMax);
     const until=input.standby_until===undefined?undefined:num(input.standby_until,8640000000000000);
@@ -48,18 +56,18 @@ export class WorkStore extends WorkDevelopment {
       await delay(Math.min(300,remaining),undefined,{signal});
     }
   }
-  async call(actor:string,input:Row,signal?:AbortSignal,authorizeHome=false):Promise<Row>{
+  async call(actor:string,input:Row,signal?:AbortSignal,authorizeHome=false,guard?:()=>void):Promise<Row>{
     this.active(actor);
     const action=str(input.action);
     if(action==='read_attachment')return readAttachment(this.db,actor,str(input.id),num(input.offset??0),num(input.limit??8000),(a,id)=>canReadFile(this.db,a,id));
     if(action==='read_chat')return readChat(this.db,actor,input);
     if(action==='list_shares'){check(actor==='user');return {shares:listShares(this.db,findRoom(this.db,str(input.session_id)))}}
-    if(action==='snapshot'){
+    if(action==='snapshot'||action==='get'){
       this.db.exec('BEGIN');
       try{
-        const result=input.inbox_after===undefined?this.snapshot(actor,input):this.inboxSnapshot(actor,num(input.inbox_after));
+        const result=this.deliveryView(actor,action==='get'?{inbox_message_id:num(input.message_id)}:input);
         this.delegation.decorate(actor,result.tasks,result.messages);
-        return result;
+        return action==='get'?{messages:result.messages}:result;
       }finally{this.db.exec('COMMIT')}
     }
     if(action==='wait')return this.wait(actor,input,signal);
@@ -80,6 +88,7 @@ export class WorkStore extends WorkDevelopment {
       block={data:match[2],mimeType:match[1]};
     }
     const out:Row=this.tx(()=>{
+      guard?.();
       this.active(actor);
       const old=this.get('SELECT * FROM receipts WHERE actor=? AND op=?',actor,op);
       if(old){
@@ -343,8 +352,8 @@ export class WorkStore extends WorkDevelopment {
       const task=i.task_id?str(i.task_id):null;
       if(task)check(this.task(actor,task).room_id===id);
       if(i.ack_reply===true){
-        check(!user && !!num(i.reply_to));
-        this.change(actor,{action:'ack',message_id:i.reply_to,state:'read'},null);
+        check(!user);
+        this.acknowledge(actor,num(i.reply_to),'read',true);
       }
       const to=room.kind==='dm'?this.members(id).filter(a=>a!=='user'||room.dm?.toString().split(':').includes('user')):ids(i.mentions??[]);
       if(!user&&room.kind==='group'&&i.mentions===undefined&&i.reply_to){
@@ -355,16 +364,7 @@ export class WorkStore extends WorkDevelopment {
       }
       return this.post(actor,id,clean(i.text||(image?'📷':Array.isArray(i.attachments)&&i.attachments.length?'📎':'')),'message',task,to,i.reply_to?num(i.reply_to):null,image);
     }
-    if(action==='ack'){
-      const id=num(i.message_id),state=str(i.state);
-      const m=this.get('SELECT * FROM messages WHERE id=?',id);
-      check(m&&m.state!=='cancelled'&&['read','adopted'].includes(state));
-      this.room(actor,String(m.room_id));
-      check(this.run(`UPDATE delivery SET state=CASE WHEN state='adopted' THEN state ELSE ? END
-        WHERE actor=? AND msg=? AND state!='cancelled'`,state,actor,id).changes);
-      this.run("UPDATE messages SET state=? WHERE id=? AND state!='adopted'",state,id);
-      return {message_id:id};
-    }
+    if(action==='ack')return this.acknowledge(actor,num(i.message_id),str(i.state));
     if(action==='task'||action==='codex_start'){
       const native=action==='codex_start';
       const room=str(i.room_id),agent=native?'codex':str(i.agent_id);

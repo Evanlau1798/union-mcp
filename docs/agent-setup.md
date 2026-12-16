@@ -2,7 +2,7 @@
 
 This guide is written for coding agents (Claude Code, Codex, Cursor, Antigravity, and similar tools) tasked with installing, building, verifying, and configuring Union MCP on a user's Windows machine.
 
-Start with local stdio on the Windows PC the user wants to access, including when arriving from a directory such as Glama. Complete the Stage 1 read-only connection check against the cloned repository's `package.json` first. ChatGPT and Gemini can then connect to that locally running instance through the optional authenticated web-access setup in Stage 3.
+Choose the client first. For cloud clients start with [Cloudflare Tunnel and Access](connect.md#cloudflare-tunnel) and the client chapter. For local desktop clients use Stages 0 and 1. The source setup below includes an optional local stdio check.
 
 ## Mandatory Guardrails
 
@@ -37,7 +37,7 @@ Record:
 
 ---
 
-## Stage 1: Core Local stdio Setup (Default)
+## Stage 1: Local stdio Setup
 
 Execute these commands in `<REPO_DIR>`:
 
@@ -112,9 +112,9 @@ Verify paired env vars: setting only one half of a pair or an empty string cause
 
 ---
 
-## Stage 3 (Optional): Remote Web Access (ChatGPT / Gemini)
+## Stage 3 (Optional): Remote Web Access
 
-Ask the user which web surface(s) they want to set up, then follow the corresponding branch:
+For cloud clients use [Cloudflare setup](connect.md#cloudflare-tunnel), then follow [Dots](connect.md#chatgpt-dots), [Muse](connect.md#muse) or [Gemini](connect.md#gemini). Use a dedicated bot URL for Work. Wait for explicit permission to use the bot URL in the intended client’s private setup. In the tested Muse Web flow, this means the private connector setup conversation. Never send credentials, share the URL publicly or forward it to groups or other agents. Let the user confirm on the host PC. The following manual alternatives are for an OpenAI stdio tunnel or a general Gemini connection.
 
 ### Branch A: ChatGPT Web (OpenAI Secure MCP Tunnel)
 

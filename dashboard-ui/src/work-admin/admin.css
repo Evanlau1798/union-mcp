@@ -1,4 +1,4 @@
-.work-admin :is(.chip, [role=combobox]) { overflow: clip; }
+.work-admin :is(.chip, [role=combobox], [role=radiogroup], [data-glass-host]:has(> input)) { overflow: clip; }
 .work-admin [role=combobox] > canvas { opacity: .2; }
 .work-admin { container-type: inline-size; }
 .work-admin summary { cursor: pointer; }
@@ -6,6 +6,8 @@
 .work-admin .settings-group label span + span,
 .work-admin [role=radio][aria-checked=false] { color: var(--muted); }
 .work-admin [role=radio] { min-width: 0; height: auto; min-height: 32px; white-space: normal; overflow-wrap: anywhere; }
+.work-admin .bot-tabs [role=radio] { padding-inline: 3px; text-align: center; }
+.work-admin .bot-tabs [role=radio]:nth-of-type(-n+2) { flex-grow: 1.45; }
 @container (width < 22rem) {
   .work-admin [role=radio] { padding-inline: 3px; }
   .work-admin .settings-group > div { padding-inline: 8px; }

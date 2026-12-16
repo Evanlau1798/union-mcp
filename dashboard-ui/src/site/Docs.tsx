@@ -7,7 +7,8 @@ import { locale, link, t, useMedia } from './preferences';
 
 const groups:Record<string,string>={
   introduction:t('Getting started','開始使用','开始使用','はじめに'),
-  stdio:t('Connections','通道設定','通道设置','接続方法'),
+  cloudflare:t('Cloud connections','雲端連線','云端连接','クラウド接続'),
+  stdio:t('Alternatives','其他連線方式','其他连接方式','その他の接続方法'),
   overview:t('Dashboard','控制台','控制台','ダッシュボード'),
   updates:t('Support','更新與疑難排解','更新与故障排查','更新とトラブル対処'),
 };
@@ -43,7 +44,7 @@ export function Docs(){
   const titles=sections.map((s,index)=>index===0?t('Introduction','簡介','简介','ガイドの使い方'):s.split('\n')[0]);
   const content=sections[i]?.trim()||'';
   const [heading,...lines]=content.split('\n');
-  const screenshot=i===0?'overview':i===6?'traffic':['overview','traffic','connections','channels','settings'].includes(slugs[i])?slugs[i]:null;
+  const screenshot=i===0?'overview':slugs[i]==='verification'?'traffic':['overview','traffic','connections','channels','settings'].includes(slugs[i])?slugs[i]:null;
   const previous=i>0 && <a href={'#'+slugs[i-1]}>← {titles[i-1]}</a>;
   return <div className="manual">
     <aside>
@@ -63,7 +64,13 @@ export function Docs(){
       </div>
       {failed&&<p role="alert">{t('Unable to load this guide.','文件載入失敗。','文档加载失败。','ガイドを読み込めません。')} <a href={'/docs'+lang+'.md'}>Markdown ↗</a></p>}
       <h1>{heading.replace(/^# /,'')}</h1>
-      {lines.map((line,k)=>line&&<p key={k}>{inline(line)}</p>)}
+      {lines.map((line,k)=>{
+        if(line.startsWith('### '))return <h2 key={k}>{line.slice(4)}</h2>;
+        if(line.startsWith('> '))return <blockquote key={k}>{inline(line.slice(2))}</blockquote>;
+        if(line.startsWith('`')&&line.endsWith('`')&&line.includes('` → `'))
+          return <ol className="doc-flow" key={k}>{line.slice(1,-1).split('` → `').map(step=><li key={step}>{step}</li>)}</ol>;
+        return line&&<p key={k}>{inline(line)}</p>;
+      })}
       {screenshot&&<img src={media(screenshot)+'.jpg'} alt={titles[slugs.indexOf(screenshot)]}/>}
       <nav>{previous}{i<slugs.length-1&&<a href={'#'+slugs[i+1]}>{titles[i+1]} →</a>}</nav>
     </article>

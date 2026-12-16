@@ -7,11 +7,12 @@ import type { ContextState, HostState } from './host-state.js';
 import { absolutePath, directoryPath } from './native.js';
 import type { WorkRequest } from './work-mcp-contracts.js';
 import type { WorkStore } from './work-store.js';
+import { recordEventRead } from './work-events-monitor.js';
 
-export type WorkBinding = { actor: string; token: string; taskId?: string };
+export type WorkBinding = { actor: string; token: string; taskId?: string; connection?: string };
 type Row = Record<string, unknown>;
 const active = new Set(['queued', 'running', 'waiting']);
-const authError = () => new UnionError('WORK_AUTH', 'Open a new Work context with a valid pairing token.');
+const authError = () => new UnionError('WORK_AUTH', 'Open a new Work context with a valid pairing.');
 const disabled = () => new UnionError('WORK_DISABLED', 'Work requires an explicitly configured local preview database.');
 
 function assignment(snapshot: Row, actor: string, requested?: string): string | undefined {
@@ -59,6 +60,7 @@ function changesState(tool: ToolName, args: Row) {
 
 export class WorkMcp {
   private store?: WorkStore;
+  private paired?: typeof import('./work-connections.js').paired;
   private path?: string;
 
   constructor(private readonly state: HostState) {}
@@ -88,12 +90,12 @@ export class WorkMcp {
   async authorize(context: ContextState, tool: ToolName, args: Row, signal?: AbortSignal) {
     this.state.getContext(context.id);
     const binding = context.work!;
-    const actor = this.authenticate(binding.token, binding.actor);
+    this.authenticate(binding);
     if (!changesState(tool, args)) return;
     const id = args.operation_id ?? (tool === 'job' && args.action === 'cancel' ? args.job_id : undefined);
     if (!id) throw new UnionError('INVALID_ARGUMENT', 'Provide a stable operation_id in Work mode.');
     const scope = context.scopeRevision;
-    const decision = await this.store!.call(actor, {
+    const decision = await this.boundCall(binding, {
       action: 'authorize', operation_id: 'native-' + sha256(JSON.stringify([context.id, scope, tool, id])),
       tool, digest: sha256(JSON.stringify(args)),
       summary: args.action ? `${summary(tool)} · ${args.action}` : summary(tool),
@@ -104,19 +106,33 @@ export class WorkMcp {
     if (decision.authorized !== true) throw new UnionError('WORK_DENIED', 'Missing Work authorization.');
     const current = this.state.getContext(context.id);
     if (current.scopeRevision !== scope) throw new UnionError('SCOPE_CHANGED', 'Work scope changed during authorization.');
-    this.authenticate(binding.token, actor);
+    this.authenticate(binding);
   }
 
-  private authenticate(token: string, expected?: string) {
+  private authenticate({ token, actor: expected, connection }: { token: string; actor?: string; connection?: string }) {
     if (!this.store || this.path !== process.env.UNION_MCP_WORK_DB) throw disabled();
     try {
+      if (connection !== undefined) {
+        if (!expected || expected === 'user' || !this.paired?.(this.store.db, expected, connection)) throw authError();
+        return expected;
+      }
       const actor = this.store.authenticate(token);
       if (!actor || actor === 'user' || (expected && actor !== expected)) throw authError();
       return actor;
     } catch { throw authError(); }
   }
 
-  async open(request: Extract<ContextRequest, { mode: 'work' }>, signal?: AbortSignal) {
+  private received(actor: string, result: Row) {
+    recordEventRead(this.store!.db, actor, (result.messages as Row[]).map(m => Number(m.id)));
+  }
+
+  private boundCall(binding: WorkBinding, input: Row, signal?: AbortSignal) {
+    // Revocation may commit while the caller is waiting for the SQLite write lock.
+    const guard = binding.connection === undefined ? undefined : () => this.authenticate(binding);
+    return this.store!.call(binding.actor, input, signal, false, guard);
+  }
+
+  async open(request: Extract<ContextRequest, { mode: 'work' }>, signal?: AbortSignal, bot?: { actor: string; id: string }) {
     const path = process.env.UNION_MCP_WORK_DB;
     if (!path?.trim()) throw disabled();
     if (!this.store) {
@@ -125,19 +141,27 @@ export class WorkMcp {
       this.store ??= new WorkStore(path);
       this.path = path;
     }
-    const token = request.work_token;
-    const actor = this.authenticate(token);
-    const work = await this.store.call(actor, { action: 'snapshot', inbox_after: request.inbox_after }, signal);
+    if (bot) this.paired ??= (await import('./work-connections.js')).paired;
+    const token = bot ? '' : request.work_token ?? '';
+    const connection = bot?.id;
+    const actor = this.authenticate({ token, actor: bot?.actor, connection });
+    const { inbox_after, inbox_message_id } = request;
+    const work = await this.store.call(actor, { action: 'snapshot', inbox_after, inbox_message_id }, signal);
     const taskId = assignment(work, actor, request.work_task_id);
+    const binding = { actor, token, taskId, connection };
+    signal?.throwIfAborted();
+    if (bot) this.authenticate(binding);
     const work_hint = this.store.hint(actor);
-    return { ...this.state.context(request, { actor, token, taskId }), work, work_hint };
+    const context = this.state.context(request, binding);
+    if (inbox_after !== undefined || inbox_message_id !== undefined) this.received(actor, work);
+    return { ...context, work, work_hint };
   }
 
   async call({ context_id, ...input }: WorkRequest, signal?: AbortSignal): Promise<Row> {
     const context = this.state.getContext(context_id);
     const binding = context.work;
     if (!binding || !this.store) throw new UnionError('WORK_REQUIRED', 'Open a paired Work context first.');
-    const actor = this.authenticate(binding.token, binding.actor);
+    const actor = this.authenticate(binding);
     let target: string | undefined;
     if (input.action === 'codex_start') {
       target = directoryPath(absolutePath(input.cwd, context.cwd));
@@ -152,9 +176,11 @@ export class WorkMcp {
         if (this.state.contexts.get(context_id) !== context) throw new UnionError('SCOPE_CHANGED', 'Work scope changed during the inbox wait.');
         // getContext renews active contexts. Only ask it to classify a closed or expired context.
         if (context.state !== 'active' || this.state.now() >= context.expiresAt) this.state.getContext(context_id);
+        if (binding.connection !== undefined) this.authenticate(binding);
       };
       const result = await this.store.wait(actor, input, signal, guard).finally(guard);
-      this.authenticate(binding.token, actor);
+      this.authenticate(binding);
+      this.received(actor, result);
       return result;
     }
     if (input.action === 'delegate' && input.task_id !== binding.taskId) {
@@ -164,7 +190,12 @@ export class WorkMcp {
       if (input.parent_id && input.parent_id !== actor) throw new UnionError('INVALID_ARGUMENT', 'Use your own agent ID.');
       input.parent_id = actor;
     }
-    const result = await this.store.call(actor, input, signal);
+    const result = await this.boundCall(binding, input, signal);
+    if (binding.connection !== undefined) this.authenticate(binding);
+    if (input.action === 'get') {
+      signal?.throwIfAborted();
+      this.received(actor, result);
+    }
     if (input.action === 'image') {
       return { content: [{ type: 'image', data: result.data, mimeType: result.mimeType }] };
     }
@@ -182,10 +213,11 @@ export class WorkMcp {
   }
 
   async finish(binding: WorkBinding, tool: ToolName | undefined, data?: Row, args?: Row): Promise<Row | undefined> {
-    if (!binding.token || !this.store) return data;
+    const verified = binding.connection !== undefined && data ? this.authenticate(binding) : undefined;
+    if ((!binding.token && binding.connection === undefined) || !this.store) return data;
     let receipt = data;
     try {
-      const actor = this.authenticate(binding.token, binding.actor);
+      const actor = verified ?? this.authenticate(binding);
       if (data) receipt = { ...data, work_hint: this.store.hint(actor) };
       if (tool && binding.taskId) {
         const execution = tool === 'run' ? args?.execution as Row | undefined : undefined;
@@ -193,7 +225,7 @@ export class WorkMcp {
           ? redactCliArgs([execution.executable, ...(execution.args as string[] ?? [])])
             .map(arg => typeof arg === 'string' && /^[\w./:\\-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(' ')
           : execution?.kind === 'command' ? redactCliString(String(execution.command)) : undefined;
-        await this.store.call(actor, {
+        await this.boundCall(binding, {
           action: 'report', task_id: binding.taskId, kind: 'tool', operation_id: randomUUID(),
           detail: detail?.slice(0, 16000),
           text: `${tool} · ${publicStatus(data)} · ${summary(tool, data)}`,

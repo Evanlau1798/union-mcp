@@ -1,4 +1,5 @@
 import {messageAttachments} from './work-attachments.js';
+import {activeEvents} from './work-events-monitor.js';
 import type {DatabaseSync} from 'node:sqlite';
 import {check,num,str,type Row} from './work-data.js';
 
@@ -115,8 +116,12 @@ export function enqueue(db:DatabaseSync,id:number,targets:string[]){
   const completed=m.task_id&&db.prepare("SELECT 1 FROM tasks WHERE id=? AND status='completed'").get(m.task_id);
   for(const {actor} of db.prepare("SELECT actor FROM members WHERE room=? AND actor NOT IN ('user','codex',?)").all(room,m.sender_id)){
     const peer=String(actor);
-    if(targets.includes(peer))insert(peer,m.kind==='plan'?'task_assigned':m.kind==='steer'?'steer':dm?'direct_message':'mentioned');
-    if(m.kind==='message'&&!dm)insert(peer,'message_created');
+    const addressed=targets.includes(peer);
+    if(m.kind==='message'&&!dm){
+      const active=addressed?activeEvents(db,peer,room):[];
+      const mention=addressed&&(active.includes('work.mentioned')||!active.includes('work.message_created'));
+      insert(peer,mention?'mentioned':'message_created');
+    }else if(addressed)insert(peer,m.kind==='plan'?'task_assigned':m.kind==='steer'?'steer':dm?'direct_message':'mentioned');
     if(completed)insert(peer,'task_completed');
   }
 }

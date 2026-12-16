@@ -13,7 +13,7 @@ All paths must be **native absolute paths** (for example `C:\path\to\file` or `\
 
 | Variable | Mode / Feature | Paired With | Description |
 |---|---|---|---|
-| `UNION_MCP_HTTP_CONFIG` | HTTP mode | None | Absolute path to the JSON config file for authenticated loopback HTTP mode (`POST /mcp`). Unset = `stdio` mode. |
+| `UNION_MCP_HTTP_CONFIG` | HTTP mode | None | Absolute path to the JSON config file for authenticated loopback HTTP mode (`POST /mcp` and paired `/bots/<id>/mcp` routes). Unset = `stdio` mode. |
 | `UNION_MCP_STATE_DIR` | Durable state (`stdio`) | None | Custom directory for durable operation receipts, SQLite lock, and output spools. Defaults to `<os.tmpdir()>/union-mcp-state/<hash>`. Overridden by `state_directory` in HTTP config when HTTP mode is active. |
 | `UNION_MCP_SKILL_SOURCES` | Skills | None | JSON array defining additional skill root directories beyond automatic `<cwd>/.agents/skills`. |
 | `UNION_ANTIGRAVITY_ROOT` | Antigravity | None | Custom root directory containing `antigravity`, `antigravity-ide`, and `antigravity-cli` subdirectories. Defaults to `<homedir>/.gemini`. |
@@ -29,6 +29,7 @@ All paths must be **native absolute paths** (for example `C:\path\to\file` or `\
 | `UNION_MCP_CHANNEL_NAME` | Dashboard telemetry | None | Optional human-readable channel label displayed in the local dashboard. |
 | `UNION_MCP_CHANNEL_KIND` | Dashboard telemetry | None | Optional channel kind (`http_cloudflare`, `stdio_openai_tunnel`, or `stdio_local`). |
 | `UNION_MCP_DASHBOARD_DB` | Dashboard telemetry | None | Custom absolute path to the shared SQLite WAL `telemetry.sqlite` database. Defaults to `<repo>/.artifacts/dashboard/telemetry.sqlite`. |
+| `UNION_MCP_WORK_ORIGIN` | Work dashboard | Unset | For [bot pairing](connect.md#cloudflare-tunnel), set the exact public HTTPS origin of the protected HTTP channel, e.g. `https://mcp.example.com`, without a path or trailing slash. |
 | `UNION_MCP_WORK_DB` | Work preview | Dashboard and participating MCP hosts | Set the same private absolute path to `work.sqlite` in each process before startup. The dashboard defaults to a file beside its telemetry database. MCP hosts require this variable for paired Work contexts. Only authenticated HTTP hosts offer [Work events](dashboard.md#work-event-subscriptions). |
 | `UNION_MCP_TELEMETRY` | Dashboard telemetry | None | Set to `off` to disable telemetry reporting for a host process (used automatically by updater smoke checks). |
 | `UNION_MCP_DASHBOARD_CONFIG` | Dashboard server | None | Custom absolute path to `.artifacts/dashboard/config.json` (see [examples/dashboard-config.example.json](../examples/dashboard-config.example.json)). |

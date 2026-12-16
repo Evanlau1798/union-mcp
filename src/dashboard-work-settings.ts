@@ -1,12 +1,11 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {readJsonBody,sendJson} from './dashboard-http.js';
 import {check,str,num,type Row} from './work-data.js';
 import type {WorkStore} from './work-store.js';
 import {preferences} from './work-sharing.js';
 import {activeEvents,issueEventTicket,revokeEventTickets} from './work-events.js';
-
-const events=['work.mentioned','work.direct_message','work.task_assigned','work.steer','work.message_created','work.task_completed'];
+import {activeAgent,eventMonitor,install,names as events} from './work-events-monitor.js';
 
 export async function workSettings(store:WorkStore,path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(b:unknown)=>boolean){
   const db=store.db;
@@ -23,30 +22,44 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
     return true;
   }
   if(path!=='/api/work/events')return false;
-  const archived=db.prepare('SELECT archived FROM rooms WHERE dm=?');
-  const dmArchived=(actor:string)=>!!archived.get(['user',actor].sort().join(':'))?.archived;
+  install(db);
+  const dm=db.prepare('SELECT id,archived FROM rooms WHERE dm=?');
+  const direct=(actor:string)=>dm.get(['user',actor].sort().join(':'));
   let ticket={};
   if(req.method==='POST'){
     const i=await readJsonBody(req) as Row;
     const actor=str(i.agent_id);
-    check(db.prepare("SELECT 1 FROM agents WHERE id=? AND id!='codex' AND NOT archived AND scope IS NULL").get(actor));
+    check(db.prepare(`SELECT 1 FROM agents a WHERE a.id=? AND ${activeAgent}`).get(actor));
     if(i.action==='test'){
       const user=(action:string,p:Row)=>store.call('user',{action,operation_id:randomUUID(),...p});
-      if(dmArchived(actor)){sendJson(res,400,{code:'DM_ARCHIVED'});return true}
+      if(direct(actor)?.archived){sendJson(res,400,{code:'DM_ARCHIVED'});return true}
       check(activeEvents(db,actor).includes(events[1]),'No active direct message subscription.');
       const {room_id}=await user('room',{peer_id:actor});
       check(activeEvents(db,actor,String(room_id)).includes(events[1]));
-      await user('send',{room_id,text:'Union MCP · Wake test'});
+      const code=randomBytes(6).toString('hex');
+      const text='Union MCP · Wake test. Reply to this message within 120 seconds with only this code: '+code;
+      store.sendWakeTest(actor,String(room_id),text);
     }else{
-      check(i.action==='subscribe'&&Array.isArray(i.events)&&i.events.every(e=>events.includes(e)));
-      if(!i.events.length)revokeEventTickets(db,actor);
-      else ticket=issueEventTicket(db,actor);
-      db.prepare('INSERT OR REPLACE INTO work_event_preferences(actor,events) VALUES(?,?)').run(actor,JSON.stringify(i.events));
+      check(i.action==='subscribe'&&Array.isArray(i.events)&&i.events.length<=events.length&&i.events.every(e=>events.includes(e)));
+      const selected=[...new Set(i.events)];
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        if(!selected.length)revokeEventTickets(db,actor);
+        else if(i.manual!==false)ticket=issueEventTicket(db,actor,selected);
+        db.prepare('INSERT OR REPLACE INTO work_event_preferences(actor,events) VALUES(?,?)').run(actor,JSON.stringify(selected));
+        db.exec('COMMIT');
+      }finally{if(db.isTransaction)db.exec('ROLLBACK')}
     }
   }else if(req.method!=='GET')return false;
-  const subscriptions=db.prepare('SELECT actor,events FROM work_event_preferences').all().map(r=>{
-    const agent_id=String(r.actor),active_events=activeEvents(db,agent_id);
-    return {agent_id,dm_archived:dmArchived(agent_id),events:JSON.parse(String(r.events)),active:!!active_events.length,active_events};
+  const subscriptions=db.prepare(`SELECT a.id,p.events FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
+    WHERE ${activeAgent}`).all().map(r=>{
+    const agent_id=String(r.id),active_events=activeEvents(db,agent_id),room=direct(agent_id);
+    const can_test=!room?.archived&&active_events.includes(events[1])&&
+      (room?activeEvents(db,agent_id,String(room.id)).includes(events[1]):
+        !!db.prepare('SELECT 1 FROM work_event_links WHERE actor=? AND kind=? AND id IS NOT NULL AND room IS NULL AND expires>?')
+          .get(agent_id,events[1],Date.now()));
+    return {agent_id,dm_archived:!!room?.archived,can_test,events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
+      active:!!active_events.length,active_events,...eventMonitor(db,agent_id)};
   });
   sendJson(res,200,{events,subscriptions,local,...ticket});
   return true;

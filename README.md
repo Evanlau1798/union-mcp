@@ -1,6 +1,6 @@
 # Union MCP
 
-**English** · [繁體中文](README.zh-TW.md) · [Quick start](#quick-start-local-stdio) · [Dashboard](docs/dashboard.md) · [Web access](docs/web-mcp-setup.md)
+**English** · [繁體中文](README.zh-TW.md) · [Cloud setup](#cloud-setup) · [Local stdio](#quick-start-local-stdio) · [Dashboard](docs/dashboard.md) · [Web access](docs/web-mcp-setup.md)
 
 Union MCP lets AI agents search files, run commands and use other Model Context Protocol (MCP) servers on your Windows PC. The dashboard shows which tools are running, lets you inspect requests and gives you an emergency stop.
 
@@ -33,6 +33,16 @@ irm https://union-mcp.evanlau1798.com/install | iex
 ```
 
 [Setup guide](docs/connect.md) · [Agent reference](https://union-mcp.evanlau1798.com/llms.txt) · [Source installation and recovery](docs/updates.md)
+
+## Cloud setup
+
+We recommend [Cloudflare Tunnel with Access Managed OAuth](docs/connect.md#cloudflare-tunnel) for cloud clients. Keep the dashboard private. For a client on the same PC, use local stdio below.
+
+In the Work preview, open **Channels → Bots → Pair**, choose the platform and select **Pair agent** without assigning a task. **Connect** opens automatically. Create the connection and wait for permission to use its dedicated `/bots/<id>/mcp` URL in that client’s private setup. After Access authorization, confirm pairing on the PC and open **Messages**. Keep credentials out of chat. General and legacy clients can still use `/mcp`.
+
+[ChatGPT Dots](docs/connect.md#chatgpt-dots) replied automatically in all five tests after we left the page. Latency varied. [Muse Web](docs/connect.md#muse) used its own schedule to check messages. In testing the shortest accepted interval was one minute. For general tools see [Gemini custom apps](docs/connect.md#gemini).
+
+Grok Bot and Claude Duet are experimental and untested. Automatic wake is unverified.
 
 ## Quick start (local stdio)
 
@@ -81,7 +91,7 @@ npm.cmd test
 
 [Install the dashboard and Windows tray icon](docs/dashboard.md) to monitor local and web clients. To [connect a phone](docs/dashboard.md#connect-a-phone), enable HTTPS in Settings on the PC and verify the certificate fingerprint before signing in. Access is off by default and limited to one private subnet. Choose when to turn it off (default 8 hours), or select **Never** to skip the timer. Restarting the dashboard turns sharing off. The MCP server stays on loopback.
 
-To connect a web agent to this PC, use [OpenAI Secure MCP Tunnel for ChatGPT](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) or [Cloudflare Tunnel with Access OAuth for Gemini](docs/web-mcp-setup.md#3-gemini-web-cloudflare-tunnel--access-oauth). [Muse web setup and Work group chat](docs/muse.md) (Traditional Chinese) uses the same protected HTTP endpoint as Gemini.
+You can keep an existing [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) for stdio. Use the Cloudflare setup above for Dots events.
 
 ## Documentation
 

@@ -2,20 +2,12 @@ import { ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { DatabaseSync } from 'node:sqlite';
 import { WorkStore } from './work-store.js';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { check, hash } from './work-data.js';
 import { dpapi } from './dashboard-media.js';
 import { post, verifyCallback, type Target } from './work-events-webhook.js';
-
-const descriptions = {
-  'work.mentioned': 'Someone mentioned the paired Work agent.',
-  'work.direct_message': 'The paired Work agent received a direct message.',
-  'work.task_assigned': 'A task was assigned to the paired Work agent.',
-  'work.steer': 'New guidance arrived for a Work task.',
-  'work.message_created': 'A new message arrived in a Work room.',
-  'work.task_completed': 'A task in a Work room was completed.',
-};
-const names = Object.keys(descriptions);
+import { activeAgent, descriptions, eligible, install, membership, names, selected } from './work-events-monitor.js';
+export { activeEvents } from './work-events-monitor.js';
 const events = Object.entries(descriptions).map(([name, description]) => ({
   name, description, delivery: ['webhook'],
   inputSchema: {
@@ -30,48 +22,9 @@ const events = Object.entries(descriptions).map(([name, description]) => ({
     properties: { room_id: { type: 'string' }, message_id: { type: 'integer' } },
   },
 }));
-
-const installed = new WeakSet<DatabaseSync>();
-const activeAgent = "a.archived=0 AND a.secret IS NOT NULL AND a.scope IS NULL AND a.id NOT IN ('user','codex')";
-const membership = (room = '?') => `SELECT 1 FROM members m JOIN rooms r ON r.id=m.room
-  WHERE m.actor=a.id AND m.room=${room} AND NOT r.archived`;
-const selected = `SELECT value FROM json_each(CASE WHEN p.actor IS NULL THEN '${JSON.stringify(names.slice(0, 3))}'
-  WHEN json_valid(p.events) THEN CASE WHEN json_type(p.events)='array' THEN p.events END END)`;
-
-function install(db: DatabaseSync) {
-  if (installed.has(db)) return;
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS work_event_links(
-      ticket TEXT NOT NULL, actor TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, expires INTEGER NOT NULL,
-      id TEXT UNIQUE, owner TEXT, kind TEXT NOT NULL, room TEXT, sealed BLOB, verified INTEGER, target TEXT,
-      version INTEGER DEFAULT 0, position INTEGER, pending INTEGER, attempts INTEGER DEFAULT 0, due INTEGER DEFAULT 0,
-      lease TEXT, PRIMARY KEY(ticket,kind));
-    CREATE INDEX IF NOT EXISTS work_event_actor ON work_event_links(actor);
-    CREATE INDEX IF NOT EXISTS work_event_ready ON work_notifications(actor,kind,id);
-    CREATE TRIGGER IF NOT EXISTS work_event_paired AFTER UPDATE OF owner ON work_event_links
-      WHEN old.owner IS NULL BEGIN
-      UPDATE work_event_links SET owner=new.owner WHERE ticket=new.ticket AND owner IS NULL;
-    END;
-    CREATE TRIGGER IF NOT EXISTS work_event_disconnect AFTER UPDATE OF secret,archived ON agents
-      WHEN new.archived OR new.secret IS NOT old.secret BEGIN
-      DELETE FROM work_event_links WHERE actor=old.id;
-    END;
-    CREATE TRIGGER IF NOT EXISTS work_event_leave AFTER DELETE ON members BEGIN
-      DELETE FROM work_event_links WHERE actor=old.actor AND room=old.room;
-      DELETE FROM work_notifications WHERE actor=old.actor AND room=old.room;
-    END;
-    CREATE TRIGGER IF NOT EXISTS work_event_archive AFTER UPDATE OF archived ON rooms WHEN new.archived BEGIN
-      DELETE FROM work_event_links WHERE room=old.id;
-      DELETE FROM work_notifications WHERE room=old.id;
-    END;
-    ${['INSERT','UPDATE'].map(action => `
-      CREATE TRIGGER IF NOT EXISTS work_event_opt_${action} AFTER ${action} ON work_event_preferences BEGIN
-        DELETE FROM work_event_links WHERE actor=new.actor AND NOT EXISTS (
-          SELECT 1 FROM work_event_preferences p WHERE p.actor=new.actor AND kind IN (${selected}));
-      END;`).join('')}
-  `);
-  installed.add(db);
-}
+const boundEvents = events.map(e => ({ ...e, inputSchema: {
+  ...e.inputSchema, required: [], properties: { room_id: e.inputSchema.properties.room_id },
+} }));
 
 // New subscriptions start at the current tail. Retain only undelivered events for live subscribers.
 export function pruneNotifications(db: DatabaseSync) {
@@ -83,38 +36,37 @@ export function pruneNotifications(db: DatabaseSync) {
   )`).run(Date.now());
 }
 
-export function issueEventTicket(db: DatabaseSync, actor: string) {
+export function issueEventTicket(db: DatabaseSync, actor: string, selection?: readonly string[]) {
   install(db);
   const ticket = 'uevt_' + randomBytes(32).toString('hex');
   const expires_at = Date.now() + 300000;
   db.prepare('DELETE FROM work_event_links WHERE expires<=?').run(Date.now());
+  // Existing standalone tickets without a dashboard selection only authorize the original three events.
+  const allowed = selection ?? (db.prepare('SELECT 1 FROM work_event_preferences WHERE actor=?').get(actor) ? names : names.slice(0, 3));
   check(db.prepare(`INSERT INTO work_event_links(ticket,actor,expires,kind)
     SELECT ?,a.id,?,value FROM agents a,json_each(?) WHERE a.id=? AND ${activeAgent}`)
-    .run(hash(ticket), expires_at, JSON.stringify(names), actor).changes);
+    .run(hash(ticket), expires_at, JSON.stringify(allowed), actor).changes);
   return { ticket, expires_at };
 }
 
 export function revokeEventTickets(db: DatabaseSync, actor: string) {
   install(db);
-  db.prepare('DELETE FROM work_event_links WHERE actor=?').run(actor);
-}
-
-const eligible = `FROM work_event_links s JOIN agents a ON a.id=s.actor
-  LEFT JOIN work_event_preferences p ON p.actor=a.id
-  WHERE ${activeAgent} AND s.id IS NOT NULL AND s.expires>? AND s.kind IN (${selected})
-  AND (s.room IS NULL OR EXISTS (${membership('s.room')}))`;
-
-export function activeEvents(db: DatabaseSync, actor: string, roomId?: string): string[] {
-  install(db);
-  return db.prepare(`SELECT DISTINCT s.kind ${eligible} AND a.id=?
-    AND (? IS NULL OR ((s.room IS NULL OR s.room=?) AND EXISTS (${membership()})))`)
-    .all(Date.now(), actor, roomId ?? null, roomId ?? null, roomId ?? null).map(row => String(row.kind));
+  db.exec('SAVEPOINT revoke_events');
+  try {
+    db.prepare('DELETE FROM work_event_epochs WHERE actor=?').run(actor);
+    db.prepare('DELETE FROM work_event_links WHERE actor=?').run(actor);
+    db.prepare('DELETE FROM work_event_tests WHERE actor=? AND passed_at IS NULL').run(actor);
+  } catch (error) {
+    db.exec('ROLLBACK TO revoke_events');
+    throw error;
+  } finally { db.exec('RELEASE revoke_events'); }
 }
 
 const meta = { _meta: z.record(z.string(), z.unknown()).optional() };
 const fields = {
   ...meta, name: z.enum(names),
-  arguments: z.strictObject({ ticket: z.string().regex(/^uevt_[a-f0-9]{64}$/), room_id: z.string().min(1).max(128).optional() }),
+  arguments: z.strictObject({ ticket: z.string().regex(/^uevt_[a-f0-9]{64}$/).optional(),
+    room_id: z.string().min(1).max(128).optional() }).default({}),
 };
 const webhook = z.strictObject({ mode: z.literal('webhook'), url: z.string().max(2048) });
 const subscribe = z.strictObject({
@@ -126,7 +78,10 @@ const subscribe = z.strictObject({
 });
 const unsubscribe = z.strictObject({ ...fields, delivery: webhook });
 const invalid = () => new ProtocolError(-32602, 'Invalid event parameters or pairing');
-const day = 86400000;
+function maxTtl() {
+  const seconds = Number(process.env.UNION_MCP_WORK_EVENT_TTL_SECONDS);
+  return Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(86400, Math.max(240, seconds)) * 1000 : 86400000;
+}
 
 const next = `SELECT n.id FROM work_notifications n
   JOIN members m ON m.actor=n.actor AND m.room=n.room
@@ -147,17 +102,42 @@ export class WorkEvents {
     } finally { clear.fill(0); }
   }
 
-  async request(method: string, params: unknown, signal?: AbortSignal) {
+  epoch(actor: string) {
+    const find = () => this.db.prepare('SELECT epoch FROM work_event_epochs WHERE actor=?').get(actor)?.epoch;
+    const epoch = find();
+    if (epoch) return String(epoch);
+    this.db.prepare(`INSERT OR IGNORE INTO work_event_epochs SELECT a.id,? FROM agents a WHERE a.id=? AND ${activeAgent}`)
+      .run(randomUUID(), actor);
+    return String(find() ?? '');
+  }
+
+  private ticket(input: z.infer<typeof unsubscribe>, actor?: string, epoch?: string) {
+    const { arguments: args, name, delivery } = input;
+    if (actor === undefined) {
+      if (!args.ticket) throw invalid();
+      return hash(args.ticket);
+    }
+    if (args.ticket || !epoch) throw invalid();
+    return 'auto:' + hash(JSON.stringify([this.owner, actor, epoch, name, args.room_id, delivery.url]));
+  }
+
+  async request(method: string, params: unknown, signal?: AbortSignal, actor?: string, guard?: () => boolean, epoch?: string) {
     try {
       if (method === 'events/list') {
         if (!z.strictObject({ ...meta, cursor: z.null().optional() }).safeParse(params ?? {}).success) throw invalid();
-        return { events };
+        return { events: actor === undefined ? events : boundEvents };
       }
+      if (actor !== undefined) epoch ??= this.epoch(actor);
+      if (signal?.aborted || (guard && !guard())) throw invalid();
       if (method === 'events/unsubscribe') {
         const input = unsubscribe.safeParse(params);
         if (!input.success) throw invalid();
         const { name, arguments: args, delivery } = input.data;
-        const ticket = hash(args.ticket);
+        const ticket = this.ticket(input.data, actor, epoch);
+        if (actor !== undefined) {
+          this.db.prepare('DELETE FROM work_event_links WHERE ticket=? AND actor=? AND owner=?').run(ticket, actor, this.owner);
+          return {};
+        }
         const row = this.db.prepare('SELECT actor FROM work_event_links WHERE ticket=?').get(ticket);
         if (row) {
           const id = this.identity(row.actor, ticket, name, args.room_id, delivery.url);
@@ -168,10 +148,11 @@ export class WorkEvents {
       const input = subscribe.safeParse(params);
       if (method !== 'events/subscribe' || !input.success) throw invalid();
       const { _meta, ...subscription } = input.data;
-      const key = hash(JSON.stringify(subscription));
+      const ticket = this.ticket(subscription, actor, epoch);
+      const key = hash(JSON.stringify([ticket, subscription]));
       const pending = this.binding.get(key);
       if (pending) return await pending;
-      const binding = this.bind(subscription, signal);
+      const binding = this.bind(subscription, ticket, signal, actor, epoch, guard);
       this.binding.set(key, binding);
       try { return await binding; }
       finally { this.binding.delete(key); }
@@ -185,9 +166,22 @@ export class WorkEvents {
     return 'sub_' + hash(JSON.stringify([this.owner, actor, url, name, ticket, room]));
   }
 
-  private async bind(input: z.infer<typeof subscribe>, signal?: AbortSignal) {
+  private async bind(input: z.infer<typeof subscribe>, ticket: string, signal?: AbortSignal, actor?: string,
+    epoch?: string, guard?: () => boolean) {
     const { name, arguments: args, delivery: { url, secret } } = input;
-    const ticket = hash(args.ticket), room = args.room_id ?? null;
+    const room = args.room_id ?? null;
+    if (actor !== undefined && epoch) {
+      const now = Date.now();
+      this.db.prepare('DELETE FROM work_event_links WHERE ticket=? AND expires<=?').run(ticket, now);
+      // Reserve a version before any async work. Revocation or a replacement invalidates that version.
+      this.db.prepare(`INSERT OR IGNORE INTO work_event_links(ticket,actor,expires,kind,owner,room,version)
+        SELECT ?,a.id,?,?,?,?,? FROM agents a JOIN work_event_epochs e ON e.actor=a.id
+        LEFT JOIN work_event_preferences p ON p.actor=a.id
+        WHERE a.id=? AND e.epoch=? AND ${activeAgent} AND ? IN (${selected})
+        AND (? IS NULL OR EXISTS (${membership()}))
+        AND (SELECT count(*) FROM work_event_links WHERE actor=a.id AND expires>?)<128`)
+        .run(ticket, now + 300000, name, this.owner, room, randomInt(2 ** 46), actor, epoch, name, room, room, now);
+    }
     const read = () => this.db.prepare(`SELECT s.* FROM work_event_links s JOIN agents a ON a.id=s.actor
       LEFT JOIN work_event_preferences p ON p.actor=a.id
       WHERE s.ticket=? AND s.kind=? AND (s.owner IS NULL OR s.owner=?) AND s.expires>?
@@ -197,7 +191,7 @@ export class WorkEvents {
     if (!row) throw invalid();
     const id = this.identity(row.actor, ticket, name, args.room_id, url);
     if (row.id && row.id !== id) throw invalid();
-    const allowed = () => !signal?.aborted && read()?.version === row.version;
+    const allowed = () => !signal?.aborted && (!guard || guard()) && read()?.version === row.version;
     const prior = row.sealed ? await this.decode(id, row.sealed as Uint8Array) : undefined;
     const changed = prior?.secret !== secret;
     const target = { id, url, secret };
@@ -215,7 +209,7 @@ export class WorkEvents {
       try { sealed = await dpapi(clear, 'Protect'); } finally { clear.fill(0); }
     }
     if (!allowed()) throw invalid();
-    const expires = Date.now() + Math.min(input.ttlMs ?? day, day);
+    const expires = Date.now() + Math.min(input.ttlMs ?? Infinity, maxTtl());
     const result = this.db.prepare(`UPDATE work_event_links AS s SET
       id=?, owner=?, target=?, room=?, expires=?, verified=?, sealed=?, version=version+1,
       position=coalesce(position,(SELECT coalesce(max(id),0) FROM work_notifications))
@@ -231,9 +225,15 @@ export class WorkEvents {
     if (signal?.aborted) return;
     const now = Date.now();
     this.db.prepare('DELETE FROM work_event_links WHERE expires<=?').run(now);
+    // Some clients coalesce simultaneous wakes. Give the current turn time to acknowledge before sending another.
     const rows = this.db.prepare(`SELECT s.*, (${next}) AS notification ${eligible}
-      AND s.owner=? AND s.due<=? AND notification IS NOT NULL ORDER BY s.due,notification LIMIT 4`)
-      .all(now, this.owner, now);
+      AND s.owner=? AND s.due<=? AND notification IS NOT NULL
+        AND (s.ticket NOT LIKE 'auto:%' OR NOT EXISTS(
+          SELECT 1 FROM work_event_logs l JOIN delivery d ON d.actor=l.actor AND d.msg=l.msg
+          WHERE l.actor=s.actor AND l.subscription=s.id AND l.ack_at>? AND l.reply_at IS NULL AND d.state='stored'
+        ))
+      ORDER BY s.due,notification LIMIT 4`)
+      .all(now, this.owner, now,now-15000);
     await Promise.all(rows.map(async row => {
       const lease = randomUUID(), id = String(row.id), notification = Number(row.notification);
       const attempts = row.pending === notification ? Number(row.attempts) : 0;
@@ -244,27 +244,54 @@ export class WorkEvents {
       const allowed = () => !signal?.aborted && !!this.db.prepare(`SELECT 1 ${eligible}
         AND s.lease=? AND s.version=? AND s.owner=? AND (${next})=?`)
         .get(Date.now(), lease, row.version, this.owner, notification);
-      let status = 0;
+      const item = this.db.prepare('SELECT * FROM work_notifications WHERE id=?').get(notification);
+      if (!item) return;
+      const log = [row.actor, item.msg, id];
+      // A notification queued before monitoring was installed has no history yet.
+      this.db.prepare(`INSERT OR IGNORE INTO work_event_logs(actor,msg,subscription,kind,room,created)
+        SELECT actor,msg,?,kind,room,created FROM work_notifications WHERE id=?`).run(id, notification);
+      let status = 0, failure = 'decrypt';
       try {
         const target = await this.decode(id, row.sealed as Uint8Array);
+        failure = 'transport';
         if (allowed()) {
-          const item = this.db.prepare('SELECT * FROM work_notifications WHERE id=?').get(notification)!;
           const eventId = 'evt_' + hash(id + ':' + notification);
           const event = { eventId, name: row.kind, timestamp: new Date(Number(item.created)).toISOString(),
             data: { room_id: item.room, message_id: item.msg }, cursor: null };
-          status = (await post(target, event, eventId, false, allowed, signal)).status;
+          status = (await post(target, event, eventId, false, () => {
+            if (!allowed()) return false;
+            this.db.prepare(`UPDATE work_event_logs SET sent_at=?,attempts=?,retry_at=NULL
+              WHERE actor=? AND msg=? AND subscription=?`).run(Date.now(), attempts + 1, ...log);
+            return true;
+          }, signal)).status;
         }
-      } catch { /* Transient transport and DPAPI failures use the same bounded backoff. */ }
-      if (signal?.aborted) return;
-      if (status === 410) {
-        this.db.prepare('DELETE FROM work_event_links WHERE lease=? AND version=?').run(lease, row.version);
-      } else if (attempts < 5 && (!status || status === 408 || status === 429 || status >= 500)) {
-        this.db.prepare('UPDATE work_event_links SET due=?, attempts=?, lease=NULL WHERE lease=?')
-          .run(Date.now() + 2000 * 2 ** attempts, attempts + 1, lease);
-      } else {
-        this.db.prepare('UPDATE work_event_links SET position=?,pending=NULL,attempts=0,due=0,lease=NULL WHERE lease=?')
-          .run(notification, lease);
+      } catch (error) {
+        const data = error instanceof ProtocolError ? error.data : null;
+        const reason = data && typeof data === 'object' && 'reason' in data ? String(data.reason) : '';
+        if (['dns_failed', 'timeout', 'invalid_url', 'connection_failed'].includes(reason)) failure = reason;
       }
+      if (signal?.aborted) return;
+      const finished = Date.now(), ack = status >= 200 && status < 300;
+      const retry = attempts < 5 && (!status || status === 408 || status === 429 || status >= 500)
+        ? finished + 2000 * 2 ** attempts : null;
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        if (this.db.prepare('SELECT 1 FROM work_event_links WHERE lease=?').get(lease)) {
+          this.db.prepare(`UPDATE work_event_logs SET ack_at=?,http_status=?,error=?,attempts=?,retry_at=?
+            WHERE actor=? AND msg=? AND subscription=?`)
+            .run(ack ? finished : null, status || null, ack ? null : status ? 'http' : failure, attempts + 1, retry, ...log);
+          if (status === 410) {
+            this.db.prepare('DELETE FROM work_event_links WHERE lease=? AND version=?').run(lease, row.version);
+          } else if (retry) {
+            this.db.prepare('UPDATE work_event_links SET due=?, attempts=?, lease=NULL WHERE lease=?')
+              .run(retry, attempts + 1, lease);
+          } else {
+            this.db.prepare('UPDATE work_event_links SET position=?,pending=NULL,attempts=0,due=0,lease=NULL WHERE lease=?')
+              .run(notification, lease);
+          }
+        }
+        this.db.exec('COMMIT');
+      } catch (error) { this.db.exec('ROLLBACK'); throw error; }
     }));
   }
 }
@@ -283,11 +310,13 @@ export function openWorkEvents(owner: string) {
   };
   let timer = setTimeout(poll, 1000).unref();
   return {
-    register(mcp: McpServer, signal: AbortSignal) {
+    db: store.db,
+    register(mcp: McpServer, signal: AbortSignal, actor?: string, guard?: () => boolean) {
       if (path !== process.env.UNION_MCP_WORK_DB) return;
+      const epoch = actor === undefined ? undefined : service.epoch(actor);
       mcp.server.registerCapabilities({ events: {} } as Parameters<typeof mcp.server.registerCapabilities>[0]);
       for (const name of ['events/list', 'events/subscribe', 'events/unsubscribe']) {
-        mcp.server.setRequestHandler(name, { params: z.unknown() }, params => service.request(name, params, signal));
+        mcp.server.setRequestHandler(name, { params: z.unknown() }, params => service.request(name, params, signal, actor, guard, epoch));
       }
     },
     close() { clearTimeout(timer); stop.abort(); store.close(); },

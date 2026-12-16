@@ -38,8 +38,24 @@ export class UnionHost implements ObservableHost {
   private readonly providers: Record<string, boolean>;
   private lastUpdateStatus: Record<string, unknown> | null = null;
   private observer?: HostObserver;
+  private readonly bots=new Set<UnionHost>();
+  private maintenanceRoot?:string;
 
-  constructor(options: UnionHostOptions) {
+  // Isolate provider state and operation IDs while keeping one channel's maintenance and control surface.
+  attachBot(child:UnionHost) {
+    this.bots.add(child);
+    child.maintenanceRoot=this.state.store.stateDirectory;
+    child.setObserver(this.observer);
+  }
+
+  async detachBot(child:UnionHost, revoked=false) {
+    this.bots.delete(child);
+    child.setObserver(undefined);
+    try { if(revoked)await child.emergencyFreeze(); }
+    finally { await child.shutdown(); }
+  }
+
+  constructor(options: UnionHostOptions, readonly bot?: {actor:string,id:string}) {
     this.updates = options.updateChecker;
     this.providers = {
       antigravity: true,
@@ -86,7 +102,11 @@ export class UnionHost implements ObservableHost {
     this.observer?.close();
   }
 
-  inspectJob(jobId: string) {
+  inspectJob(jobId: string): ReturnType<HostState['store']['getJob']> {
+    for(const child of this.bots){
+      const job=child.inspectJob(jobId);
+      if(job)return job;
+    }
     return this.state.store.getJob(this.state.owner, jobId);
   }
 
@@ -132,7 +152,7 @@ export class UnionHost implements ObservableHost {
       tool_count: conn.tools.length,
       connected_at: conn.connected_at,
     }));
-    return {
+    const snapshot:RuntimeSnapshot = {
       backendInstance: this.state.backendInstance,
       owner: this.state.owner,
       stateDirectory: this.state.store.stateDirectory,
@@ -147,9 +167,21 @@ export class UnionHost implements ObservableHost {
       jobs,
       downstream,
     };
+    for(const child of this.bots) {
+      const part=child.inspectRuntimeSnapshot();
+      for(const key of ['activeRunSlots','queuedJobs','codexWatches','retainedBytes'] as const)snapshot[key]+=part[key];
+      contexts.push(...part.contexts);
+      snapshot.jobs.push(...part.jobs);
+      downstream.push(...part.downstream);
+    }
+    return snapshot;
   }
 
   async adminCancelJob(jobId: string): Promise<Record<string, unknown>> {
+    for(const child of this.bots){
+      if(child.inspectJob(jobId)||(jobId.startsWith('watch:')&&child.state.store.getOperation(child.state.owner,jobId.slice(6))))
+        return child.adminCancelJob(jobId);
+    }
     if (jobId.startsWith('watch:')) {
       return this.codex.watches.job({ action: 'cancel', job_id: jobId });
     }
@@ -159,6 +191,7 @@ export class UnionHost implements ObservableHost {
   }
 
   async adminCloseContext(contextId: string, cancelOwnedJobs = true): Promise<Record<string, unknown>> {
+    for(const child of this.bots)if(child.state.contexts.has(contextId))return child.adminCloseContext(contextId,cancelOwnedJobs);
     const owned_jobs = cancelOwnedJobs ? 'cancel' : 'retain';
     const [result, observations] = await Promise.all([
       this.jobs.close({ context_id: contextId, owned_jobs }),
@@ -170,10 +203,12 @@ export class UnionHost implements ObservableHost {
   }
 
   async adminDisconnectMcp(serverId: string, instanceId: string): Promise<boolean> {
-    return this.mcp.adminDisconnect(serverId, instanceId);
+    const owners=[this,...this.bots].filter(h=>h.mcp.listConnections().some(c=>c.server_id===serverId&&c.instance_id===instanceId));
+    return owners.length===1 && owners[0].mcp.adminDisconnect(serverId,instanceId);
   }
 
   async emergencyFreeze(): Promise<Record<string, unknown>> {
+    const freezes=Array.from(this.bots,child=>child.emergencyFreeze());
     const activeJobIds = new Set<string>([
       ...this.runs.listQueuedJobIds(),
       ...this.runs.liveProcesses.keys(),
@@ -201,12 +236,16 @@ export class UnionHost implements ObservableHost {
       this.mcp.disconnectAll(),
       this.desktop.closeAllContexts(),
     ]);
-    return {
+    const result={
       cancelled_jobs: cancelledJobs,
       cancelled_browser_queue: cancelledBrowserQueue,
       closed_contexts: closedContexts,
       disconnected_mcp: disconnectedMcp,
     };
+    for(const frozen of await Promise.all(freezes)){
+      for(const k of Object.keys(result) as (keyof typeof result)[])result[k]+=Number(frozen[k]);
+    }
+    return result;
   }
 
   async call(name: ToolName, args: unknown, requestOptions: McpRequestOptions = {}): Promise<Record<string, unknown>> {
@@ -216,7 +255,7 @@ export class UnionHost implements ObservableHost {
       Boolean(binding || input?.mode !== undefined || input?.work_token !== undefined || input?.token !== undefined));
     const preview = privateCall ? {} : args;
     this.observer?.assertAllowed(name, preview);
-    const lease = maintenanceLease(this.state.store.stateDirectory);
+    const lease = maintenanceLease(this.maintenanceRoot??this.state.store.stateDirectory);
     const callToken = this.observer?.beginCall(name, preview);
     const report = !privateCall && name !== 'task_close' && Object.hasOwn(toolDefinitions, name);
     try {
@@ -275,8 +314,9 @@ export class UnionHost implements ObservableHost {
       case 'computer_use': return this.desktop.call(parsed as DesktopRequest, requestOptions.signal);
       case 'context': {
         const request = parsed as ContextRequest;
+        if(this.bot && request.action==='open' && !('mode' in request))throw new UnionError('WORK_REQUIRED','Use Work mode.');
         return this.withUpdate('mode' in request
-          ? await this.work.open(request, requestOptions.signal)
+          ? await this.work.open(request, requestOptions.signal, this.bot)
           : this.state.context(request));
       }
       case 'read': {
