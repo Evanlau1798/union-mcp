@@ -67,19 +67,16 @@ export function Develop({version,session,change,error,reload,data,failed,project
       </div>
       {(failed||feed.failed||(!task&&taskId)) && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
       {!taskId?<div className="wk-scroll dev-start">
-        <div className="dev-welcome">
-          <span aria-hidden="true"/>
-          <h2>{project && project.id!=='home' ? d('想在 {0} 做些什麼？').replace('{0}',()=>project.name) : d('開始新對話')}</h2>
+        <Input local={local} key={project?.id??'new'} status={status} onProject={manage} session={session} change={change} open={open}
+          defaultAccess={defaultAccess} project={project} models={models}>
           {notice}
           {listed && !manage && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
-        </div>
-        <Input local={local} key={project?.id??'new'} status={status} onProject={manage} session={session} change={change} open={open}
-          defaultAccess={defaultAccess} project={project} models={models}/>
+        </Input>
       </div>:task&&room?<>
         <div className="dev-meta">
           {task.agent_id!=='codex' && <strong>{names.get(task.agent_id)??task.agent_id}</strong>}
           {task.access && <span>{d(task.access==='full'?'完整存取':'專案內可寫')}</span>}
-          {conversation?.model && <span>{conversation.model} {conversation.effort}</span>}
+          {(task.model || task.effort) && <span>{task.model} {task.effort}</span>}
           <span data-state={task.status}>{w(task.stop_requested&&['queued','running','waiting'].includes(task.status)?'stop':task.status)}</span>
           <Clock task={task}/>
           {history.length>1&&<GlassSelect tempo="quick" label={d('這一輪')} className="dev-turn" hideLabel value={task.id}
@@ -92,7 +89,7 @@ export function Develop({version,session,change,error,reload,data,failed,project
           {!latest?<button className="wk-link" onClick={()=>open(conversation.task_id)}>↓ {d('回到最新一輪')}</button>
             :conversation.archived?<p className="wk-empty">{w('已封存')}</p>
             :<>{notice}<Input local={local} status={status} key={conversation.id} session={session} change={change} open={open} turn={task} project={project}
-              defaultAccess={defaultAccess} conversation={conversation} queue={data.queue?.filter(q=>q.session_id===conversation.id)}/></>}
+              defaultAccess={defaultAccess} models={models} inspect={tab=>inspect({task:task.id,tab})} conversation={conversation} queue={data.queue?.filter(q=>q.session_id===conversation.id)}/></>}
         </>:<TaskPanel embedded error={error} session={session} key={task.id} selected={task.id} tasks={data.tasks.filter(t=>t.room_id===room.id)} room={room}
           names={names} agents={data.agents} feed={feed} toolFeed={feed} change={change} choose={id=>open(id||undefined)}
           close={()=>open()} expand={()=>show()} wide={false} switchTab={()=>show()} onTools={show}/>}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { usePicker } from './SessionPicker';
 import { useFiles } from './ComposerFiles';
 import { ChatBox, SendButton } from './ChatBox';
+import { c } from './composerWords';
 import type { Agent, Change, Draft, Msg, Room, Session } from './data';
 import { w } from './words';
 
@@ -71,7 +72,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     <div className="wk-editor">
       {picker.mirror}
       <textarea {...picker.props} rows={1} maxLength={16000} readOnly={sending}
-        placeholder={w('訊息')+'  ·  @ID'} aria-label={w('訊息')} onPaste={files.onPaste}
+        placeholder={c(bots?'輸入訊息，@ 提及成員或引用對話':'輸入訊息，@ 引用對話')} aria-label={w('訊息')} onPaste={files.onPaste}
         onKeyDown={e=>{
           if (picker.handled(e)) return;
           if (e.key==='Escape' && !sending && draft.reply) {

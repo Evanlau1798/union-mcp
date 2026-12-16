@@ -1,6 +1,7 @@
 import {changeProject} from '../dist/work-projects.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {WorkDispatch} from '../dist/work-dispatch.js';
 import {WorkStore} from '../dist/work-store.js';
 
 function setup(t){
@@ -149,4 +150,121 @@ test('read_chat returns a complete recent turn, then incremental changes to its 
   assert.equal(latest.messages.length,1);
   assert.equal(latest.messages[0].output,'exit 0');
   assert.equal(latest.messages[0].phase,'completed');
+});
+
+test('only the user can delete a settled session, including shared history and linked resources',async t=>{
+  const {store,call}=setup(t);
+  const {agent_id}=await call('pair',{name:'Buddy'});
+  const {room_id}=await call('room',{name:'Public',members:[agent_id]});
+  const {task_id,session_id}=await call('develop',{cwd:process.cwd(),room_id,title:'Private'});
+  const own=(await call('snapshot')).sessions[0].room_id;
+  const remove={session_id};
+  const cmd=store.claim();
+  await assert.rejects(call('delete_chat',remove));
+  store.finish(cmd,true);
+  await call('enqueue',{session_id,text:'draft'});
+  store.event(task_id,{phase:'completed',item_id:'q',kind:'tool',text:'Internal'});
+  await call('share_chat',{session_id,target_id:room_id});
+  store.event(task_id,{status:'failed',text:'complete'});
+  await assert.rejects(call('delete_chat',remove));
+  await call('queue_cancel',{id:(await call('snapshot')).queue[0].id});
+  await call('session_edit',{session_id,archived:true});
+  await assert.rejects(call('delete_chat',remove,agent_id));
+  assert.ok((await call('read_chat',{session_id},agent_id)).messages.length);
+  const op={...remove,operation_id:crypto.randomUUID()};
+  await call('delete_chat',op);
+  await call('delete_chat',op);
+  for(const id of [own,session_id])await assert.rejects(call('read_chat',{session_id:id},agent_id));
+  const snapshot=await call('snapshot');
+  assert.deepEqual(snapshot.rooms.map(r=>r.id),[room_id]);
+  assert.equal(snapshot.sessions.length+snapshot.tasks.length,0);
+  assert.ok(snapshot.messages.length&&snapshot.messages.every(m=>m.room_id===room_id&&!m.task_id));
+  for(const table of ['dev_access','dev_turns','dev_selected_access','commands','work_shares','runtime_items'])
+    assert.equal(store.db.prepare('SELECT count(*) n FROM '+table).get().n,0,table);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM work_projects').get().n,1);
+});
+test('deleting a chat clears delivery and grants without deleting the bot or a linked private session',async t=>{
+  const {store,call}=setup(t);
+  const {agent_id,token}=await call('pair',{name:'Buddy'});
+  const {room_id}=await call('room',{name:'Shared',members:[agent_id]});
+  await call('send',{room_id,text:'Ping',mentions:[agent_id]});
+  const {task_id,session_id}=await call('develop',{cwd:process.cwd(),room_id,title:'Private'});
+  const remove={session_id:room_id};
+  await assert.rejects(call('delete_chat',remove,agent_id));
+  const cmd=store.claim();store.finish(cmd,true);
+  await assert.rejects(call('delete_chat',remove));
+  store.event(task_id,{status:'completed',text:'done'});
+  await call('share_chat',{session_id,target_id:room_id});
+  await call('delete_chat',remove);
+  assert.equal(store.authenticate(token),agent_id);
+  assert.equal(store.hint(agent_id),0);
+  assert.equal(store.db.prepare('SELECT count(*) n FROM work_notifications').get().n,0);
+  assert.equal((await call('snapshot')).sessions[0].public_room_id,null);
+  await assert.rejects(call('read_chat',{session_id},agent_id));
+  assert.equal((await call('read_chat',{session_id})).messages.at(-1).text,'done');
+});
+
+test('active turns keep their model and effort; queued requests carry the chosen effort, idle turns can switch both',async t=>{
+  const {store,call}=setup(t);
+  const {task_id,session_id}=await call('develop',{cwd:process.cwd(),title:'initial',model:'m1',effort:'high'});
+  const first=store.claim();store.finish(first,true);
+  await assert.rejects(call('develop',{session_id,title:'bad',model:'m2'}));
+  await assert.rejects(call('enqueue',{session_id,text:'bad',model:'m2'}));
+  await assert.rejects(call('steer',{task_id,text:'bad',model:'m2'}));
+  await call('steer',{task_id,text:'note',effort:'medium'});
+  const steering=store.claim();store.finish(steering,true);
+  assert.equal((await call('snapshot')).sessions[0].effort,'medium');
+  await call('enqueue',{session_id,text:'first queued',effort:'low'});
+  const second=await call('enqueue',{session_id,text:'second queued',effort:'high'});
+  const now=(await call('snapshot')).tasks[0];
+  assert.deepEqual([now.model,now.effort],['m1','high']);
+  const thread_id=crypto.randomUUID();
+  store.event(task_id,{status:'completed',text:'done',thread_id});store.advance();
+  const next=store.claim();store.finish(next,true);
+  const current=(await call('snapshot')).tasks.find(t=>t.id===next.task);
+  assert.deepEqual([current.model,current.effort],['m1','low']);
+  await call('queue_cancel',{id:second.id});
+  store.event(next.task,{status:'completed',text:'done',thread_id});
+  const changed=await call('develop',{session_id,title:'last',model:'m2',effort:'xhigh'});
+  const final=(await call('snapshot')).tasks.find(t=>t.id===changed.task_id);
+  assert.deepEqual([final.model,final.effort,final.thread_id],['m2','xhigh',thread_id]);
+});
+
+test('compact requires a settled project session and its registered thread, and is never a prompt',async t=>{
+  const {store,call}=setup(t);
+  const {task_id,session_id}=await call('develop',{cwd:process.cwd(),title:'initial',model:'m'});
+  const first=store.claim();store.finish(first,true);
+  await assert.rejects(call('compact',{session_id}));
+  const thread_id=crypto.randomUUID();
+  store.event(task_id,{status:'completed',text:'done',thread_id});
+  await assert.rejects(call('compact',{session_id}));
+  store.db.prepare('INSERT INTO dev_chat_threads VALUES(?,?)').run(session_id,thread_id);
+  const {agent_id}=await call('pair',{name:'Peer'});
+  await assert.rejects(call('compact',{session_id},agent_id));
+  assert.equal((await call('snapshot')).sessions[0].compactable,1);
+  const receipt=await call('compact',{session_id});
+  const cmd=store.claim();
+  assert.equal(cmd.task,receipt.task_id);
+  assert.equal(cmd.thread_id,thread_id);
+  assert.equal(cmd.title,'/compact');
+  assert.equal((await call('snapshot')).tasks.find(t=>t.id===cmd.task).compact,1);
+  await assert.rejects(call('steer',{task_id:cmd.task,text:'no steer during compaction'}));
+  await assert.rejects(call('compact',{session_id}));
+});
+
+test('dispatch sends only the compact operation on an authorized existing thread',async t=>{
+  const {store,call}=setup(t);
+  const dispatch=new WorkDispatch(store);
+  const {task_id,session_id}=await call('develop',{cwd:process.cwd(),title:'work'});
+  const cmd=store.claim();store.finish(cmd,true);
+  const thread_id=crypto.randomUUID();
+  store.event(task_id,{status:'completed',text:'done',thread_id});
+  store.db.prepare('INSERT INTO dev_chat_threads VALUES(?,?)').run(session_id,thread_id);
+  const seen=[];
+  dispatch.runtime.start=async task=>seen.push([task.compact,task.thread_id,task.context]);
+  await call('compact',{session_id});
+  dispatch.poll();
+  await dispatch.pending;
+  await dispatch.close();
+  assert.deepEqual(seen,[[true,thread_id,undefined]]);
 });

@@ -1,3 +1,4 @@
+import { removeChat } from './work-delete.js';
 import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './work-attachments.js';
 import {canReadFile,initSharing,readChat,linkMessage,preferences,findRoom,share,listShares,enqueue} from './work-sharing.js';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -301,15 +302,12 @@ export class WorkStore extends WorkDevelopment {
       const task=this.get('SELECT task_id FROM dev_sessions WHERE room_id=?',target)?.task_id;
       return this.post(actor,target,'union://session/'+key,'message',task?String(task):null,[]);
     }
-    if(action==='clear_history'){
-      const id=str(i.room_id);
-      check(user&&this.room(actor,id,false).archived);
-      this.requireIdle(null,id);
-      this.run('DELETE FROM work_shares WHERE source=? OR target=?',id,id);
-      this.run('DELETE FROM commands WHERE task IN (SELECT id FROM tasks WHERE room_id=?)',id);
-      this.run('DELETE FROM delivery WHERE msg IN (SELECT id FROM messages WHERE room_id=?)',id);
-      this.run('DELETE FROM messages WHERE room_id=?',id);
-      this.run('DELETE FROM tasks WHERE room_id=?',id);
+    if(action==='clear_history'||action==='delete_chat'){
+      check(user);
+      const deleting=action==='delete_chat';
+      const id=deleting?findRoom(this.db,str(i.session_id)):str(i.room_id);
+      if(!deleting)check(this.room(actor,id,false).archived);
+      removeChat(this.db,id,deleting);
       return {};
     }
     if(action==='edit_room'){
@@ -415,7 +413,7 @@ export class WorkStore extends WorkDevelopment {
       return {};
     }
     check(action==='steer'||action==='stop');
-    if(action==='steer')this.checkSteer(task);
+    if(action==='steer')this.checkSteer(task,user?i:undefined);
     if(action==='stop'){
       const previous=this.delegation.stop(task);
       if(previous)return {message_id:previous,image_id:null};

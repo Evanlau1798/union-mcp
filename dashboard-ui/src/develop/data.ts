@@ -3,11 +3,14 @@ import { request } from '../api';
 import type { Feed, Task } from '../work/data';
 
 export type Conversation = {
+  compactable?:number;
   access?:'project'|'full';
   id:string; name:string; task_id:string; cwd:string; room_id:string; public_room_id?:string;
   pinned:number; archived:number; model?:string; effort?:string;
 };
 export type Turn = Task & {
+  compact?:number;
+  model?:string; effort?:string;
   access?:'project'|'full'; session_id?:string; started?:number; ended?:number; parent_id?:string; stop_requested?:boolean;
   delegation?:{ members:string[]; limit:number };
 };

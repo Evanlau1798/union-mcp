@@ -24,7 +24,7 @@
 .dev-start { display:flex; flex-direction:column; }
 .dev-welcome { margin:auto; padding:24px 0; text-align:center; max-width:min(100%,46rem); }
 .dev-welcome > span { display:block; width:44px; height:44px; background:currentColor; opacity:.35; mask:url('/union.svg') center/contain; margin:0 auto 20px; }
-.dev .dev-welcome h2 { margin:0 auto 14px; font-size:clamp(20px,2vw,28px); font-weight:500; overflow-wrap:anywhere; text-wrap:balance; }
+.dev-welcome .dev-flat { margin:0 auto 14px; min-height:44px; gap:10px; padding:6px 12px; font-size:clamp(20px,2vw,28px); font-weight:500; }
 .dev-start > .chat-box { width:min(100%,46rem); margin:0 auto 6px; }
 .dev-start .wk-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); }
 .dev-start label { min-width:0; }
@@ -67,7 +67,6 @@
   .dev-edit button,.dev-pending button { min-height:44px; }
   .dev-pending .dev-preview { min-width:100%; }
   .dev .wk-tools { gap:4px; }
-  .dev .wk-compose { padding:6px; }
   .dev-meta { padding:6px 12px; }
   .dev-turn { width:min(100%,135px); }
 }

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
-import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
+import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import { toast } from '../components/liquid-glass/glass-toast';
 import { t } from '../i18n';
 import { type Change, type Share } from './data';
@@ -27,12 +27,12 @@ export function RowMenu({name,children}:{name:string;children:ReactNode}) {
 }
 
 type Target = {id:string;name:string};
-export const Navigation = createContext<{change:Change;targets:Target[]} | null>(null);
+export const Navigation = createContext<{change:Change;targets:Target[];deleted:(id:string)=>void} | null>(null);
 type Chat = Target & {pinned?:boolean;archived:boolean;session?:boolean;locked?:boolean};
-type Panel = '重新命名'|'分享至'|'管理分享'|'複製連結';
+type Panel = '重新命名'|'分享至'|'管理分享'|'複製連結'|'刪除對話';
 
 export function ChatActions({id,name,session,pinned,archived,locked}:Chat) {
-  const {change,targets}=useContext(Navigation)!;
+  const {change,targets,deleted}=useContext(Navigation)!;
   const [panel,show]=useState<Panel>();
   const [value,setValue]=useState('');
   const [busy,setBusy]=useState(false);
@@ -45,6 +45,7 @@ export function ChatActions({id,name,session,pinned,archived,locked}:Chat) {
     const result=await change(input);
     setBusy(false);
     if(!result)return;
+    if(input.action==='delete_chat')deleted(id);
     if(input.action==='list_shares') {
       const names=new Map(targets.map(t=>[t.id,t.name]));
       setShares(result.shares?.map(s=>({...s,name:names.get(s.target_id)??s.name})));
@@ -74,8 +75,21 @@ export function ChatActions({id,name,session,pinned,archived,locked}:Chat) {
       <MenuItem disabled={busy||locked} onSelect={()=>void save({...edit,archived:!archived})}>
         {w(archived?'取消封存':'封存')}
       </MenuItem>
+      <MenuItem className="wk-delete" disabled={busy||locked} onSelect={()=>show('刪除對話')}>{nav('刪除')}</MenuItem>
     </RowMenu>
-    {panel && <GlassDialog open onOpenChange={open=>{if(!open&&!busy)show(undefined);}}>
+    {panel==='刪除對話' ? <GlassDialog alert open onOpenChange={open=>{if(!open&&!busy)show(undefined);}}>
+      <GlassDialogContent>
+        <GlassDialogTitle>{nav('刪除對話')}</GlassDialogTitle>
+        <GlassDialogDescription className="break-words">
+          <strong>{name} · {id.slice(0,8)}</strong><br/>{nav('刪除說明')}
+        </GlassDialogDescription>
+        <GlassDialogFooter>
+          <GlassDialogClose disabled={busy}>{w('取消')}</GlassDialogClose>
+          <GlassDialogClose variant="destructive" disabled={busy||locked}
+            onClick={()=>void save({action:'delete_chat',session_id:id})}>{nav('刪除')}</GlassDialogClose>
+        </GlassDialogFooter>
+      </GlassDialogContent>
+    </GlassDialog> : panel && <GlassDialog open onOpenChange={open=>{if(!open&&!busy)show(undefined);}}>
       <GlassDialogContent>
         <GlassDialogTitle>{nav(panel)}</GlassDialogTitle>
         <form className="wk-form wk-nav-form" onSubmit={e=>{

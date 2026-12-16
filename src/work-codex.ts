@@ -14,6 +14,7 @@ type Frame = Record<string, unknown>;
 type Active = {
   rpc: ReturnType<typeof openCodex>; threadId: string | null; turnId?: string; emit: Emit;
   interrupt?: Promise<void>; stopped?: boolean;
+  compact?: 'preparing' | 'sent'; deadline?: NodeJS.Timeout;
 };
 const thread = z.object({
   id: z.uuid(), cwd: z.string(), status: z.object({ type: z.enum(['idle', 'notLoaded']) }),
@@ -104,9 +105,10 @@ export class WorkCodex {
   private readonly closing = new Set<Promise<void>>();
   private closed = false;
 
-  private release(id: string, run: Active, status?: string, text = 'Codex turn ' + status) {
+  private release(id: string, run: Active, status?: string, text = (run.compact ? 'Codex compaction ' : 'Codex turn ') + status) {
     if (this.active.get(id) !== run) return;
     this.active.delete(id);
+    clearTimeout(run.deadline);
     const done = run.rpc.close();
     this.closing.add(done);
     void done.then(() => this.closing.delete(done));
@@ -114,7 +116,7 @@ export class WorkCodex {
   }
 
   async start(task: Task, emit: Emit): Promise<void> {
-    const { id, title, thread_id, model, effort, approve, stream, onStage } = task;
+    const { id, title, thread_id, model, effort, approve, stream, onStage, compact } = task;
     if (this.closed || !id || !title.trim() || this.active.has(id)) throw inactive();
     const occupied = (target: string) => [process.env.CODEX_THREAD_ID, process.env.UNION_CODEX_CALLER_THREAD_ID,
       ...[...this.active.values()].map(run => run.threadId)].some(value => value?.toLowerCase() === target.toLowerCase());
@@ -124,7 +126,8 @@ export class WorkCodex {
     const project=task.access==='project',full=task.access==='full';
     const chat=!!task.read && (project||full);
     if(task.access!==undefined && ((!project&&!full)||approve||!task.root||cwd!==task.root||!task.authorized?.()||(full&&thread_id)))throw invalid();
-    const context = contextInput(task);
+    if (compact && (!project || !thread_id || task.authorized?.(thread_id)!==true)) throw invalid();
+    const context = compact ? [] : contextInput(task);
     const approval = approve ? {approvalPolicy:'on-request', approvalsReviewer:'user'} : {approvalPolicy:'never'};
     const write = root !== undefined;
     if (write && !isWithin(cwd, localDirectory(root))) throw invalid();
@@ -135,8 +138,10 @@ export class WorkCodex {
     const operations = new Set<string>();
     const diagnostics = new Map<string, string>();
     let unconfirmed = false, downgraded = false;
+    let onCompact: ((method:string, params:Frame)=>void) | undefined;
     const receive = (method: string, params: Frame) => {
       if (params.threadId !== run.threadId || this.active.get(id) !== run) return;
+      if (compact) return onCompact?.(method,params);
       if (!['turn/completed', 'turn/plan/updated', 'item/completed', 'denied',
         ...(stream ? ['item/started','item/agentMessage/delta'] : []),
         'item/fileChange/outputDelta', 'item/commandExecution/outputDelta'].includes(method)) return;
@@ -210,7 +215,7 @@ export class WorkCodex {
       }
     };
     onStage?.('initialize');
-    const rpc = openCodex(receive, () => this.release(id, run, run.turnId ? 'unknown' : undefined),
+    const rpc = openCodex(receive, () => this.release(id, run, run.turnId || run.compact==='sent' ? 'unknown' : undefined),
       approve ? async (params, signal, expires) => {
         const active = () => !signal.aborted && !this.closed && this.active.get(id) === run && !run.interrupt &&
           !!run.turnId && run.threadId === params.threadId && run.turnId === params.turnId;
@@ -228,7 +233,7 @@ export class WorkCodex {
         if(!project)throw invalid();
         return projectTool(cwd,params);
       }:undefined,project);
-    const run: Active = { rpc, threadId: thread_id, emit };
+    const run: Active = { rpc, threadId: thread_id, emit, compact: compact ? 'preparing' : undefined };
     this.active.set(id, run);
     try {
       await initialize(rpc,project||chat);
@@ -265,6 +270,7 @@ export class WorkCodex {
         :full?{...base,sandbox:'danger-full-access',ephemeral:true}
         :{...base,sandbox:allowWrite?'workspace-write':'read-only',config};
       onStage?.(thread_id?'thread/resume':'thread/start');
+      if (compact && thread_id && task.authorized?.(thread_id)!==true) throw invalid();
       const receipt = thread_id
         ? await rpc.request('thread/resume', { ...options, threadId: thread_id, excludeTurns: true })
         : await rpc.request('thread/start', options);
@@ -295,6 +301,41 @@ export class WorkCodex {
       }
       if(task.access&&!task.authorized?.(opened.thread.id))throw invalid();
       run.threadId = opened.thread.id;
+      if (compact) {
+        if (opened.thread.ephemeral) throw invalid();
+        onStage?.('thread/compact/start');
+        if (task.authorized?.(run.threadId)!==true) throw invalid();
+        if (this.active.get(id)!==run) throw inactive();
+        // The empty receipt has no turn ID. Keep compaction separate from steer, tools and approvals.
+        let turn: string | undefined, item: string | undefined, completed = false;
+        let outcome: string | undefined;
+        onCompact = (method,params)=>{
+          if (outcome) return;
+          const event = params.turn as Frame | undefined;
+          if (method==='turn/started' && !turn && event?.status==='inProgress' && itemId(event.id)) {
+            turn = event.id;
+          } else if (turn && method==='turn/completed' && event?.id===turn) {
+            outcome = event.status==='interrupted' ? 'stopped' : event.status==='failed' || event.error!=null ? 'failed'
+              : event.status==='completed' && completed ? 'completed' : 'unknown';
+          } else if (turn && params.turnId===turn) {
+            if (method==='error' && params.willRetry===false) outcome='failed';
+            const entry = params.item as Frame | undefined;
+            if (entry?.type==='contextCompaction' && itemId(entry.id)) {
+              if (method==='item/started' && !item) item=entry.id;
+              if (method==='item/completed' && entry.id===item) completed=true;
+            }
+          }
+          if (outcome && run.deadline) this.release(id,run,outcome);
+        };
+        run.compact='sent';
+        const ack = await rpc.request('thread/compact/start',{threadId:run.threadId});
+        validate(z.strictObject({}),ack);
+        if (this.active.get(id)!==run) throw inactive();
+        run.deadline=setTimeout(()=>this.release(id,run,'unknown','Codex compaction timed out. Outcome unknown.'),180000);
+        emit({kind:'status',status:'running',thread_id:run.threadId,text:'Codex: compacting context'});
+        if (outcome) this.release(id,run,outcome);
+        return;
+      }
       onStage?.('turn/start');
       const result = await rpc.request('turn/start', {
         threadId: run.threadId, input: [...input(title), ...context], cwd, ...approval, model, effort, ...(project?{environments:[]}:{sandboxPolicy:sandbox}),
@@ -307,7 +348,8 @@ export class WorkCodex {
       for (const [method, params] of early) receive(method, params);
       early.length = 0;
     } catch (error) {
-      this.release(id, run);
+      const rejected = error instanceof UnionError && ['CODEX_REQUEST_REJECTED','UNSUPPORTED_CAPABILITY'].includes(error.code);
+      this.release(id, run, run.compact==='sent' ? (rejected ? 'failed' : 'unknown') : undefined);
       throw error;
     }
   }
@@ -323,6 +365,11 @@ export class WorkCodex {
 
   async stop(id: string): Promise<void> {
     const run = this.active.get(id);
+    if (run?.compact) {
+      // There is no interrupt ID in the receipt. Closing cannot prove the server stopped.
+      this.release(id,run,run.compact==='sent' ? 'unknown' : 'stopped');
+      return;
+    }
     if (!run?.turnId) throw inactive();
     run.rpc.cancelApprovals();
     run.interrupt ??= run.rpc.request('turn/interrupt', { threadId: run.threadId, turnId: run.turnId }, 5000)
@@ -339,7 +386,7 @@ export class WorkCodex {
     this.closed = true;
     await Promise.all([...this.active].map(async ([id, run]) => {
       if (run.turnId) await this.stop(id).catch(() => {});
-      this.release(id, run, run.turnId ? 'unknown' : undefined);
+      this.release(id, run, run.turnId || run.compact==='sent' ? 'unknown' : undefined);
     }));
     await Promise.all(this.closing);
   }

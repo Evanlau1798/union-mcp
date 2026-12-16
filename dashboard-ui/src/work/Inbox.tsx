@@ -125,7 +125,8 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
           m?.text || r.members.map(id => names.get(id)).join(', ')}</small>
         {r.unread > 0 && <span className="wk-count" aria-label={w('未讀') + ' ' + r.unread}>{r.unread}</span>}
         </button>
-        <ChatActions id={r.id} name={roomName(r,names)} archived={r.archived} pinned={r.pinned}/>
+        <ChatActions id={r.id} name={roomName(r,names)} archived={r.archived} pinned={r.pinned}
+          locked={data?.tasks.some(t=>t.room_id===r.id && ['running','waiting','queued'].includes(t.status))}/>
       </div>;
     });
   return <aside className="wk-inbox" aria-label={w('收件匣')} onKeyDown={e => {

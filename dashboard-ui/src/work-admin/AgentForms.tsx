@@ -179,7 +179,7 @@ function Profile({ agent, change }: { agent: Agent; change: Change }) {
       change({ action: 'profile', agent_id: agent.id, ...patch });
     }}>
       <div className="flex flex-wrap items-center gap-2">
-        <Avatar agent={{ name, avatar }} />
+        <Avatar agent={{ name, avatar, platform: agent.platform }} />
         <input hidden ref={file} type="file" accept="image/jpeg,image/png" aria-label={w('選擇頭像')}
           disabled={processing} onChange={async e => {
             const image = e.currentTarget.files?.[0];
@@ -216,7 +216,7 @@ function Profile({ agent, change }: { agent: Agent; change: Change }) {
   );
 }
 
-function AgentEditor({ agent, agents, change }: { agent: Agent; agents: Agent[]; change: Change }) {
+export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: Agent[]; change: Change }) {
   const [rotate, setRotate] = useState(false);
   if (agent.id === 'codex') return <Profile agent={agent} change={change} />;
   const parent = agents.find(a => a.id === agent.parent_id);
@@ -255,12 +255,11 @@ function AgentEditor({ agent, agents, change }: { agent: Agent; agents: Agent[];
   );
 }
 
-function AgentRow({ agent, agents, change }: { agent: Agent; agents: Agent[]; change: Change }) {
-  const [open, setOpen] = useState(false);
+function AgentRow({ agent, edit }: { agent: Agent; edit: (id: string) => void }) {
   return (
     <article className="min-w-0">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="flex w-full items-center gap-3 rounded-2xl p-2 text-left hover:bg-(--wash) aria-expanded:bg-(--wash)">
+      <button type="button" aria-haspopup="dialog" onClick={() => edit(agent.id)}
+        className="flex w-full items-center gap-3 rounded-2xl p-2 text-left hover:bg-(--wash) focus-visible:outline-2 focus-visible:outline-blue-500">
         <Avatar agent={agent} />
         <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
           <strong>{agent.name}</strong>
@@ -270,18 +269,15 @@ function AgentRow({ agent, agents, change }: { agent: Agent; agents: Agent[]; ch
             {agent.archived ? w('已封存') : w('喚醒狀態') + ' · ' + report(agent.wake_status)}
           </span>}
         </span>
-        <HugeiconsIcon icon={ArrowRight01Icon} aria-hidden="true" className={'muted size-4 shrink-0' + (open ? ' rotate-90' : '')} />
+        <HugeiconsIcon icon={ArrowRight01Icon} aria-hidden="true" className="muted size-4 shrink-0" />
       </button>
-      {open && <div className="grid grid-cols-1 gap-3 px-1 py-3">
-        <AgentEditor agent={agent} agents={agents} change={change} />
-      </div>}
     </article>
   );
 }
 
-export function Agents({ data, change }: { data: Snapshot; change: Change }) {
+export function Agents({ data, edit }: { data: Snapshot; edit: (id: string) => void }) {
   const archived = data.agents.filter(a => a.archived);
-  const row = (agent: Agent) => <AgentRow key={agent.id} agent={agent} agents={data.agents} change={change} />;
+  const row = (agent: Agent) => <AgentRow key={agent.id} agent={agent} edit={edit} />;
   if (!data.agents.length) return <p className="muted">{w('尚未配對代理')}</p>;
   return <>
     {data.agents.filter(a => !a.archived).map(row)}

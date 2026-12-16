@@ -21,11 +21,13 @@ import './work.css';
 
 // Navigation keeps this selection in memory. Never put command output in history.
 type Location = WorkLocation & { tool?: ToolSelection };
+const projectKey = 'union-work-project';
 type Props = {
   revision: number | null; onUnauthorized: () => void; session: Session;
   location?: Location; open: (next?: Location) => void;
 };
-export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location, open }: Props) {
+export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location:historyEntry, open }: Props) {
+  const location=historyEntry && !session.has('deleted:'+(historyEntry.develop?historyEntry.task:historyEntry.room)) ? historyEntry : undefined;
   useLanguage();
   const { change, refresh, reload, error } = useWork(session, onUnauthorized);
   const [search, setSearch] = useState(() => String(session.get('inbox-search') ?? ''));
@@ -68,8 +70,23 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const base=home && (folders.find(p=>p.root===home.root)??home);
   if(home && base===home)folders.push(home);
   const projects=folders.filter(p=>!p.archived);
-  const selected=location?.project;
-  const useHome=!selected || selected==='home' || catalog?.projects.some(p=>p.id===selected && p.root===home?.root);
+  const [lastProject,remember]=useState(()=>{
+    try { return localStorage.getItem(projectKey); } catch { return null; }
+  });
+  const selected=location?.project??lastProject;
+  // Don't enable sending to home while a newly registered ID awaits the catalog refresh.
+  const pending=location?.project && location.project!=='home' && !catalog?.projects.some(p=>p.id===location.project);
+  const project=pending?undefined:projects.find(p=>p.id===selected)??base;
+  useEffect(()=>{
+    if(!location?.develop || location.task || !catalog || pending) return;
+    const id=project?.id??null;
+    if(id===lastProject) return;
+    remember(id);
+    try {
+      if(id) localStorage.setItem(projectKey,id);
+      else localStorage.removeItem(projectKey);
+    } catch { /* Keep the choice in memory when storage is unavailable. */ }
+  },[location,catalog,pending,project?.id,lastProject]);
   const manageProjects=catalog ? ()=>{setDrawer(false);showProjects(true);} : undefined;
   const navigate=(next:Location)=>{setDrawer(false);open(next);};
   const develop = (task?:string,project?:string) => navigate({room:'',develop:true,task,project});
@@ -84,6 +101,20 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const version = revision + '/' + refresh;
   const snapshot = useFeed('', version, error, true);
   const raw:Snapshot|undefined = snapshot.data;
+  function deleted(key:string) {
+    const roomId=raw?.sessions?.find(s=>s.id===key)?.room_id??key;
+    session.delete('draft:'+roomId);
+    session.delete('dev-draft:'+key);
+    session.delete('scroll:'+roomId);
+    session.set('deleted:'+roomId,true);
+    for(const t of raw?.tasks??[])if(t.room_id===roomId){
+      session.delete('scroll:task:'+t.id);
+      session.set('deleted:'+t.id,true);
+    }
+    if(reply?.message.room_id===roomId)setReply(undefined);
+    setDrawer(false);
+    updateDrafts();
+  }
   const inbox = { ...snapshot, data:useMemo(()=>raw && conversations(raw),[raw]) };
   const current = location?.task ? raw?.tasks.find(t=>t.id===location.task) : undefined;
   const inspecting = local && !!panel && panel.task===current?.id;
@@ -165,7 +196,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
       else close();
     }}
     data-wide={details && wide} data-page="work">
-    <Navigation value={{change,targets}}>
+    <Navigation value={{change,targets,deleted}}>
       {drawer ? <Dialog open onOpenChange={setDrawer}>
         <DialogBackdrop className="wk-shade"/>
         <DialogContent className="wk wk-drawer" data-panel="inbox" aria-label={w('收件匣')}>{sidebar}</DialogContent>
@@ -179,7 +210,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
     {!local && !id && data ? <Welcome agents={data.agents} rooms={data.rooms} change={change} enter={enter}
       back={showDrawer} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :
     local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
-      taskId={location?.task} projectId={useHome ? base?.id : selected} projects={projects} listed={!!listing}
+      taskId={location?.task} projectId={project?.id} projects={projects} listed={!!listing}
       panel={panel} inspect={inspectLocal} change={change} error={error} reload={reload}
       open={develop} chat={enter} back={showDrawer} local={catalog?.local===true} manage={manageProjects}
       defaultAccess={catalog?.default_access??'project'}/> : room && data ? <>

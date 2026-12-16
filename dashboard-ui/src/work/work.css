@@ -55,6 +55,9 @@
 }
 .wk-actions [role=menuitem] { padding:9px 14px; border-radius:11px; cursor:pointer; outline:none; }
 .wk-actions [role=menuitem]:is(:focus,[data-highlighted],:hover) { background:var(--wash); color:var(--accent); }
+.wk-actions [role=menuitem].wk-delete {
+  color:light-dark(#bc1b28,#ff777e); font-weight:400;
+}
 .wk-actions [aria-disabled=true] { opacity:.5; cursor:default; }
 .wk-nav-form { min-height:0; overflow-wrap:anywhere; }
 .wk-form.wk-nav-form { margin-inline:-8px; padding-inline:8px; max-height:66dvh; overflow:auto; }

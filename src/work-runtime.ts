@@ -10,7 +10,7 @@ import { openCodex, type BeforeReply } from './work-codex-rpc.js';
 type Rpc = ReturnType<typeof openCodex>;
 type Approval = { id:string; item_id:string; kind:'command'; text:string; cwd:string; expires_at:number };
 export type Task = {
-  id:string; title:string; cwd:string; thread_id:string | null;
+  id:string; title:string; cwd:string; thread_id:string | null; compact?:boolean;
   access?:'project'|'full'; authorized?:(threadId?:string,running?:boolean)=>boolean;
   read?:(tool:string,args:unknown,beforeReply:BeforeReply)=>unknown;
   root?:string; model?:string; effort?:string; context?:string; images?:string[]; stream?:boolean;

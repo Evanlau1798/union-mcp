@@ -1,6 +1,7 @@
 .dev .chat-box { container:dev-input / inline-size; }
 .dev .chat-box .wk-mentions { position:static; max-height:min(22dvh,180px); }
-.dev .chat-box .wk-icon { flex:none; }
+.dev-next { font-size:12px; padding-inline:5px; color:var(--muted); }
+.dev-next:empty { display:none; }
 .dev .chat-box [role=combobox] { overflow:clip; }
 .dev-flat {
   display:flex; align-items:center; min-height:34px; max-width:100%; gap:5px; padding:4px 7px;
@@ -11,7 +12,8 @@
 .dev-access { margin-right:auto; color:var(--muted); }
 .dev-full { color:light-dark(#ae4600,#ff9c53); }
 .dev-model { min-width:0; max-width:46%; }
-.dev-effort { color:var(--muted); margin-left:-7px; }
+.dev-effort { color:var(--muted); min-width:0; margin-right:auto; }
+.dev-model ~ .dev-effort { margin-right:0; }
 .dev-menu {
   background:light-dark(#fff,#2a2b2c); color:light-dark(#18191c,#fff);
   border-radius:15px; box-shadow:0 5px 26px #0002,0 0 0 1px #8883;
@@ -30,9 +32,7 @@
   .dev-access .truncate { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   .dev .chat-box [role=combobox] { padding-inline:6px; gap:3px; }
   .dev-model { flex:1; }
-  .dev .chat-box .wk-icon { width:32px; }
   .dev-model .dev-flat { margin-left:auto; }
-  .dev .wk-tools:has(.dev-model) { gap:3px; }
-  .dev-effort { margin-left:0; }
+  .dev .chat-box .wk-compose > .wk-tools { gap:3px; }
   .dev-flat { font-size:12px; min-height:40px; }
 }

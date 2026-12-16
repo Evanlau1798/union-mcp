@@ -14,7 +14,7 @@ import {
 } from './liquid-glass/glass-dialog';
 import { toast } from './liquid-glass/glass-toast';
 
-export function Preferences({ initial }: { initial?: Policy }) {
+export function Preferences({ initial, images, saveNote }: { initial?: Policy; images:boolean; saveNote:string }) {
   const current = useLanguage();
   const [savingLanguage, setSavingLanguage] = useState(false);
   const languages: {value: Language; label: string}[] = [
@@ -104,83 +104,87 @@ export function Preferences({ initial }: { initial?: Policy }) {
   }
   return (
     <>
-      <div className="panel settings-group">
-        <GlassSelect label={t('語言')} value={current.language} options={languages} tempo="quick"
-          disabled={savingLanguage} onValueChange={chooseLanguage} />
-        <label>
-          {t('玻璃透明度')}
-          <input type="range" min="0" max="100" value={prefs.glass} onChange={(e) => local({ glass: +e.target.value })} />
-        </label>
-        <Switch label={t('減少動態效果')} size="sm" labelSide="left" checked={prefs.reduced} onChange={(checked) => local({ reduced: checked })} />
-        <Switch label={t('精簡列表')} size="sm" labelSide="left" checked={prefs.compact} onChange={(checked) => local({ compact: checked })} />
-      </div>
-      <h2 className="mt-3 px-1">{t('流量與監控')}</h2>
-      <div className="panel settings-group">
-        <GlassSelect
-          label={t('預設時間軸')}
-          tempo="quick"
-          value={String(prefs.minutes)}
-          options={[1, 5, 15, 60].map((n) => ({ value: String(n), label: n + t(' 分鐘') }))}
-          onValueChange={(v) => {
-            if (v) local({ minutes: Number(v) });
-          }}
-        />
-        <Switch label={t('展開重複輪詢')} size="sm" labelSide="left" checked={prefs.polls} onChange={(checked) => local({ polls: checked })} />
+      {images ? <>
+        <h2 className="px-1">{t('圖片與儲存')}</h2>
         {policy && (
-          <label>
-            {t('慢請求門檻（ms）')}
-            <GlassInput
-              size="sm"
-              material="tinted"
-              clearable={false}
-              type="number"
-              className="number-field w-28"
+          <div className="panel settings-group">
+            <Switch disabled={used === undefined} label={t('收集圖片')} size="sm" labelSide="left" checked={policy.enabled} onChange={(checked) => patch({ enabled: checked })} />
+            <GlassSelect
+              label={t('保留時間')}
               disabled={used === undefined}
-              min="1"
-              max="3600000"
-              value={String(policy.slow_ms)}
-              onValueChange={(value) => patch({ slow_ms: +value })}
+              tempo="quick"
+              value={String(policy.hours)}
+              options={[1, 6, 12, 24].map((n) => ({ value: String(n), label: n + t(' 小時') }))}
+              onValueChange={(v) => {
+                if (v) patch({ hours: Number(v) });
+              }}
             />
-          </label>
-        )}
-      </div>
-      <h2 className="mt-3 px-1">{t('圖片與儲存')}</h2>
-      {policy && (
-        <div className="panel settings-group">
-          <Switch disabled={used === undefined} label={t('收集圖片')} size="sm" labelSide="left" checked={policy.enabled} onChange={(checked) => patch({ enabled: checked })} />
-          <GlassSelect
-            label={t('保留時間')}
-            disabled={used === undefined}
-            tempo="quick"
-            value={String(policy.hours)}
-            options={[1, 6, 12, 24].map((n) => ({ value: String(n), label: n + t(' 小時') }))}
-            onValueChange={(v) => {
-              if (v) patch({ hours: Number(v) });
-            }}
-          />
-          <GlassSelect
-            label={t('容量上限')}
-            disabled={used === undefined}
-            tempo="quick"
-            value={String(policy.capacity_mb)}
-            options={[64, 128, 256, 512, 1024, 2048].map((n) => ({ value: String(n), label: n + ' MB' }))}
-            onValueChange={(v) => {
-              if (v) patch({ capacity_mb: Number(v) });
-            }}
-          />
-          <div>
-            <span className="muted text-xs">{t('本機加密 ·')} {used === undefined ? t('用量待確認') : t('已使用 {0} MB', (used / 1048576).toFixed(2))}</span>
-            <GlassButton size="sm" material="tinted" className="chip danger" disabled={used === undefined} onClick={() => dialog('clear')}>
-              {t('立即清除')}
-            </GlassButton>
+            <GlassSelect
+              label={t('容量上限')}
+              disabled={used === undefined}
+              tempo="quick"
+              value={String(policy.capacity_mb)}
+              options={[64, 128, 256, 512, 1024, 2048].map((n) => ({ value: String(n), label: n + ' MB' }))}
+              onValueChange={(v) => {
+                if (v) patch({ capacity_mb: Number(v) });
+              }}
+            />
+            <div>
+              <span className="muted text-xs">{t('本機加密 ·')} {used === undefined ? t('用量待確認') : t('已使用 {0} MB', (used / 1048576).toFixed(2))}</span>
+              <GlassButton size="sm" material="tinted" className="chip danger" disabled={used === undefined} onClick={() => dialog('clear')}>
+                {t('立即清除')}
+              </GlassButton>
+            </div>
           </div>
+        )}
+      </> : <>
+        <div className="panel settings-group">
+          <GlassSelect label={t('語言')} value={current.language} options={languages} tempo="quick"
+            disabled={savingLanguage} onValueChange={chooseLanguage} />
+          <label>
+            {t('玻璃透明度')}
+            <input type="range" min="0" max="100" value={prefs.glass} onChange={(e) => local({ glass: +e.target.value })} />
+          </label>
+          <Switch label={t('減少動態效果')} size="sm" labelSide="left" checked={prefs.reduced} onChange={(checked) => local({ reduced: checked })} />
+          <Switch label={t('精簡列表')} size="sm" labelSide="left" checked={prefs.compact} onChange={(checked) => local({ compact: checked })} />
         </div>
-      )}
+        <h2 className="mt-3 px-1">{t('流量與監控')}</h2>
+        <div className="panel settings-group">
+          <GlassSelect
+            label={t('預設時間軸')}
+            tempo="quick"
+            value={String(prefs.minutes)}
+            options={[1, 5, 15, 60].map((n) => ({ value: String(n), label: n + t(' 分鐘') }))}
+            onValueChange={(v) => {
+              if (v) local({ minutes: Number(v) });
+            }}
+          />
+          <Switch label={t('展開重複輪詢')} size="sm" labelSide="left" checked={prefs.polls} onChange={(checked) => local({ polls: checked })} />
+          {policy && (
+            <label>
+              {t('慢請求門檻（ms）')}
+              <GlassInput
+                size="sm"
+                material="tinted"
+                clearable={false}
+                type="number"
+                className="number-field w-28"
+                disabled={used === undefined}
+                min="1"
+                max="3600000"
+                value={String(policy.slow_ms)}
+                onValueChange={(value) => patch({ slow_ms: +value })}
+              />
+            </label>
+          )}
+        </div>
+      </>}
       {dirty && (
         <GlassButton size="md" material="tinted" className="chip primary self-end" onClick={() => dialog('save')}>
           {t('儲存監控設定')}
         </GlassButton>
       )}
+      {dirty && <p className="muted px-1 text-xs">{saveNote}</p>}
       {!mode && error && <p role="alert">{error}</p>}
       <GlassDialog
         open={!!mode}

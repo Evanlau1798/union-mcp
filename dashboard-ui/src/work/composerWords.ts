@@ -1,6 +1,8 @@
 import { languageState } from '../i18n';
 
 const labels = {
+  '輸入訊息，@ 提及成員或引用對話':['Write a message. Type @ to mention a member or link a chat.','输入消息，@ 提及成员或引用会话','メッセージを入力。@ でメンバーにメンション、または会話を引用'],
+  '輸入訊息，@ 引用對話':['Write a message. Type @ to link a chat.','输入消息，@ 引用会话','メッセージを入力。@ で会話を引用'],
   加入附件:['Add attachments','添加附件','添付ファイルを追加'],
   附件:['Attachments','附件','添付ファイル'],
   '最多 10 個附件，每個上限 25 MB，合計 50 MB。':[

@@ -1,6 +1,19 @@
 import { useState } from 'react';
 
-type Identity = { name: string; avatar?: string | null };
+type Identity = { name: string; platform?: string | null; avatar?: string | null };
+
+function brand(value?: string | null) {
+  switch (value?.trim().toLowerCase().replace(/[\s_-]+/g, '')) {
+    case 'dots': case 'chatgptdots': case 'openai': case 'chatgpt': case 'codex':
+      return new URL('./openai.svg', import.meta.url).href;
+    case 'grok': case 'grokbot': case 'xai':
+      return new URL('./grok.svg', import.meta.url).href;
+    case 'muse': case 'muse.ai':
+      return new URL('./muse-color.svg', import.meta.url).href;
+    case 'claude': case 'claudeduet': case 'anthropic':
+      return new URL('./claude-color.svg', import.meta.url).href;
+  }
+}
 
 function localImage(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 32768 &&
@@ -8,12 +21,17 @@ function localImage(value: unknown): value is string {
 }
 
 export function Avatar({ agent }: { agent: Identity | undefined }) {
-  const [failed, setFailed] = useState<string>();
-  const src = agent?.avatar;
+  const [failedCustom, setFailedCustom] = useState<string>();
+  const [failedBrand, setFailedBrand] = useState<string>();
+  const custom = agent?.avatar;
+  const useCustom = localImage(custom) && custom !== failedCustom;
+  // Pairing defaults to Dots even when a different bot name was entered.
+  const src = useCustom ? custom : brand(agent?.name) ?? brand(agent?.platform);
   return (
     <span aria-hidden="true" className="wk-avatar grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-(--wash) font-semibold text-(--accent)">
-      {localImage(src) && src !== failed
-        ? <img alt="" src={src} className="size-full object-cover" onError={() => setFailed(src)} />
+      {src && src !== failedBrand
+        ? <img alt="" src={src} className={useCustom ? 'size-full object-cover' : 'size-full bg-white object-contain p-[17%]'}
+            onError={() => useCustom ? setFailedCustom(src) : setFailedBrand(src)} />
         : (Array.from(agent?.name?.trim() ?? '')[0]?.toUpperCase() || '?')}
     </span>
   );

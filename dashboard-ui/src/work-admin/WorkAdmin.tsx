@@ -7,7 +7,7 @@ import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogTitle, GlassDialogTrigger,
 } from '@/components/liquid-glass/glass-dialog';
 import { w } from './labels';
-import { Agents, Pair, chip, type Snapshot, type Change } from './AgentForms';
+import { AgentEditor, Agents, Pair, chip, type Snapshot, type Change } from './AgentForms';
 import { EventSubscriptions } from './EventSubscriptions';
 import './admin.css';
 
@@ -66,6 +66,7 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
 }) {
   const [tab, setTab] = useState(pair ? 'pair' : 'agents');
   const [data, setData] = useState<Snapshot>();
+  const [editing, edit] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState<Operation>();
@@ -140,6 +141,20 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
     if (!locked) void submit({ ...input, operation_id: crypto.randomUUID() });
   };
   const output = result?.token || result?.instruction ? result : undefined;
+  const agent = data?.agents.find(a => a.id === editing);
+  const feedback = output ? <Output result={output} done={() => show(undefined)} /> : <>
+    {result?.pending && <p role="status" className="mb-3">{w('等待核准')}</p>}
+    {error && <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 wrap-anywhere">
+      <span className="text-red-700 dark:text-red-300">{error}</span>
+      {retry && <>
+        <GlassButton {...chip} onClick={() => void submit(retry)}>{t('重試')}</GlassButton>
+        <GlassButton {...chip} onClick={() => { setError(''); setRetry(undefined); refresh(); }}>{t('取消')}</GlassButton>
+      </>}
+    </div>}
+    {failed && <p role="alert" className="mb-2">
+      {w('無法讀取 Work 資料')} <GlassButton {...chip} onClick={refresh}>{t('重試')}</GlassButton>
+    </p>}
+  </>;
   return (
     <>
       {inline ? <div className="flex min-h-9 items-center gap-2.5 px-1">
@@ -153,19 +168,8 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
       </div>}
       <div className={inline ? 'panel work-admin min-w-0 p-3 text-sm sm:p-4'
         : 'work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm'}>
-        {output && <Output result={output} done={() => show(undefined)} />}
-        <div hidden={!!output}>
-          {result?.pending && <p role="status" className="mb-3">{w('等待核准')}</p>}
-          {error && <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 wrap-anywhere">
-            <span className="text-red-700 dark:text-red-300">{error}</span>
-            {retry && <>
-              <GlassButton {...chip} onClick={() => void submit(retry)}>{t('重試')}</GlassButton>
-              <GlassButton {...chip} onClick={() => { setError(''); setRetry(undefined); refresh(); }}>{t('取消')}</GlassButton>
-            </>}
-          </div>}
-          {failed && <p role="alert" className="mb-2">
-            {w('無法讀取 Work 資料')} <GlassButton {...chip} onClick={refresh}>{t('重試')}</GlassButton>
-          </p>}
+        {!agent && feedback}
+        <div hidden={!!output && !agent}>
           {!data && !failed && <p role="status">{t('載入中…')}</p>}
           {data && <fieldset className="grid min-w-0 grid-cols-1 gap-3" disabled={locked} aria-busy={busy || syncing}>
             <div className="settings-group">
@@ -181,7 +185,7 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
                 { value: 'events', label: w('事件') },
                 { value: 'approvals', label: w('待確認') + ' ' + data.approvals.length },
               ]} />
-            {tab === 'agents' && <Agents data={data} change={change} />}
+            {tab === 'agents' && <Agents data={data} edit={edit} />}
             {tab === 'pair' && <Pair data={data} change={change} />}
             {tab === 'events' && <EventSubscriptions agents={data.agents} revision={revision} setBusy={setBusy} onChange={onChange} />}
             {tab === 'approvals' && <Approvals data={data} change={change} />}
@@ -189,6 +193,23 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
           </fieldset>}
         </div>
       </div>
+      {data && agent && <GlassDialog open onOpenChange={next => {
+        if (!next && !busy && !output) edit(undefined);
+      }}>
+        <GlassDialogContent tint={0.94} className="w-[min(32rem,calc(100%-2rem))]!">
+          <div className="flex items-center justify-between gap-2">
+            <GlassDialogTitle className="line-clamp-2 min-w-0 wrap-anywhere">{agent.name}</GlassDialogTitle>
+            <GlassDialogClose disabled={busy || !!output} className="h-9! shrink-0 px-4! text-sm!">{t('關閉')}</GlassDialogClose>
+          </div>
+          <div className="work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm">
+            {feedback}
+            <fieldset hidden={!!output} disabled={locked} aria-busy={busy || syncing}
+              className="grid min-w-0 grid-cols-1 gap-3">
+              <AgentEditor key={agent.id} agent={agent} agents={data.agents} change={change} />
+            </fieldset>
+          </div>
+        </GlassDialogContent>
+      </GlassDialog>}
     </>
   );
 }

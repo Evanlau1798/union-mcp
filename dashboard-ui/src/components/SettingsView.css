@@ -1,0 +1,59 @@
+.settings-view {
+  display: grid;
+  grid-template-columns: clamp(11rem, 21vw, 14rem) minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  gap: clamp(12px, 3vw, 36px);
+  max-width: 1080px;
+  height: 100%;
+  margin-inline: auto;
+  padding-inline: 24px 12px;
+}
+
+.settings-rail { overflow-y: auto; padding: 4px 4px 16px; }
+.settings-rail nav { display: grid; gap: 4px; padding: 7px; margin-top: 18px; }
+.settings-rail button {
+  justify-content: start;
+  height: auto;
+  min-height: 44px;
+  padding: 7px 10px;
+  font-weight: 500;
+}
+.settings-rail .settings-current { background: #0866d7; color: white; font-weight: 600; }
+.settings-item { display: flex; align-items: center; gap: 10px; }
+.settings-item > span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #667085;
+  color: white;
+  box-shadow: inset 0 1px 2px #ffffff45, 0 1px 2px #0001;
+}
+.settings-item .work { background: #7752c6; }
+.settings-item .images { background: #138368; }
+.settings-item .about { background: #1675db; }
+.settings-current .settings-item > span { background: #ffffff29; }
+
+.settings-pane { min-height: 0; overflow-y: auto; padding: 8px 12px 48px; }
+.settings-pane > section:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+.settings-pane > section:not([hidden]) ~ :is(section, details):not([hidden]) { margin-top: 20px; }
+.settings-pane > section > h2:first-child { margin-top: 0; }
+.settings-pane > details[open] > summary { margin-bottom: 12px; }
+
+/* The update dialog uses the top layer but still needs visible ancestors on resume. */
+.settings-view:not([data-group="about"]) .settings-version > section > :is(h2, .panel) { display: none; }
+
+[data-group="features"] .settings-pane > .settings-prefs { margin-top: 8px; }
+
+@media (max-width: 767px) {
+  .settings-view { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); padding: 0; gap: 0; }
+  .settings-rail { padding: 14px 14px 2px; }
+  .settings-rail nav { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 5px; }
+  .settings-rail button { justify-content: center; padding: 5px 0; font-size: 12px; }
+  .settings-item { flex-direction: column; gap: 2px; }
+  .settings-item > span { width: 22px; height: 22px; }
+  .settings-pane { padding-inline: 14px; }
+  .settings-pane > details { padding: 12px; }
+  .settings-pane > details .panel > div { padding-inline: 12px; overflow-wrap: anywhere; }
+}

@@ -1,6 +1,10 @@
 import { languageState } from '../i18n';
 
 const labels = {
+  工作指令:['Work commands','工作命令','作業コマンド'],
+  壓縮對話上下文:['Compact conversation context','压缩对话上下文','会話のコンテキストを圧縮'],
+  '請在可續接的專案對話完成後使用 /compact。':['Use /compact after a resumable project turn finishes.','请在可续接的项目对话完成后使用 /compact。','再開可能なプロジェクトのターンが完了してから /compact を使ってください。'],
+  '目前無法使用此指令。':['This command is unavailable right now.','当前无法使用此命令。','このコマンドは現在使用できません。'],
   'AI 可列出、讀取和編輯此資料夾及子資料夾的文字檔。常見憑證位置會被排除，其他私人檔案仍可能被讀取。':['AI can list, read and edit text files here and in subfolders. Common credential locations are excluded, but other private files may be accessible.','AI 可列出、读取和编辑这个文件夹及子文件夹中的文本文件。常见的凭据位置会被排除，但其他私人文件仍可能被读取。','AI はこのフォルダと配下のテキストファイルを一覧表示、読み取り、編集できます。一般的な認証情報の保存場所は除外されますが、他の個人ファイルは読み取られる可能性があります。'],
   '封存會撤銷專案授權並取消尚未派送的指令，執行中的工作會繼續。':['Archiving revokes project access and cancels commands awaiting dispatch. Running tasks continue.','归档会撤销项目授权并取消尚未派发的指令，运行中的任务会继续。','アーカイブするとプロジェクトへのアクセス権が取り消され、未送信のコマンドはキャンセルされます。実行中のタスクは続行します。'],
   登入提示:['Run codex login on this computer, then retry.','请在这台电脑上运行 codex login，然后重试。','このコンピュータで codex login を実行してから再試行してください。'],
@@ -21,8 +25,8 @@ const labels = {
   '允許這一輪完整存取？':['Allow full access for this turn?','允许本轮完全访问？','今回のみフルアクセスを許可しますか？'],
   'AI 可執行命令、連網及修改專案外的檔案，執行前不會再詢問。':['The AI can run commands, access the network and change files outside this project without asking again.','AI 可以执行命令、联网和修改项目外的文件，无需再次确认。','AI は確認なしでコマンドの実行、ネットワークへの接続、プロジェクト外のファイル変更ができます。'],
   '佇列中的下一輪使用專案權限。':['Queued turns use project access.','排队的下一轮使用项目权限。','次のキューはプロジェクト内の編集に戻ります。'],
-  '想在 {0} 做些什麼？':['What should we work on in {0}?','想在 {0} 做些什么？','{0} で何をしますか？'],
-  開始新對話:['Start a conversation','开始新对话','会話を始める'],
+  '描述工作，輸入 / 選指令、@ 引用對話':['Describe a task. Type / for commands or @ to link a chat.','描述任务，输入 / 选指令、@ 引用会话','作業を入力。/ でコマンド、@ で会話を引用'],
+  '思考程度從下一輪生效。':['Reasoning changes apply to the next turn.','推理强度从下一轮生效。','推論レベルの変更は次のターンから適用されます。'],
   新對話:['New chat','新对话','新しいチャット'],
   未分類:['Unfiled','未分类','未分類'],
   專案:['Projects','项目','プロジェクト'],
@@ -65,9 +69,9 @@ const labels = {
   上層任務:['Parent task','父任务','親タスク'],
   工作群組:['Open chat','查看聊天','チャットを開く'],
   指令佇列:['Queued instructions','指令队列','実行待ちの指示'],
-  續接提示:['Continue this session…','继续此会话…','このセッションを続ける…'],
+  '繼續工作，輸入 / 選指令、@ 引用對話':['Continue working. Type / for commands or @ to link a chat.','继续工作，输入 / 选指令、@ 引用会话','作業を続行。/ でコマンド、@ で会話を引用'],
   等待確認結果:['Outcome unknown. Check the previous turn first.','结果未知，请先核对上一轮。','結果が不明です。前のターンを確認してください。'],
-  結束後執行:['Next instruction…','下一条指令…','次の指示を入力…'],
+  '輸入指示以排隊或立即引導，@ 引用對話':['Queue an instruction or steer now. Type @ to link a chat.','输入指令排队或立即引导，@ 引用会话','次の指示を予約、または今すぐ送信。@ で会話を引用'],
 } satisfies Record<string,[string,string,string]>;
 
 export function d(key:keyof typeof labels) {

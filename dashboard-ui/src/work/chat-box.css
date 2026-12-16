@@ -1,17 +1,15 @@
 .chat-box { min-width:0; margin:8px 14px 14px; }
-.chat-context {
-  display:flex; align-items:center; gap:12px; min-width:0;
-  margin:0 12px -20px; padding:6px 14px 26px;
-  font-size:13px; border-radius:18px 18px 0 0;
-  background:light-dark(#e8eaef,#262729);
-}
 .chat-box .wk-compose {
-  margin:0; padding:10px 12px; border-radius:22px; min-width:0;
+  margin:0; padding:8px; border-radius:22px; min-width:0;
   background:light-dark(#fff,#343536);
   box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 6%,transparent),0 3px 14px #00000009;
 }
-.chat-box .wk-tools { gap:6px; min-width:0; }
-.chat-box .wk-editor textarea { min-height:42px; max-height:35vh; resize:none; }
+.chat-box .wk-compose > .wk-tools { gap:6px; min-width:0; align-items:center; flex-wrap:nowrap; }
+.chat-box .wk-icon { flex:none; }
+.chat-box .wk-editor textarea,.chat-box .wk-compose > textarea {
+  min-height:calc(2lh + 10px); max-height:35dvh; resize:none; text-align:start;
+}
+.chat-box .wk-compose > textarea { field-sizing:content; height:auto; line-height:1.5; }
 .chat-chips { display:flex; gap:6px; overflow:auto; padding:4px; overscroll-behavior:contain; }
 .chat-chip {
   display:flex; align-items:center; flex:none; gap:8px; padding:5px 8px;
@@ -23,11 +21,11 @@
 .chat-progress { display:flex; align-items:center; gap:8px; font-size:13px; }
 .chat-progress button { color:var(--accent); padding-inline:8px; }
 @media (max-width:767px) {
-  .chat-box .wk-editor textarea { max-height:30vh; }
+  .chat-box .wk-editor textarea,.chat-box .wk-compose > textarea { max-height:30dvh; }
   .chat-chip button, .chat-progress button { min-width:40px; min-height:40px; }
 }
 .chat-send {
-  display:grid; place-items:center; flex:none; width:34px; height:34px; border-radius:50%;
+  display:grid; place-items:center; flex:none; width:38px; height:38px; border-radius:50%;
   background:light-dark(#151617,#fff); color:light-dark(#fff,#151617); cursor:pointer;
 }
 .chat-send:disabled { opacity:.38; cursor:default; }
@@ -35,6 +33,7 @@
 .chat-bots { color:var(--muted); font-size:13px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 @media (max-width: 640px) {
   .chat-box { margin:6px; }
-  .chat-context { margin-inline:6px; padding-inline:10px; gap:6px; }
+  .chat-box .wk-compose { padding:6px; }
+  .chat-box .wk-icon { width:40px; height:40px; }
   .chat-send { width:40px; height:40px; }
 }

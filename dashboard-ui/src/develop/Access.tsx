@@ -5,11 +5,12 @@ import {c} from '../work/composerWords';
 import {w} from '../work/words';
 import {d} from './labels';
 
-export function FlatSelect({label,className,options,value,onValueChange,disabled,icon,hint}:{
+export function FlatSelect({label,className,options,value,onValueChange,disabled,icon,hint,open,onOpenChange}:{
+  open?:boolean;onOpenChange?:(value:boolean)=>void;
   label:string;className:string;options:{value:string;label:string}[];value:string;
   onValueChange:(value:string|null)=>void;disabled?:boolean;icon?:ReactNode;hint?:string;
 }) {
-  return <Select disabled={disabled} value={value} onValueChange={onValueChange}>
+  return <Select open={open} onOpenChange={onOpenChange} disabled={disabled} value={value} onValueChange={onValueChange}>
     <div className={className}>
       <SelectLabel className="sr-only">{label}</SelectLabel>
       <SelectTrigger className="dev-flat" title={hint??value}>

@@ -1,24 +1,21 @@
-import { t } from '@/i18n';
+import { t, useLanguage } from '@/i18n';
+import { settingsLabels } from './settingsLabels';
+import './SettingsView.css';
 import { pendingRestart } from '@/useRestart';
+import { useNavigation } from '@/navigation';
 import { RestartControl } from './RestartControl';
 import { LanAccess } from './LanAccess';
-import {Preferences} from './Preferences';
+import { Preferences } from './Preferences';
 import { WorkSettings } from '@/work-admin/WorkSettings';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Copy01Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { GlassButton, GlassTabs } from '@/components/liquid-glass';
-import {VersionPanel} from './VersionPanel';
+import { VersionPanel } from './VersionPanel';
 import {
-  createConfirm,
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogIcon,
-  GlassDialogTitle,
+  createConfirm, GlassDialog, GlassDialogClose, GlassDialogContent,
+  GlassDialogDescription, GlassDialogFooter, GlassDialogIcon, GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import { toast } from '@/components/liquid-glass/glass-toast';
 import type { Preference } from '@/theme';
@@ -26,7 +23,7 @@ import type { AuthState, ChannelView, OverviewSnapshot } from '@/types';
 
 type Props = {
   auth: AuthState;
-  onLogout:()=>Promise<void>;
+  onLogout: () => Promise<void>;
   theme: Preference;
   onThemeChange: (next: Preference) => void;
   snapshot: OverviewSnapshot;
@@ -68,24 +65,16 @@ const SAFE_BTN = 'chip link';
 const GROUP_CARD = 'panel divide-y divide-black/[0.07] overflow-hidden dark:divide-white/[0.08]';
 
 export function SettingsView({
-  auth,
-  onLogout,
-  theme,
-  onThemeChange,
-  snapshot,
-  onToggleFreeze,
-  onToggleChannelPause,
-  onCloseContext,
-  onCancelJob,
-  onDisconnectMcp,
-  onSystemShutdown,
+  auth, onLogout, theme, onThemeChange, snapshot, onToggleFreeze, onToggleChannelPause,
+  onCloseContext, onCancelJob, onDisconnectMcp, onSystemShutdown,
 }: Props) {
+  const { groups, saveNote } = settingsLabels(useLanguage().resolved);
+  const { guard } = useNavigation();
+  const [group, select] = useState<(typeof groups)[number]['id']>('features');
+  const pane = useRef<HTMLDivElement>(null);
   const [confirmDialog] = useState(() => createConfirm());
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec>({
-    title: '',
-    description: '',
-    confirmLabel: t('確認'),
-    destructive: true,
+    title: '', description: '', confirmLabel: t('確認'), destructive: true,
   });
   const [advanced, setAdvanced] = useState(() => !!pendingRestart());
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -103,13 +92,7 @@ export function SettingsView({
   const runWithConfirm = async (key: string, spec: ConfirmSpec, work: () => Promise<void>) => {
     if (busyKey !== null) return;
     setConfirmSpec(spec);
-    if (!(await confirmDialog())) return;
-    setBusyKey(key);
-    try {
-      await work();
-    } finally {
-      setBusyKey(null);
-    }
+    if (await confirmDialog()) await runDirect(key, work);
   };
 
   const runDirect = async (key: string, work: () => Promise<void>) => {
@@ -137,13 +120,30 @@ export function SettingsView({
     onlineInstanceChannels.has(ch.channel_id) || ch.service_statuses.some(s => s.running);
 
   return (
-    <div className="page-scroll h-full overflow-y-auto px-4 pb-12 sm:px-6">
-      <div className="mx-auto grid w-full max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-2">
-        <h1 className="lg:col-span-2 px-1 text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">{t('設定')}</h1>
-
-        {/* 一般 */}
-        <section className="flex flex-col gap-2">
-          <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">{t('外觀')}</h2>
+    <div className="settings-view" data-group={group}>
+      <div className="settings-rail">
+        <h1 className="px-2 text-2xl font-semibold tracking-tight max-md:sr-only">{t('設定')}</h1>
+        <nav className="glass-tools" aria-label={t('設定')}>
+          {groups.map(({ id, label, icon }) => (
+            <GlassButton key={id} material="tinted" pull={false} tempo="quick"
+              className={group === id ? 'rounded-xl settings-current' : 'rounded-xl'}
+              aria-current={group === id ? 'page' : undefined}
+              onClick={() => {
+                if (guard.current) return;
+                select(id);
+                pane.current?.scrollTo(0, 0);
+              }}>
+              <span className="settings-item">
+                <span className={id}><HugeiconsIcon icon={icon} aria-hidden /></span>
+                {label}
+              </span>
+            </GlassButton>
+          ))}
+        </nav>
+      </div>
+      <div className="page-scroll settings-pane" ref={pane}>
+        <section hidden={group !== 'features'}>
+          <h2 className="px-1">{t('外觀')}</h2>
           <div className={GROUP_CARD}>
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
               <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{t('主題')}</span>
@@ -159,14 +159,16 @@ export function SettingsView({
                 ]}
               />
             </div>
-
           </div>
-          <Preferences initial={snapshot.monitoring} />
         </section>
-        <section className="flex min-w-0 flex-col gap-2">
-          <LanAccess />
-          <VersionPanel instances={snapshot.instances}/>
+        <section className="settings-prefs" hidden={group !== 'features' && group !== 'images'}>
+          <Preferences initial={snapshot.monitoring} images={group==='images'} saveNote={saveNote} />
+        </section>
+        <section hidden={group !== 'work'}>
           <WorkSettings />
+        </section>
+        <section hidden={group !== 'features'}>
+          <LanAccess />
           <h2 className="mt-3 px-1">{t('帳號與安全')}</h2>
           <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
@@ -174,14 +176,10 @@ export function SettingsView({
               <span className="min-w-0 truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
               <GlassButton size="sm" pull={false} material="tinted" type="button" className="chip link" onClick={()=>void onLogout()}>{t('登出')}</GlassButton>
             </div>
-
           </div>
         </section>
-
-
-        {/* 指令紀錄 */}
         {recentCommands.length > 0 ? (
-          <section className="flex flex-col gap-2 lg:col-span-2">
+          <section hidden={group !== 'features'}>
             <h2 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">{t('指令紀錄')}</h2>
             <div className={GROUP_CARD}>
               {recentCommands.map(cmd => {
@@ -204,8 +202,7 @@ export function SettingsView({
           </section>
         ) : null}
 
-        {/* 危險操作（獨立置底，無多餘說明文字） */}
-        <details open={advanced} className="panel p-4 lg:col-span-2" onToggle={event => setAdvanced(event.currentTarget.open)}>
+        <details hidden={group !== 'features'} open={advanced} className="panel p-4" onToggle={event => setAdvanced(event.currentTarget.open)}>
          <summary className="cursor-pointer text-sm font-semibold">{t('進階設定')}</summary>
           {advanced && <>
           <div className={GROUP_CARD}>
@@ -470,6 +467,9 @@ export function SettingsView({
          </div>
           </>}
         </details>
+        <div className="settings-version">
+          <VersionPanel instances={snapshot.instances} />
+        </div>
       </div>
 
       <GlassDialog alert controller={confirmDialog.controller}>

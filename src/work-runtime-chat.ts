@@ -36,7 +36,6 @@ export function bindChat(db:DatabaseSync,task:Task,room:string,msg:number){
   check(session && room && session.id);
   const sessionId=String(session.id);
   // Codex persists dynamic tools at thread/start. Resume cannot add tools to pre-upgrade threads.
-  db.exec('CREATE TABLE IF NOT EXISTS dev_chat_threads(session TEXT PRIMARY KEY,thread TEXT UNIQUE)');
   if(task.thread_id){
     check(task.access==='project' && db.prepare(`SELECT 1 FROM tasks t JOIN dev_access a ON a.task=t.id
       WHERE t.id<>? AND t.room_id=? AND t.cwd=? AND t.thread_id=? AND a.access='project'

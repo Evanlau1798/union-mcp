@@ -1,12 +1,11 @@
 import type { DragEventHandler, ReactNode } from 'react';
 import './chat-box.css';
 
-export function ChatBox({header,tools,children,onDragOver,onDrop}:{
-  header?:ReactNode; tools:ReactNode; children:ReactNode;
+export function ChatBox({tools,children,onDragOver,onDrop}:{
+  tools:ReactNode; children:ReactNode;
   onDragOver?:DragEventHandler<HTMLDivElement>; onDrop?:DragEventHandler<HTMLDivElement>;
 }) {
   return <div className="chat-box" onDragOver={onDragOver} onDrop={onDrop}>
-    {header && <div className="chat-context">{header}</div>}
     <div className="wk-compose glass-tools">
       {children}
       <div className="wk-tools">{tools}</div>

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { WorkData, check, clean, num, str, terminal, type Row } from './work-data.js';
 
 type Change = (input: Row) => Row;
-const actions = new Set(['develop','publish','session_edit','enqueue','queue_edit','queue_cancel','queue_move','queue_steer','native_approve']);
+const actions = new Set(['develop','compact','publish','session_edit','enqueue','queue_edit','queue_cancel','queue_move','queue_steer','native_approve']);
 
 const graphemes=new Intl.Segmenter();
 function openingName(text:string){
@@ -20,6 +20,9 @@ export class WorkDevelopment extends WorkData {
         id TEXT PRIMARY KEY,room_id TEXT UNIQUE,public_room_id TEXT,name TEXT,cwd TEXT,model TEXT,effort TEXT,
         pinned INTEGER DEFAULT 0,archived INTEGER DEFAULT 0,task_id TEXT);
       CREATE TABLE IF NOT EXISTS dev_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,session_id TEXT,text TEXT,pos INTEGER);
+      CREATE TABLE IF NOT EXISTS dev_chat_threads(session TEXT PRIMARY KEY,thread TEXT UNIQUE);
+      CREATE TABLE IF NOT EXISTS dev_compactions(task TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS dev_queue_efforts(id INTEGER PRIMARY KEY REFERENCES dev_queue(id) ON DELETE CASCADE,effort TEXT);
       CREATE INDEX IF NOT EXISTS dev_pending ON dev_queue(session_id,pos);
       CREATE TABLE IF NOT EXISTS runtime_approvals(id TEXT PRIMARY KEY,task_id TEXT,summary TEXT,expires INTEGER,decision INTEGER);
       CREATE TABLE IF NOT EXISTS runtime_items(task TEXT,item TEXT,msg INTEGER UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
@@ -47,9 +50,12 @@ export class WorkDevelopment extends WorkData {
   protected override snapshot(actor:string,input:Row) {
     const state=super.snapshot(actor,input);
     if(actor!=='user')return state;
-    const sessions=this.all('SELECT s.*,coalesce(p.access,a.access) access FROM dev_sessions s LEFT JOIN dev_selected_access p ON p.session=s.id LEFT JOIN dev_access a ON s.task_id=a.task ORDER BY pinned DESC,s.rowid DESC');
+    const sessions=this.all(`SELECT s.*,coalesce(p.access,a.access) access,
+      EXISTS(SELECT 1 FROM dev_chat_threads c JOIN tasks t ON t.thread_id=c.thread
+        WHERE c.session=s.id AND t.id=s.task_id AND a.access='project' AND t.status IN ('completed','stopped','failed')) compactable
+      FROM dev_sessions s LEFT JOIN dev_selected_access p ON p.session=s.id LEFT JOIN dev_access a ON s.task_id=a.task ORDER BY pinned DESC,s.rowid DESC`);
     const byRoom=new Map(sessions.map(s=>[s.room_id,s]));
-    const turns=new Map(this.all('SELECT * FROM dev_turns LEFT JOIN dev_access USING(task)').map(t=>[t.task,t]));
+    const turns=new Map(this.all('SELECT *,EXISTS(SELECT 1 FROM dev_compactions c WHERE c.task=dev_turns.task) compact FROM dev_turns LEFT JOIN dev_access USING(task)').map(t=>[t.task,t]));
     for(const t of state.tasks){
       const s=byRoom.get(t.room_id);
       if(s)Object.assign(t,{session_id:s.id,public_room_id:s.public_room_id},turns.get(t.id));
@@ -64,7 +70,11 @@ export class WorkDevelopment extends WorkData {
     return !!task && !!this.get("SELECT 1 FROM dev_access WHERE task=? AND access='full'",String(task));
   }
 
-  protected checkSteer(task:string){
+  protected checkSteer(task:string,input?:Row){
+    check(input?.model===undefined&&!this.get('SELECT 1 FROM dev_compactions WHERE task=?',task));
+    if(input?.effort!==undefined){
+      check(this.run('UPDATE dev_sessions SET effort=? WHERE task_id=?',str(input.effort,32),task).changes);
+    }
     const dev=this.get('SELECT cwd FROM tasks JOIN dev_turns ON tasks.id=dev_turns.task WHERE tasks.id=?',task);
     if(dev)check(projectRoot(this.db,String(dev.cwd)),'Project not available.');
   }
@@ -130,14 +140,24 @@ export class WorkDevelopment extends WorkData {
     }
     check(!s.archived);
     if(action==='enqueue'){
-      this.checkSteer(String(current.id));
+      this.checkSteer(String(current.id),i);
       check(!terminal.includes(String(current.status)));
       const list=this.get('SELECT count(*) n,max(pos) last FROM dev_queue WHERE session_id=?',id)!;
       check(Number(list.n)<100);
-      return {id:Number(this.run('INSERT INTO dev_queue(session_id,text,pos) VALUES(?,?,?)',
-        id,clean(i.text,4096),Number(list.last??-1)+1).lastInsertRowid)};
+      const row=Number(this.run('INSERT INTO dev_queue(session_id,text,pos) VALUES(?,?,?)',
+        id,clean(i.text,4096),Number(list.last??-1)+1).lastInsertRowid);
+      if(i.effort!==undefined)this.run('INSERT INTO dev_queue_efforts VALUES(?,?)',row,str(i.effort,32));
+      return {id:row};
     }
     check(terminal.includes(String(current.status))&&current.status!=='unknown'&&current.thread_id);
+    if(action==='compact'){
+      check(this.get(`SELECT 1 FROM dev_chat_threads c JOIN dev_access a ON a.task=?
+        WHERE c.session=? AND c.thread=? AND a.access='project'`,String(current.id),id,String(current.thread_id)));
+      check(!this.get('SELECT 1 FROM dev_queue WHERE session_id=?',id));
+      const result=this.startTurn(id,{title:'/compact'},change,null);
+      this.run('INSERT INTO dev_compactions VALUES(?)',String(result.task_id));
+      return result;
+    }
     return this.startTurn(id,i,change,image);
   }
 
@@ -176,7 +196,7 @@ export class WorkDevelopment extends WorkData {
   }
 
   protected nextTurn(change:Change){
-    const sql=`SELECT q.*,s.cwd FROM dev_queue q JOIN dev_sessions s ON s.id=q.session_id JOIN tasks t ON s.task_id=t.id
+    const sql=`SELECT q.*,e.effort,s.cwd FROM dev_queue q LEFT JOIN dev_queue_efforts e USING(id) JOIN dev_sessions s ON s.id=q.session_id JOIN tasks t ON s.task_id=t.id
       WHERE t.status='completed' AND EXISTS(SELECT 1 FROM work_projects WHERE root=s.cwd AND archived=0) AND t.thread_id IS NOT NULL AND NOT s.archived
       AND NOT EXISTS(SELECT 1 FROM commands WHERE task=t.id AND state IN ('dispatching','unknown','queued'))
       ORDER BY q.pos,q.id LIMIT 1`;
@@ -186,7 +206,7 @@ export class WorkDevelopment extends WorkData {
     this.tx(()=>{
       const row=this.get(sql);
       if(!row)return;
-      this.startTurn(String(row.session_id),{title:row.text},change,null);
+      this.startTurn(String(row.session_id),{title:row.text,effort:row.effort},change,null);
       this.run('DELETE FROM dev_queue WHERE id=?',Number(row.id));
     });
   }
