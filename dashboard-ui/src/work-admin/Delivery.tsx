@@ -37,8 +37,7 @@ export function DeliverySummary({ item, compact }: { item: Subscription; compact
     {item.paused && <strong>{w('通知已暫停')}</strong>}
     {item.device && <span>{w('裝置')} · {w(item.device.connected ? '連線中' : item.device.paired_at ? '離線' : '等待配對')}</span>}
     {!item.device && item.wake && <span>WSS · {w(item.wake.connected ? '連線中' : '等待 Muse 連線')}</span>}
-    {compact && !!item.active_events.length && <span>MCP Events · {item.active_events.length}</span>}
-    {!item.device && !item.wake && !item.active_events.length && <span>{w(item.events.length ? '等待訂閱' : '未啟用')}</span>}
+    {!compact && !item.device && !item.wake && !item.active_events.length && <span>{w(item.events.length ? '等待訂閱' : '未啟用')}</span>}
     {latest && <span>{w('最近投遞')} · {state(latest)}</span>}
     {!!item.delayed && <strong className="text-amber-800 dark:text-amber-300">{w('已延遲')} · {item.delayed}</strong>}
     {!!item.expires_at && <Expiry key={item.expires_at} at={item.expires_at} ttl={item.ttl_ms} />}

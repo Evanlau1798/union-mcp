@@ -57,7 +57,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
       requestAnimationFrame(()=>picker.box.current?.focus());
     }
   }
-  const bots=picker.members.map(a=>a.name).join(', ');
+  const bots=picker.bots;
   return <ChatBox {...files.drop} tools={<>
     {files.button}
     <span className="grow"/>

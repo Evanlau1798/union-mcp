@@ -16,7 +16,7 @@ import { Welcome } from './Welcome';
 import { Messages } from './Messages';
 import { TaskPanel } from './TaskPanel';
 import type { ToolSelection } from './ToolStack';
-import { conversations, roomName, useFeed, useWork, type Msg, type Session } from './data';
+import { botNames, conversations, roomName, useFeed, useWork, type Msg, type Session } from './data';
 import { w } from './words';
 import './work.css';
 
@@ -145,7 +145,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const tasks = data?.tasks.filter(t => t.room_id === id) ?? [];
   const related = data?.tasks.filter(t => t.room_id === id || t.public_room_id === id) ?? [];
   const names = useMemo(()=>{
-    const result=new Map(raw?.agents.map(a=>[a.id,a.name]));
+    const result=botNames(raw?.agents??[]);
     result.set('user',w('我'));
     result.set('codex',w('本機 AI'));
     return result;

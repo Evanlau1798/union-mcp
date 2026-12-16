@@ -6,7 +6,7 @@ import type { WorkLocation } from '../navigation';
 import { WorkAdmin } from '../work-admin/WorkAdmin';
 import { Avatar } from '../work-admin/Avatar';
 import { chip, primary } from './Composer';
-import { roomName, type Agent, type Change, type Feed, type Room, type Session } from './data';
+import { botNames, roomName, type Agent, type Change, type Feed, type Room, type Session } from './data';
 import { Earlier } from './Messages';
 import { ChatActions } from './Navigation';
 import { nav } from './navLabels';
@@ -23,6 +23,7 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
   const [confirmClear, setConfirmClear] = useState(false);
   const group = edit === 'group' || existing?.kind === 'group';
   const options = agents.filter(a => !a.archived || existing?.members.includes(a.id));
+  const names = botNames(agents);
   async function save(input: Record<string,unknown>) {
     if (busy) return;
     setBusy(true);
@@ -49,7 +50,7 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
           <legend>{w('成員')}</legend>
           {!options.length && <p>{w('新增代理提示')}</p>}
           {options.map(a => {
-            const label = <span>{a.name} · {a.platform} · {a.id.slice(0,8)} {a.archived && w('已封存')}</span>;
+            const label = <span>{names.get(a.id)} · {a.platform} {a.archived && w('已封存')}</span>;
             return group ? <label key={a.id}>
               <input type="checkbox" checked={members.includes(a.id)} onChange={e =>
                 setMembers(e.target.checked ? [...members,a.id] : members.filter(id => id !== a.id))}/>

@@ -2,6 +2,7 @@ import {tunnelCommand} from './tunnel-command.js';
 import { findTunnel, installTunnel } from './dashboard-tunnels.js';
 import {existsSync,mkdirSync,readFileSync} from 'node:fs';
 import path from 'node:path';
+import {homedir} from 'node:os';
 import * as z from 'zod/v4';
 import {UnionError} from './errors.js';
 import {getSecretStatus} from './dashboard-secrets.js';
@@ -15,7 +16,8 @@ export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type Upd
 export class DashboardChannelManager extends DashboardChannelFiles {
   tunnelClients() {
     const known = [this.autostartPath,this.managedServicesPath].flatMap(file=>readAutostartFile(file).services.map(entry=>entry.executable));
-    return {cloudflared:findTunnel(this.artifactsRoot,'cloudflared',known),openai:findTunnel(this.artifactsRoot,'openai',known)};
+    const ego=path.join(homedir(),'.local','share','ego','active_version_dir','ego-browser.exe');
+    return {ego:existsSync(ego)?ego:null,cloudflared:findTunnel(this.artifactsRoot,'cloudflared',known),openai:findTunnel(this.artifactsRoot,'openai',known)};
   }
 
   installTunnel(client:'cloudflared'|'openai') {
@@ -56,6 +58,8 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     const config = readAutostartFile(this.autostartPath);
     const managed = readAutostartFile(this.managedServicesPath);
     const managedByName = new Map(managed.services.map(item => [item.name, item]));
+    const ownedHttp=new Set(this.store.listChannels()
+      .filter(c=>c.managed&&c.kind==='http_cloudflare'&&c.config.http_config_path).map(c=>c.service_name));
     const imported: ChannelRecord[] = [];
     const skipped: string[] = [];
 
@@ -66,7 +70,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       }
       managedByName.set(service.name, service);
       const lower = service.name.toLowerCase();
-      if (lower === 'cloudflare' || lower.startsWith('cloudflare-tunnel')) {
+      if (ownedHttp.has(service.name)||lower === 'cloudflare' || lower.startsWith('cloudflare-tunnel')) {
         skipped.push(service.name);
         continue;
       }
@@ -163,11 +167,8 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     let extraConfig: Record<string, unknown> = {};
 
     if (input.kind === 'http_cloudflare') {
-      for (const existing of this.store.listChannels()) {
-        if (existing.kind === 'http_cloudflare' && existing.config.port === input.port) {
-          throw new UnionError('PORT_CONFLICT', `Port ${input.port} is already assigned to channel "${existing.channel_id}".`);
-        }
-      }
+      const metricsPort=cloudflaredIdentity?(input.cloudflared_metrics_port??input.port+1):undefined;
+      this.checkHttp({...input,cloudflared_metrics_port:metricsPort},slug);
       const httpConfigPath = path.join(channelDir, 'union-http.json');
       const launcherPath = path.join(channelDir, 'start-http.ps1');
       writeAtomicUtf8(httpConfigPath, JSON.stringify({
@@ -186,6 +187,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
         `$env:UNION_MCP_CHANNEL_NAME = ${psSingleQuote(input.name)}`,
         "$env:UNION_MCP_CHANNEL_KIND = 'http_cloudflare'",
         `$env:UNION_MCP_DASHBOARD_DB = ${psSingleQuote(this.dbPath)}`,
+        ...this.workEnv(input),
         ...providerEnvLines(input.providers),
         `& ${psSingleQuote(this.nodeExecutable)} ${psSingleQuote(this.serverEntry)}`,
       ];
@@ -213,7 +215,6 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       }
 
       if (cloudflaredIdentity) {
-        const metricsPort = input.cloudflared_metrics_port ?? (input.port + 1);
         const cfServiceName = `cloudflare-tunnel-${slug}`;
         const metricsAddr = `127.0.0.1:${metricsPort}`;
         newServices.push({
@@ -231,6 +232,9 @@ export class DashboardChannelManager extends DashboardChannelFiles {
 
       extraConfig = {
         port: input.port,
+        wake_port:input.wake_port,
+        wake_origin:input.wake_origin,
+        cloudflared_metrics_port:metricsPort,
         public_url: input.public_url,
         issuer: input.issuer,
         allowed_email: input.allowed_email,
@@ -345,6 +349,8 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     if (!existing) throw new UnionError('CHANNEL_NOT_FOUND', `Channel "${channelId}" does not exist.`);
 
     return this.configurationTransaction(existing,async()=>{
+    const oldAudience=patch.audience!==undefined&&existing.kind==='http_cloudflare'
+      ?this.getConfiguration(channelId).audience:undefined;
     const nextConfig = await this.patchConfiguration(existing,patch);
     const channelDir = path.join(this.artifactsRoot, 'channels', channelId);
 
@@ -392,6 +398,12 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     const views = await this.listChannelViews(false);
     const updated = views.channels.find(item => item.channel_id === channelId);
     if (!updated) throw new UnionError('CHANNEL_NOT_FOUND', `Channel "${channelId}" not found after update.`);
+    if(existing.kind==='http_cloudflare'&&typeof existing.config.public_url==='string'){
+      const rebind=['public_url','issuer','allowed_email'].some(key=>existing.config[key]!==nextConfig[key])
+        ||patch.audience!==oldAudience;
+      if(rebind||existing.config.wake_origin!==nextConfig.wake_origin||existing.config.wake_port!==nextConfig.wake_port)
+        this.invalidateWork?.(existing.config.public_url,!rebind);
+    }
     return updated;
     });
   }
@@ -410,6 +422,8 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     if (names.length > 0) {
       this.removeServicesFromFiles(names);
     }
+    if(existing.kind==='http_cloudflare'&&typeof existing.config.public_url==='string')
+      this.invalidateWork?.(existing.config.public_url,false);
     const deleted = this.store.deleteChannel(channelId);
     return { deleted, stopped };
   }
@@ -426,13 +440,14 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       throw new UnionError('INVALID_CONFIG', 'No managed service configuration file is available.');
     }
     const ordered = action === 'stop' ? [...names].reverse() : names;
+    if(action==='restart'&&existing.config.work_restart_required)this.prepareWorkRestart(existing);
     const results: Record<string, unknown>[] = [];
     for (const name of ordered) {
       if (action === 'start') results.push(await this.services.startService(configFile, name));
       else if (action === 'stop') results.push(await this.services.stopService(configFile, name));
       else results.push(await this.services.restartService(configFile, name));
     }
-    if(action==='restart'&&existing.config.requires_restart)this.store.upsertChannel({...existing,config:{...existing.config,requires_restart:false}});
+    if(action==='restart'&&existing.config.requires_restart)this.store.upsertChannel({...existing,config:{...existing.config,requires_restart:false,work_restart_required:false}});
     return results;
   }
 

@@ -1,11 +1,12 @@
+import { botNames } from '@/work/data';
 import { useEffect, useState } from 'react';
 import { CopyButton, isMuse, useCatalog, type BotProps } from './BotConnection';
 import { t, useLanguage } from '@/i18n';
 import { GlassButton, GlassSelect, Switch } from '@/components/liquid-glass';
 import { toast } from '@/components/liquid-glass/glass-toast';
-import { chip, isDots, option, type Snapshot } from './AgentForms';
+import { chip, isDots, type Snapshot } from './AgentForms';
 import { w } from './labels';
-import { DeliveryLogs, DeliverySummary, type Delivery } from './Delivery';
+import { DeliverySummary, type Delivery } from './Delivery';
 
 export const eventsUrl = '/api/work/events';
 const names: Record<string, Parameters<typeof w>[0]> = {
@@ -21,7 +22,7 @@ type Test = {
   status: 'pending' | 'passed' | 'timeout';
 };
 export type Subscription = {
-  agent_id: string; events: string[]; active_events: string[]; expires_at: number | null;
+  agent_id: string; name: string; events: string[]; active_events: string[]; expires_at: number | null;
   paired: boolean; wake?: { expires_at: number; connected: boolean; events?: string[] };
   rooms: { id: string; name: string; muted: boolean }[]; paused: boolean; delayed: number;
   device?: { paired_at?: number; expires_at?: number; connected: boolean };
@@ -32,9 +33,8 @@ type Ticket = { ticket: string; expires_at: number };
 export type Catalog = {
   local: boolean; events: string[]; subscriptions: Subscription[]; wake_url?: string; wake_instruction?: string;
 } & Partial<Ticket>;
-type View = 'messages' | 'test' | 'logs';
 
-function eventName(name: string) {
+export function eventName(name: string) {
   return Object.hasOwn(names, name) ? w(names[name]) : name;
 }
 
@@ -149,21 +149,6 @@ function PairingCode({ value, clear }: { value: Ticket; clear: () => void }) {
   </div>;
 }
 
-export function Monitor({ agents, edit, setBusy }: {
-  agents: Snapshot['agents']; edit: (id: string) => void; setBusy: BotProps['setBusy'];
-}) {
-  const bots = agents.filter(eligible);
-  const [id, select] = useState('');
-  const agent = bots.find(a => a.id === id) ?? bots[0];
-  if (!agent) return <p className="muted">{w('尚未配對代理')}</p>;
-  return <>
-    <GlassSelect label={w('代理')} tempo="quick" options={bots.map(option)} value={agent.id}
-      onValueChange={value => { if (value) select(value); }} />
-    <GlassButton {...chip} className="chip link justify-self-start" onClick={() => edit(agent.id)}>{w('訊息接收')}</GlassButton>
-    <EventSubscriptions key={agent.id} id={agent.id} platform={agent.platform} setBusy={setBusy} view="logs" />
-  </>;
-}
-
 export function eligible(a: Snapshot['agents'][number]) {
   return !a.archived && a.scope == null && a.id !== 'codex' && a.id !== 'user';
 }
@@ -182,7 +167,7 @@ function instructions(events: string[]) {
     w('以下三種處理方式擇一，每次新操作使用新的 UUID。'),
     w('超出授權範圍時拒絕執行。'),
     'inbox(action="ack", context_id=…, operation_id=UUID, message_id=message_id, state="ignored", reason="out_of_scope")',
-    w('只需確認時標為已讀。'),
+    w('一般私訊和明確提及（包括問候）請在原對話回覆一次。只有純通知或對方說不用回覆時，才只標記已讀。'),
     'inbox(action="ack", context_id=…, operation_id=UUID, message_id=message_id, state="read")',
     w('僅在 delivery.reply_allowed=true 且使用者授權時，一次完成回覆與確認，不另行標記已讀。'),
     w('若使用者以私訊或群組提及發送驗證測試，請在 120 秒內只回覆末尾的 12 位小寫十六進位碼。'),
@@ -191,11 +176,12 @@ function instructions(events: string[]) {
   ].join('\n');
 }
 
-export function EventSubscriptions({ id, platform, setBusy, view, onChange }: BotProps & {
-  platform: string; view: View; onChange?: () => void;
+export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps & {
+  platform: string; onChange?: () => void;
 }) {
   const { resolved } = useLanguage();
-  const { data, post, feedback } = useCatalog<Catalog>(eventsUrl, setBusy, view === 'test' ? 3000 : 10000);
+  const [verify, setVerify] = useState(false);
+  const { data, post, feedback } = useCatalog<Catalog>(eventsUrl, setBusy, verify ? 3000 : 10000);
   const [draft, edit] = useState<string[]>();
   const [target, select] = useState('');
   const [ticket, show] = useState<Ticket>();
@@ -206,7 +192,9 @@ export function EventSubscriptions({ id, platform, setBusy, view, onChange }: Bo
   const selected = draft ?? saved;
   const dirty = selected.length !== saved.length || selected.some(name => !saved.includes(name));
   const test = subscription?.test;
+  const testStatus = test && w(test.status === 'passed' ? '測試通過' : test.status === 'timeout' ? '測試逾時' : '等待驗證');
   const rooms = subscription?.rooms ?? [];
+  const roomLabels = botNames(rooms);
   const room = rooms.find(r => r.id === target);
   const wake = subscription?.wake;
   const mentions = active.includes('work.mentioned') || (saved.includes('work.mentioned')
@@ -230,7 +218,7 @@ export function EventSubscriptions({ id, platform, setBusy, view, onChange }: Bo
       <span>{muse && 'MCP Events · '}{w('已啟用')} · {active.length} / {saved.length}</span>
       {subscription?.expires_at && <span>{w('最早到期時間')} · {date(subscription.expires_at)}</span>}
     </div>
-    {view === 'messages' && <section aria-label={w('事件訂閱')} className="grid min-w-0 grid-cols-1 gap-3">
+    <section aria-label={w('事件訂閱')} className="grid min-w-0 grid-cols-1 gap-3">
       {subscription && <div className="settings-group">
         <Switch label={w('暫停通知')} description={w('暫停或靜音會清除對應的待送通知。')} controlled checked={subscription.paused} labelSide="left" size="sm"
           disabled={!data.local} onChange={paused => void post({ action: 'pause', agent_id: id, paused })} />
@@ -256,7 +244,7 @@ export function EventSubscriptions({ id, platform, setBusy, view, onChange }: Bo
       {!!rooms.length && <details className="min-w-0">
         <summary>{w('群組靜音')} · {rooms.filter(r => r.muted).length} / {rooms.length}</summary>
         <div className="settings-group mt-2 wrap-anywhere">
-          {rooms.map(r => <Switch key={r.id} controlled checked={r.muted} label={r.name} description={r.id.slice(0, 8)}
+          {rooms.map(r => <Switch key={r.id} controlled checked={r.muted} label={roomLabels.get(r.id) ?? r.name}
             labelSide="left" size="sm" disabled={!data.local}
             onChange={muted => void post({ action: 'mute_room', agent_id: id, room_id: r.id, muted })} />)}
         </div>
@@ -265,7 +253,11 @@ export function EventSubscriptions({ id, platform, setBusy, view, onChange }: Bo
       {!dirty && !!saved.length && <MonitoringOptions muse={muse}>
         <p>{isDots(platform) ? w('選取已配對的外掛，把指令貼到 Dots。請確認任務持續開啟，並等候訂閱生效。')
           : w('若支援 MCP Events，請在「訊息接收」設定監控。無法自動喚醒時，請在開啟對話後查收 Work 未讀訊息。')}</p>
-        <div className="flex flex-wrap items-center justify-end gap-2"><CopyButton value={prompt} label={w('複製監控指令')} /></div>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <CopyButton value={prompt} label={w('複製監控指令')} />
+          {isDots(platform) && <a className="py-2 text-(--accent) underline underline-offset-4"
+            href="https://chatgpt.com/dots/" target="_blank" rel="noopener noreferrer">{w('開啟 Dots')} ↗</a>}
+        </div>
         <details className="rounded-2xl bg-(--wash) p-3">
           <summary>{w('取得指令')}</summary>
           <p className="mt-2 select-all text-xs whitespace-pre-wrap wrap-anywhere">{prompt}</p>
@@ -276,34 +268,33 @@ export function EventSubscriptions({ id, platform, setBusy, view, onChange }: Bo
             : <GlassButton {...chip} onClick={() => void save(true)}>{w('取得配對碼')}</GlassButton>}
         </details>}
       </MonitoringOptions>}
-    </section>}
-    {view === 'test' && <>
-      <p>{w('Bot 必須在原對話中於 120 秒內正確回覆驗證碼。請勿預先提供驗證碼。')}</p>
-      {test && <div role="status" className="grid gap-1 rounded-2xl bg-(--wash) p-3 text-sm">
-        <strong>#{test.message_id} · {w(test.status === 'passed' ? '測試通過' : test.status === 'timeout' ? '測試逾時' : '等待驗證')}</strong>
-        <p>{w('傳送時間')} · {date(test.created_at)}</p>
-        <p>{test.passed_at ? w('回覆') + ' · ' + date(test.passed_at) : w('期限') + ' · ' + date(test.expires_at)}</p>
-      </div>}
-      {data.local && <>
-        {!!(rooms.length || target) && <GlassSelect tempo="quick" label={w('測試對象')} value={target || 'dm'}
-          options={[{ value: 'dm', label: w('私訊') }, ...rooms.map(r => ({
-            value: r.id, label: [r.name, r.id.slice(0, 8), r.muted && w('已靜音')].filter(Boolean).join(' · '),
-          }))]} onValueChange={v => select(v && v !== 'dm' ? v : '')} />}
-        {target && <p className="text-xs wrap-anywhere">{!room ? w('請重新選擇群組。') : room.muted ? w('請先取消群組靜音。')
-          : !mentions ? w('請先啟用提及通知。') : w('群組成員會看到測試訊息。') + ' ' + room.name}</p>}
-        {!target && !subscription?.can_test && <p className="muted text-xs">{w(subscription?.dm_archived
-          ? '請先在工作區還原已封存的私訊。' : '啟用私訊訂閱後，可傳送測試私訊。')}</p>}
-        <GlassButton {...chip} className="chip primary justify-self-end" disabled={!canTest}
-          onClick={async () => { if (canTest && await post({ action: 'test', agent_id: id, room_id: target || undefined })) onChange?.(); }}>
-          {w(target ? '傳送群組測試提及' : '傳送測試私訊')}
-        </GlassButton>
-      </>}
-    </>}
-    {view !== 'logs' && !data.local && <p className="muted">{t('請在主機上進行此操作。')}</p>}
+    </section>
+    <details className="rounded-2xl bg-(--wash) p-3" onToggle={e => setVerify(e.currentTarget.open)}>
+      <summary className="font-medium"><span>{w('驗證收件')}</span>{test && <> · {testStatus}</>}</summary>
+      <div className="mt-2 grid min-w-0 grid-cols-1 gap-3">
+        <p>{w('Bot 必須在原對話中於 120 秒內正確回覆驗證碼。請勿預先提供驗證碼。')}</p>
+        {test && <div role="status" className="grid gap-1 rounded-2xl bg-(--wash) p-3 text-sm">
+          <strong>#{test.message_id} · {testStatus}</strong>
+          <p>{w('傳送時間')} · {date(test.created_at)}</p>
+          <p>{test.passed_at ? w('回覆') + ' · ' + date(test.passed_at) : w('期限') + ' · ' + date(test.expires_at)}</p>
+        </div>}
+        {data.local && <>
+          {!!(rooms.length || target) && <GlassSelect tempo="quick" label={w('測試對象')} value={target || 'dm'}
+            options={[{ value: 'dm', label: w('私訊') }, ...rooms.map(r => ({
+              value: r.id, label: [roomLabels.get(r.id), r.muted && w('已靜音')].filter(Boolean).join(' · '),
+            }))]} onValueChange={v => select(v && v !== 'dm' ? v : '')} />}
+          {target && <p className="text-xs wrap-anywhere">{!room ? w('請重新選擇群組。') : room.muted ? w('請先取消群組靜音。')
+            : !mentions ? w('請先啟用提及通知。') : w('群組成員會看到測試訊息。') + ' ' + room.name}</p>}
+          {!target && !subscription?.can_test && <p className="muted text-xs">{w(subscription?.dm_archived
+            ? '請先在工作區還原已封存的私訊。' : '啟用私訊訂閱後，可傳送測試私訊。')}</p>}
+          <GlassButton {...chip} className="chip primary justify-self-end" disabled={!canTest}
+            onClick={async () => { if (canTest && await post({ action: 'test', agent_id: id, room_id: target || undefined })) onChange?.(); }}>
+            {w(target ? '傳送群組測試提及' : '傳送測試私訊')}
+          </GlassButton>
+        </>}
+      </div>
+    </details>
+    {!data.local && <p className="muted">{t('請在主機上進行此操作。')}</p>}
     {feedback}
-    {view === 'logs' && <DeliveryLogs item={subscription} eventName={eventName} remind={data.local && subscription
-      ? async message_id => {
-        if (await post({ action: 'remind', agent_id: id, message_id })) toast.success(w('已要求提醒'));
-      } : undefined} />}
   </>;
 }

@@ -4,7 +4,7 @@ import { ChatIcon, LinkLabel, SessionSearch } from './SessionDirectory';
 import { c } from './composerWords';
 import { sessionLinks, sessionPattern } from './quote';
 import { toast } from '../components/liquid-glass/glass-toast';
-import type { Agent, Draft, Room } from './data';
+import { botNames, type Agent, type Draft, type Room } from './data';
 import {
   completeMention, Highlight, mentionDirectory, mentionHits, mentionOptions, mentionTrigger, type Position,
 } from './mentions';
@@ -48,7 +48,8 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'|'
   const members = agents.filter(a => !a.archived && room?.members.includes(a.id));
   const names = new Map(agents.map(a => [a.id,a.name]));
   names.set('user',w('我'));
-  const directory = mentionDirectory(names,members.map(a => a.id),draft.mentions);
+  const labels = botNames(agents);
+  const directory = mentionDirectory(names,members.map(a => a.id),draft.mentions,labels);
   const hits = mentionHits(draft.text,directory);
   const trigger = position && mentionTrigger(draft.text,position,hits);
   const query=trigger?.query.toLowerCase()??'';
@@ -145,7 +146,7 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'|'
   }
 
   return {
-    box, composing, hits, members, message,
+    box, composing, hits, bots:members.map(a=>labels.get(a.id)).join(', '), message,
     paste(e:React.ClipboardEvent<HTMLTextAreaElement>){
       if(disabled||e.clipboardData.files.length||composing.current)return false;
       const value=e.clipboardData.getData('text/plain');
@@ -188,7 +189,7 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'|'
         {options.map((a,i)=><div key={a==='session'?a:a.id} role="option" id={listId+'-'+i} aria-selected={selected===i}
           onMouseMove={()=>setActive(i)} onClick={()=>choose(a)}>
           {a==='session'?<><ChatIcon/><span>@session</span><small>{w('選擇對話')} ›</small></>
-            :<><Avatar agent={a}/><span className="truncate">@{directory.handles.get(a.id)}</span><small title={a.id}>{a.platform} · {a.id.slice(0,8)}</small></>}
+            :<><Avatar agent={a}/><span>@{labels.get(a.id)}</span><small>{a.platform}</small></>}
         </div>)}
       </div>}
     </>,

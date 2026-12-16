@@ -3,7 +3,7 @@ import { ApiError, request } from '@/api';
 import { t, useLanguage } from '@/i18n';
 import { GlassButton } from '@/components/liquid-glass';
 import { toast } from '@/components/liquid-glass/glass-toast';
-import { chip, isDots, platformLabel, platforms } from './AgentForms';
+import { chip, isDots, platformLabel } from './AgentForms';
 import { w } from './labels';
 
 export type BotProps = { id: string; setBusy: (busy: boolean) => void };
@@ -11,7 +11,7 @@ type Connection = {
   agent_id: string; url: string; status: 'pending' | 'requested' | 'paired';
   requested_at?: number; paired_at?: number; last_seen?: number;
 };
-type Catalog = { local: boolean; origin?: string; connections: Connection[] };
+type Catalog = { local: boolean; origin?: string; restart_required?: boolean; connections: Connection[] };
 
 export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interval: number, refresh = 0) {
   const [data, setData] = useState<T>();
@@ -91,41 +91,58 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
         toast.success(w('已複製'));
       } catch { fail(true); }
     }}>{label}</GlassButton>
-    {failed && <p role="alert" className="basis-full">{t('無法存取剪貼簿，請手動選取複製')}</p>}
+    {failed && <div role="alert" className="basis-full text-xs wrap-anywhere">
+      {t('無法存取剪貼簿，請手動選取複製')}
+      <p className="select-all whitespace-pre-wrap">{value}</p>
+    </div>}
   </>;
 }
 
 export const isMuse = (platform: string) => /^muse(\.ai)?$/i.test(platform.trim());
 
-function Setup({ platform }: { platform: string }) {
-  const name = isDots(platform) ? 'ChatGPT Dots' : platform;
-  const other = platforms.filter(p => p.toLowerCase() !== name.toLowerCase());
-  return <div className="grid gap-2 text-sm wrap-anywhere">
-    {[name, ...other].map(p => <details key={p} open={p === name} className="rounded-2xl bg-(--wash) p-3">
-      <summary className="font-medium">Cloudflare Tunnel · {platformLabel(p)} · {w('安裝檢查')}</summary>
-      <ol className="mt-2 list-decimal space-y-2 pl-5">
-        <li>{w('用 Access 登入原則保護 HTTPS 網址，開啟 Managed OAuth 和動態用戶端註冊（DCR）。')}</li>
-        {isDots(p) ? <>
-          <li>{w('在 ChatGPT 網頁新增自訂 MCP 伺服器，貼上此 Bot 的完整網址。在同一表單的進階 OAuth 設定，從 DCR 切到手動設定用戶端，複製專屬回呼網址。')}</li>
-          <li>{w('在 Access 應用程式的 Managed OAuth 重新導向 URI 清單中，原樣加入這個回呼網址，保留既有項目。')}</li>
-          <li>{w('回到原表單，切回 DCR 再建立並授權外掛。回來確認配對，接著設定「訊息接收」。')}</li>
-        </> : isMuse(p) ? <>
-          <li>{w('請在 Muse 私人連接器設定對話確認專屬 OAuth 回呼網址，再將完整網址加入 Access 允許清單。')}</li>
-          <li>{w('Muse Web 沒有獨立的網址欄。取得使用者明確授權後，僅在自己的 Muse 私人連接器設定對話提供此 Bot 不含密碼的 HTTPS 網址。勿公開網址或傳送任何憑證。')}</li>
-          <li>{w('請 Muse 使用 Streamable HTTP 和 Access OAuth。核對主機後授權，再回來確認配對。')}</li>
-        </> : <>
-          <li>{w('僅在 Access 登記此平台提供的精確 OAuth 回呼網址，保留既有項目。')}</li>
-          <li>{w('若平台支援遠端 MCP，請新增此 Bot 的專屬網址，透過 Access 登入後在這裡確認配對。')}</li>
-        </>}
-      </ol>
-      {!isDots(p) && !isMuse(p) && <p className="mt-2">{w('此平台的 MCP Events 支援與自動喚醒能力尚未確認。')}</p>}
+function Setup({ platform: p }: { platform: string }) {
+  const { resolved } = useLanguage();
+  const chapter = isDots(p) ? 'dots' : isMuse(p) ? 'muse'
+    : /^grok[ _-]*bot$/i.test(p.trim()) ? 'grok' : /^claude[ _-]*duet$/i.test(p.trim()) ? 'duet'
+    : /^gemini$/i.test(p.trim()) ? 'gemini' : /^stdio$/i.test(p.trim()) ? 'stdio' : 'channels';
+  const docs = (slug: string) => 'https://union-mcp.evanlau1798.com/docs/' + slug + (resolved === 'en' ? '' : '.' + resolved) + '.md';
+  const steps = chapter === 'dots' ? [
+    w('在 ChatGPT 網頁新增自訂 MCP 伺服器，貼上此 Bot 的完整網址。在同一表單的進階 OAuth 設定，從 DCR 切到手動設定用戶端，複製專屬回呼網址。'),
+    w('在 Access 應用程式的 Managed OAuth 重新導向 URI 清單中，原樣加入這個回呼網址，保留既有項目。'),
+    w('回到原表單，切回 DCR 再建立並授權外掛。回來確認配對，接著設定「訊息接收」。'),
+  ] : chapter === 'muse' ? [
+    w('請在 Muse 私人連接器設定對話確認專屬 OAuth 回呼網址，再將完整網址加入 Access 允許清單。'),
+    w('Muse Web 沒有獨立的網址欄。取得使用者明確授權後，僅在自己的 Muse 私人連接器設定對話提供此 Bot 不含密碼的 HTTPS 網址。勿公開網址或傳送任何憑證。'),
+    w('請 Muse 使用 Streamable HTTP 和 Access OAuth。核對主機後授權，再回來確認配對。'),
+  ] : [
+    w('僅在 Access 登記此平台提供的精確 OAuth 回呼網址，保留既有項目。'),
+    w('若平台支援遠端 MCP，請新增此 Bot 的專屬網址，透過 Access 登入後在這裡確認配對。'),
+  ];
+  // Only fixed guide names belong in a prompt that can leave the dashboard.
+  const prompt = [
+    w('請依下列文件協助我設定 Union MCP Bot，先檢查現有設定，完成後驗證收件。'),
+    ...(chapter === 'stdio' ? [] : steps),
+    ...(chapter === 'dots' ? [w('開啟 Dots') + ' https://chatgpt.com/dots/'] : []),
+    'https://github.com/Evanlau1798/union-mcp/blob/main/docs/connect' + (resolved === 'en' ? '' : '.' + resolved) + '.md',
+    docs(chapter), ...(chapter === 'stdio' ? [] : [docs('cloudflare')]), docs('verification'),
+    w('操作瀏覽器前請先讀取並使用 ego-browser skill。登入、授權與配對確認由我操作。請勿在對話中索取或貼出專屬網址、配對碼、權杖或密碼。'),
+  ].join('\n');
+  return <div className="grid min-w-0 grid-cols-1 gap-2 text-sm wrap-anywhere">
+    <div className="flex flex-wrap items-center gap-2">
+      <CopyButton value={prompt} label={w('複製給 AI 的提示')} />
+    </div>
+    <details className="rounded-2xl bg-(--wash) p-3">
+      <summary className="font-medium">{platformLabel(p)} · {w('安裝檢查')}</summary>
+      {chapter === 'stdio' ? <p className="mt-2">{w('不開放外部通道時，請用 stdio 和私下保存的 Work 權杖。遺失時可在「資料」重新配對。請勿將權杖貼到對話中。')}</p> : <>
+        <ol className="mt-2 list-decimal space-y-2 pl-5">
+          <li>{w('用 Access 登入原則保護 HTTPS 網址，開啟 Managed OAuth 和動態用戶端註冊（DCR）。')}</li>
+          {steps.map(step => <li key={step}>{step}</li>)}
+        </ol>
+        {!isDots(p) && !isMuse(p) && <p className="mt-2">{w('此平台的 MCP Events 支援與自動喚醒能力尚未確認。')}</p>}
+      </>}
       <p className="mt-2"><strong>{w('原生排程')}</strong> · {w('若平台支援排程，可在「資料 → 喚醒設定」取得指令。請在平台確認執行時間和停止期限。')}</p>
       {isMuse(p) && <p>{w('Muse 排程最快每分鐘查收一次。也可在「訊息接收」試用雲端事件接收。')}</p>}
       <p className="mt-2"><strong>{w('手動查收')}</strong> · {w('開啟對話，請 Bot 使用已配對的連接器查收一次 Work 未讀訊息。')}</p>
-    </details>)}
-    <details className="rounded-2xl bg-(--wash) p-3">
-      <summary className="font-medium">{w('本機連線（stdio）')}</summary>
-      <p className="mt-2">{w('不開放外部通道時，請用 stdio 和私下保存的 Work 權杖。遺失時可在「資料」重新配對。請勿將權杖貼到對話中。')}</p>
     </details>
   </div>;
 }
@@ -145,7 +162,8 @@ export function BotConnection({ id, platform, setBusy, children }: BotProps & { 
   };
   return <>
     {data && (!data.local ? <p className="muted">{t('請在主機上進行此操作。')}</p>
-      : !data.origin ? <p className="wrap-anywhere">{w('請先在「通道」設定 Cloudflare Tunnel。')} {w('請將 UNION_MCP_WORK_ORIGIN 設為通道的 HTTPS 來源，不含路徑。')}</p>
+      : data.restart_required ? <p role="status">{w('請在「通道」重新啟動 HTTP 通道，再回來連接 Bot。')}</p>
+      : !data.origin ? <p className="wrap-anywhere">{w('請先在「通道」設定 Cloudflare Tunnel。')}</p>
       : !connection ? <div className="flex flex-wrap items-center justify-between gap-2">
         <code className="muted text-xs wrap-anywhere">{data.origin}</code>
         <GlassButton {...chip} className="chip primary" onClick={() => change('create')}>{w('建立連線')}</GlassButton>

@@ -13,7 +13,7 @@ const text = {
     '這會永久刪除所有成員在此對話的訊息和附件。專案檔案與其他對話中的副本會保留。',
   ],
   重新命名: ['Rename','重命名','名前を変更'],
-  複製連結: ['Copy deeplink','Copy deeplink','Copy deeplink','Copy deeplink'],
+  複製連結: ['Copy link','复制链接','リンクをコピー'],
   分享至: ['Share to…','分享到…','共有先を選択'],
   管理分享: ['Manage sharing','管理共享','共有を管理'],
   分享: ['Share','分享','共有'],

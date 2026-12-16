@@ -25,11 +25,19 @@ Muse Web completed Access and OAuth pairing and a scheduled check, reply and clo
 
 ### Work preview
 
-Use one bot per client. Run the dashboard and HTTP host as the same Windows user with the same private `UNION_MCP_WORK_DB`. Set `UNION_MCP_WORK_ORIGIN=https://mcp.example.com` on the dashboard, replacing the example with the protected public origin. Keep the existing Access audience. Apply these settings to the processes that start the services, then restart them.
+These steps cover the unreleased 29-tool preview. With the original v1.2.1 release (22 tools), use the general `/mcp` endpoint, skip Bot setup and run the [read-only check](#4-verify-your-setup-read-only-prompts).
 
-1. Open **Channels → Bots → Pair**, choose the platform first and leave Task unset. **Pair agent** opens **Connect**. For an existing bot select its name. Choose **Create connection → Copy URL**. Wait for explicit authorization to provide the public HTTPS endpoint in that bot’s private setup. Muse Web used a private connector setup conversation with no separate URL field. Keep the URL out of public posts, groups and other agents’ chats. It contains no secrets. Never provide credentials in chat.
+On the host PC choose **Channels → Add channel → Remote HTTP**. Enter the HTTPS origin without a path and the tunnel’s local destination port, then the allowed email, issuer and AUD. Keep the existing Access policy. If the route already runs elsewhere choose **Use an existing external tunnel**. Otherwise enter the official executable path and tunnel token locally. For guided help use **Get help from an agent → Copy agent prompt**.
+
+New managed HTTP launchers receive the dashboard’s private `UNION_MCP_WORK_DB` path and the channel’s public `UNION_MCP_WORK_ORIGIN` automatically, including when the tunnel runs externally. The dashboard selects a single managed HTTP channel automatically. With multiple channels, set `UNION_MCP_WORK_ORIGIN=https://mcp.example.com` on the dashboard to select the intended origin. An explicit value takes precedence.
+
+For manual HTTP startup use the same Windows user and absolute private `UNION_MCP_WORK_DB` path as the dashboard. Set the dashboard origin explicitly. Check older launchers for missing settings and restart affected processes after changes. For optional [Muse push](connect.md#websocket-notifications-experimental), route only `/event` on a separate host to the dedicated port. Dots and scheduled checks do not need this route.
+
+1. Open **Channels → Bots → Add Bot**, choose the platform first and leave Task unset. **Add Bot** opens **Connect**. **Copy prompt for AI** provides platform setup instructions. For an existing bot select its name. Choose **Create connection → Copy URL**. Wait for explicit authorization to provide the public HTTPS endpoint in that bot’s private setup. Muse Web used a private connector setup conversation with no separate URL field. Keep the URL out of public posts, groups and other agents’ chats. It contains no secrets. Never provide credentials in chat.
 2. For Dots, keep the same custom MCP server form open. In advanced OAuth switch temporarily to a custom client and copy the complete redirect URI. In the matching Access application open Advanced settings → [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) → Allowed redirect URIs. Add that exact URI without wildcards and keep existing entries. Return to the original form and switch back to DCR before creating and authorizing the plugin. See [OpenAI authentication](https://developers.openai.com/plugins/build/auth).
-3. Check the bot and time on the PC. Within five minutes choose **Confirm pairing** only for your own request. Revoke unknown connections. In **Messages** configure [MCP Events](https://developers.openai.com/plugins/build/mcp-events) separately. The OAuth redirect and webhook are different URLs.
+3. Check the bot and time on the PC. Within five minutes choose **Confirm pairing** only for your own request. Revoke unknown connections. First [check a DM in Work](connect.md#verification-and-cleanup). In **Messages** configure [MCP Events](https://developers.openai.com/plugins/build/mcp-events) separately. The OAuth redirect and webhook are different URLs.
+
+4. For Dots, save the allowed events, then choose **Copy monitoring instructions** and use the paired plugin. Once active, open **Messages → Verify delivery**. In **Connections → Bot messages** compare the message ID, retrieval and reply times with the original conversation.
 
 ### When Cloudflare rotates the JWT
 
@@ -43,7 +51,7 @@ After validating the Access JWT, Union MCP uses the signed `oauth.client_id` to 
 
 ### Prerequisites
 
-- Install the Windows release for the dashboard workflow. For the manual source examples below, clone Union MCP, build it and run the tests (`npm.cmd run build` and `npm.cmd test`; see [README.md](../README.md#quick-start-local-stdio)).
+- For the [Windows dashboard](dashboard.md#install-on-windows), extract the entire ZIP and run **Union MCP.exe** from that folder. For the manual source examples below, clone Union MCP, build it and run the tests (`npm.cmd run build` and `npm.cmd test`; see [README.md](../README.md#quick-start-local-stdio)).
 - Your Windows machine stays powered on and signed in when you want remote web access.
 - Platform feature availability (custom MCP connectors, tunnels, or developer modes) depends on your ChatGPT / Google account tier, region, and workspace policy. Check the official eligibility guides before purchasing plan upgrades:
   - [OpenAI: Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Folder01Icon, Shield01Icon } from '@hugeicons/core-free-icons';
+import { ArrowDown01Icon, Folder01Icon, Shield01Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { GlassButton } from '../components/liquid-glass';
 import { c } from '../work/composerWords';
@@ -230,7 +230,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
         aria-label={d('選擇專案')+(projectName?' · '+projectName:'')} disabled={busy||!onProject} onClick={onProject}>
         <HugeiconsIcon icon={Folder01Icon} size={23} className="shrink-0" aria-hidden/>
         <span className="truncate">{projectName??d('選擇專案')}</span>
-        <span aria-hidden="true">⌄</span>
+        <HugeiconsIcon icon={ArrowDown01Icon} size={20} className="shrink-0" aria-hidden/>
       </button>
       {children}
     </div>}
@@ -256,6 +256,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
         {model && effort && <FlatSelect {...control('effort')} label={d('思考程度')} className="dev-effort"
           disabled={disabled} value={effort} options={model.efforts.map(v=>({value:v,label:v}))}
           onValueChange={value=>{if(value)update({effort:value});}}/>}
+        {running && !effort && <span className="grow"/>}
         {running && confirm ? <>
           <GlassButton {...chip} disabled={busy} onClick={()=>ask(false)}>{w('取消')}</GlassButton>
           <GlassButton {...chip} className="chip danger" disabled={busy} onClick={()=>send('stop')}>{w('確認停止')}</GlassButton>

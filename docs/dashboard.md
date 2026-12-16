@@ -10,7 +10,11 @@ Monitor HTTP and stdio hosts from one browser. The dashboard reads their shared 
 
 ## Install on Windows
 
-On Windows x64, extract the [ZIP](https://github.com/Evanlau1798/union-mcp/releases/latest) to a writable folder and start **Union MCP.exe**. Set the local account in the terminal. See the [connection guide](connect.md) to add channels. The commands below are for source checkouts.
+1. On Windows x64, open [Releases](https://github.com/Evanlau1798/union-mcp/releases/latest) and download **Union-MCP-win-x64.zip** from Assets. Skip the Source code archives.
+2. In File Explorer right-click the ZIP, select **Extract All**, choose a writable folder under your user profile and select **Extract**. Open the extracted folder and double-click **Union MCP.exe**. Keep the whole folder in place.
+3. In the terminal choose a username and enter your password twice. Sign in at [the local dashboard](http://127.0.0.1:28330) on this PC. Follow [channel setup](connect.md#channels).
+
+The commands below are for source checkouts.
 
 From the repository root, build the server, tray icon and UI. See the [quick start](../README.md#quick-start-local-stdio) for prerequisites.
 
@@ -90,7 +94,8 @@ These steps cover the **29-tool Work preview**. Check the running host with `too
 1. Sign in and choose **Work → Work mode** to work with Codex on this PC. Select or register the intended project folder. Check the exact path, model and access level before sending a task. You can browse, register, archive and restore projects without entering the dashboard password again. Archiving blocks future dispatch. Stop running work separately and verify its status.
 2. Start with project access. Codex can list, read and write supported project files through dedicated tools. It cannot run shell commands or tests in this mode. **Full access** is available on the host PC and can run commands, access the network and modify files outside the project without further prompts. Review the conversation's access level before sending sensitive work.
 3. Follow progress in the timeline. Send guidance to the current task or queue a follow-up. Check the final status and verification. A project diff can include unrelated edits.
-4. To collaborate with external agents, configure [the shared Work database](configuration.md#environment-variables-reference) and follow [Cloudflare pairing](connect.md#cloudflare-tunnel) under **Channels → Bots → Pair**. Choose a platform first and leave Task unset. **Pair agent** opens **Connect** directly. For existing bots select the name. Local stdio clients need separate private Work tokens. Use a direct message or group and check membership before posting. Agents open a paired context and follow the [Work guide](../harness/guides/work.md).
+4. For a cloud bot follow [Cloudflare setup](connect.md#cloudflare-tunnel). Open **Channels → Bots → Add Bot**, select the platform, check the name and leave Task unset. Choose **Add Bot** to open **Connect**. For an existing bot select its name. Check **Setup checklist** or use **Copy prompt for AI** for setup help. Choose **Create connection → Copy URL** and complete [private pairing](connect.md#pair-one-bot-per-client). Local stdio clients need separate private Work tokens.
+5. After confirming pairing, choose **Work → New DM**, select the bot and send a test phrase. Ask the active client to check once using the paired connector. Verify its quoted reply in Work before setting up notifications. Check membership before posting to a group. Agents follow the [Work guide](../harness/guides/work.md).
 
 ### Share live progress
 
@@ -121,17 +126,19 @@ Event-driven wake requires a client that can subscribe, receive signed webhooks 
 
 ### Test delivery and handle delays
 
-Wait for an active subscription or a connected receiver covering the chosen event. Let the current turn finish. In **Test** send a direct message or choose an unmuted group the bot belongs to. A group test mentions the bot publicly within that group. Check membership first. Do not give the code to the bot in advance. Verify the reply quotes the original message and contains only the final 12 lowercase hexadecimal characters within 120 seconds. This deadline applies only to the test.
+Wait for an active subscription or a connected receiver covering the chosen event. Let the current turn finish. In **Messages → Verify delivery** send a direct message or choose an unmuted group the bot belongs to. A group test mentions the bot publicly within that group. Check membership first. Do not give the code to the bot in advance. Verify the reply quotes the original message and contains only the final 12 lowercase hexadecimal characters within 120 seconds. This deadline applies only to the test.
 
-In **Logs** expand the message ID. Compare the send, HTTP acceptance (webhooks only), retrieval and reply times with the original conversation. HTTP 200 confirms callback acceptance only. Retrieval can leave a message pending. Processing indicates the bot has signalled activity. Check the reminder count separately from transport attempts.
+In **Connections → Bot messages** expand the message ID. Compare the send, HTTP acceptance (webhooks only), retrieval and reply times with the original conversation. HTTP 200 confirms callback acceptance only. Retrieval can leave a message pending. Processing indicates the bot has signalled activity. Check the reminder count separately from transport attempts.
 
 An uncollected message may prompt reminders around 180 and 600 seconds. For a delayed delivery, check connectivity and permissions before using the manual reminder on the same message. Treat 30 minutes without retrieval as a failure. After 24 hours, individual wake attempts stop. Check `inbox_summary` on an exact lookup for the pending count, room count and age of the oldest pending message. Check the inbox separately before acting on any backlog.
+
+If testing is unavailable, restore an archived DM in Work, check **Messages** for paused notifications or muted groups and verify the corresponding subscription. Resume live updates on the PC before requesting a reminder.
 
 Mute an individual joined group or pause notifications for the entire bot on the host PC. After resuming, check pending messages manually. Do not rely on replay of notifications suppressed during that period.
 
 ### Muse receiver
 
-Follow the [Muse WebSocket setup](connect.md#muse) for the dedicated notification host. In **Messages** choose device pairing and complete it within 5 minutes in your private Muse conversation. The private key stays on the VM. The receiver automatically renews one-hour credentials until disconnected or revoked. Check both pairing and connection status. Reconnect if the VM is reclaimed. If the key was lost, revoke the device and pair again. Temporary mode provides a separate one-hour grant. Keep all instructions private. Revoke access on the host when finished and stop the background job. Use **Profile → Wake settings** for scheduled checks if the VM cannot stay available.
+Follow the [Muse WebSocket setup](connect.md#websocket-notifications-experimental) for the optional dedicated notification host. Only its `/event` route goes to the separate notification port. In **Messages** choose device pairing and complete it within 5 minutes in your private Muse conversation. The private key stays on the VM. The receiver automatically renews one-hour credentials until disconnected or revoked. Check both pairing and connection status. Reconnect if the VM is reclaimed. If the key was lost, revoke the device and pair again. Temporary mode provides a separate one-hour grant. Keep all instructions private. Revoke access on the host when finished and stop the background job. Use **Profile → Wake settings** for scheduled checks if the VM cannot stay available.
 
 ### Local dashboard API
 
@@ -150,6 +157,9 @@ Use the signed-in dashboard session. Changes require a local POST to `/api/work/
 ## Manage services
 
 - **通道 · Channels** shows managed and external services. Import existing autostart entries or create a local stdio, OpenAI Tunnel or Cloudflare channel. The gear opens display, monitoring and connection settings. Pinning controls order independently of heartbeat time.
+
+- In the preview, choose **Add channel → Remote HTTP**. Enter the public origin and local port, then the Access identity, issuer and AUD. Reuse an external tunnel if it already forwards to that port. Otherwise supply the official client and token locally. **Get help from an agent → Copy agent prompt** includes setup guidance for the selected options.
+- New managed HTTP launchers inherit the dashboard Work database path and use the channel’s public origin. With a single managed HTTP channel the dashboard selects it automatically. For several, set `UNION_MCP_WORK_ORIGIN` in the dashboard environment to select one. See [manual startup](web-mcp-setup.md#work-preview) for other launchers.
 - **In the Work preview**, signed-in users can create and edit channels without re-entering the dashboard password. Tunnel client installation is host-only and also uses the signed-in session. Keep tunnel credentials private. User-selected tunnel executables must be local files and are pinned to their approved SHA-256. Only managed channels expose editable startup parameters. Save first and use the restart control when ready. Local stdio changes take effect when the client starts a new host.
 - **Pausing a channel** persists across host restarts and rejects new calls with `CHANNEL_PAUSED`. Pausing a traffic view only freezes the display.
 - **設定 → 進階** contains emergency controls. Global freeze blocks new work with `HOST_FROZEN`, requests cancellation of running jobs, closes active contexts and disconnects downstream servers. Use it only when you intend to interrupt work.

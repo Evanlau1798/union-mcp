@@ -6,6 +6,7 @@ import {absolutePath,canonicalPath,isWithin} from './native.js';
 import {UnionError} from './errors.js';
 import {hashFileStreaming} from './spool.js';
 import {writeDpapiSecret} from './dashboard-secrets.js';
+import {wakeEndpoint} from './work-wake.js';
 import type {ServiceController} from './dashboard-services.js';
 import type {ChannelRecord,TelemetryStore} from './telemetry-store.js';
 import {optionalProvidersSchema,SLUG_PATTERN,type AutostartConfigFile,type AutostartServiceEntry,type ChannelManagerOptions,type UpdateChannelInput} from './dashboard-channel-contracts.js';
@@ -87,6 +88,72 @@ export function providerEnvRecord(providers?: z.infer<typeof optionalProvidersSc
 
 
 export class DashboardChannelFiles {
+  protected checkHttp(config:Record<string,unknown>,channelId:string){
+    const {port,public_url,wake_origin,wake_port,cloudflared_metrics_port}=config;
+    const wake=wakeEndpoint(wake_origin,wake_port,String(public_url));
+    if(!wake&&(wake_origin!==undefined||wake_port!==undefined))
+      throw new UnionError('INVALID_ARGUMENT','Provide a dedicated WSS origin and its local port together.');
+    const ports=[port,wake_port,cloudflared_metrics_port].filter(p=>p!==undefined);
+    const reserved=new Set<unknown>([this.dashboardPort?.()]);
+    const host=(url:unknown)=>new URL(String(url)).hostname.replace(/\.$/,'');
+    for(const c of this.store.listChannels()){
+      if(c.channel_id===channelId||c.kind!=='http_cloudflare')continue;
+      for(const key of ['port','wake_port','cloudflared_metrics_port'])reserved.add(c.config[key]);
+      if(c.config.public_url===public_url||
+        (c.config.public_url&&host(c.config.public_url)===wake?.host)||
+        (c.config.wake_origin&&[host(public_url),wake?.host].includes(host(c.config.wake_origin))))
+        throw new UnionError('INVALID_ARGUMENT','This origin belongs to another HTTP channel.');
+    }
+    if(ports.some(p=>Number(p)>65535))throw new UnionError('INVALID_ARGUMENT','Invalid local port.');
+    if(new Set(ports).size!==ports.length||ports.some(p=>reserved.has(p)))
+      throw new UnionError('PORT_CONFLICT','Local port is already assigned.');
+  }
+
+  protected workEnv(config:Record<string,unknown>){
+    const lines=[
+      '$env:UNION_MCP_WORK_DB = '+psSingleQuote(this.workDbPath),
+      '$env:UNION_MCP_WORK_ORIGIN = '+psSingleQuote(String(config.public_url)),
+    ];
+    for(const key of ['wake_origin','wake_port']){
+      const name='UNION_MCP_WORK_'+key.toUpperCase();
+      lines.push(config[key]===undefined?'Remove-Item Env:'+name+' -ErrorAction SilentlyContinue'
+        :'$env:'+name+' = '+psSingleQuote(String(config[key])));
+    }
+    return lines;
+  }
+
+  // Updating a launcher alone cannot change an already running HTTP process.
+  flagLegacyWorkProfiles(){
+    for(const channel of this.store.listChannels()){
+      const config=channel.config;
+      if(!channel.managed||channel.kind!=='http_cloudflare'||!config.http_config_path||
+        typeof config.launcher_path!=='string'||config.work_restart_required)continue;
+      try{
+        const script=readFileSync(this.ownedFile(config.launcher_path,channel.channel_id),'utf8');
+        if(this.hasWorkEnv(script,config))continue;
+      }catch{/* Keep pairing disabled when the managed launcher cannot be checked. */}
+      this.store.upsertChannel({...channel,config:{...config,requires_restart:true,work_restart_required:true}});
+    }
+  }
+
+  protected prepareWorkRestart(channel:ChannelRecord){
+    const file=this.ownedFile(String(channel.config.launcher_path),channel.channel_id);
+    const script=readFileSync(file,'utf8');
+    if(!this.hasWorkEnv(script,channel.config))writeAtomicUtf8(file,this.withWorkEnv(script,channel.config));
+  }
+
+  private withWorkEnv(content:string,config:Record<string,unknown>){
+    content=content.replace(/^(?:\$env:|Remove-Item Env:)UNION_MCP_WORK_(?:DB|ORIGIN|WAKE_PORT|WAKE_ORIGIN)\b[^\r\n]*\r?\n/gm,'');
+    content=content.replace(/^& /m,()=>this.workEnv(config).join('\r\n')+'\r\n& ');
+    if(!this.hasWorkEnv(content,config))throw new UnionError('INVALID_CONFIG','Invalid managed HTTP launcher.');
+    return content;
+  }
+
+  private hasWorkEnv(script:string,config:Record<string,unknown>){
+    const actual=script.split(/\r?\n/).filter(line=>/^(?:\$env:|Remove-Item Env:)UNION_MCP_WORK_(?:DB|ORIGIN|WAKE_PORT|WAKE_ORIGIN)\b/.test(line));
+    return actual.join('\n')===this.workEnv(config).join('\n');
+  }
+
   protected pinLocalExecutable(input:string):{executable:string;sha256:string}{
     const logical=absolutePath(input);
     const remote=(value:string):boolean=>process.platform==='win32'&&/^[\\/]{2}/.test(value);
@@ -152,25 +219,28 @@ export class DashboardChannelFiles {
   }
   protected async patchConfiguration(existing:ChannelRecord,patch:UpdateChannelInput):Promise<Record<string,unknown>>{
     const config={...existing.config};
-    const runtimeKeys=['providers','port','public_url','issuer','audience','allowed_email','cloudflared_executable','tunnel_id','openai_tunnel_executable'] as const;
+    const runtimeKeys=['providers','port','public_url','wake_origin','wake_port','issuer','audience','allowed_email','cloudflared_executable','tunnel_id','openai_tunnel_executable'] as const;
     const changing=runtimeKeys.some(key=>patch[key]!==undefined);
     if(!existing.managed&&Object.keys(patch).some(key=>key!=='name'&&key!=='monitoring'))throw new UnionError('INVALID_ARGUMENT','External channel settings are managed by their launcher.');
     if(patch.monitoring)config.monitoring={...(config.monitoring as object),...patch.monitoring};
     const clientOnly=existing.kind==='stdio_local'&&this.getServiceNames(existing).length===0;
     if(patch.providers!==undefined&&!clientOnly&&typeof config.launcher_path!=='string')throw new UnionError('INVALID_ARGUMENT','Provider settings are managed by the original launcher.');
     if((patch.cloudflare_tunnel_token&&existing.kind!=='http_cloudflare')||(patch.openai_api_key&&existing.kind!=='stdio_openai_tunnel'))throw new UnionError('INVALID_ARGUMENT','Credential does not apply to this channel type.');
-    const http=['port','public_url','issuer','audience','allowed_email','cloudflared_executable'];
+    const http=['port','public_url','issuer','audience','allowed_email','cloudflared_executable','wake_origin','wake_port'];
     const openai=['tunnel_id','openai_tunnel_executable'];
     if(Object.keys(patch).some(key=>(existing.kind!=='http_cloudflare'&&http.includes(key))||(existing.kind!=='stdio_openai_tunnel'&&openai.includes(key))))throw new UnionError('INVALID_ARGUMENT','Setting does not apply to this channel type.');
     for(const [key,value] of Object.entries(patch.providers??{}))if(/_(root|home|executable)$/.test(key)&&typeof value==='string')absolutePath(value);
     if(!changing&&patch.name===undefined)return config;
-    if(patch.port!==undefined&&this.store.listChannels().some(c=>c.channel_id!==existing.channel_id&&c.config.port===patch.port))throw new UnionError('PORT_CONFLICT','Port is assigned to another channel.');
-    for(const key of runtimeKeys)if(patch[key]!==undefined)config[key]=patch[key];
+    for(const key of runtimeKeys){
+      if(patch[key]===null)delete config[key];
+      else if(patch[key]!==undefined)config[key]=patch[key];
+    }
     if(changing&&existing.kind!=='stdio_local')config.requires_restart=true;
     const writes=new Map<string,string>();
     const serviceFiles=[this.managedServicesPath,this.autostartPath].filter(existsSync);
     const configs=serviceFiles.map(file=>({file,cfg:readAutostartFile(file)}));
-    if(patch.cloudflared_executable&&!configs.some(({cfg})=>cfg.services.some(entry=>this.getServiceNames(existing).includes(entry.name)&&entry.name.includes('cloudflare'))))throw new UnionError('INVALID_ARGUMENT','This channel has no managed Cloudflare service; its executable is managed externally.');
+    const tunnel=this.cloudflareService(existing);
+    if(patch.cloudflared_executable&&(!tunnel||!configs.some(({cfg})=>cfg.services.some(entry=>entry.name===tunnel))))throw new UnionError('INVALID_ARGUMENT','This channel has no managed Cloudflare service; its executable is managed externally.');
     const cloudflared=patch.cloudflared_executable?this.pinLocalExecutable(patch.cloudflared_executable):undefined;
     const openaiTunnel=patch.openai_tunnel_executable?this.pinLocalExecutable(patch.openai_tunnel_executable):undefined;
     if(cloudflared){config.cloudflared_executable=cloudflared.executable;config.cloudflared_sha256=cloudflared.sha256;}
@@ -179,11 +249,13 @@ export class DashboardChannelFiles {
     if(existing.managed&&existing.kind==='http_cloudflare'&&typeof config.http_config_path==='string'){
       const file=this.ownedFile(String(config.http_config_path),existing.channel_id);
       const cfg=JSON.parse(readFileSync(file,'utf8'));
-      for(const key of http.filter(key=>key!=='cloudflared_executable'))if(patch[key as keyof UpdateChannelInput]!==undefined)cfg[key]=patch[key as keyof UpdateChannelInput];
+      for(const key of ['port','public_url','issuer','audience','allowed_email'] as const)if(patch[key]!==undefined)cfg[key]=patch[key];
+      config.public_url=cfg.public_url;
+      this.checkHttp(config,existing.channel_id);
       writes.set(file,JSON.stringify(cfg,null,2)+'\n');
       for(const entry of configs.flatMap(c=>c.cfg.services)){
         if(entry.name===existing.service_name&&patch.port!==undefined)entry.ready_port=patch.port;
-        if(this.getServiceNames(existing).includes(entry.name)&&entry.name.includes('cloudflare')&&cloudflared){entry.executable=cloudflared.executable;entry.executable_sha256=cloudflared.sha256;}
+        if(cloudflared&&entry.name===tunnel){entry.executable=cloudflared.executable;entry.executable_sha256=cloudflared.sha256;}
       }
     }
     if(existing.managed&&existing.kind==='stdio_openai_tunnel'&&patch.tunnel_id){
@@ -194,6 +266,10 @@ export class DashboardChannelFiles {
     if(existing.managed&&typeof config.launcher_path==='string'){
       const file=this.ownedFile(config.launcher_path,existing.channel_id);
       let content=readFileSync(file,'utf8');
+      if(existing.kind==='http_cloudflare'&&config.http_config_path){
+        if(!this.hasWorkEnv(content,existing.config))config.work_restart_required=config.requires_restart=true;
+        content=this.withWorkEnv(content,config);
+      }
       if(patch.name!==undefined)content=content.replace(/^\$env:UNION_MCP_CHANNEL_NAME\s*=.*$/m,()=>`$env:UNION_MCP_CHANNEL_NAME = ${psSingleQuote(patch.name!)}`);
       if(patch.providers!==undefined){
         content=content.replace(/^\$env:UNION_(?:ANTIGRAVITY|CODEX|EGO|AGENT_DESKTOP|CUA_DRIVER)[^\r\n]*\r?\n/gm,'');
@@ -211,6 +287,9 @@ export class DashboardChannelFiles {
   protected readonly autostartPath: string;
   protected readonly managedServicesPath: string;
   protected readonly dbPath: string;
+  readonly workDbPath: string;
+  private readonly dashboardPort:ChannelManagerOptions['dashboardPort'];
+  protected readonly invalidateWork:ChannelManagerOptions['invalidateWork'];
   protected readonly nodeExecutable: string;
   protected readonly serverEntry: string;
   protected readonly store: TelemetryStore;
@@ -223,6 +302,9 @@ export class DashboardChannelFiles {
     this.autostartPath = path.resolve(options.autostartPath);
     this.managedServicesPath = path.resolve(options.managedServicesPath);
     this.dbPath = path.resolve(options.dbPath);
+    this.workDbPath=process.env.UNION_MCP_WORK_DB||path.join(path.dirname(this.dbPath),'work.sqlite');
+    this.dashboardPort=options.dashboardPort;
+    this.invalidateWork=options.invalidateWork;
     this.nodeExecutable = options.nodeExecutable ?? process.execPath;
     this.serverEntry = path.join(this.repoRoot, 'dist', 'server.js');
     this.store = options.store;
@@ -263,11 +345,15 @@ export class DashboardChannelFiles {
   }
 
 
+  private cloudflareService(channel: ChannelRecord) {
+    return this.getServiceNames(channel).find(name => name !== channel.service_name &&
+      (name === 'cloudflare' || name.startsWith('cloudflare-tunnel')));
+  }
+
   protected attachDpapiToService(channel: ChannelRecord, dpapiPath: string, envVar: 'TUNNEL_TOKEN' | 'CONTROL_PLANE_API_KEY'): void {
-    const names = this.getServiceNames(channel);
     const targetName = envVar === 'TUNNEL_TOKEN'
-      ? names.find(name => name.includes('cloudflare')) ?? names[names.length - 1]
-      : names[0];
+      ? this.cloudflareService(channel)
+      : this.getServiceNames(channel)[0];
     if (!targetName) return;
     for (const filePath of [this.managedServicesPath, this.autostartPath]) {
       if (!existsSync(filePath)) continue;

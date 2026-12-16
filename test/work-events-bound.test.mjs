@@ -135,6 +135,7 @@ test('register uses only its verified Bot, survives restart and refreshes withou
 test('bound defaults, permissions, room-specific unsubscribe and pending revocation', async t => {
   const { actor, other, db, run, user, fake, settings, view, service } = await fixture(t);
   assert.deepEqual((await view())?.events, names);
+  assert.equal((await view())?.name, 'Bot');
   const group = async name => (await user('room', { name, members: [actor] })).room_id;
   const a = await group('A'), b = await group('B');
   const first = params(names[0], a), second = params(names[0], b);

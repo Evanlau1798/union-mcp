@@ -59,17 +59,20 @@ export function Receipts({ receipts, group, names }: {
   const now = Date.now();
   let next = Infinity;
   let read = 0;
+  let replies = 0;
   let typing = 0;
-  const states = receipts.map(({actor, read: seen, read_at, replying_until, replied_at}) => {
-    const replied = replied_at != null;
-    const opened = seen || read_at != null || replied;
+  const states = receipts.map(({actor, read: seen, read_at, replying_until, replied_at, status}) => {
+    const replied = replied_at != null || status === 'replied';
+    if (replied) replies++;
+    const opened = seen || read_at != null || replied || status === 'retrieved' || status === 'acknowledged';
     if (opened) read++;
     const writing = !replied && replying_until != null && replying_until > now;
     if (writing) {
       next = Math.min(next, replying_until);
       typing++;
     }
-    return { actor, label: w(replied ? '已回覆' : writing ? '撰寫中' : opened ? '已讀' : '未讀') };
+    return { actor, label: replied ? w('已回覆') : writing ? w('撰寫中') :
+      opened ? w('已查收')+' · '+w('尚未回覆') : w('未讀') };
   });
   useEffect(() => {
     if (!Number.isFinite(next)) return;
@@ -79,7 +82,8 @@ export function Receipts({ receipts, group, names }: {
   if (!group && states.length === 1)
     return <span className="wk-receipts" role="status">{states[0].label}</span>;
   return <details className="wk-receipts">
-    <summary><span aria-live="polite">{w('已讀')} {read}/{states.length}{typing > 0 && ` · ${w('撰寫中')} ${typing}`}</span></summary>
+    <summary><span aria-live="polite">{w('已查收')} {read}/{states.length} · {w('已回覆')} {replies}
+      {typing > 0 && ` · ${w('撰寫中')} ${typing}`}</span></summary>
     <ul>{states.map(({actor,label}) => <li key={actor}>
       <bdi>{names.get(actor) || actor}</bdi><span>{label}</span>
     </li>)}</ul>

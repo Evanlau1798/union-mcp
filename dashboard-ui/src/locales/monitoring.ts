@@ -1,5 +1,6 @@
 // Traditional Chinese source key → English, Simplified Chinese, Japanese.
 export default {
+  "Bot 訊息": ["Bot messages","Bot 消息","Bot メッセージ"],
   "常用工具": ["Top tools","常用工具","よく使うツール"],
   "最近": ["Last","最近","直近"],
   "次": [" calls","次","回"],

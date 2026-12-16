@@ -45,6 +45,26 @@ export type Draft = {
 };
 export type Session = Map<string, unknown>;
 
+// Number duplicates across the whole roster so filtering a room never changes the labels.
+export function botNames(agents: { id: string; name: string }[]) {
+  const names = new Map(agents.map(a => [a.id,a.name]));
+  const groups = new Map<string,string[]>();
+  for (const [id,name] of names) {
+    const ids = groups.get(name);
+    if (ids) ids.push(id);
+    else groups.set(name,[id]);
+  }
+  for (const [name,ids] of groups) {
+    if (ids.length < 2) continue;
+    let n = 1;
+    for (const id of ids.sort()) {
+      while (groups.has(name+' #'+n)) n++;
+      names.set(id,name+' #'+n++);
+    }
+  }
+  return names;
+}
+
 export function roomName(room: Room, names: Map<string,string>) {
   if (room.kind !== 'dm' || room.name !== 'DM') return room.name;
   return room.members.filter(id => id !== 'user').map(id => names.get(id) ?? id).join(', ') || room.name;

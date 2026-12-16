@@ -7,7 +7,7 @@ import {preferences} from './work-sharing.js';
 import {activeEvents,issueEventTicket,revokeEventTickets} from './work-events.js';
 import {activeAgent,eventMonitor,install,names as events} from './work-events-monitor.js';
 import {mute,wakeAllowed} from './work-recovery.js';
-import {remindWake,changeDevice,changeWake,readyWake,wakeState,wakeTestEnabled} from './work-wake.js';
+import {remindWake,changeDevice,changeWake,readyWake,wakeState,wakeTestEnabled,workSource} from './work-wake.js';
 
 export async function workSettings(store:WorkStore,path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(b:unknown)=>boolean){
   const db=store.db;
@@ -86,10 +86,11 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
       }finally{if(db.isTransaction)db.exec('ROLLBACK')}
     }
   }else if(req.method!=='GET')return false;
-  const subscriptions=db.prepare(`SELECT a.id,p.events FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
+  const source=workSource(db);
+  const subscriptions=db.prepare(`SELECT a.id,a.name,p.events FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
     WHERE ${activeAgent}`).all().map(r=>{
     const agent_id=String(r.id),active_events=activeEvents(db,agent_id),room=direct(agent_id);
-    const state=wakeState(db,agent_id);
+    const state=wakeState(db,agent_id,source);
     const can_test=!room?.archived&&active_events.includes(events[1])&&
       (room?activeEvents(db,agent_id,String(room.id)).includes(events[1]):
         !!db.prepare('SELECT 1 FROM work_event_links WHERE actor=? AND kind=? AND id IS NOT NULL AND room IS NULL AND expires>?')
@@ -103,7 +104,7 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
         (listener&&remindWake(db,agent_id,msg,true)));
       return {...row,can_remind};
     });
-    return {agent_id,...state,dm_archived:!!room?.archived,can_test:can_test||!!(listener&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
+    return {agent_id,name:r.name,...state,dm_archived:!!room?.archived,can_test:can_test||!!(listener&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
       active:!!active_events.length,active_events,...history,logs};
   });
   sendJson(res,200,{events,subscriptions,local,wake_url:listener?.url,...ticket});

@@ -1,4 +1,6 @@
 import { t } from '@/i18n';
+import { channelText as c } from './channelCopy';
+import { clientPath, emptyWake, HttpHint, usesExternalTunnel, WakeFields, wakeFields } from './ChannelSetup';
 import { useNavigation } from '@/navigation';
 import { channelColor } from '@/request-display';
 import { useEffect, useState } from 'react';
@@ -55,6 +57,9 @@ export function ChannelEditor({
     [autostart, setAutostart] = useState(channel.autostart),
     [fields, setFields] = useState<Record<string, string>>({}),
     [providers, setProviders] = useState<Record<string, string>>({});
+  const http = channel.kind === 'http_cloudflare';
+  const external = usesExternalTunnel(channel);
+  const [wake, setWake] = useState(emptyWake);
   const [initial, setInitial] = useState<Record<string, unknown> | null>(null),
     [secret, setSecret] = useState(''),
     [error, setError] = useState(''),
@@ -88,6 +93,9 @@ export function ChannelEditor({
       .then(({ configuration }) => {
         if (!active) return;
         setInitial(configuration);
+        if (typeof configuration.wake_origin === 'string') {
+          setWake({ origin: configuration.wake_origin.replace(/^wss:/, 'https:'), port: String(configuration.wake_port) });
+        }
         setFields(
           Object.fromEntries(
             Object.entries(configuration)
@@ -106,17 +114,30 @@ export function ChannelEditor({
   }, [channel.channel_id]);
   const save = async () => {
     if (saving || !initial) return;
+    const patch: Record<string, unknown> = { monitoring: monitor };
+    if (http && channel.managed) {
+      const settings = wakeFields(wake, fields.public_url, fields.port);
+      if (!settings) {
+        setError(c('invalidWake'));
+        return;
+      }
+      if (settings.wake_origin !== initial.wake_origin || settings.wake_port !== initial.wake_port) {
+        patch.wake_origin = settings.wake_origin ?? null;
+        patch.wake_port = settings.wake_port ?? null;
+      }
+    }
     setSaving(true);
     setError('');
-    const patch: Record<string, unknown> = { monitoring: monitor };
     if (name !== channel.name) patch.name = name;
     if (channel.managed) {
       if (channel.service_names.length && autostart !== channel.autostart) patch.autostart = autostart;
       for (const [key] of channel.kind === 'http_cloudflare' ? httpFields() : channel.kind === 'stdio_openai_tunnel' ? openaiFields() : [])
-        if (fields[key] !== String(initial[key] ?? '')) patch[key] = key === 'port' ? Number(fields[key]) : fields[key];
+        if ((key !== 'cloudflared_executable' || !external) && fields[key] !== String(initial[key] ?? '')) {
+          patch[key] = key === 'port' ? Number(fields[key]) : key.endsWith('_executable') ? clientPath(fields[key]) : fields[key];
+        }
       if (canEditProviders && JSON.stringify(providers) !== JSON.stringify(initial.providers ?? {}))
         patch.providers = Object.fromEntries(Object.entries(providers).filter(([, v]) => v.trim()));
-      if (secret) patch[channel.kind === 'http_cloudflare' ? 'cloudflare_tunnel_token' : 'openai_api_key'] = secret;
+      if (secret && !external) patch[channel.kind === 'http_cloudflare' ? 'cloudflare_tunnel_token' : 'openai_api_key'] = secret;
     }
     try {
       await onSave(channel.channel_id, patch);
@@ -133,6 +154,7 @@ export function ChannelEditor({
       <span className="text-[#86868B]">{label}</span>
       <GlassInput
         aria-label={label}
+        aria-describedby={http && ['port', 'public_url', 'issuer', 'audience', 'allowed_email'].includes(key) ? 'hint-' + key : undefined}
         type={type}
         autoComplete={type === 'password' ? 'new-password' : undefined}
         value={value}
@@ -141,6 +163,7 @@ export function ChannelEditor({
         material="tinted"
         className="w-full min-w-0 max-w-full"
       />
+      {http && <HttpHint field={key} port={fields.port} />}
     </label>
   );
   return (
@@ -214,7 +237,7 @@ export function ChannelEditor({
                   <summary>{t('服務設定')}</summary>
                   {channel.managed &&
                     (channel.kind === 'http_cloudflare' ? httpFields() : channel.kind === 'stdio_openai_tunnel' ? openaiFields() : [])
-                      .filter(([key]) => key !== 'cloudflared_executable' || channel.service_names.some((name) => name.includes('cloudflare')))
+                      .filter(([key]) => key !== 'cloudflared_executable' || !external)
                       .map(([key, label]) =>
                         input(
                           key,
@@ -224,6 +247,11 @@ export function ChannelEditor({
                           key === 'port' ? 'number' : 'text',
                         ),
                       )}
+                  {external && <p className="muted text-xs">{c('external')}</p>}
+                  {http && initial && !initial.imported_from_autostart && (
+                    <WakeFields value={wake} editing={!!initial.wake_origin}
+                      onChange={value => { mark(true); setWake(value); setError(''); }} />
+                  )}
                   {canEditProviders ? (
                     <details>
                       <summary className="cursor-pointer text-xs">{t('工具提供者設定')}</summary>
@@ -237,7 +265,7 @@ export function ChannelEditor({
                     channel.managed && <p className="text-xs text-[#86868B]">{t('工具提供者設定由原啟動檔管理。')}</p>
                   )}
                   {channel.managed &&
-                    channel.kind !== 'stdio_local' &&
+                    channel.kind !== 'stdio_local' && !external &&
                     input('secret', t('新憑證（留白表示保留，僅寫入加密檔案）'), secret, setSecret, 'password')}
                   {channel.service_names.length > 0 && (
                     <Switch
@@ -257,7 +285,7 @@ export function ChannelEditor({
                 {actions((fn) => dismiss(fn))}
               </details>
               {error && (
-                <p role="alert" className="text-xs text-red-500">
+                <p role="alert" ref={node => node?.scrollIntoView({ block: 'nearest' })} className="text-xs text-red-600 dark:text-red-400">
                   {error}
                 </p>
               )}

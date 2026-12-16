@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { chip, primary } from '../work/Composer';
-import type { Change } from '../work/data';
+import { botNames, type Change } from '../work/data';
 import { w } from '../work/words';
 import { active, type Snapshot, type Turn } from './data';
 import { d } from './labels';
@@ -17,7 +17,8 @@ export function Agents({task,data,change,open}:{task:Turn;data:Snapshot;change:C
   const candidates=data.agents.filter(a=>room?.members.includes(a.id)&&!a.archived&&
     ![task.agent_id,'user','codex'].includes(a.id)&&!('scope' in a&&a.scope));
   const children=data.tasks.filter(t=>t.parent_id===task.id);
-  const name=(id:string)=>id==='codex'?w('本機 AI'):data.agents.find(a=>a.id===id)?.name??id;
+  const names=botNames(data.agents);
+  const name=(id:string)=>id==='codex'?w('本機 AI'):names.get(id)??id;
   const selected=members??task.delegation?.members??[];
   const count=limit??task.delegation?.limit??3;
   const agentId=agent||candidates[0]?.id;
@@ -54,7 +55,7 @@ export function Agents({task,data,change,open}:{task:Turn;data:Snapshot;change:C
       </>}
       {room.kind==='group'&&active(task)&&!task.parent_id&&!!candidates.length&&<>
         <GlassSelect tempo="quick" label={w('指派給')} disabled={busy} value={agentId} onValueChange={v=>select(v??'')}
-          options={candidates.map(a=>({value:a.id,label:a.name+' · '+a.id.slice(0,8)}))}/>
+          options={candidates.map(a=>({value:a.id,label:name(a.id)+' · '+a.platform}))}/>
         <label>{w('工作內容')} · {room.name}
           <textarea rows={3} disabled={busy} maxLength={4096} value={title} onChange={e=>describe(e.target.value)}/>
         </label>
@@ -64,7 +65,7 @@ export function Agents({task,data,change,open}:{task:Turn;data:Snapshot;change:C
           {candidates.map(a=><label key={a.id}>
             <input type="checkbox" checked={selected.includes(a.id)}
               onChange={e=>allow(e.target.checked?[...selected,a.id]:selected.filter(id=>id!==a.id))}/>
-            {a.name} · {a.id.slice(0,8)}
+            {name(a.id)} · {a.platform}
           </label>)}
         </fieldset>
         <GlassSelect tempo="quick" label={d('同時執行上限')} disabled={busy} value={String(count)}

@@ -1,6 +1,7 @@
 import {pruneNotifications} from './work-events.js';
 import {cleanupAttachments} from './work-attachments.js';
 import {WorkStore} from './work-store.js';
+import {managedWorkSource,invalidateWorkSource} from './work-wake.js';
 import {WorkDispatch} from './work-dispatch.js';
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
 import { restartDashboardStack, type DashboardLauncher } from './dashboard-restart.js';
@@ -91,6 +92,8 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     autostartPath: options.autostartPath,
     managedServicesPath: options.managedServicesPath,
     dbPath: options.dbPath,
+    dashboardPort:()=>boundPort,
+    invalidateWork:(origin,wakeOnly)=>invalidateWorkSource(work.db,origin,wakeOnly),
     nodeExecutable: options.nodeExecutable,
     store,
     services,
@@ -304,7 +307,16 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     return (req, res) => { void serve(req, res, remote); };
   }, options.lanInterfaces);
   const lanHandoff = path.join(options.artifactsRoot, 'dashboard', 'lan-update.json');
-  const work=new WorkStore(process.env.UNION_MCP_WORK_DB||path.join(path.dirname(options.dbPath),'work.sqlite'));
+  const work=new WorkStore(channels.workDbPath);
+  channels.flagLegacyWorkProfiles();
+  managedWorkSource.set(work.db,(origin)=>{
+    const list=store.listChannels().filter(c=>c.managed&&c.kind==='http_cloudflare'&&
+      typeof c.config.public_url==='string'&&(!origin||origin===c.config.public_url));
+    if(list.length!==1)return;
+    const {public_url,wake_origin,wake_port}=list[0].config;
+    if(typeof public_url==='string'&&public_url.startsWith('https://')&&URL.canParse(public_url)&&new URL(public_url).origin===public_url)
+      return {public_url,wake_origin,wake_port,restart_required:list[0].config.work_restart_required===true};
+  });
   let workRevision=-1;
   const handleApi=createDashboardRoutes({work,lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
     onSystemShutdown: options.onSystemShutdown && (() => { lan.close(lanHandoff); options.onSystemShutdown!(); }),

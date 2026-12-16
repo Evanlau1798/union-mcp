@@ -49,15 +49,18 @@ export function Guide({install}:{install:ReactNode}){
   const steps=[
     {
       title:t('Install Union MCP','安裝 Union MCP','安装 Union MCP','Union MCP をインストール'),
-      text:t('Copy this command into PowerShell and press Enter.','複製這行指令，貼到 PowerShell，再按 Enter。','复制这行命令，粘贴到 PowerShell 中，按回车键运行。','このコマンドを PowerShell に貼り付けて、Enter キーを押します。'),
+      text:t('Run the PowerShell command, or choose Download ZIP. Under Assets get Union-MCP-win-x64.zip. Right-click it → Extract All. Open the extracted folder and double-click Union MCP.exe.',
+          '可用 PowerShell 執行指令，或按「下載 ZIP」。在 Assets 下載 Union-MCP-win-x64.zip，按右鍵選「解壓縮全部」。開啟解壓後的資料夾，按兩下 Union MCP.exe。',
+          '可用 PowerShell 运行命令，或点击“下载 ZIP”。在 Assets 下载 Union-MCP-win-x64.zip，右键选择“全部解压缩”。打开解压后的文件夹，双击 Union MCP.exe。',
+          'PowerShell でコマンドを実行するか、「ZIP をダウンロード」から Assets の Union-MCP-win-x64.zip を入手します。右クリックで「すべて展開」を選び、展開先の Union MCP.exe をダブルクリックします。'),
       panel:install,
     },
     {
       title:t('Sign in to the dashboard','登入控制台','登录控制台','ダッシュボードにサインイン'),
-      text:t('Choose a local username and enter your password twice in the terminal. Use that account to sign in on this PC.',
-          '在終端機裡設定帳號，輸入兩次密碼。接著在同一台電腦上開啟控制台，用剛才的帳號密碼登入。',
-          '按终端提示设置用户名，输入两次密码。然后在这台电脑上打开控制台，用刚设置的账号和密码登录。',
-          'ターミナルでユーザー名を決め、パスワードを 2 回入力します。同じ PC でダッシュボードを開き、作成したアカウントでサインインします。'),
+      text:t('In the terminal choose a username and enter your password twice. Sign in at http://127.0.0.1:28330 on this PC.',
+          '在終端機設定帳號，輸入兩次密碼。在同一台電腦開啟 http://127.0.0.1:28330 登入。',
+          '在终端设置用户名，输入两次密码。在同一台电脑打开 http://127.0.0.1:28330 登录。',
+          'ターミナルでユーザー名を決め、パスワードを 2 回入力します。同じ PC で http://127.0.0.1:28330 を開き、サインインします。'),
       panel:<img src={media('overview')+'.jpg'} alt={t('Overview with live channels','控制台總覽與在線通道','控制台总览与在线通道','概要とオンラインのチャンネル')}/>,
     },
     {
@@ -70,18 +73,18 @@ export function Guide({install}:{install:ReactNode}){
     },
     {
       title:t('Connect your client','設定 AI 連線','连接 AI 客户端','アプリを接続'),
-      text:t('In Channels → Bots → Pair, choose a platform first. Pair agent opens Connect. Wait for permission to configure the private connection. After authorization, confirm pairing on the PC and open Messages.',
-          '在「通道 → Bots → 配對」先選平台。按「配對代理」後會直接開啟「連線配對」。取得使用者授權再進行私人設定。完成登入授權後，回主機確認配對，再開啟「訊息接收」。',
-          '在“通道 → Bots → 配对”先选平台。点击“配对代理”后会直接打开“连接配对”。获得用户授权后再进行私人设置。完成登录授权后，回主机确认配对，再打开“消息接收”。',
-          '「チャンネル → Bots → ペアリング」で先にプラットフォームを選びます。「ペアリングする」で「接続設定」が開きます。許可を得てから非公開の設定を行い、認証後に PC で承認して「受信設定」を開きます。'),
+      text:t('For general HTTP use /mcp. In the Work preview choose Channels → Bots → Add Bot. Select a platform, leave Task empty and choose Add Bot. In Connect, create a connection. With permission, set up the private client, sign in and confirm pairing on this PC.',
+          '一般 HTTP 用 /mcp。工作區預覽版請到「通道 → Bots → 新增 Bot」，選平台，略過任務，按「新增 Bot」。在「連線配對」按「建立連線」。取得授權後完成私人設定與登入，回主機確認配對。',
+          '常规 HTTP 使用 /mcp。工作区预览版请到“通道 → Bots → 添加 Bot”，选择平台，跳过任务，点击“添加 Bot”。在“连接配对”点击“创建连接”。获得授权后完成私人设置和登录，回主机确认配对。',
+          '通常の HTTP は /mcp を使います。プレビュー版では「チャンネル → Bots → Bot を追加」でサービスを選び、タスクを指定せず「Bot を追加」を押します。「接続設定 → 接続を作成」で許可を得て非公開の設定とログインを済ませ、PC でペアリングを承認します。'),
       panel:<ClientOptions/>,
     },
     {
       title:t('Verify the connection','驗證連線','验证连接','接続を確認'),
-      text:t('Ask the AI to open and close a context without reading any files. Look for both calls in Traffic.',
-          '請 AI「建立一個 Union MCP 工作階段後立即關閉，不要讀寫檔案」。打開「流量」，確認有建立和關閉的兩筆紀錄。',
-          '请 AI「创建一个 Union MCP 会话后立即关闭，不要读写文件」。打开「流量」，确认能看到创建和关闭会话的两条记录。',
-          'AI に「ファイルを読み書きせず、Union MCP のセッションを開いてすぐに閉じてください」と依頼します。「通信」に開始と終了の 2 件が記録されていれば接続完了です。'),
+      text:t('Ask the AI to open and close a context without reading files. Check Traffic. For a paired bot, send a DM in Work and ask it to check once. Set up notifications in Messages and check Connections → Bot messages.',
+          '請 AI 開啟並關閉工作階段，不讀取檔案，到「流量」核對。配對後到「工作區」傳私訊，請 Bot 主動查收一次。到「訊息接收」設定通知，再到「連線 → Bot 訊息」查看紀錄。',
+          '请 AI 打开并关闭会话，不读取文件，在“流量”核对。配对后到“工作区”发送私信，请 Bot 主动查收一次。在“消息接收”设置通知，再到“连接 → Bot 消息”查看记录。',
+          'ファイルを読まずにセッションを開いて閉じるよう AI に頼み、「通信」で確認します。ペアリング後は「ワーク」で DM を送り、Bot に一度確認を頼みます。「受信設定」で通知を設定し、「接続 → Bot メッセージ」で履歴を確認します。'),
       panel:<img src={media('traffic')+'.jpg'} alt={t('Traffic log','流量紀錄','流量记录','通信履歴')}/>,
     }
   ];

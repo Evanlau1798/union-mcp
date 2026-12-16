@@ -34,6 +34,13 @@ const labels = {
   等待通知: ['Pending notification','等待通知','通知待ち'],
   已通知: ['Notified','已通知','通知済み'],
   已查收: ['Retrieved','已查收','取得済み'],
+  尚未回覆: ['No reply yet','尚未回复','未返信'],
+  查收說明: [
+    'Retrieved means the bot received the message. Only a direct reply to this message counts as a reply.',
+    '已查收表示机器人已收到消息。只有直接回复这条消息才会显示为已回复。',
+    '取得済みはボットがメッセージを受け取ったことを示します。このメッセージに直接返信した場合のみ返信済みになります。',
+    '已查收表示機器人已收到訊息。只有直接回覆這則訊息才會顯示為已回覆。',
+  ],
   處理中: ['Processing','处理中','処理中'],
   已確認收件: ['Acknowledged','已确认收件','受信確認済み'],
   已忽略: ['Ignored','已忽略','無視されました'],

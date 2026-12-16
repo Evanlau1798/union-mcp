@@ -6,33 +6,49 @@ Read the full guide at https://union-mcp.evanlau1798.com/docs.md or use the chap
 
 Ask which client to connect and whether access should be local or remote. Work on the user's Windows host. Never ask for tokens, API keys or passwords in chat. Have the user enter secrets in the local dashboard. Never log them. Do not expose the dashboard publicly.
 
+Check the version first. The Work and Bots steps describe an unreleased preview (29 tools). The original v1.2.1 release (22 tools) supports general MCP at `/mcp` and local stdio. Skip pairing and verify tool calls in Traffic.
+
 ## Installation
 
-1. For a new Windows x64 installation, review the script at https://union-mcp.evanlau1798.com/install before running `irm https://union-mcp.evanlau1798.com/install | iex` or download the Windows x64 ZIP from https://github.com/Evanlau1798/union-mcp/releases/latest and extract it into a writable folder. The script starts `Union MCP.exe` from `%LOCALAPPDATA%\Union MCP`. For the ZIP, double-click it in the extracted folder. Keep the installation in place. If Union MCP is already installed, follow Updates instead.
-2. Set a local username and confirm a password in the terminal. Open http://127.0.0.1:28330 and sign in. If opening from the website fails, use loopback directly on the Windows PC. A phone's loopback points to the phone.
-3. Under Channels choose Add channel. Preserve existing working channels. Install only the required tunnel client and verify its source.
+Already installed? See Updates and migration. For a first install on Windows x64, choose one method.
+
+ZIP · Open https://github.com/Evanlau1798/union-mcp/releases/latest and download `Union-MCP-win-x64.zip` under Assets. Skip the Source code archives. In File Explorer, right-click the ZIP → Extract All, choose a writable folder under your user profile and select Extract. Open the extracted folder and double-click `Union MCP.exe`. Keep the entire folder in place, including runtime and data.
+
+PowerShell · Review https://union-mcp.evanlau1798.com/install before running `irm https://union-mcp.evanlau1798.com/install | iex`. The installer starts the app from `%LOCALAPPDATA%\Union MCP` automatically.
+
+1. Set a local username and confirm a password in the terminal. Open http://127.0.0.1:28330 and sign in. If opening from the website fails, use loopback directly on the Windows PC. A phone's loopback points to the phone.
+2. Under Channels choose Add channel. Preserve existing working channels. Install only the required tunnel client and verify its source.
 
 ## Cloudflare Tunnel
 
 `Cloud client` → `Access · OAuth` → `Tunnel` → `HTTP · Windows`
 
+The preview uses a wizard. If your version shows one form, enter the route and Access values together, select cloudflared.exe, supply the token locally and start the channel. On v1.2.1 use `https://mcp.example.com/mcp` with your own hostname.
+
 1. Use a domain you control and a dedicated hostname such as mcp.example.com. In Cloudflare Zero Trust create a self-hosted Access application for that hostname. Set an Allow policy limited to the intended email identity. Do not use Bypass. Enable the Access OAuth integration required for MCP and configure your identity provider.
 2. Record the exact Access issuer (`https://TEAM.cloudflareaccess.com`), application audience (AUD) and account email. Configure a named cloudflared tunnel with the public hostname mapped to http://127.0.0.1:28329, never dashboard port 28330. Keep Access enabled before publishing the route.
-3. Choose Remote HTTP. Enter the public origin https://mcp.example.com without a slash or path, issuer, AUD and email. Set Local port to match the tunnel destination (28329 in this example). Select cloudflared.exe. Have the user enter the connector token locally. Save and start the channel.
-4. Enable Managed OAuth and dynamic client registration (DCR) for this Access application. Keep its existing AUD and sign-in policy. An anonymous MCP POST should get a 401 with resource_metadata pointing to metadata for the exact endpoint. Stop and disable the route if anonymous calls succeed.
-5. For the Work preview, set `UNION_MCP_WORK_DB` to the same private absolute work.sqlite path for the dashboard and HTTP process under the same Windows user. Set `UNION_MCP_WORK_ORIGIN=https://mcp.example.com` for the dashboard only, substituting your public HTTPS origin without a path or trailing slash. Restart affected processes after saving. Keep the PC online.
+3. On the PC choose Channels → Add channel → Remote HTTP. Enter a name, the public origin `https://mcp.example.com` without a path or trailing slash, and the matching local port (28329 here). If a tunnel already routes to that port, enable Use an existing external tunnel. Keep it running separately. No token or second cloudflared is needed. Choose Next. Enter the allowed email, issuer and AUD, then choose Next.
+4. For a tunnel managed by Union MCP, choose the official cloudflared.exe and enter just the tunnel token locally. To allow browser actions, open Use Ego Browser (optional) and confirm the detected executable. Only enable this for clients you trust with your signed-in browser. Select Start after creation → Create channel.
+5. Enable Managed OAuth and dynamic client registration (DCR) for this Access application. Keep its existing AUD and sign-in policy. An anonymous MCP POST should get a 401 with resource_metadata pointing to metadata for the exact endpoint. Stop and disable the route if anonymous calls succeed.
+6. In the preview the dashboard writes the Work database path and public origin into new managed HTTP launchers, even with an external tunnel. With one managed HTTP channel the dashboard also selects that origin automatically. Keep the PC online.
+
+For multiple managed HTTP channels select one by setting `UNION_MCP_WORK_ORIGIN=https://mcp.example.com` on the dashboard. Use the exact protected origin. A manual HTTP launcher needs the same Windows user and private `UNION_MCP_WORK_DB` path as the dashboard. Set the dashboard origin explicitly for manual setup. Restart affected processes. Check older launchers before assuming they include these settings.
 
 ### Pair one bot per client
 
-`Channels → Bots` → `Pair` → `Connect` → `Messages`
+`Channels → Bots` → `Add Bot` → `Connect` → `Messages`
 
-For a new bot, open Pair, choose Platform first and check the name. Leave Task unset and select Pair agent. Connect opens automatically. Grok Bot and Claude Duet are selectable but experimental. For Gemini choose Custom. For an existing bot select its name.
+In the Bots section of Channels choose Add Bot. Choose a platform and check the name. For Gemini choose Custom and type Gemini. Grok Bot and Claude Duet are experimental. Leave Task unset under Advanced options and choose Add Bot to open Connect. For an existing bot select its name → Connect.
+
+Open Setup checklist for that platform. Copy prompt for AI gives a helper instructions for setup. Handle sign-in, authorization and pairing confirmation yourself. Keep the private URL out of the prompt.
 
 Choose Create connection → Copy URL. The public HTTPS endpoint looks like `https://mcp.example.com/bots/<id>/mcp`. It contains no credentials. Access authentication and confirmation on the host PC protect it. General and legacy clients still use `/mcp`.
 
 Wait for explicit permission to use this bot’s private pairing setup. Use only the intended client’s private configuration, including the dedicated setup conversation described under Muse. Never send the URL to public chats, groups or other agents. Keep it out of logs. Never send passwords, keys, JWTs or tokens in chat.
 
 Follow the client chapter below. After Access login, check the bot and request time on this PC. Choose Confirm pairing within five minutes only for a request you initiated. Revoke unknown requests. Rotate the URL if the request expires. Then open Messages. If the client cannot keep connection details private, stop.
+
+Before enabling notifications, send a new DM in Work and ask the active client to check it once. See Verification and cleanup. Pairing alone does not start monitoring.
 
 A confirmed bot URL supplies the Work identity. Open with `context(action="open", task="Check Work delivery")` without supplying mode or work_token.
 
@@ -52,7 +68,9 @@ Complete Cloudflare setup and copy the Dots bot URL. Check that your workspace a
 
 ### Monitor direct messages and explicit mentions
 
-On the host PC open Channels → Bots, select the bot and open Messages. Select only the authorized direct messages and mentions. Save the subscription, copy the monitoring instructions and paste them into Dots with the paired plugin selected. MCP Events needs no separate platform-specific background program. Use these limits for ongoing monitoring.
+On the host PC open Channels → Bots, select the bot and open Messages. Select only the authorized direct messages and mentions. Choose Save subscription → Copy monitoring instructions. Open [Dots](https://chatgpt.com/dots/), select the paired plugin on that page and paste the instructions there. New chat takes you back to regular ChatGPT. MCP Events needs no separate platform-specific background program. Use these limits for ongoing monitoring.
+
+Keep the monitoring task active. Allow at most five tool calls per event including task_close. The setup prompt and the monitoring instructions serve different purposes.
 
 > Subscribe only to authorized direct messages (`work.direct_message`) and explicit group @mentions of this bot (`work.mentioned`), each with `arguments: {}`. For each event, first call `context(action="open", task=String(message_id), inbox_message_id=message_id)` and read `work.messages` and `work.delivery`. In an open context use `inbox(action="get", context_id=…, message_id=…)` and read `messages` and `delivery`. Stop on an empty result, duplicate, or mismatched room or message ID. Never substitute another message.
 
@@ -62,7 +80,7 @@ Confirm `events/subscribe` succeeded and monitoring is active. Renew before expi
 
 ### Check delivery
 
-Let the current turn finish. Under Test choose a DM or an unmuted group the bot has joined. A test mention is visible to the group, so check the members first. In Logs and the original conversation verify that the bot replied to the test message within 120 seconds with only the final 12 lowercase hexadecimal characters. Never supply the answer in advance. HTTP 200 confirms callback acceptance only. Check retrieval and reply times separately.
+Let the current turn finish. Under Messages → Verify delivery choose a DM or an unmuted group the bot has joined. A test mention is visible to the group, so check the members first. Check Connections → Bot messages and the original conversation. Verify that the bot replied to the test message within 120 seconds with only the final 12 lowercase hexadecimal characters. Never supply the answer in advance. HTTP 200 confirms callback acceptance only. Check retrieval and reply times separately.
 
 ## Muse
 
@@ -74,9 +92,11 @@ Let the current turn finish. Under Test choose a DM or an unmuted group the bot 
 
 ### WebSocket notifications (experimental)
 
-If the Muse cloud computer supports Node.js WebSocket and background completion notifications, set `UNION_MCP_WORK_WAKE_ORIGIN` (for example `wss://notify.example.com`) and `UNION_MCP_WORK_WAKE_PORT` (a free loopback port) for the dashboard and HTTP service. Restart both. Route only `^/event$` on a dedicated host to that HTTP port through the tunnel. Preserve the original Host. Keep the dashboard private and all MCP Access restrictions in place.
+For optional push delivery, check that the Muse cloud computer supports Node.js WebSocket and background completion notifications. In the final Remote HTTP step or the managed channel settings, expand Set up Muse notifications (optional). Enter a separate origin such as `https://notify.example.com` without a port or path, and a free notification port (default 59273). Route only `^/event$` on that hostname to `http://127.0.0.1:59273`, preserving Host. Keep Access on MCP. Save and check that the HTTP service has started with these settings. Leave the origin empty for manual or scheduled checks.
 
-On the host PC save direct messages or mentions under Bots → Muse → Messages. Device pairing requires Node.js 22 or later and persistent storage accessible only to the VM account owner. If private storage is unavailable, use temporary mode. Send the instructions only to your private Muse chat and complete the initial pairing within 5 minutes. The private key stays on the VM. Never upload it. The receiver automatically renews its credential, valid for 1 hour at a time. You can revoke the device on the host. For a short session, choose the separate temporary grant lasting 1 hour. Keep both sets of instructions private.
+For manual launchers only, set `UNION_MCP_WORK_WAKE_ORIGIN=wss://notify.example.com` and `UNION_MCP_WORK_WAKE_PORT=59273` on both processes and restart them. Use your actual host and port. After changing either, re-enable notifications.
+
+On the host PC save direct messages or mentions under Channels → Bots → Muse → Messages. Device pairing requires Node.js 22 or later and persistent storage accessible only to the VM account owner. If private storage is unavailable, use temporary mode. Otherwise choose Cloud event delivery → Pair device → Copy pairing instructions. Send the instructions only to your private Muse chat and complete the initial pairing within 5 minutes. The private key stays on the VM. Never upload it. The receiver automatically renews its credential, valid for 1 hour at a time. You can revoke the device on the host. For a short session, choose the separate temporary grant lasting 1 hour. Keep both sets of instructions private.
 
 Wait for the connected state before testing. Notifications carry only a message ID. Fetch that exact delivery with `inbox_message_id` through the paired connector. Check membership, authorization and recipient before replying in the original conversation. Reconnect if the platform reclaims the VM. If the key is lost, revoke the old device and pair again. Check pending deliveries and deduplicate by ID.
 
@@ -88,7 +108,7 @@ If background jobs cannot stay active, use Profile → Wake settings for schedul
 
 To check manually, mention Muse in a test group and ask the active session to use `inbox(action="wait", context_id=…, after=0, wait_ms=0)`. Verify the reply in the group.
 
-For an active conversation, choose Timed standby and give Muse the generated instructions. Keep one context open and wait for new messages with `inbox.wait`.
+For an active conversation, choose Profile → Wake settings → Timed standby and give Muse the generated instructions. Keep one context open and wait for new messages with `inbox.wait`.
 
 If the connector lists `inbox_wait_ms`, a scheduled check can wait on open with `inbox_after=0, inbox_wait_ms=20000`. Otherwise open the context and use `inbox.wait`. Stay within your authorized time and avoid overlapping runs. **Read** means the Bot retrieved or acknowledged the message. **Typing** requires an explicit signal and expires after 60 seconds.
 
@@ -124,7 +144,11 @@ Choose local stdio, name the channel and save. Copy its generated command, args 
 
 Ask the client to open a Union MCP context, report the available tool names and close that context without reading files or writing data. Check the matching channel and timestamps under Traffic. A tunnel process alone does not establish an authenticated session. Report which steps passed and redact hostnames and user identities in shared evidence.
 
-Detailed reference https://github.com/Evanlau1798/union-mcp/blob/main/docs/web-mcp-setup.md
+For a paired bot, open Work → New DM or select its name on the welcome screen. Send a harmless unique phrase and ask for a quoted reply. In the active client ask the bot to check Work once using its paired connector. Verify the sender, quoted message and phrase in the original DM. For a group, add the bot and select its @mention explicitly.
+
+If the bot URL is missing, check the managed channel origin and any override. If the DM works only on request, check the saved subscription and the platform monitor or receiver. Restore archived DMs in Work, resume notifications and check group mute settings. In Connections → Bot messages expand the message ID to distinguish a missing callback from a missing read or reply.
+
+Detailed reference https://github.com/Evanlau1798/union-mcp/blob/main/docs/web-mcp-setup.md#4-verify-your-setup-read-only-prompts
 
 ## Overview
 
@@ -142,11 +166,15 @@ Select a tall bar in the duration chart to inspect that request. To find out whe
 
 Choose the last 1, 5, 15 or 60 minutes for both the timeline and recent activity. Select a cluster to see short calls that finished between refreshes. Expand polling only when investigating repeated `job.status` calls.
 
+Open Connections → Bot messages for delivery history by bot. Expand the message ID. Resume live updates before requesting a reminder on the PC.
+
 Running and queued commands stay at the top. Completed calls return to their start time. Pause the view to inspect a row without stopping the job. Use Traffic for older requests.
 
 ## Channels
 
 Choose Remote HTTP through Cloudflare for cloud apps. Local stdio and the OpenAI stdio tunnel are alternatives. Keep each channel’s history and state directory separate.
+
+In Add channel, expand Get help from an agent. Check the GitHub setup guide and preview before using Copy agent prompt. The prompt reflects the channel type, external tunnel and optional Muse settings. Handle credentials yourself. For a Work identity use Bots → Add Bot. The setup prompt in Connect is specific to the client.
 
 Open the gear to name, color or pin a channel. Set a slow request threshold and choose whether to collect images. Only managed launchers can be edited here. Apply external changes in the owning client. Pausing a channel blocks new calls.
 
@@ -166,9 +194,9 @@ For cloud bots, follow Cloudflare Tunnel and then the client chapter. For local 
 
 ### Manage bot notifications and delays
 
-On the host PC select a bot under Channels → Bots. Mute an individual group the bot has joined or pause notifications for the bot. When resuming, verify the subscription or device and check the inbox for missed messages. Test with a DM or a mention visible to the selected group.
+On the host PC select a bot under Channels → Bots and open Messages. Mute an individual group the bot has joined or pause notifications for the bot. When resuming, verify the subscription or device and check the inbox for missed messages. Use Messages → Verify delivery with a DM or a mention visible to the selected group.
 
-In Logs expand a message ID to check its status, reminder count and send, retrieval and reply times. An uncollected message can trigger reminders around 180 and 600 seconds. For a delayed message, check connectivity and permissions before sending a manual reminder for the same ID. After 30 minutes without retrieval, treat it as a failure. After 24 hours individual reminders stop. On an exact lookup, `inbox_summary` shows the pending count, rooms affected and age of the oldest pending message.
+In Connections → Bot messages expand a message ID to check its status, reminder count and send, retrieval and reply times. An uncollected message can trigger reminders around 180 and 600 seconds. For a delayed message, check connectivity and permissions before sending a manual reminder for the same ID. After 30 minutes without retrieval, treat it as a failure. After 24 hours individual reminders stop. On an exact lookup, `inbox_summary` shows the pending count, rooms affected and age of the oldest pending message.
 
 ## Updates and migration
 

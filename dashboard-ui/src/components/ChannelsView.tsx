@@ -1,5 +1,7 @@
 import { t } from '@/i18n';
+import { channelText as c } from './channelCopy';
 import { WorkAdmin } from '@/work-admin/WorkAdmin';
+import { usesExternalTunnel } from './ChannelSetup';
 import { ChannelEditor } from './ChannelEditor';
 import { channelColor } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -144,7 +146,7 @@ function ChannelList({
         <section className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
           {channels.length === 0 ? (
             <div className="px-5 py-12 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
-              {t('尚無通道，請點擊右上角「新增通道」或「匯入自啟動設定」。')}
+              {c('first')}
             </div>
           ) : (
             channels.map((ch) => {
@@ -157,7 +159,9 @@ function ChannelList({
               const allServicesRunning = hasServices && runningServices >= ch.service_names.length;
 
               const metaParts: string[] = [badgeFor(ch)];
-              if (ch.secret_status) {
+              if (ch.managed && usesExternalTunnel(ch)) {
+                metaParts.push(c('external'));
+              } else if (ch.secret_status) {
                 metaParts.push(ch.secret_status.configured ? t('憑證已加密儲存') : t('尚未設定憑證'));
               }
 

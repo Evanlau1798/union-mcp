@@ -1,4 +1,5 @@
-import {changeConnection,connections,workOrigin} from './work-connections.js';
+import {changeConnection,connections} from './work-connections.js';
+import {workSource} from './work-wake.js';
 import {serveAttachments} from './work-attachments.js';
 import {preferences} from './work-sharing.js';
 import {workSettings} from './dashboard-work-settings.js';
@@ -19,11 +20,13 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
     sendJson(res,403,{code:'LOCAL_ONLY'});return true;
   }
   if(pathname==='/api/work/connections'&&(method==='GET'||method==='POST')){
-    const origin=local?workOrigin():undefined;
-    if(method==='POST'&&(!origin||!changeConnection(work.db,origin,z.record(z.string(),z.unknown()).parse(await readJsonBody(req))))){
+    const input=method==='POST'?z.record(z.string(),z.unknown()).parse(await readJsonBody(req)):undefined;
+    const source=local?workSource(work.db):undefined;
+    const origin=source?.origin;
+    if(input&&(!origin||!changeConnection(work.db,origin,input))){
       sendJson(res,400,{code:'WORK_INVALID'});return true;
     }
-    sendJson(res,200,{local,origin,connections:origin?connections(work.db):[]});
+    sendJson(res,200,{local,origin,restart_required:source?.restart_required,connections:origin?connections(work.db):[]});
     return true;
   }
   if(pathname==='/api/work/models' && method==='GET'){

@@ -5,7 +5,7 @@ import { useLocalModels } from '../develop/LocalModels';
 import { d } from '../develop/labels';
 import { ChatBox, SendButton } from './ChatBox';
 import { chip, primary } from './Composer';
-import type { Agent, Change, Feed, Msg, Room, Session, Task } from './data';
+import { botNames, type Agent, type Change, type Feed, type Msg, type Room, type Session, type Task } from './data';
 import { Messages } from './Messages';
 import { groupTools, type ToolSelection } from './ToolStack';
 import { w } from './words';
@@ -19,6 +19,7 @@ type Props = {
 };
 function Start({ room, agents, change, choose, resume, error }: Pick<Props,'error'|'room'|'agents'|'change'|'choose'> & { resume?: Task }) {
   const available = resume ? [] : agents.filter(a => !a.archived && a.id !== 'codex' && room.members.includes(a.id));
+  const names = botNames(agents);
   const [agent, assign] = useState(resume ? 'codex' : available[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [cwd, setCwd] = useState(resume?.cwd ?? '');
@@ -40,7 +41,7 @@ function Start({ room, agents, change, choose, resume, error }: Pick<Props,'erro
   return <form className="wk-form" onSubmit={e => { e.preventDefault(); void start(); }}>
     <GlassSelect tempo="quick" label={w('指派給')} placeholder={w('指派給')} value={agent||null} disabled={busy}
       options={[{value:'codex', label:w('本機 AI')},
-        ...available.map(a => ({value:a.id, label:a.name+' · '+a.platform+' · '+a.id.slice(0,8)}))]}
+        ...available.map(a => ({value:a.id, label:names.get(a.id)+' · '+a.platform}))]}
       onValueChange={id => { if (id && id !== agent) { assign(id); setCwd(''); setThread(''); } }}/>
     {notice}
     {agent && (!native || status==='ready') && <>

@@ -4,11 +4,13 @@ This guide is written for coding agents (Claude Code, Codex, Cursor, Antigravity
 
 Choose the client first. For cloud clients start with [Cloudflare Tunnel and Access](connect.md#cloudflare-tunnel) and the client chapter. For local desktop clients use Stages 0 and 1. The source setup below includes an optional local stdio check.
 
+For the [Windows ZIP](connect.md#installation), extract the entire package and start **Union MCP.exe** from the extracted folder. Skip the source build. Check the version before following preview steps. The original v1.2.1 has 22 tools and uses general `/mcp` or stdio. Work pairing requires the unreleased 29-tool preview.
+
 ## Mandatory Guardrails
 
 Follow these rules strictly throughout setup:
 
-1. **Ask before sensitive inputs**: Stop and ask the user for any domain name, Cloudflare Access team/AUD/email, OpenAI Tunnel ID, runtime API key, OAuth login, CAPTCHA, or optional binary path. Never invent or guess values.
+1. **Keep credentials private**. Ask the user to confirm the domain, Access settings and paths. Hand control back for login, authorization, CAPTCHA and local credential entry. Never request secrets in chat or capture them in logs or screenshots.
 2. **Never commit secrets or local configs**: Store all machine-specific JSON/YAML configs, launcher scripts, logs, state directories, and DPAPI token files under `.artifacts/` (gitignored) or an external user directory outside Git.
 3. **Never weaken authentication**: Do not bind HTTP mode outside `127.0.0.1`, do not bypass Cloudflare Access JWT verification, and do not hardcode OpenAI runtime keys or Cloudflare Tunnel tokens in tracked files or YAML profiles.
 4. **Do not overwrite existing client configs silently**: Show the user the exact JSON entry or ask for confirmation before modifying their global MCP client settings (`claude_desktop_config.json`, Cursor MCP config, etc.).
@@ -115,6 +117,12 @@ Verify paired env vars: setting only one half of a pair or an empty string cause
 ## Stage 3 (Optional): Remote Web Access
 
 For cloud clients use [Cloudflare setup](connect.md#cloudflare-tunnel), then follow [Dots](connect.md#chatgpt-dots), [Muse](connect.md#muse) or [Gemini](connect.md#gemini). Use a dedicated bot URL for Work. Wait for explicit permission to use the bot URL in the intended client’s private setup. In the tested Muse Web flow, this means the private connector setup conversation. Never send credentials, share the URL publicly or forward it to groups or other agents. Let the user confirm on the host PC. The following manual alternatives are for an OpenAI stdio tunnel or a general Gemini connection.
+
+For the preview, follow the relevant setup prompt on the host PC.
+
+1. **Channels → Add channel → Get help from an agent → Copy agent prompt** provides the channel instructions. Check existing routes before changing them. Reuse an external tunnel when available. A new managed HTTP launcher gets the Work database and origin automatically. See [Work preview](web-mcp-setup.md#work-preview) for multiple channels or manual startup.
+2. **Channels → Bots → Add Bot** creates a separate Work identity. Select the platform and leave Task unset. In **Connect**, use **Copy prompt for AI** for client setup. Leave **Create connection → Copy URL**, sign-in and **Confirm pairing** to the user. Keep the URL out of agent prompts.
+3. After pairing, [verify a new DM in Work](connect.md#verification-and-cleanup). Configure **Messages** only for authorized notifications. **Copy monitoring instructions** is for the selected Dots plugin. Only optional Muse push needs a separate `/event` route. Test under **Messages → Verify delivery** and check **Connections → Bot messages** and the original conversation.
 
 ### Branch A: ChatGPT Web (OpenAI Secure MCP Tunnel)
 

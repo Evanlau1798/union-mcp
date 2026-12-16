@@ -8,8 +8,10 @@
 .chat-box .wk-icon { flex:none; }
 /* Browsers also match :focus-visible on pointer-focused textareas. */
 .chat-box textarea[data-pointer-focus]:focus { outline:none; }
+.chat-box textarea::placeholder { color:var(--muted); }
+.chat-box .wk-compose :is(textarea,.wk-mirror) { padding:8px 10px; }
 .chat-box .wk-editor textarea,.chat-box .wk-compose > textarea {
-  min-height:calc(2lh + 10px); max-height:35dvh; resize:none; text-align:start;
+  min-height:calc(2lh + 16px); max-height:35dvh; resize:none; text-align:start;
 }
 .chat-box .wk-compose > textarea { field-sizing:content; height:auto; line-height:1.5; }
 .chat-chips { display:flex; gap:6px; overflow:auto; padding:4px; overscroll-behavior:contain; }
@@ -27,9 +29,10 @@
   .chat-chip button, .chat-progress button { min-width:40px; min-height:40px; }
 }
 .chat-send {
-  display:grid; place-items:center; flex:none; width:38px; height:38px; border-radius:50%;
+  position:relative; display:grid; place-items:center; flex:none; width:32px; height:32px; margin-inline-end:3px; border-radius:50%;
   background:light-dark(#151617,#fff); color:light-dark(#fff,#151617); cursor:pointer;
 }
+.chat-send::after { content:""; position:absolute; inset:-4px; }
 .chat-send:disabled { opacity:.38; cursor:default; }
 .chat-send:enabled:hover { opacity:.82; }
 .chat-bots { color:var(--muted); font-size:13px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
@@ -37,5 +40,5 @@
   .chat-box { margin:6px; }
   .chat-box .wk-compose { padding:6px; }
   .chat-box .wk-icon { width:40px; height:40px; }
-  .chat-send { width:40px; height:40px; }
+  .chat-send { margin-inline-end:4px; }
 }

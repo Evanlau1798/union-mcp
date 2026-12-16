@@ -4,7 +4,7 @@ import { LaptopIcon, UserGroupIcon } from '@hugeicons/core-free-icons';
 import { d } from '../develop/labels';
 import { Avatar } from '../work-admin/Avatar';
 import { WorkAdmin } from '../work-admin/WorkAdmin';
-import type { Agent, Change, Room } from './data';
+import { botNames, type Agent, type Change, type Room } from './data';
 import { w } from './words';
 import { DrawerButton } from './Navigation';
 
@@ -16,6 +16,7 @@ export function Welcome({agents,rooms,change,enter,back,local,group,reload}:{
   const mounted = useRef(true);
   useEffect(()=>{ mounted.current=true; return ()=>{mounted.current=false;}; },[]);
   const bots = agents.filter(a=>!a.archived && !a.scope && a.id!=='codex' && a.id!=='user');
+  const names = botNames(agents);
   async function message(peer:string, dm?:Room) {
     if (busy) return;
     if (dm) return enter(dm.id);
@@ -50,7 +51,7 @@ export function Welcome({agents,rooms,change,enter,back,local,group,reload}:{
             const dm=rooms.find(r=>r.kind==='dm' && r.members.includes(a.id));
             return <button key={a.id} disabled={busy} onClick={()=>message(a.id,dm)}>
               <Avatar agent={a}/>
-              <span>{a.name}<small>{a.platform} · {a.id.slice(0,8)}</small></span>
+              <span>{names.get(a.id)}<small>{a.platform}</small></span>
               {dm?.archived && <small className="ml-auto shrink-0">{w('已封存')}</small>}
             </button>;
           })}

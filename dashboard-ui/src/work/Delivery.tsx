@@ -90,6 +90,7 @@ export function DeliveryDetails({message,room,names,close}:{
           <button type="button" className="wk-link" onClick={() => {fail(false);reload(n=>n+1);}}>{w('重新載入')}</button>
         </div> : !events ? <p role="status">{w('載入中')}</p> :
           !events.local && <p>{t('請在主機上進行此操作。')}</p>}
+        {needed && <p className="text-xs text-(--muted)">{w('查收說明')}</p>}
         {actors.map(actor => {
           const name = names.get(actor) || actor;
           const receipt = receipts.get(actor);
@@ -110,8 +111,10 @@ export function DeliveryDetails({message,room,names,close}:{
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
               <strong><bdi>{name}</bdi></strong>
               <span className={status && issues.has(status) ? 'text-amber-800 dark:text-amber-300' : undefined}>
-                {status ? w(Object.hasOwn(labels,status) ? labels[status] : 'unknown') : read != null || receipt?.read ? w('已讀') :
+                {status ? w(Object.hasOwn(labels,status) ? labels[status] : 'unknown') : read != null || receipt?.read ? w('已查收') :
                   receipt ? w('未讀') : w('無收件紀錄')}
+                {status !== 'replied' && (read != null || receipt?.read || status === 'retrieved' || status === 'acknowledged') &&
+                  ' · '+w('尚未回覆')}
               </span>
             </div>
             <p className="text-xs text-(--muted)">

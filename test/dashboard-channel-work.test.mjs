@@ -1,0 +1,306 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {homedir,tmpdir} from 'node:os';
+import {existsSync} from 'node:fs';
+import {dirname,join} from 'node:path';
+import {once} from 'node:events';
+import {createServer} from 'node:net';
+import {writeAuthFile} from '../dist/dashboard-auth.js';
+import {serveDashboard} from '../dist/dashboard-server.js';
+import {DashboardChannelManager} from '../dist/dashboard-channels.js';
+import {readHttpConfig} from '../dist/http-access.js';
+import {WorkStore} from '../dist/work-store.js';
+import {botRequest,paired} from '../dist/work-connections.js';
+import {startWake} from '../dist/work-wake.js';
+import {parseProfile} from '../scripts/profile.mjs';
+
+const http={kind:'http_cloudflare',slug:'external',name:'External',port:28111,
+  issuer:'https://fixture.cloudflareaccess.com',public_url:'https://mcp.example.invalid',
+  audience:'fixture',allowed_email:'owner@example.test'};
+const wake={wake_origin:'wss://wake.example.invalid',wake_port:28112};
+const channel='/api/channels/external';
+const connections='/api/work/connections';
+const events='/api/work/events';
+
+async function fixture(t){
+  const dir=await mkdtemp(join(tmpdir(),"union channel's work-"));
+  const previous=process.env;
+  process.env={...previous};
+  for(const key of ['DB','ORIGIN','WAKE_ORIGIN','WAKE_PORT','PREVIEW'])delete process.env['UNION_MCP_WORK_'+key];
+  const authPath=join(dir,'auth.json'),managedServicesPath=join(dir,'services.json');
+  const credentials={username:'operator',password:'SyntheticPassword#2026'};
+  writeAuthFile(authPath,credentials.username,credentials.password);
+  const started=[];
+  const open=()=>serveDashboard({port:0,repoRoot:dir,artifactsRoot:dir,dbPath:join(dir,'dashboard','telemetry.sqlite'),
+    authPath,autostartPath:join(dir,'startup.json'),managedServicesPath,staticDir:join(dir,'static'),
+    services:{listStatuses:async()=>[],restartService:async(_,name)=>{started.push(name);return {started:true}},startService:async(_,name)=>{started.push(name);return {started:true}}},
+    updates:{read:()=>({})}});
+  let dashboard=await open();
+  const dbPath=join(dir,'dashboard','work.sqlite');
+  let store,stop;
+  t.after(async()=>{
+    await stop?.();store?.close();await dashboard.close();process.env=previous;
+    await rm(dir,{recursive:true,force:true,maxRetries:5});
+  });
+  let headers;
+  async function authenticate(){
+    headers={origin:dashboard.url,'content-type':'application/json'};
+    const login=await fetch(dashboard.url+'/api/auth/login',{method:'POST',headers,body:JSON.stringify(credentials)});
+    headers.cookie=login.headers.get('set-cookie').split(';')[0];
+    headers['x-union-csrf']=(await login.json()).csrf_token;
+  }
+  await authenticate();
+  const reopen=async()=>{await dashboard.close();dashboard=await open();await authenticate()};
+  async function api(path,body,expected=200,method=body?'POST':'GET'){
+    const res=await fetch(dashboard.url+path,{method,headers,body:JSON.stringify(body)});
+    const data=await res.json();
+    assert.equal(res.status,expected,path+' '+(data.code??''));
+    return data;
+  }
+  const create=(extra={},status=201)=>api('/api/channels',{...http,...extra},status);
+  const patch=(body,status=200)=>api(channel,body,status,'PATCH');
+  const profile=async()=>parseProfile(await readFile(join(dir,'channels','external','start-http.ps1'),'utf8'));
+  const launch=async()=>{
+    const {env,clear}=await profile();
+    const current=process.env;
+    process.env={...current,...env};
+    for(const key of clear)delete process.env[key];
+    try{
+      assert.equal(env.UNION_MCP_WORK_DB,dbPath);
+      store=new WorkStore(dbPath);
+      stop=await startWake(store.db);
+      return store.db;
+    }finally{process.env=current}
+  };
+  const pair=async db=>{
+    const {agent_id}=await api('/api/work',{action:'pair',operation_id:crypto.randomUUID(),name:'Muse'});
+    const [{url}]=(await api(connections,{action:'create',agent_id})).connections;
+    const id=new URL(url).pathname.split('/')[2];
+    assert.equal(new URL(url).origin,http.public_url);
+    assert.equal(botRequest(db,id,http.public_url,'verified-fixture')?.confirmed,false);
+    await api(connections,{action:'confirm',agent_id,url});
+    assert(paired(db,agent_id,id));
+    return {agent_id,id,url};
+  };
+  return {reopen,api,create,patch,profile,started,dbPath,launch,pair,managedServicesPath,dashboard};
+}
+
+async function freePort(){
+  const socket=createServer().listen(0,'127.0.0.1');
+  await once(socket,'listening');
+  const port=socket.address().port;
+  socket.close();await once(socket,'close');
+  return port;
+}
+
+test('fresh HTTP with an existing external tunnel shares private Work storage without provisioning a tunnel or wake host',async t=>{
+  const f=await fixture(t);
+  assert.equal((await f.api(connections)).origin,undefined);
+  await f.create({start_immediately:true});
+  assert.deepEqual(f.started,['union-http-external']);
+  assert.equal(JSON.parse(await readFile(f.managedServicesPath,'utf8')).services.length,1);
+  const {env}=await f.profile();
+  const ego=join(homedir(),'.local','share','ego','active_version_dir','ego-browser.exe');
+  assert.equal((await f.api('/api/tunnel-clients')).ego,existsSync(ego)?ego:null);
+  assert.equal(env.UNION_EGO_BROWSER_EXECUTABLE,undefined);
+  assert.equal(env.UNION_MCP_WORK_DB,f.dbPath);
+  assert.equal(env.UNION_MCP_WORK_ORIGIN,http.public_url);
+  assert.equal(env.UNION_MCP_WORK_WAKE_PORT,undefined);
+  assert.equal(env.UNION_MCP_WORK_WAKE_ORIGIN,undefined);
+  assert.equal((await readHttpConfig(env.UNION_MCP_HTTP_CONFIG)).audience,http.audience);
+  assert.equal((await f.api(events)).wake_url,undefined);
+  await f.pair(await f.launch());
+});
+
+test('dashboard resolves only one managed source, follows changes immediately and retains explicit overrides',async t=>{
+  const f=await fixture(t);
+  await f.create();
+  const source=async()=>(await f.api(connections)).origin;
+  assert.equal(await source(),http.public_url);
+  assert.equal(process.env.UNION_MCP_WORK_ORIGIN,undefined);
+  await f.create({slug:'second',port:28118,public_url:'https://second.example.invalid'});
+  assert.equal(await source(),undefined);
+  process.env.UNION_MCP_WORK_ORIGIN=http.public_url;
+  assert.equal(await source(),http.public_url);
+  process.env.UNION_MCP_WORK_ORIGIN='invalid';
+  await f.api(channel,undefined,200,'DELETE');
+  assert.equal(await source(),undefined);
+  delete process.env.UNION_MCP_WORK_ORIGIN;
+  assert.equal(await source(),'https://second.example.invalid');
+});
+
+test('a dedicated wake endpoint is validated, persisted, probed against the same DB, and revoked on removal',async t=>{
+  const f=await fixture(t);
+  const wake_port=await freePort();
+  await f.create({...wake,wake_port});
+  const db=await f.launch();
+  const {agent_id,id}=await f.pair(db);
+  const listener=wake.wake_origin+'/event';
+  assert.equal((await f.api(events)).wake_url,listener);
+  await f.patch({name:'Rename',providers:{},port:28119});
+  const {configuration}=await f.api(channel+'/configuration');
+  assert.equal(configuration.wake_origin,wake.wake_origin);
+  assert.equal(configuration.wake_port,wake_port);
+  const {env}=await f.profile();
+  assert.equal(env.UNION_MCP_WORK_WAKE_PORT,String(wake_port));
+  assert.equal(env.UNION_MCP_WORK_WAKE_ORIGIN,wake.wake_origin);
+  assert.equal((await readHttpConfig(env.UNION_MCP_HTTP_CONFIG)).port,28119);
+  assert((await f.api(events,{action:'pair_device',agent_id})).wake_instruction.includes(listener));
+  assert(db.prepare('SELECT 1 FROM work_wake_devices WHERE actor=?').get(agent_id));
+  await f.patch({wake_origin:null,wake_port:null});
+  const removed=await f.profile();
+  for(const key of ['UNION_MCP_WORK_WAKE_ORIGIN','UNION_MCP_WORK_WAKE_PORT']){
+    assert.equal(removed.env[key],undefined);
+    assert(removed.clear.includes(key));
+  }
+  assert.equal((await f.api(events)).wake_url,undefined);
+  assert.equal(db.prepare('SELECT 1 FROM work_wake WHERE actor=?').get(agent_id),undefined);
+  assert(paired(db,agent_id,id));
+  await f.patch({...wake,wake_port});
+  assert.equal((await f.api(events)).subscriptions[0].device,undefined);
+  await f.api(events,{action:'arm',agent_id});
+  const next='https://other.example.invalid';
+  await f.patch({public_url:next});
+  assert.equal((await f.profile()).env.UNION_MCP_WORK_ORIGIN,next);
+  assert.equal(paired(db,agent_id,id),false);
+  assert.equal(db.prepare('SELECT 1 FROM work_wake WHERE actor=?').get(agent_id),undefined);
+  assert.equal((await f.api(connections)).origin,next);
+  await f.patch({public_url:http.public_url});
+  assert.equal(botRequest(db,id,http.public_url,'verified-fixture'),undefined);
+});
+
+test('origin, wake and port collisions fail before mutating the external tunnel profile',async t=>{
+  const f=await fixture(t);
+  for(const invalid of [{wake_port:28115},{wake_origin:wake.wake_origin},
+    ...['wss://mcp.example.invalid','wss://wake.example.invalid/event','https://wake.example.invalid',
+      'wss://wake.example.invalid:9443','wss://wake.example.invalid/','wss://127.0.0.1'].map(wake_origin=>({...wake,wake_origin}))]){
+    await f.create(invalid,400);
+  }
+  await f.create({...wake,wake_port:http.port},409);
+  await f.create({...wake,wake_port:f.dashboard.port},409);
+  await f.create(wake);
+  const before=await f.profile();
+  await f.patch({port:wake.wake_port},409);
+  await f.patch({wake_origin:null},400);
+  await f.patch({public_url:'https://wake.example.invalid'},400);
+  const other={slug:'other',port:28113,public_url:'https://other.example.invalid'};
+  await f.create({...other,port:wake.wake_port},409);
+  await f.create({...other,wake_origin:'wss://separate.example.invalid',wake_port:http.port},409);
+  await f.create({...other,...wake,wake_port:28114},400);
+  await f.create({...other,public_url:'https://wake.example.invalid'},400);
+  await f.create({...other,public_url:http.public_url},400);
+  assert.deepEqual(await f.profile(),before);
+});
+
+test('a live listener cannot be reused by another MCP origin, even in the same database',async t=>{
+  const f=await fixture(t);
+  const wake_port=await freePort();
+  await f.create({...wake,wake_port});
+  const db=await f.launch();
+  const {agent_id}=await f.pair(db);
+  await f.api(events,{agent_id,action:'arm'});
+  await f.patch({public_url:'https://new.example.invalid'});
+  assert.equal((await f.api(events)).wake_url,undefined);
+});
+
+test('a change to Access ownership revokes a paired Bot, but saving the same fields preserves it',async t=>{
+  const f=await fixture(t);
+  await f.create();
+  const db=await f.launch();
+  const {id,agent_id}=await f.pair(db);
+  await f.patch({issuer:http.issuer,allowed_email:http.allowed_email,audience:http.audience});
+  assert(paired(db,agent_id,id));
+  await f.patch({audience:'different'});
+  assert(!paired(db,agent_id,id));
+});
+
+test('an explicit MCP origin selects only its own wake source among managed channels',async t=>{
+  const f=await fixture(t);
+  await f.create({...wake,wake_port:await freePort()});
+  await f.launch();
+  const other='https://second.example.invalid';
+  await f.create({slug:'second',port:28118,public_url:other});
+  const url=async()=>(await f.api(events)).wake_url;
+  assert.equal(await url(),undefined);
+  process.env.UNION_MCP_WORK_ORIGIN=other;
+  assert.equal(await url(),undefined);
+  process.env.UNION_MCP_WORK_ORIGIN=http.public_url;
+  assert.equal(await url(),wake.wake_origin+'/event');
+  process.env.UNION_MCP_WORK_WAKE_ORIGIN='wss://override.example.invalid';
+  assert.equal(await url(),undefined);
+});
+
+test('re-importing autostart cannot make the same managed HTTP service conflict with its own ports',async t=>{
+  const f=await fixture(t);
+  await f.create();
+  await f.api('/api/channels/import-autostart',{});
+  await f.patch(wake);
+  assert.equal((await f.profile()).env.UNION_MCP_WORK_WAKE_ORIGIN,wake.wake_origin);
+});
+
+for(const managed of [false,true])test(`HTTP slug containing cloudflare cannot receive the ${managed?'managed':'external'} tunnel executable or token binding`,async t=>{
+  const f=await fixture(t);
+  const root=dirname(f.managedServicesPath),autostartPath=join(root,'startup.json');
+  const slug='cloudflare-tunnel-demo',replacement=join(root,'fixture.exe');
+  await writeFile(replacement,'inert fixture');
+  const {channel}=await f.create({slug,...(managed?{cloudflared_executable:process.execPath}:{})});
+  const manager=new DashboardChannelManager({repoRoot:root,artifactsRoot:root,autostartPath,
+    managedServicesPath:f.managedServicesPath,store:f.dashboard.store,dbPath:join(root,'dashboard','telemetry.sqlite')});
+  // Exercise only the registration metadata. No credential or running client is needed.
+  manager.attachDpapiToService(channel,join(root,'fixture.dpapi'),'TUNNEL_TOKEN');
+  const registered=JSON.parse(await readFile(f.managedServicesPath,'utf8')).services;
+  assert.deepEqual(registered.filter(s=>s.dpapi_env_var).map(s=>s.name),managed?['cloudflare-tunnel-'+slug]:[]);
+  await f.api('/api/channels/'+slug,{cloudflared_executable:replacement},managed?200:400,'PATCH');
+  for(const file of [autostartPath,f.managedServicesPath]){
+    const {services}=JSON.parse(await readFile(file,'utf8'));
+    const server=services.find(s=>s.name==='union-http-'+slug);
+    assert.equal(server.executable,process.execPath);
+    assert.equal(server.executable_sha256,undefined);
+    assert.equal(server.dpapi_env_var,undefined);
+    assert.equal(server.dpapi_token_file,undefined);
+    if(managed){
+      const tunnel=services.find(s=>s.name==='cloudflare-tunnel-'+slug);
+      assert.equal(tunnel.executable,replacement);
+      assert.match(tunnel.executable_sha256,/^[a-f0-9]{64}$/);
+      assert.equal(tunnel.dpapi_env_var,'TUNNEL_TOKEN');
+      assert.equal(tunnel.dpapi_token_file,join(root,'fixture.dpapi'));
+    }
+  }
+});
+
+test('legacy HTTP launchers must reload the Work profile before bot pairing',async t=>{
+  const f=await fixture(t);
+  await f.create();
+  const file=join(dirname(f.managedServicesPath),'channels','external','start-http.ps1');
+  await writeFile(file,(await readFile(file,'utf8')).replace(/^.*UNION_MCP_WORK_.*\r?\n/gm,''));
+  await f.reopen();
+  const {agent_id}=await f.api('/api/work',{action:'pair',operation_id:crypto.randomUUID(),name:'Muse'});
+  assert.equal((await f.api(connections)).origin,undefined);
+  assert.equal((await f.api(connections)).restart_required,true);
+  await f.api(connections,{action:'create',agent_id},400);
+  await f.patch({name:'Renamed'});
+  assert.equal((await f.api(channel+'/configuration')).configuration.requires_restart,true);
+  await f.reopen();
+  assert.equal((await f.api(connections)).origin,undefined);
+  await f.api(channel+'/service/restart',{});
+  assert.deepEqual(f.started,['union-http-external']);
+  assert.equal((await f.profile()).env.UNION_MCP_WORK_DB,f.dbPath);
+  assert.equal((await f.api(connections)).origin,http.public_url);
+});
+
+test('direct restart repairs a legacy Work launcher, but an unreadable launcher keeps pairing blocked',async t=>{
+  const f=await fixture(t);
+  await f.create();
+  const file=join(dirname(f.managedServicesPath),'channels','external','start-http.ps1');
+  const legacy=(await readFile(file,'utf8')).replace(/^.*UNION_MCP_WORK_.*\r?\n/gm,'');
+  await writeFile(file,legacy.replace(/^& /m,'# '));
+  await f.reopen();
+  assert.equal((await f.api(channel+'/service/restart',{},500)).code,'INVALID_CONFIG');
+  assert.equal((await f.api(connections)).restart_required,true);
+  assert.equal(f.started.length,0);
+  await writeFile(file,legacy);
+  await f.api(channel+'/service/restart',{});
+  assert.equal((await f.profile()).env.UNION_MCP_WORK_ORIGIN,http.public_url);
+  assert.equal((await f.api(connections)).origin,http.public_url);
+});

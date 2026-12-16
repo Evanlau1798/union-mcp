@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { chip } from '../work/Composer';
-import { useFeed, type Change, type Msg, type Session } from '../work/data';
+import { botNames, useFeed, type Change, type Msg, type Session } from '../work/data';
 import { Messages } from '../work/Messages';
 import { DrawerButton } from '../work/Navigation';
 import { TaskPanel } from '../work/TaskPanel';
@@ -49,7 +49,7 @@ export function Develop({version,session,change,error,reload,data,failed,project
   function show(m?:Msg) {
     if(task)inspect({task:task.id,tab:m?'tools':'agents',target:m?.id});
   }
-  const names=new Map(data.agents.map(a=>[a.id,a.name]));
+  const names=botNames(data.agents);
   names.set('user',w('我'));
   names.set('codex',w('本機 AI'));
   const history=conversation?data.tasks.filter(t=>t.session_id===conversation.id):[];

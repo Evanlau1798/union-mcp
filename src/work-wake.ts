@@ -3,7 +3,8 @@ import { createServer, request } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { check,hash } from './work-data.js';
-import { connections } from './work-connections.js';
+import { connections,workOrigin } from './work-connections.js';
+import { revokeEventTickets } from './work-events.js';
 import { install, membership, selected } from './work-events-monitor.js';
 import { enabled, wakeAllowed } from './work-recovery.js';
 import { deviceSocket } from './work-wake-device.js';
@@ -73,26 +74,54 @@ function setup(db:DatabaseSync) {
   if(!db.isTransaction)installed.add(db);
 }
 
-function wakeConfig() {
-  const origin=process.env.UNION_MCP_WORK_WAKE_ORIGIN;
-  const port=Number(process.env.UNION_MCP_WORK_WAKE_PORT);
-  if(!origin||!Number.isInteger(port)||port<1024||port>65535)return;
+type Source={public_url:string;wake_origin?:unknown;wake_port?:unknown;restart_required?:boolean};
+export const managedWorkSource=new WeakMap<DatabaseSync,(origin?:string)=>Source|undefined>();
+
+export function invalidateWorkSource(db:DatabaseSync,origin:string,wakeOnly:boolean){
+  setup(db);
+  db.exec('BEGIN IMMEDIATE');
+  try{
+    if(wakeOnly){
+      db.prepare('DELETE FROM work_wake WHERE actor IN (SELECT actor FROM work_connections WHERE origin=?)').run(origin);
+    }else{
+      for(const {actor} of db.prepare('DELETE FROM work_connections WHERE origin=? RETURNING actor').all(origin))
+        revokeEventTickets(db,String(actor));
+    }
+    db.exec('UPDATE config SET rev=rev+1; COMMIT');
+  }finally{if(db.isTransaction)db.exec('ROLLBACK')}
+}
+
+export function workSource(db:DatabaseSync){
+  const env=process.env;
+  const override=workOrigin();
+  const channel=managedWorkSource.get(db)?.(override);
+  if(channel?.restart_required)return {origin:undefined,wake:undefined,restart_required:true};
+  const origin=env.UNION_MCP_WORK_ORIGIN!==undefined?override:channel?.public_url;
+  const explicit=env.UNION_MCP_WORK_WAKE_ORIGIN!==undefined||env.UNION_MCP_WORK_WAKE_PORT!==undefined;
+  const wake=!origin?undefined:explicit?wakeEndpoint(env.UNION_MCP_WORK_WAKE_ORIGIN,Number(env.UNION_MCP_WORK_WAKE_PORT),origin)
+    :channel&&channel.public_url===origin?wakeEndpoint(channel.wake_origin,channel.wake_port,origin):undefined;
+  return {origin,wake};
+}
+
+export function wakeEndpoint(origin:unknown,port:unknown,publicUrl:string) {
+  if(typeof origin!=='string'||typeof port!=='number'||!Number.isInteger(port)||port<1024||port>65535)return;
   try {
     const u=new URL(origin);
-    if(u.protocol==='wss:'&&u.origin===origin&&/^[a-z0-9.-]+$/.test(u.hostname)&&
-      u.hostname.includes('.')&&!u.port&&('https://'+u.host)!==process.env.UNION_MCP_WORK_ORIGIN)
-      return {origin,port,url:origin+'/event',host:u.host};
+    if(u.protocol==='wss:'&&u.origin===origin&&!u.port&&u.hostname.length<=253&&
+      /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(u.hostname)&&
+      new URL(publicUrl).hostname.replace(/\.$/,'')!==u.hostname)
+      return {origin,port,url:origin+'/event',host:u.host,publicUrl};
   }catch{}
 }
 
 // Match the bound process against this Work database, even after a crash or port reuse.
 export async function readyWake(db:DatabaseSync) {
-  const config=wakeConfig();
+  const config=workSource(db).wake;
   if(!config)return;
   setup(db);
   const row=db.prepare('SELECT instance FROM work_wake_listener WHERE port=? AND origin=?')
     .get(config.port,config.origin);
-  if(!row)return;
+  if(!row||!String(row.instance).startsWith(hash(config.publicUrl)+'.'))return;
   const ok=await new Promise<boolean>(resolve=>{
     const probe=request({hostname:'127.0.0.1',port:config.port,path:'/ready',method:'HEAD',
       agent:false,signal:AbortSignal.timeout(1000)},res=>{
@@ -101,19 +130,21 @@ export async function readyWake(db:DatabaseSync) {
     });
     probe.on('error',()=>resolve(false)).end();
   });
-  return ok?config:undefined;
+  const current=workSource(db).wake;
+  return ok&&current?.origin===config.origin&&current.port===config.port&&current.publicUrl===config.publicUrl?config:undefined;
 }
 
-export function wakeState(db:DatabaseSync,actor:string) {
+export function wakeState(db:DatabaseSync,actor:string,source=workSource(db)) {
   setup(db);
   const now=Date.now();
+  const {origin,wake}=source;
   const row=db.prepare(`SELECT c.paired_at,w.expires,w.live,w.kinds FROM work_connections c
-    LEFT JOIN work_wake w ON w.actor=c.actor AND w.origin=? AND w.expires>? WHERE c.actor=?`)
-    .get(wakeConfig()?.origin??'',now,actor);
+    LEFT JOIN work_wake w ON w.actor=c.actor AND w.origin=? AND w.expires>? WHERE c.actor=? AND c.origin=?`)
+    .get(wake?.origin??'',now,actor,origin??'');
   const device=db.prepare(`SELECT d.paired_at,d.deadline FROM work_wake_devices d
-    JOIN work_wake w ON w.actor=d.actor WHERE d.actor=? AND (d.paired_at IS NOT NULL OR d.deadline>?)`)
-    .get(actor,now);
-  return {paired:!!row?.paired_at,...(device?{device:{
+    JOIN work_wake w ON w.actor=d.actor WHERE d.actor=? AND w.origin=? AND (d.paired_at IS NOT NULL OR d.deadline>?)`)
+    .get(actor,wake?.origin??'',now);
+  return {paired:!!row?.paired_at,...(row?.paired_at&&device?{device:{
     ...(device.paired_at?{paired_at:Number(device.paired_at)}:{expires_at:Number(device.deadline)}),
     connected:Number(row?.live)>now
   }}:{}),...(row?.expires&&row.paired_at?{wake:{
@@ -139,9 +170,9 @@ export function changeWake(db:DatabaseSync,actor:string,arm:boolean,config:Liste
   const renewed=db.prepare(`UPDATE work_wake SET digest=?,expires=?,live=0,
     kinds=(SELECT json_group_array(value) FROM (${selected}) WHERE value IN (?,?))
     FROM work_connections c LEFT JOIN work_event_preferences p ON p.actor=c.actor
-    WHERE work_wake.actor=c.actor AND c.actor=? AND c.paired_at IS NOT NULL AND c.origin!=?
+    WHERE work_wake.actor=c.actor AND c.actor=? AND c.paired_at IS NOT NULL AND c.origin=?
     AND work_wake.origin=? AND work_wake.expires>? AND c.actor NOT IN (SELECT actor FROM work_wake_devices)`)
-    .run(hash(key),expires,direct,mention,actor,'https://'+config.host,config.origin,Date.now());
+    .run(hash(key),expires,direct,mention,actor,config.publicUrl,config.origin,Date.now());
   if(!renewed.changes)grant(db,actor,config,hash(key),expires);
   return {wake_instruction:instruction(config.url,key,expires)};
 }
@@ -150,9 +181,9 @@ function grant(db:DatabaseSync,actor:string,config:NonNullable<Listener>,digest:
   const saved=db.prepare(`INSERT OR REPLACE INTO work_wake(actor,digest,origin,subscription,expires,kinds)
     SELECT c.actor,?,?,?,?, (SELECT json_group_array(value) FROM (${selected}) WHERE value IN (?,?))
     FROM work_connections c LEFT JOIN work_event_preferences p ON p.actor=c.actor
-    WHERE c.actor=? AND c.paired_at IS NOT NULL AND c.origin!=? AND EXISTS (
+    WHERE c.actor=? AND c.paired_at IS NOT NULL AND c.origin=? AND EXISTS (
       SELECT 1 FROM (${selected}) WHERE value IN (?,?))`)
-    .run(digest,config.origin,'wss:'+randomUUID(),expires,direct,mention,actor,'https://'+config.host,direct,mention);
+    .run(digest,config.origin,'wss:'+randomUUID(),expires,direct,mention,actor,config.publicUrl,direct,mention);
   check(saved.changes===1);
 }
 
@@ -199,7 +230,7 @@ const pending=`FROM work_wake_pending q JOIN work_wake w ON w.actor=q.actor JOIN
 
 export function remindWake(db:DatabaseSync,actor:string,msg:number,checkOnly=false):boolean{
   setup(db);
-  const origin=wakeConfig()?.origin;
+  const origin=workSource(db).wake?.origin;
   if(!origin)return false;
   const now=Date.now();
   if(!wakeAllowed(db,actor,msg,now))return false;
@@ -212,10 +243,10 @@ export function remindWake(db:DatabaseSync,actor:string,msg:number,checkOnly=fal
 }
 
 export async function startWake(db:DatabaseSync) {
-  const config=wakeConfig();
+  const config=workSource(db).wake;
   if(!config)return;
   setup(db);
-  const instance=randomUUID();
+  const instance=hash(config.publicUrl)+'.'+randomUUID();
   const server=createServer({headersTimeout:8000,requestTimeout:10000,maxHeaderSize:8192},(req,res)=>{
     if(req.method==='HEAD'&&req.url==='/ready'&&req.headers.host==='127.0.0.1:'+config.port)
       res.writeHead(204,{'x-work-listener':instance}).end();
@@ -224,7 +255,7 @@ export async function startWake(db:DatabaseSync) {
   const hub=new WebSocketServer({noServer:true,maxPayload:512,perMessageDeflate:false});
   const clients=new Map<string,{ws:WebSocket;until:number;ping:number;pong:number;renew?:()=>boolean}>();
   const valid=db.prepare(`SELECT w.actor FROM work_wake w JOIN work_connections c ON c.actor=w.actor
-    WHERE w.digest=? AND w.origin=? AND w.expires>? AND c.paired_at IS NOT NULL`);
+    WHERE w.digest=? AND w.origin=? AND w.expires>? AND c.paired_at IS NOT NULL AND c.origin=?`);
   const presence=db.prepare('UPDATE work_wake SET live=? WHERE digest=?');
   const candidates=db.prepare(`SELECT q.msg,q.room,q.kind,q.created,w.subscription,rd.read_at ${pending}
     AND w.digest=$digest AND (q.reminder=1
@@ -249,7 +280,7 @@ export async function startWake(db:DatabaseSync) {
       const {ws}=c;
       if(ws.readyState!==ws.OPEN)continue;
       try{
-        const actor=valid.get(digest,config!.origin,now)?.actor;
+        const actor=valid.get(digest,config!.origin,now,config!.publicUrl)?.actor;
         if(typeof actor!=='string'){ws.close(1008);continue}
         if(performance.now()-c.pong>45000){ws.terminate();continue}
         if(c.ping<=now){ws.ping();c.ping=now+15000}
@@ -277,7 +308,7 @@ export async function startWake(db:DatabaseSync) {
       req.headers.origin!==undefined||(!token&&!device)){socket.destroy();return}
     const legacy=token&&hash(token);
     try {
-      if(legacy&&(!valid.get(legacy,config.origin,Date.now())||clients.has(legacy))){socket.destroy();return}
+      if(legacy&&(!valid.get(legacy,config.origin,Date.now(),config.publicUrl)||clients.has(legacy))){socket.destroy();return}
       hub.handleUpgrade(req,socket,head,ws=>{
         ws.on('error',()=>ws.terminate());
         function attach(digest:string,renew?:()=>boolean){

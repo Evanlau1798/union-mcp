@@ -7,8 +7,8 @@ import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogTitle, GlassDialogTrigger,
 } from '@/components/liquid-glass/glass-dialog';
 import { w } from './labels';
-import { AgentEditor, Agents, Pair, chip, type Snapshot, type Change } from './AgentForms';
-import { eligible, EventSubscriptions, Monitor, eventsUrl, type Catalog } from './EventSubscriptions';
+import { AgentEditor, Agents, AgentStatus, Pair, chip, type Snapshot, type Change } from './AgentForms';
+import { eligible, EventSubscriptions, eventsUrl, type Catalog } from './EventSubscriptions';
 import { BotConnection, useCatalog } from './BotConnection';
 import './admin.css';
 
@@ -45,7 +45,7 @@ function Output({ result, done }: { result: Receipt; done: () => void }) {
     <section className="grid gap-3 wrap-anywhere" data-glass-skip="">
       <p role="status">{result.token ? w('配對權杖僅顯示這一次，請妥善保存。') + ' ' + w('配對後請私下複製權杖，勿貼到對話中。')
         : w('將指令貼到此 Bot 的對話中，再確認平台回報。')}</p>
-      {result.agent_id && <code className="muted text-xs">{result.agent_id}</code>}
+      {result.agent_id && <details><summary>Bot ID</summary><code className="select-all">{result.agent_id}</code></details>}
       <code className="select-all rounded-2xl bg-(--wash) p-3 text-sm whitespace-pre-wrap">{value}</code>
       {message && <p role="status">{message}</p>}
       <div className="flex flex-wrap justify-end gap-2">
@@ -58,14 +58,14 @@ function Output({ result, done }: { result: Receipt; done: () => void }) {
 
 function Approvals({ data, change }: { data: Snapshot; change: Change }) {
   const { resolved } = useLanguage();
-  if (!data.approvals.length) return <p className="muted">{w('尚無待確認項目')}</p>;
   return data.approvals.map(item => {
     const agent = data.agents.find(a => a.id === item.actor);
     const decide = (allow: boolean) => change({ action: 'approve', id: item.id, allow });
     return (
       <article key={item.id} className="grid gap-2 rounded-2xl bg-(--wash) p-3 wrap-anywhere">
         <h3 className="font-semibold">{agent?.name} · {item.action}</h3>
-        <p className="muted text-xs">{item.actor} · {new Date(item.created_at).toLocaleString(resolved)}</p>
+        <p className="muted text-xs">{new Date(item.created_at).toLocaleString(resolved)}</p>
+        <details><summary>Bot ID</summary><code className="select-all">{item.actor}</code></details>
         <p className="whitespace-pre-wrap">{item.summary}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <GlassButton {...chip} className="chip danger" onClick={() => decide(false)}>{w('拒絕')}</GlassButton>
@@ -80,10 +80,9 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
   busy: boolean; setBusy: (v: boolean) => void;
   result?: Receipt; show: React.Dispatch<React.SetStateAction<Receipt | undefined>>;
 }) {
-  const [tab, setTab] = useState(pair ? 'pair' : 'agents');
   const [data, setData] = useState<Snapshot>();
-  const [editing, edit] = useState<string>();
-  const [view, setView] = useState<'connect' | 'messages' | 'test' | 'logs' | 'profile'>('connect');
+  const [editing, edit] = useState<string | undefined>(pair ? 'new' : undefined);
+  const [view, setView] = useState<'profile' | 'connect' | 'messages'>('connect');
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState<Operation>();
@@ -131,16 +130,16 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
       const receipt = await request<Receipt>('/api/work', {
         method: 'POST', body: JSON.stringify(op), signal: AbortSignal.timeout(15000),
       });
-      if (op.action === 'pair' && !op.task_id && !receipt.pending && receipt.agent_id && receipt.token) {
-        show({ ...receipt, setup: true });
-        setView('connect');
+      if (op.action === 'pair' && !receipt.pending && receipt.agent_id) {
+        setView(op.task_id ? 'profile' : 'connect');
         edit(receipt.agent_id);
+        if (receipt.token) show({ ...receipt, setup: !op.task_id });
+        else setError(w('無法再次顯示權杖，請重發。'));
       } else if (receipt.pending || receipt.token || receipt.instruction) show(receipt);
       else if (op.action === 'profile') toast.success(t('已儲存。'));
       else if (op.action === 'pair' || op.action === 'rotate' || (receipt.agent_id && op.action === 'approve'))
         setError(w('無法再次顯示權杖，請重發。'));
       else if (op.action === 'wake') setError(w('無法確認操作結果'));
-      if (op.action === 'pair' && !receipt.pending) setTab('agents');
       refresh();
     } catch (err) {
       if (err instanceof ApiError && err.status < 500) {
@@ -163,11 +162,12 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
   };
   const agent = data?.agents.find(a => a.id === editing);
   const events = useCatalog<Catalog>(eventsUrl, setBusy,
-    tab === 'agents' && !agent && data?.agents.some(eligible) ? 10000 : 0, revision);
+    (editing ? agent && eligible(agent) && view === 'profile' : data?.agents.some(eligible)) ? 10000 : 0, revision);
+  const subscription = events.data?.subscriptions.find(s => s.agent_id === editing);
   const setup = result?.setup && result.agent_id === editing;
   function finishSetup() {
     show(current => current === result ? undefined : current);
-    if (!agent) edit(current => current === editing ? undefined : current);
+    if (!agent) edit(current => current === editing ? (pair ? 'new' : undefined) : current);
   }
   const output = !setup && (result?.token || result?.instruction) ? result : undefined;
   const section = agent && eligible(agent) ? view : 'profile';
@@ -184,89 +184,92 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
       {w('無法讀取 Work 資料')} <GlassButton {...chip} onClick={refresh}>{t('重試')}</GlassButton>
     </p>}
   </>;
-  return (
-    <>
-      {inline ? <div className="flex min-h-9 items-center gap-2.5 px-1">
-        <h2 className="text-2xl! font-semibold tracking-tight">Bots</h2>
-        {data && <span className="muted text-xs tabular-nums">{data.agents.filter(a => !a.archived).length} {t('個')}</span>}
-        {!output && <GlassButton {...chip} className="chip ml-auto" disabled={busy || syncing || !!retry}
-          onClick={refresh}>{w('重新整理')}</GlassButton>}
-      </div> : <div className="flex flex-wrap items-center justify-between gap-2">
-        <GlassDialogTitle>Union MCP Work</GlassDialogTitle>
-        <GlassDialogClose disabled={busy || !!output} className="h-9! px-4! text-sm!">{t('關閉')}</GlassDialogClose>
-      </div>}
-      <div className={inline ? 'panel work-admin min-w-0 p-3 text-sm sm:p-4'
-        : 'work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm'}>
-        {!agent && feedback}
-        {setup && !agent && (syncing ? <p role="status">{t('載入中…')}</p> : <>
-          <Output result={result} done={finishSetup} />
-          <GlassButton {...chip} onClick={finishSetup}>{t('取消')}</GlassButton>
-        </>)}
-        <div hidden={(!!output || setup) && !agent}>
-          {!data && !failed && <p role="status">{t('載入中…')}</p>}
-          {data && <fieldset className="grid min-w-0 grid-cols-1 gap-3" disabled={locked} aria-busy={busy || syncing}>
-            <div className="settings-group">
-              <Switch labelSide="left" label={w('每次詢問')} size="sm" controlled checked={data.ask}
-                description={data.ask ? w('執行前需核准') : w('預設直接執行')}
-                onChange={ask => change({ action: 'settings', ask })} />
+  const close = <GlassDialogClose disabled={busy || !!output} className="h-9! shrink-0 px-4! text-sm!">{t('關閉')}</GlassDialogClose>;
+  const loading = !failed && <p role="status">{t('載入中…')}</p>;
+  const editor = <>
+    <div className="flex items-center justify-between gap-2">
+      <GlassDialogTitle className="line-clamp-2 min-w-0 wrap-anywhere">{agent?.name ?? w('新增 Bot')}</GlassDialogTitle>
+      {close}
+    </div>
+    <div className="work-admin flex min-h-0 flex-col gap-3 p-1 text-sm">
+      {agent && eligible(agent) && !output && <GlassTabs aria-label={agent.name} value={view} size="sm"
+        className="bot-tabs w-full shrink-0 [&_[role=radio]]:flex-1"
+        onValueChange={v => { if (!locked) setView(v); }}
+        options={[
+          { value: 'profile', label: w('資料') },
+          { value: 'connect', label: w('連線配對') },
+          { value: 'messages', label: w('訊息接收') },
+        ]} />}
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-1">
+        {feedback}
+        {(!data || (syncing && !agent && !output)) && loading}
+        {setup && !agent && !syncing && <Output result={result} done={finishSetup} />}
+        {data && <fieldset hidden={!!output} disabled={locked} aria-busy={busy || syncing}
+          className="grid min-w-0 grid-cols-1 gap-3">
+          {editing === 'new' && <Pair data={data} change={change} />}
+          {agent && <>
+            {section === 'connect' && <BotConnection key={agent.id} id={agent.id} platform={agent.platform} setBusy={setBusy}>
+              {setup && <Output result={result} done={finishSetup} />}
+            </BotConnection>}
+            {section === 'messages' &&
+              <EventSubscriptions key={agent.id} id={agent.id} platform={agent.platform} setBusy={setBusy} onChange={onChange} />}
+            <div hidden={section !== 'profile'} className="grid min-w-0 grid-cols-1 gap-3">
+              <AgentStatus agent={agent} item={subscription} />
+              <AgentEditor key={agent.id} agent={agent} agents={data.agents} change={change} />
             </div>
-            <GlassTabs aria-label={w('代理與執行權限')} value={tab} size="sm" onValueChange={setTab}
-              className="w-full [&_[role=radio]]:flex-1"
-              options={[
-                { value: 'agents', label: w('代理') },
-                { value: 'pair', label: w('配對') },
-                { value: 'events', label: w('事件') },
-                { value: 'approvals', label: w('待確認') + ' ' + data.approvals.length },
-              ]} />
-            {tab === 'agents' && <Agents data={data} subscriptions={events.data?.subscriptions} edit={id => { setView('connect'); edit(id); }} />}
-            {tab === 'pair' && <Pair data={data} change={change} />}
-            {tab === 'events' && <Monitor key={revision} agents={data.agents} setBusy={setBusy}
-              edit={id => { setView('messages'); edit(id); }} />}
-            {tab === 'approvals' && <Approvals data={data} change={change} />}
-            {!inline && <GlassButton {...chip} className="chip justify-self-start" onClick={refresh}>{w('重新整理')}</GlassButton>}
-          </fieldset>}
-        </div>
+          </>}
+        </fieldset>}
       </div>
-      {data && agent && <GlassDialog open onOpenChange={next => {
-        if (!next && !busy && !output) {
-          if (setup) show(undefined);
-          edit(undefined);
-        }
-      }}>
-        <GlassDialogContent tint={0.94} className="w-[min(38rem,calc(100%-2rem))]!">
-          <div className="flex items-center justify-between gap-2">
-            <GlassDialogTitle className="line-clamp-2 min-w-0 wrap-anywhere">{agent.name}</GlassDialogTitle>
-            <GlassDialogClose disabled={busy || !!output} className="h-9! shrink-0 px-4! text-sm!">{t('關閉')}</GlassDialogClose>
-          </div>
-          <div className="work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm">
-            {feedback}
-            <fieldset hidden={!!output} disabled={locked} aria-busy={busy || syncing}
-              className="grid min-w-0 grid-cols-1 gap-3">
-              {eligible(agent) && <GlassTabs aria-label={agent.name} value={view} size="sm"
-                className="bot-tabs w-full [&_[role=radio]]:flex-1"
-                onValueChange={v => { if (!locked) setView(v); }}
-                options={[
-                  { value: 'connect', label: w('連線配對') },
-                  { value: 'messages', label: w('訊息接收') },
-                  { value: 'test', label: w('測試') },
-                  { value: 'logs', label: w('紀錄') },
-                  { value: 'profile', label: w('資料') },
-                ]} />}
-              {section === 'connect' && <BotConnection key={agent.id} id={agent.id} platform={agent.platform} setBusy={setBusy}>
-                {setup && <Output result={result} done={finishSetup} />}
-              </BotConnection>}
-              {section !== 'connect' && section !== 'profile' &&
-                <EventSubscriptions key={agent.id} id={agent.id} platform={agent.platform} view={section} setBusy={setBusy} onChange={onChange} />}
-              <div hidden={section !== 'profile'} className="grid min-w-0 grid-cols-1 gap-3">
-                <AgentEditor key={agent.id} agent={agent} agents={data.agents} change={change} />
-              </div>
-            </fieldset>
-          </div>
-        </GlassDialogContent>
-      </GlassDialog>}
-    </>
-  );
+    </div>
+  </>;
+  if (pair) return editor;
+  const add = <GlassButton {...chip} className="chip primary" aria-haspopup="dialog" disabled={locked || !data || !!output}
+    onClick={() => edit('new')}>{w('新增 Bot')}</GlassButton>;
+  const refreshButton = <GlassButton {...chip} className="chip" disabled={busy || syncing || !!retry}
+    onClick={refresh}>{w('重新整理')}</GlassButton>;
+  return <>
+    {inline ? <div className="flex min-h-9 flex-wrap items-center gap-2.5 px-1">
+      <h2 className="text-2xl! font-semibold tracking-tight">Bots</h2>
+      {data && <span className="muted text-xs tabular-nums">{data.agents.filter(a => !a.archived).length} {t('個')}</span>}
+      {!output && <div className="ml-auto flex flex-wrap gap-2">{refreshButton}{add}</div>}
+    </div> : <div className="flex items-center justify-between gap-2">
+      <GlassDialogTitle>Bots</GlassDialogTitle>
+      {close}
+    </div>}
+    <div className={inline ? 'panel work-admin min-w-0 p-3 text-sm sm:p-4'
+      : 'work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm'}>
+      {!editing && feedback}
+      {!data && loading}
+      {data && <fieldset className="grid min-w-0 grid-cols-1 gap-3" disabled={locked} hidden={!!output && !editing} aria-busy={busy || syncing}>
+        {!inline && <div className="flex flex-wrap justify-between gap-2">{refreshButton}{add}</div>}
+        {!!data.approvals.length && <section className="grid gap-2">
+          <h3 className="font-semibold">{w('需要核准的操作')} · {data.approvals.length}</h3>
+          <Approvals data={data} change={change} />
+        </section>}
+        <Agents data={data} subscriptions={events.data?.subscriptions} edit={id => {
+          const item = events.data?.subscriptions.find(s => s.agent_id === id);
+          setView(!item || item.paired || item.active_events.length || data.agents.find(a => a.id === id)?.last_seen ? 'profile' : 'connect');
+          edit(id);
+        }} />
+        <div className="settings-group">
+          <Switch labelSide="left" label={w('Bot 操作需核准')} size="sm" controlled checked={data.ask}
+            description={data.ask ? undefined : w('預設直接執行')}
+            onChange={ask => change({ action: 'settings', ask })} />
+        </div>
+      </fieldset>}
+    </div>
+    {editing && <GlassDialog open onOpenChange={next => {
+      if (!next && !busy && !output) {
+        if (setup) show(undefined);
+        edit(undefined);
+      }
+    }}>
+      <GlassDialogContent tint={0.94} className={editorSize}>{editor}</GlassDialogContent>
+    </GlassDialog>}
+  </>;
 }
+
+const editorSize = 'has-[.bot-tabs]:h-[min(42rem,calc(100dvh-2rem))]! w-[min(38rem,calc(100%-2rem))]!';
 
 export function WorkAdmin(props: Props) {
   useLanguage();
@@ -277,12 +280,12 @@ export function WorkAdmin(props: Props) {
   if (props.inline) return <section aria-label="Bots" className="grid min-w-0 grid-cols-1 gap-5">{panel}</section>;
   return (
     <GlassDialog open={open} onOpenChange={next => {
-      if (busy || result?.token || result?.instruction) return;
+      if (busy || (result?.token && !result.setup) || result?.instruction) return;
       if (!next) show(undefined);
       setOpen(next);
     }}>
-      <GlassDialogTrigger {...chip}>{w(props.pair?'配對代理':'管理代理')}</GlassDialogTrigger>
-      <GlassDialogContent tint={0.94} className="w-[min(32rem,calc(100%-2rem))]!">
+      <GlassDialogTrigger {...chip}>{props.pair ? w('新增 Bot') : 'Bots'}</GlassDialogTrigger>
+      <GlassDialogContent tint={0.94} className={props.pair ? editorSize : 'w-[min(32rem,calc(100%-2rem))]!'}>
         {open && panel}
       </GlassDialogContent>
     </GlassDialog>

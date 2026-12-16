@@ -16,16 +16,16 @@ import { w, visibleText } from './words';
 import { History, Picture } from './History';
 import { Formula, Mermaid } from './RichBlocks';
 
-type Prose = { text: string; mentions: string[]; names: Map<string,string> };
+type Prose = { text: string; mentions: string[]; names: Map<string,string>; originals: Map<string,string> };
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     toast.success(w('已複製'));
   } catch { toast.error(t('無法存取剪貼簿，請手動選取複製')); }
 }
-function inline(text: string, { mentions, names, allowFormula }: Prose & {allowFormula:()=>boolean}) {
+function inline(text: string, { mentions, names, originals, allowFormula }: Prose & {allowFormula:()=>boolean}) {
   const plain = (value: string, key: number) => mentions.length && value.includes('@')
-    ? <MentionText key={key} text={value} mentions={mentions} names={names}/> : value;
+    ? <MentionText key={key} text={value} mentions={mentions} names={names} originals={originals}/> : value;
   function prose(value:string,key:number) {
     const parts:ReactNode[]=[];
     let start=0;
@@ -191,6 +191,7 @@ type Props = {
 } & ({ onTools: (msg: Msg) => void; records?: never } | { records: Msg[]; onTools?: never });
 export function Messages({ feed, names, agents, change, target, unread, onReply, onTools, records, canClear, develop, session, latest, newer }: Props) {
   const { resolved } = useLanguage();
+  const originals = useMemo(() => new Map(agents.map(a => [a.id,a.name])),[agents]);
   const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(!records);
   const [away, setAway] = useState(false);
@@ -345,7 +346,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
           const kind = m.kind;
           const chat = kind === 'message' && room && room.kind !== 'development' && room.id === m.room_id && !records;
           const reply = m.reply_to && map.get(m.reply_to);
-          const quote = reply ? <MentionText text={reply.text.slice(0,160)} mentions={reply.mentions} names={names}/> : '#' + m.reply_to;
+          const quote = reply ? <MentionText text={reply.text.slice(0,160)} mentions={reply.mentions} names={names} originals={originals}/> : '#' + m.reply_to;
           return <div key={row.id} className="wk-entry" data-continued={row.continued}>
             {row.divider && <div className="wk-divider">{row.divider}</div>}
             {row.unread && <div className="wk-divider wk-unread">{w('未讀')}</div>}
@@ -364,7 +365,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
               {records ? <ToolRecord message={m}/> : <>
                 {kind !== 'commentary' && kind !== 'message' && kind !== 'image' &&
                   (develop || (kind!=='result' && !(own && kind==='plan'))) && <b className="wk-kind">{w(kind)}</b>}
-                {kind !== 'stop' && <Markdown text={visibleText(m.text)} mentions={m.mentions} names={names}/>}
+                {kind !== 'stop' && <Markdown text={visibleText(m.text)} mentions={m.mentions} names={names} originals={originals}/>}
               </>}
               {kind === 'steer' && <div className="wk-tags">
                 {w(m.state === 'adopted' ? '已採用' : m.state === 'cancelled' ? '已取消' : m.state === 'read' ? '已讀' : '等待採用')}

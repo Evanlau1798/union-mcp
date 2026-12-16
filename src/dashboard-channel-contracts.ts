@@ -30,6 +30,8 @@ const createHttpChannelSchema = z.object({
   port: z.number().int().min(1024).max(65535),
   issuer: httpsOrigin.refine(value => /^[a-z0-9-]+\.cloudflareaccess\.com$/.test(new URL(value).host)),
   public_url: httpsOrigin,
+  wake_origin: z.string().max(259).optional(),
+  wake_port: z.number().int().min(1024).max(65535).optional(),
   audience: z.string().min(1).max(256),
   allowed_email: z.email().max(320),
   cloudflared_executable: z.string().min(1).max(1024).optional(),
@@ -75,6 +77,8 @@ export const updateChannelSchema = z.object({
   providers: optionalProvidersSchema,
   port: createHttpChannelSchema.shape.port.optional(),
   public_url: createHttpChannelSchema.shape.public_url.optional(),
+  wake_origin: createHttpChannelSchema.shape.wake_origin.nullable(),
+  wake_port: createHttpChannelSchema.shape.wake_port.nullable(),
   issuer: createHttpChannelSchema.shape.issuer.optional(),
   audience: createHttpChannelSchema.shape.audience.optional(),
   allowed_email: createHttpChannelSchema.shape.allowed_email.optional(),
@@ -118,6 +122,8 @@ export type ChannelManagerOptions = {
   autostartPath: string;
   managedServicesPath: string;
   dbPath: string;
+  dashboardPort?: () => number;
+  invalidateWork?: (origin: string, wakeOnly: boolean) => void;
   nodeExecutable?: string;
   store: TelemetryStore;
   services: ServiceController;

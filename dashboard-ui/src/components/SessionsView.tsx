@@ -7,6 +7,7 @@ import { api } from '@/api';
 import type { Activity, OverviewSnapshot, ChannelView } from '@/types';
 import { channelColor, failed, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
 import { ActivityTable } from './ActivityTable';
+import { BotMessages } from './BotMessages';
 import { ChannelPicker } from './ChannelPicker';
 import { GlassButton, GlassSelect } from './liquid-glass';
 import { readPreferences } from '@/preferences';
@@ -77,6 +78,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
   const [polls, expand] = useVisitState('polls', defaults.polls);
   const [slow, setSlow] = useVisitState('slow', false);
   const [errors, setErrors] = useVisitState('errors', false);
+  const [bots, showBots] = useState(false);
   const [loading, loadState] = useState(true);
   const [history, save] = useState<Activity[]>([]),
     [total, count] = useState(0),
@@ -178,6 +180,8 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
           </GlassButton>
         </div>
         <section className="glass-tools flex flex-wrap items-center gap-2">
+          <GlassButton size="md" pull={false} material="tinted" className="chip" aria-expanded={bots}
+            onClick={() => showBots(!bots)}>{t('Bot 訊息')}</GlassButton>
           <ChannelPicker
             label={t('連線通道')}
             channels={live.channels}
@@ -231,6 +235,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
             {formatTime(now)}
           </span>
         </section>
+        {bots && <BotMessages frozen={!!frozen} />}
         <section className="panel space-y-3 p-4 sm:p-5" aria-label={t('即時連線與指令')}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[

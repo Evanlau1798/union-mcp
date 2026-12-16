@@ -1,3 +1,4 @@
+import { botNames } from '@/work/data';
 import { useEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons';
@@ -35,8 +36,8 @@ export function platformLabel(value: string) {
   return languageState().resolved === 'en' ? value + ' (' + w('實驗性') + ')' : value + '（' + w('實驗性') + '）';
 }
 
-export const option = (a: Agent) => ({
-  value: a.id, label: [a.name, platformLabel(a.platform), a.id.slice(0, 8), a.archived && w('已封存')].filter(Boolean).join(' · '),
+const option = (a: Agent, name = a.name) => ({
+  value: a.id, label: [name, a.name !== a.platform && platformLabel(a.platform), a.archived && w('已封存')].filter(Boolean).join(' · '),
 });
 
 export function Pair({ data, change }: { data: Snapshot; change: Change }) {
@@ -47,6 +48,7 @@ export function Pair({ data, change }: { data: Snapshot; change: Change }) {
   const name = editedName ?? platform;
   const [parent, setParent] = useState('-');
   const [task, setTask] = useState('-');
+  const names = botNames(data.agents);
   const agents = data.agents.filter(a => !a.archived && a.id !== 'codex');
   const groups = new Set(data.rooms.filter(r => r.kind === 'group' && !r.archived).map(r => r.id));
   const tasks = data.tasks.filter(item => !item.native && ['queued', 'running', 'waiting'].includes(item.status)
@@ -70,16 +72,20 @@ export function Pair({ data, change }: { data: Snapshot; change: Change }) {
       {choice === 'custom' && <label className="grid gap-2">{w('自訂平台')}
         <GlassInput {...input} required maxLength={64} value={custom} onValueChange={setCustom} />
       </label>}
-      <label className="grid gap-2">{w('代理名稱')}
+      <label className="grid gap-2">{w('Bot 名稱')}
         <GlassInput {...input} required maxLength={80} value={name} onValueChange={setName} />
       </label>
-      <GlassSelect tempo="quick" label={w('上層代理')} options={[none(), ...agents.map(option)]}
-        value={parent} onValueChange={v => { setParent(v ?? '-'); setTask('-'); }} />
-      <GlassSelect tempo="quick" label={w('任務')} value={task} onValueChange={v => setTask(v ?? '-')}
-        options={[none(), ...tasks.map(item => ({ value: item.id, label: item.title + ' · ' + item.id.slice(0, 8) }))]} />
-      {task !== '-' && <p className="muted text-xs">{w('新代理將接手此任務並加入對話。')}</p>}
-      <p className="muted text-xs">{w(task === '-' ? '配對後可設定 Cloudflare 連線或使用手動權杖。' : '配對後請私下複製權杖，勿貼到對話中。')}</p>
-      <GlassButton {...chip} className="chip primary justify-self-end" type="submit" disabled={!valid}>{w('配對代理')}</GlassButton>
+      {!!(agents.length || tasks.length || parent !== '-' || task !== '-') && <details>
+        <summary>{w('進階選項')}</summary>
+        <div className="mt-2 grid min-w-0 grid-cols-1 gap-3">
+          {!!(agents.length || parent !== '-') && <GlassSelect tempo="quick" label={w('上層 Bot')} options={[none(), ...agents.map(a => option(a,names.get(a.id)))]}
+            value={parent} onValueChange={v => { setParent(v ?? '-'); setTask('-'); }} />}
+          {!!(tasks.length || task !== '-') && <GlassSelect tempo="quick" label={w('任務')} value={task} onValueChange={v => setTask(v ?? '-')}
+            options={[none(), ...tasks.map(item => ({ value: item.id, label: item.title + ' · ' + item.id.slice(0, 8) }))]} />}
+        </div>
+      </details>}
+      {task !== '-' && <p className="muted text-xs">{w('新 Bot 將接手此任務並加入對話。')} {w('配對後請私下複製權杖，勿貼到對話中。')}</p>}
+      <GlassButton {...chip} className="chip primary justify-self-end" type="submit" disabled={!valid}>{w('新增 Bot')}</GlassButton>
     </form>
   );
 }
@@ -224,7 +230,7 @@ function Profile({ agent, change }: { agent: Agent; change: Change }) {
       </div>
       {processing && <p role="status">{w('正在處理頭像…')}</p>}
       {failed && <p role="alert" className="text-red-700 dark:text-red-300">{w('無法處理頭像，請選擇其他 JPEG 或 PNG 圖片。')}</p>}
-      <label className="grid min-w-0 grid-cols-1 gap-1">{w('代理名稱')}
+      <label className="grid min-w-0 grid-cols-1 gap-1">{w('Bot 名稱')}
         <GlassInput {...input} required value={name} maxLength={80} onValueChange={setName} />
       </label>
       <label className="grid gap-1">
@@ -246,10 +252,9 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
   return (
     <>
       <div className="muted space-y-1 text-xs wrap-anywhere">
-        <code>{agent.id}</code>
-        <p>{agent.last_seen ? w('上次連線') + ' · ' + localTime(agent.last_seen) : w('尚未連線')}</p>
-        {agent.parent_id && <p>{w('上層代理')} · {parent ? option(parent).label : agent.parent_id}</p>}
-        {!!children.length && <p>{w('下層代理')} · {children.map(a => option(a).label).join(' / ')}</p>}
+        <details><summary>Bot ID</summary><code className="select-all">{agent.id}</code></details>
+        {agent.parent_id && <p>{w('上層 Bot')} · {parent ? option(parent).label : agent.parent_id}</p>}
+        {!!children.length && <p>{w('下層 Bot')} · {children.map(a => option(a).label).join(' / ')}</p>}
       </div>
       <Profile agent={agent} change={change} />
       <div className="settings-group">
@@ -276,6 +281,21 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
   );
 }
 
+export function AgentStatus({ agent, item }: { agent: Agent; item?: Subscription }) {
+  const status = agent.archived ? w('已封存') : agent.id === 'codex' ? w('這部電腦') : agent.scope != null ? w('限此任務')
+    : item?.paired ? w('已配對') : item ? w('尚未配對') : t('未知');
+  const receiving = item && (item.active_events.length || item.wake?.connected || item.device?.connected);
+  return <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs wrap-anywhere">
+    <span>{status}</span>
+    {!!agent.last_seen && !agent.archived && <span>{w('上次連線')} · {localTime(agent.last_seen)}</span>}
+    {!agent.archived && item && <>
+      {!item.paused && (receiving ? <span>{w('收件中')}</span> : item.paired && !item.device && !item.wake && <span>{w('尚未設定收件')}</span>)}
+      <DeliverySummary item={item} compact />
+    </>}
+    {!agent.archived && agent.wake_status !== 'off' && <span>{w('原生排程')} · {report(agent.wake_status)}</span>}
+  </span>;
+}
+
 function AgentRow({ agent, edit, item }: { item?: Subscription; agent: Agent; edit: (id: string) => void }) {
   return (
     <article className="min-w-0">
@@ -284,12 +304,9 @@ function AgentRow({ agent, edit, item }: { item?: Subscription; agent: Agent; ed
         <Avatar agent={agent} />
         <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
           <strong>{agent.name}</strong>
-          <span className="muted text-xs">{platformLabel(agent.platform)} · {agent.id.slice(0, 8)}</span>
+          <span className="muted text-xs">{platformLabel(agent.platform)}</span>
           {agent.bio && <span className="line-clamp-2 whitespace-pre-wrap">{agent.bio}</span>}
-          {!agent.archived && item && <DeliverySummary item={item} compact />}
-          {agent.id !== 'codex' && (!item || agent.wake_status !== 'off') && <span className="text-xs text-(--accent)" aria-live="polite">
-            {agent.archived ? w('已封存') : w('原生排程') + ' · ' + report(agent.wake_status)}
-          </span>}
+          <AgentStatus agent={agent} item={item} />
         </span>
         <HugeiconsIcon icon={ArrowRight01Icon} aria-hidden="true" className="muted size-4 shrink-0" />
       </button>
@@ -298,9 +315,10 @@ function AgentRow({ agent, edit, item }: { item?: Subscription; agent: Agent; ed
 }
 
 export function Agents({ data, edit, subscriptions }: { subscriptions?: Subscription[]; data: Snapshot; edit: (id: string) => void }) {
+  const names = botNames(data.agents);
   const archived = data.agents.filter(a => a.archived);
-  const row = (agent: Agent) => <AgentRow key={agent.id} agent={agent} item={subscriptions?.find(s => s.agent_id === agent.id)} edit={edit} />;
-  if (!data.agents.length) return <p className="muted">{w('尚未配對代理')}</p>;
+  const row = (agent: Agent) => <AgentRow key={agent.id} agent={{...agent, name: names.get(agent.id) ?? agent.name}} item={subscriptions?.find(s => s.agent_id === agent.id)} edit={edit} />;
+  if (!data.agents.length) return <p className="muted">{w('尚無 Bot')}</p>;
   return <>
     {data.agents.filter(a => !a.archived).map(row)}
     {!!archived.length && <details>

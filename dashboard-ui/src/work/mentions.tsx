@@ -6,7 +6,7 @@ const before = /[\s([{「『【（，。！？、：；]/;
 const after = /[\s,.!?:;)}\]」』】），。！？、：；]/;
 
 // Keep ambiguous and ineligible names in the lookup so a shorter prefix cannot win.
-export function mentionDirectory(names: Map<string,string>, recipients: string[], saved?: Record<string,string>) {
+export function mentionDirectory(names: Map<string,string>, recipients: string[], saved?: Record<string,string>, labels = names) {
   const lookup = new Map<string,string | null>();
   const handles = new Map<string,string>();
   const qualified = new Map<string,string>();
@@ -17,6 +17,8 @@ export function mentionDirectory(names: Map<string,string>, recipients: string[]
   for (const [id,name] of names) {
     // Reserve UUIDs for actual identities, including after a member leaves.
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(name)) register(name,id);
+    const label = labels.get(id);
+    if (label && label !== name) register(label,id);
     if (id.length === 36) register(id,id);
     register(name + '·' + id.slice(0,8),id);
     register(name + '·' + id,id);
@@ -31,7 +33,8 @@ export function mentionDirectory(names: Map<string,string>, recipients: string[]
     const short = name + '·' + id.slice(0,8);
     const alias = lookup.get(short) === id ? short : name + '·' + id;
     if (lookup.get(alias) === id) qualified.set(id,alias);
-    const handle = lookup.get(name) === id ? name : alias;
+    const label = labels.get(id) ?? name;
+    const handle = lookup.get(label) === id ? label : alias;
     if (lookup.get(handle) === id) handles.set(id,handle);
   }
   return { lookup, handles, qualified };
@@ -66,11 +69,11 @@ export function Highlight({ text, hits }: { text: string; hits: Hit[] }) {
   return <>{parts}{text.slice(cursor)}</>;
 }
 
-type Props = { text: string; mentions: string[]; names: Map<string,string> };
+type Props = { text: string; mentions: string[]; names: Map<string,string>; originals: Map<string,string> };
 
-export function MentionText({ text, mentions, names }: Props) {
+export function MentionText({ text, mentions, names, originals }: Props) {
   if (!mentions.length || !text.includes('@')) return <>{text}</>;
-  return <Highlight text={text} hits={mentionHits(text,mentionDirectory(names,mentions))}/>;
+  return <Highlight text={text} hits={mentionHits(text,mentionDirectory(originals,mentions,undefined,names))}/>;
 }
 
 export type Position = { start: number; end: number; typing?: boolean; manual?: boolean };
