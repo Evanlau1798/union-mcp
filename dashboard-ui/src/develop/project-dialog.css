@@ -1,0 +1,10 @@
+.wk-form.dev-projects {
+  max-height: 66dvh;
+  overflow-y: auto;
+  /* Reserve the glass footer's negative inline margins inside the scroll area. */
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+
+.dev-projects code { overflow-wrap: anywhere; }
+:is(.wk-form, .wk-context) [role=combobox] { overflow: clip; }

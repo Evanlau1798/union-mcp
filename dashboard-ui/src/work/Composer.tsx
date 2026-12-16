@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { GlassButton } from '../components/liquid-glass';
+import { ChatBox, SendButton } from './ChatBox';
+import { roomName } from './data';
 import { toast } from '../components/liquid-glass/glass-toast';
 import type { Agent, Change, Draft, Msg, Room, Session } from './data';
 import {
@@ -136,7 +137,24 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     setSending(false);
     requestAnimationFrame(() => box.current?.focus());
   }
-  return <div className="wk-compose glass-tools"
+  const bots = members.map(a => a.name).join(', ');
+  return <ChatBox header={<strong className="truncate">{room.kind === 'dm' ? '@' : '#'} {roomName(room,names)}</strong>}
+    tools={<>
+      <button className="wk-icon" disabled={disabled || !members.length} aria-expanded={menu}
+        aria-label={w('提及')} title={w('提及')} aria-haspopup="listbox" aria-controls={menu ? listId : undefined}
+        onMouseDown={e => e.preventDefault()} onClick={toggleMenu}>@</button>
+      <input hidden ref={file} type="file" accept="image/png,image/jpeg,image/webp" onChange={e => {
+        attach(e.target.files?.[0]); e.target.value = '';
+      }}/>
+      <button className="wk-icon" aria-label={w('加入圖片')} title={w('圖片限制')} disabled={disabled} onClick={() => file.current?.click()}>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/>
+        </svg>
+      </button>
+      <span className="grow"/>
+      <span className="chat-bots" title={bots}>Bots{bots && ' · ' + bots}</span>
+      <SendButton label={w('傳送')} disabled={disabled || (!draft.text.trim() && !draft.image)} onClick={send}/>
+    </>}
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
     onDrop={e => {
       if (!e.dataTransfer.files.length) return;
@@ -201,22 +219,5 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
           suggest(e.currentTarget,'typing');
         }}/>
     </div>
-    <div className="wk-tools">
-      <button className="wk-icon" disabled={disabled || !members.length} aria-expanded={menu}
-        aria-label={w('提及')} title={w('提及')} aria-haspopup="listbox" aria-controls={menu ? listId : undefined}
-        onMouseDown={e => e.preventDefault()} onClick={toggleMenu}>@</button>
-      <input hidden ref={file} type="file" accept="image/png,image/jpeg,image/webp" onChange={e => {
-        attach(e.target.files?.[0]); e.target.value = '';
-      }}/>
-      <button className="wk-icon" aria-label={w('加入圖片')} title={w('圖片限制')} disabled={disabled} onClick={() => file.current?.click()}>
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/>
-        </svg>
-      </button>
-      <span className="grow"/>
-      <GlassButton {...primary} disabled={disabled || (!draft.text.trim() && !draft.image)} onClick={send}>
-        {w('傳送')}
-      </GlassButton>
-    </div>
-  </div>;
+  </ChatBox>;
 }

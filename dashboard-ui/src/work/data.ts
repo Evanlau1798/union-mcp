@@ -79,7 +79,7 @@ function merge(a: Msg[], b: Msg[]) {
 
 type Page = { key: string; data: Snapshot; more: boolean };
 // Project after merging pages. Private rows still count toward the server's pagination boundary.
-function conversations(data: Snapshot) {
+export function conversations(data: Snapshot) {
   const rooms = data.rooms.filter(r => r.kind === 'dm' || r.kind === 'group');
   const ids = new Set(rooms.map(r => r.id));
   const messages = data.messages.filter(m => ids.has(m.room_id));

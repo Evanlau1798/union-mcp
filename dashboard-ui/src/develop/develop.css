@@ -5,9 +5,9 @@
 .dev .wk-header { flex-shrink:0; }
 .dev .wk-tools,.dev-meta { flex-wrap:wrap; }
 .dev :is(.wk-icon,.wk-link,.dev-edit button,.dev-pending button):focus-visible { outline:2px solid var(--accent); }
-.dev .dev-group,.dev-meta { display:flex; align-items:center; gap:9px; padding:9px 12px; font-size:13px; color:var(--muted); }
-.dev .dev-group strong { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.dev .dev-group { padding-block:3px; min-height:40px; }
+.dev-group,.dev-meta { display:flex; align-items:center; gap:9px; padding:9px 12px; font-size:13px; color:var(--muted); }
+.dev-group strong { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.dev-group { padding-block:3px; min-height:40px; }
 .dev-edit { font-size:13px; color:var(--accent); padding-inline:8px; }
 .dev-edit button,.dev-pending button:not([data-glass-host]) { padding:6px; min-height:36px; border-radius:10px; }
 .dev button:disabled { opacity:.55; cursor:default; }
@@ -18,11 +18,12 @@
 .dev-turn { width:min(100%,190px); margin-inline-start:auto; }
 .dev-start { align-content:safe center; }
 .dev-start > h2 { margin:0 auto 18px; font-size:24px; font-weight:600; text-align:center; }
-.dev-start > :is(.wk-compose,.wk-form) { max-width:690px; margin:18px auto; }
+.dev-start > :is(.chat-box,.wk-form) { max-width:690px; margin:18px auto; }
 .dev-start .wk-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); }
 .dev-start label { min-width:0; }
-.dev .wk-compose { max-height:42%; overflow:auto; flex-shrink:0; }
-.dev-start .wk-compose { max-height:none; }
+.dev .wk-chat > .chat-box { max-height:48%; overflow:auto; flex-shrink:0; }
+.dev-notice { padding:4px 12px; color:var(--muted); font-size:13px; text-align:center; }
+.wk-no-rooms:has(~ section), .wk-no-rooms:has(~ .dev-group) { display:none; }
 .dev .wk-compose [role=combobox] { min-width:86px; }
 .dev .wk-compose .wk-tools > div { max-width:100%; }
 .dev-pending { max-height:24%; overflow:auto; border-block-start:1px solid var(--edge); padding:10px 16px; }
@@ -43,8 +44,7 @@
 .dev-diff [data-sign="+"] { color:light-dark(#08654f,#62e5ad); }
 .dev-diff [data-sign="-"] { color:light-dark(#aa1838,#ff959d); }
 .dev-diff p { margin-block:12px; color:var(--muted); }
-.dev-diff strong,.dev-projects code { overflow-wrap:anywhere; }
-.dev-projects { max-height:66dvh; overflow:auto; }
+.dev-diff strong { overflow-wrap:anywhere; }
 @media (min-width:1051px) {
   .dev[data-panel=task] .wk-inbox { width:clamp(220px,19%,320px); }
   .dev .dev-inspector { max-width:min(45%,100% - 620px); }
@@ -52,7 +52,7 @@
 @media (max-width:767px) {
   .dev .dev-inspector { width:100%!important; max-width:none; }
   .dev-handle { display:none; }
-  .dev .dev-edit button,.dev-pending button { min-height:44px; }
+  .dev-edit button,.dev-pending button { min-height:44px; }
   .dev-pending .dev-preview { min-width:100%; }
   .dev .wk-tools { gap:4px; }
   .dev .wk-compose { padding:6px; }

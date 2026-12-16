@@ -128,7 +128,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
         <GlassCard className="flex w-full min-w-0 max-w-md flex-col gap-6 p-5 sm:p-7">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <img src="/union.svg" width="40" height="40" className="mt-0.5 size-10 shrink-0" alt="" />
+              <img src="/union.svg?v=2" width="40" height="40" className="mt-0.5 size-10 shrink-0" alt="" />
               <div>
                 <h1 className="text-lg font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
                   Union MCP

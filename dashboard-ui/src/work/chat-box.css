@@ -1,0 +1,25 @@
+.chat-box { min-width:0; margin:8px 14px 14px; }
+.chat-context {
+  display:flex; align-items:center; gap:12px; min-width:0;
+  margin:0 12px -20px; padding:6px 14px 26px;
+  font-size:13px; border-radius:18px 18px 0 0;
+  background:light-dark(#e8eaef,#262729);
+}
+.chat-box .wk-compose {
+  margin:0; padding:10px 12px; border-radius:22px; min-width:0;
+  background:light-dark(#fff,#343536);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 6%,transparent),0 3px 14px #00000009;
+}
+.chat-box .wk-tools { gap:6px; min-width:0; }
+.chat-send {
+  display:grid; place-items:center; flex:none; width:34px; height:34px; border-radius:50%;
+  background:light-dark(#151617,#fff); color:light-dark(#fff,#151617); cursor:pointer;
+}
+.chat-send:disabled { opacity:.38; cursor:default; }
+.chat-send:enabled:hover { opacity:.82; }
+.chat-bots { color:var(--muted); font-size:13px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+@media (max-width: 640px) {
+  .chat-box { margin:6px; }
+  .chat-context { margin-inline:6px; padding-inline:10px; gap:6px; }
+  .chat-send { width:40px; height:40px; }
+}

@@ -10,8 +10,9 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import * as runtime from '../dist/work-codex.js';
+import { serveWork } from '../dist/dashboard-work.js';
 
-function fixture(t) {
+function fixture(t, {account, empty=false}={}) {
   const cwd = realpathSync('.');
   const task = { id:'task', title:'inspect', cwd, thread_id:null, stream:true };
   const thread = { id:randomUUID(), cwd, status:{type:'idle'} };
@@ -41,7 +42,8 @@ function fixture(t) {
       const result = {
         initialize:{userAgent:'codex',codexHome:cwd}, 'config/read':{config:{}},
         'thread/start':session, 'turn/start':{turn}, 'turn/interrupt':{},
-        'model/list':params.cursor ? {data:[model],nextCursor:null} : {data:[{...model,hidden:true}],nextCursor:'next'}
+        'account/read':account,
+        'model/list':params.cursor ? {data:empty?[]:[model],nextCursor:null} : {data:[{...model,hidden:true}],nextCursor:'next'}
       }[method];
       send({id,result});
     });
@@ -119,6 +121,37 @@ test('model discovery follows pagination and excludes hidden entries',async t=>{
   fixture(t);
   assert.equal(typeof runtime.listWorkModels,'function');
   assert.deepEqual(await runtime.listWorkModels(),[{model:'example',efforts:['high'],defaultEffort:'high',isDefault:true}]);
+});
+
+async function dashboardModels() {
+  let body;
+  const response={writeHead(status){assert.equal(status,200)},end(json){body=JSON.parse(json)}};
+  await serveWork(null,new URL('http://localhost/api/work/models'),{method:'GET'},response,true);
+  return body;
+}
+
+const signedIn={account:{type:'chatgpt',email:'private@example.invalid'},requiresOpenaiAuth:true};
+for(const [name,account,status,empty] of [
+  ['authenticated',signedIn,'ready'],
+  ['custom provider',{account:null,requiresOpenaiAuth:false},'ready'],
+  ['login required',{account:null,requiresOpenaiAuth:true},'signed_out'],
+  ['missing provider flag',{account:null},'unavailable'],
+  ['no visible models',signedIn,'unavailable',true],
+]) {
+  test('dashboard model availability: '+name,async t=>{
+    const {calls}=fixture(t,{account,empty});
+    const models=status==='ready'?[{model:'example',efforts:['high'],defaultEffort:'high',isDefault:true}]:[];
+    assert.deepEqual(await dashboardModels(),{models,status});
+    const catalog=status==='ready'||empty?['model/list','model/list']:[];
+    assert.deepEqual(calls.map(c=>c.method),['initialize','initialized','account/read',...catalog]);
+    assert.deepEqual(calls[2].params,{refreshToken:false});
+  });
+}
+
+test('dashboard model availability: missing CLI returns no local details',async t=>{
+  fixture(t);
+  process.env.UNION_CODEX_DAEMON_EXECUTABLE=path.resolve(randomUUID());
+  assert.deepEqual(await dashboardModels(),{status:'unavailable',models:[]});
 });
 
 test('explicit user reviewer permits one matching command, rejects opaque, remote and foreign requests',async t=>{

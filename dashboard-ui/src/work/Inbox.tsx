@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { d } from '../develop/labels';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import type { WorkLocation } from '../navigation';
@@ -74,8 +75,10 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
 }
 
 const filters = ['收件匣','未讀','提及我','待處理','群組','私訊','工作階段','已封存'] as const;
-export function Inbox({ feed, names, session, location, open, edit, reload, search, setSearch, develop }: {
-  develop: (taskId:string) => void;
+export function Inbox({ feed, names, session, location, open, edit, reload, search, setSearch, develop, manage, list }: {
+  manage?:()=>void;
+  list:(query:string,archived:boolean)=>ReactNode;
+  develop: (taskId?:string) => void;
   feed: Feed; names: Map<string,string>; session: Session; location?: WorkLocation;
   open: (location: WorkLocation) => void; edit: (edit: Edit) => void; reload: () => void;
   search: string; setSearch: (value:string) => void;
@@ -106,7 +109,7 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
       <small>{roomName(rooms.get(m.room_id)!,names)} · {m.text}</small>
     </button>) : [];
   const items = !query && filter === '提及我' ? matches : !query && (sessions || filter === '待處理') ?
-    (sessions ? data?.tasks : pending)?.map(t =>
+    (sessions ? data?.tasks.filter(t=>rooms.has(t.room_id)) : pending)?.map(t =>
     <button className="wk-row" key={t.id} aria-current={location?.task === t.id}
       onClick={() => rooms.has(t.room_id) ? open({ room:t.room_id, task:t.id }) : develop(t.id)}>
       <strong>{t.title}</strong>
@@ -136,7 +139,12 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
     }
   }}>
     <div className="wk-header">
-      <h1>{w('收件匣')}</h1>
+      <h1>{w('工作區')}</h1>
+      <button className="wk-icon" aria-label={d('新對話')} title={d('新對話')} onClick={()=>develop()}>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+          <path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M18 3a2.1 2.1 0 0 1 3 3l-9 9-4 1 1-4z"/>
+        </svg>
+      </button>
       <WorkAdmin onChange={reload}/>
     </div>
     <div className="wk-filters">
@@ -155,12 +163,14 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
       </div>}
       {items}
       {query && matches}
-      {!items?.length && !matches?.length && (query || filter !== '待處理' || !attention) && <p className="wk-empty">{w(feed.failed ? '操作失敗' : !data ? '載入中'
+      {!items?.length && !matches?.length && (query || filter !== '待處理' || !attention) && <p className="wk-empty wk-no-rooms">{w(feed.failed ? '操作失敗' : !data ? '載入中'
         : !data.rooms.length ? '新對話提示' : '沒有結果')}</p>}
+      {(query || sessions || filter==='收件匣' || filter==='已封存') && list(query,filter==='已封存')}
       {results && <Earlier feed={feed}/>}
       {feed.failed && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
     </div>
     <div className="wk-tools wk-add">
+      {manage && <GlassButton {...chip} onClick={manage}>{d('專案')}</GlassButton>}
       <GlassButton {...chip} onClick={() => edit('dm')}>{w('新增私訊')}</GlassButton>
       <GlassButton {...primary} onClick={() => edit('group')}>{w('新增群組')}</GlassButton>
     </div>

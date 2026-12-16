@@ -89,7 +89,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
       <div className="panel space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <img src="/union.svg" width={36} height={36} alt="" />
+            <img src="/union.svg?v=2" width={36} height={36} alt="" />
             <div className="min-w-0 break-words">
               <h3 className="font-semibold">
                 Union MCP <span className="font-mono text-sm">{!version ? t('讀取中…') : 'v' + version.version}</span>

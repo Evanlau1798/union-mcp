@@ -1,4 +1,9 @@
-import { memo, useEffect, useReducer, useRef, useState } from 'react';
+import { Develop, type Inspection } from '../develop/Develop';
+import { d } from '../develop/labels';
+import { Sidebar } from '../develop/Sidebar';
+import { ProjectManager } from '../develop/Projects';
+import { useResource, type Projects, type Snapshot } from '../develop/data';
+import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { GlassButton } from '../components/liquid-glass';
 import { useLanguage } from '../i18n';
 import type { WorkLocation } from '../navigation';
@@ -8,7 +13,7 @@ import { Inbox, RoomEditor, type Edit } from './Inbox';
 import { Messages } from './Messages';
 import { TaskPanel } from './TaskPanel';
 import type { ToolSelection } from './ToolStack';
-import { roomName, useFeed, useWork, type Msg, type Session } from './data';
+import { conversations, roomName, useFeed, useWork, type Msg, type Session } from './data';
 import { w } from './words';
 import './work.css';
 
@@ -17,9 +22,8 @@ type Location = WorkLocation & { tool?: ToolSelection };
 type Props = {
   revision: number | null; onUnauthorized: () => void; session: Session;
   location?: Location; open: (next?: Location) => void;
-  develop: (taskId: string) => void;
 };
-export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location, open, develop }: Props) {
+export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location, open }: Props) {
   useLanguage();
   const { change, refresh, reload, error } = useWork(session, onUnauthorized);
   const [search, setSearch] = useState(() => String(session.get('inbox-search') ?? ''));
@@ -28,15 +32,27 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const [reply, setReply] = useState<{ message: Msg; afterBack: boolean }>();
   const [wide, setWide] = useState(false);
   const [, updateDrafts] = useReducer(n => n + 1, 0);
-  const id = location?.room;
-  const task = location?.task;
+  const [manage,showProjects] = useState(false);
+  const [generation,bump] = useState(0);
+  const [panel,inspectLocal] = useState<Inspection>();
+  const listing = useResource<Projects>('/api/work/projects',error,generation);
+  const projects = listing?.data?.projects.filter(p=>!p.archived) ?? [];
+  const develop = (task?:string,project?:string) => open({room:'',develop:true,task,project});
+  const local = !location || !!location.develop;
+  const id = local ? undefined : location.room;
+  const task = local ? undefined : location.task;
   const info = task === ':info';
   const target = location?.message;
   const tool = location?.tool;
   const details = task !== undefined;
   const opener = useRef<HTMLElement | null>(null);
   const version = revision + '/' + refresh;
-  const inbox = useFeed('', version, error);
+  const snapshot = useFeed('', version, error, true);
+  const raw:Snapshot|undefined = snapshot.data;
+  const inbox = { ...snapshot, data:useMemo(()=>raw && conversations(raw),[raw]) };
+  const current = location?.task ? raw?.tasks.find(t=>t.id===location.task) : undefined;
+  const inspecting = local && !!panel && panel.task===current?.id;
+  useEffect(()=>inspectLocal(undefined),[location]);
   const results = useFeed(query ? JSON.stringify({ search:query }) : null, version, error);
   const chat = useFeed(id ? JSON.stringify({ room_id:id, before:target ? target+1 : undefined }) : null, version, error);
   const timeline = useFeed(task && !info ? JSON.stringify({ room_id:id, task_id:task }) : null, version, error);
@@ -46,7 +62,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   }, [search]);
   useEffect(() => {
     setWide(false);
-    if (!details && opener.current) {
+    if (!details && !inspecting && opener.current) {
       const button = opener.current;
       opener.current = null;
       if (button.isConnected && button.getClientRects().length) {
@@ -54,16 +70,17 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
         return;
       }
     }
-    const panel = document.querySelector<HTMLElement>(details ? '.wk-task' : id ? '.wk-chat' : '.wk-inbox');
+    const panel = document.querySelector<HTMLElement>(details || inspecting ? '.wk-task' : location ? '.wk-chat' : '.wk-inbox');
     if (panel && !panel.contains(document.activeElement) && matchMedia('(max-width: 767px)').matches)
       panel.querySelector<HTMLElement>('button, input')?.focus({ preventScroll:true });
-  }, [id, details]);
+  }, [location, details, inspecting]);
   const data = inbox.data;
   const room = data?.rooms.find(r => r.id === id);
   const tasks = data?.tasks.filter(t => t.room_id === id) ?? [];
   const related = data?.tasks.filter(t => t.room_id === id || t.public_room_id === id) ?? [];
   const names = new Map(data?.agents.map(a => [a.id,a.name]));
   names.set('user',w('我'));
+  names.set('codex',d('這部電腦'));
   const enter = (room: string) => open({ room });
   const latest = () => {
     if (!id) return;
@@ -85,26 +102,38 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
     setWide(false);
     if (afterBack) close();
   };
-  return <div data-current="" className="wk" data-panel={details ? 'task' : id ? 'chat' : 'inbox'}
+  return <div data-current="" className={local?'wk dev':'wk'} data-panel={details || inspecting ? 'task' : location ? 'chat' : 'inbox'}
     onClickCapture={e => {
-      if (details || !(e.target instanceof Element)) return;
+      if (local || details || !(e.target instanceof Element)) return;
       const button = e.target.closest<HTMLElement>('.wk-chat .wk-tool-stack, .wk-chat [aria-expanded]');
       if (button) opener.current = button;
     }}
     onKeyDown={e => {
-      if (!details || e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.nativeEvent.isComposing ||
+      if ((!details && !inspecting) || e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.nativeEvent.isComposing ||
           document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')) return;
       e.preventDefault();
-      if (tool?.fromTask && tool.tab === 'tools') switchTab('task');
+      if (inspecting) {
+        inspectLocal(undefined);
+        requestAnimationFrame(()=>panel?.opener?.focus({preventScroll:true}));
+      } else if (tool?.fromTask && tool.tab === 'tools') switchTab('task');
       else close();
     }}
     data-wide={details && wide} data-page="work">
     <Inbox feed={query ? results : inbox} names={names} location={location} session={session}
       edit={setEdit} open={open} reload={reload} search={search} develop={develop}
+      manage={listing?.data?.local ? ()=>showProjects(true) : undefined}
+      list={(query,archived)=>raw && <Sidebar data={raw} query={query} archived={archived}
+        projects={projects} current={local ? current?.session_id??current?.id : undefined}
+        choose={develop} start={p=>develop(undefined,p?.id)} change={change}/>}
       setSearch={text => { session.set('inbox-search',text); setSearch(text); }}/>
+    {manage && listing?.data?.local && <ProjectManager projects={listing.data.projects} close={()=>showProjects(false)}
+      error={error} saved={()=>bump(v=>v+1)}/>}
     {data && edit && <RoomEditor agents={data.agents} edit={edit} close={() => setEdit(undefined)}
       enter={enter} change={change}/>}
-    {room && data ? <>
+    {local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
+      taskId={location?.task} projectId={location?.project} projects={projects} listed={!!listing}
+      panel={panel} inspect={inspectLocal} change={change} error={error} reload={reload}
+      open={develop} chat={enter} back={()=>open()}/> : room && data ? <>
       <section className="wk-chat" aria-label={roomName(room,names)}>
         <div className="wk-header">
           <button className="wk-link wk-back" onClick={() => open()}>‹ {w('返回')}</button>

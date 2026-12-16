@@ -30,6 +30,14 @@ test('Windows shell and tray use the same multi-size Union icon', {
     $type = $assembly.GetType('UnionMcpTray.TrayApplicationContext', $true)
     $load = $type.GetMethod('LoadBrandBitmap', [Reflection.BindingFlags]'NonPublic,Static')
     $tray = $load.Invoke($null, @($shell.Width))
+    if ($tray.GetPixel($tray.Width / 2, $tray.Height / 2).A -ne 0) { throw 'Union mark has an opaque background' }
+    $theme = $type.GetMethod('ThemeBitmap', [Reflection.BindingFlags]'NonPublic,Static')
+    foreach ($light in $true,$false) {
+      $mark = $theme.Invoke($null, @($light))
+      $ink = $mark.GetPixel(25,12)
+      if ($mark.GetPixel(16,16).A -ne 0 -or $ink.A -ne 255 -or $ink.R -ne $(if($light){0}else{255})) { throw 'Invalid tray contrast' }
+      $mark.Dispose()
+    }
     for ($y=0; $y -lt $shell.Height; $y++) {
       for ($x=0; $x -lt $shell.Width; $x++) {
         if ($tray.GetPixel($x,$y) -ne $shell.GetPixel($x,$y)) { throw 'Shell and tray icons differ' }

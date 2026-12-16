@@ -1,8 +1,12 @@
 import { languageState } from '../i18n';
 
 const labels = {
+  這部電腦:['This computer','这台电脑','このコンピュータ'],
+  登入提示:['Run codex login on this computer, then retry.','请在这台电脑上运行 codex login，然后重试。','このコンピュータで codex login を実行してから再試行してください。'],
+  連線提示:['Unable to connect. Check that the Codex CLI is installed on this computer.','无法连接，请检查这台电脑上是否已安装 Codex CLI。','接続できません。このコンピュータに Codex CLI がインストールされているか確認してください。'],
+  重試:['Retry','重试','再試行'],
+  開始新對話:['Start a conversation','开始新对话','会話を始める'],
   新對話:['New session','新会话','新しいセッション'],
-  搜尋專案或對話:['Find a project or session','搜索项目或会话','プロジェクト・セッションを検索'],
   未分類:['Unfiled','未分类','未分類'],
   專案:['Projects','项目','プロジェクト'],
   新增專案:['Add project','添加项目','プロジェクトを追加'],
@@ -52,5 +56,10 @@ const labels = {
 
 export function d(key:keyof typeof labels) {
   const {resolved} = languageState();
-  return resolved === 'zh-TW' ? key : labels[key][{en:0,'zh-CN':1,ja:2}[resolved]];
+  if (resolved === 'zh-TW') {
+    if (key === '登入提示') return '請在這部電腦執行 codex login，登入後重試。';
+    if (key === '連線提示') return '無法連線，請確認這部電腦已安裝 Codex CLI。';
+    return key;
+  }
+  return labels[key][{en:0,'zh-CN':1,ja:2}[resolved]];
 }

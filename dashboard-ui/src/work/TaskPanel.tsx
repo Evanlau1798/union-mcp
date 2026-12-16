@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GlassButton, GlassTabs } from '../components/liquid-glass';
+import { GlassButton, GlassSelect, GlassTabs } from '../components/liquid-glass';
+import { useResource } from '../develop/data';
+import { d } from '../develop/labels';
+import { ChatBox, SendButton } from './ChatBox';
 import { chip, primary } from './Composer';
 import type { Agent, Change, Feed, Msg, Room, Task } from './data';
 import { Messages } from './Messages';
@@ -12,14 +15,18 @@ type Props = {
   tool?: ToolSelection; toolFeed: Feed; switchTab: (tab: ToolSelection['tab']) => void;
   onTools: (m: Msg) => void; onReply?: (m: Msg) => void;
 };
+const inlineError = () => {}; // Failed discovery is shown inline without interrupting bot tasks.
 function Start({ room, agents, change, choose, resume }: Pick<Props,'room'|'agents'|'change'|'choose'> & { resume?: Task }) {
-  const available = agents.filter(a => !a.archived && a.id !== 'codex' && room.members.includes(a.id));
-  const [agent, assign] = useState(resume ? 'codex' : available[0]?.id ?? 'codex');
+  const [revision, retry] = useState(0);
+  const models = useResource<{status:'ready'|'signed_out'|'unavailable'}>('/api/work/models', inlineError, revision);
+  const ready = models?.data?.status === 'ready';
+  const available = resume ? [] : agents.filter(a => !a.archived && a.id !== 'codex' && room.members.includes(a.id));
+  const [agent, assign] = useState(available[0]?.id ?? 'codex');
   const [title, setTitle] = useState('');
   const [cwd, setCwd] = useState(resume?.cwd ?? '');
   const [thread, setThread] = useState(resume?.thread_id ?? '');
   const [busy, setBusy] = useState(false);
-  const native = agent === 'codex';
+  const native = ready && agent === 'codex';
   const valid = !!title.trim() && (native ? !!cwd.trim() : available.some(a => a.id === agent));
   async function start() {
     if (busy || !valid) return;
@@ -31,13 +38,19 @@ function Start({ room, agents, change, choose, resume }: Pick<Props,'room'|'agen
     if (result?.task_id) choose(result.task_id);
     if (result?.pending) choose('');
   }
+  const hint = !ready && <div role="status">
+    {!models ? w('載入中') : <>
+      {d(models.data?.status === 'signed_out' ? '登入提示' : '連線提示')}
+      <button type="button" className="wk-link" onClick={() => retry(n => n + 1)}>{d('重試')}</button>
+    </>}
+  </div>;
+  if (!ready && !available.length) return <div className="wk-form">{hint}</div>;
   return <form className="wk-form" onSubmit={e => { e.preventDefault(); void start(); }}>
-    <label>{w('指派給')}
-      <select value={agent} onChange={e => assign(e.target.value)}>
-        <option value="codex">Codex</option>
-        {available.map(a => <option key={a.id} value={a.id}>{a.name} · {a.platform} · {a.id.slice(0,8)}</option>)}
-      </select>
-    </label>
+    <GlassSelect tempo="quick" label={w('指派給')} placeholder={w('指派給')} value={agent} disabled={busy}
+      options={[...(ready ? [{value:'codex', label:d('這部電腦')}] : []),
+        ...available.map(a => ({value:a.id, label:a.name+' · '+a.platform+' · '+a.id.slice(0,8)}))]}
+      onValueChange={id => { if (id && id !== agent) { assign(id); setCwd(''); setThread(''); } }}/>
+    {hint}
     <label>{w('工作內容')}
       <textarea required rows={3} maxLength={4096} value={title} onChange={e => setTitle(e.target.value)}/>
     </label>
@@ -65,20 +78,19 @@ function Instructions({ task, change }: { task:Task; change:Change }) {
     if (result && !stop) setText('');
     setConfirm(false);
   }
-  return <div className="wk-compose glass-tools">
-    <textarea aria-label={w('補充指示')} rows={2} disabled={busy} placeholder={w('補充指示')} value={text}
-      maxLength={16000} onChange={e => setText(e.target.value)}/>
-    <div className="wk-tools">
+  return <ChatBox tools={<>
       {confirm ? <>
         <GlassButton {...chip} disabled={busy} onClick={() => setConfirm(false)}>{w('取消')}</GlassButton>
         <GlassButton {...chip} className="chip danger" disabled={busy} onClick={() => submit(true)}>{w('確認停止')}</GlassButton>
       </> : <>
         <GlassButton {...chip} className="chip danger" disabled={busy} onClick={() => setConfirm(true)}>{w('停止工作')}</GlassButton>
         <span className="grow"/>
-        <GlassButton {...primary} disabled={busy || !text.trim()} onClick={() => submit(false)}>{w('補充指示')}</GlassButton>
+        <SendButton label={w('補充指示')} disabled={busy || !text.trim()} onClick={() => submit(false)}/>
       </>}
-    </div>
-  </div>;
+  </>}>
+    <textarea aria-label={w('補充指示')} rows={2} disabled={busy} placeholder={w('補充指示')} value={text}
+      maxLength={16000} onChange={e => setText(e.target.value)}/>
+  </ChatBox>;
 }
 
 export function TaskPanel({ room, tasks, agents, selected, feed, change, choose, close, expand, wide, names,
@@ -112,10 +124,10 @@ export function TaskPanel({ room, tasks, agents, selected, feed, change, choose,
     </div>}
     <div className="wk-session" hidden={showing}>
       <div className="wk-context">
-        <select aria-label={w('工作階段')} value={selected} onChange={e => { setResume(undefined); choose(e.target.value); }}>
-          <option value="">{w(room.archived ? '工作階段' : '新增工作')}</option>
-          {tasks.map(t => <option key={t.id} value={t.id}>{w(t.status)} · {t.title}</option>)}
-        </select>
+        <GlassSelect tempo="quick" label={w('工作階段')} hideLabel value={selected || '-'}
+          onValueChange={id => { setResume(undefined); choose(id && id !== '-' ? id : ''); }}
+          options={[{value:'-',label:w(room.archived ? '工作階段' : '新增工作')},
+            ...tasks.map(t => ({value:t.id,label:w(t.status)+' · '+t.title}))]}/>
       </div>
       {selected && !task ? <p className="wk-empty">{w('載入中')}</p> : task && !resume ? <>
         <div className="wk-info">

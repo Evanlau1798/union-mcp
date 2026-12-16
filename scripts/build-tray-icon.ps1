@@ -6,8 +6,6 @@ Add-Type -AssemblyName PresentationCore, WindowsBase
 $paths = @($doc.GetElementsByTagName('path') | ForEach-Object { [Windows.Media.Geometry]::Parse($_.d) })
 if (!$paths.Count -or $doc.svg.viewBox -ne '0 0 64 64') { throw 'Expected a 64-unit path icon' }
 
-$background = [Windows.Media.BrushConverter]::new().ConvertFromString($doc.svg.rect.fill)
-$radius = [double]$doc.svg.rect.rx
 $foreground = [Windows.Media.BrushConverter]::new().ConvertFromString($doc.svg.g.fill)
 
 # Native icon groups accept PNG frames. Render each at its final DPI to avoid blurred edges.
@@ -17,7 +15,6 @@ $images = foreach ($size in $sizes) {
     $context = $visual.RenderOpen()
     $scale = $size / 64.0
     $context.PushTransform([Windows.Media.ScaleTransform]::new($scale, $scale))
-    $context.DrawRoundedRectangle($background, $null, [Windows.Rect]::new(0, 0, 64, 64), $radius, $radius)
     foreach ($path in $paths) { $context.DrawGeometry($foreground, $null, $path) }
     $context.Pop()
     $context.Close()

@@ -17,6 +17,7 @@ export function Agents({task,data,change,open}:{task:Turn;data:Snapshot;change:C
   const candidates=data.agents.filter(a=>room?.members.includes(a.id)&&!a.archived&&
     ![task.agent_id,'user','codex'].includes(a.id)&&!('scope' in a&&a.scope));
   const children=data.tasks.filter(t=>t.parent_id===task.id);
+  const name=(id:string)=>id==='codex'?d('這部電腦'):data.agents.find(a=>a.id===id)?.name??id;
   const selected=members??task.delegation?.members??[];
   const count=limit??task.delegation?.limit??3;
   const agentId=agent||candidates[0]?.id;
@@ -36,13 +37,13 @@ export function Agents({task,data,change,open}:{task:Turn;data:Snapshot;change:C
   return <div className="wk-scroll">
     {task.parent_id && <button className="wk-link" onClick={()=>open(task.parent_id!)}>‹ {d('上層任務')}</button>}
     <div className="wk-info">
-      <strong>{data.agents.find(a=>a.id===task.agent_id)?.name??task.agent_id} · {w(task.status)}</strong>
+      <strong>{name(task.agent_id)} · {w(task.status)}</strong>
       {task.cwd && <code>{task.cwd}</code>}
       {task.thread_id && <code>{w('執行緒')} · {task.thread_id}</code>}
     </div>
     {!!children.length && <h3>{d('子任務')}</h3>}
     {children.map(child=><button key={child.id} className="wk-row" onClick={()=>open(child.id)}>
-      <strong>{child.title}</strong><small>{data.agents.find(a=>a.id===child.agent_id)?.name??child.agent_id} · {w(child.status)}</small>
+      <strong>{child.title}</strong><small>{name(child.agent_id)} · {w(child.status)}</small>
     </button>)}
     {room && !room.archived && <div className="wk-form">
       {task.public_room_id && task.session_id && <>
@@ -52,7 +53,7 @@ export function Agents({task,data,change,open}:{task:Turn;data:Snapshot;change:C
         <GlassButton {...chip} disabled={busy||!summary.trim()} onClick={()=>send('publish')}>{d('發佈到群組')}</GlassButton>
       </>}
       {room.kind==='group'&&active(task)&&!task.parent_id&&!!candidates.length&&<>
-        <GlassSelect label={w('指派給')} disabled={busy} value={agentId} onValueChange={v=>select(v??'')}
+        <GlassSelect tempo="quick" label={w('指派給')} disabled={busy} value={agentId} onValueChange={v=>select(v??'')}
           options={candidates.map(a=>({value:a.id,label:a.name+' · '+a.id.slice(0,8)}))}/>
         <label>{w('工作內容')} · {room.name}
           <textarea rows={3} disabled={busy} maxLength={4096} value={title} onChange={e=>describe(e.target.value)}/>
@@ -66,7 +67,7 @@ export function Agents({task,data,change,open}:{task:Turn;data:Snapshot;change:C
             {a.name} · {a.id.slice(0,8)}
           </label>)}
         </fieldset>
-        <GlassSelect label={d('同時執行上限')} disabled={busy} value={String(count)}
+        <GlassSelect tempo="quick" label={d('同時執行上限')} disabled={busy} value={String(count)}
           onValueChange={v=>{if(v)setLimit(Number(v));}} options={['1','2','3'].map(value=>({value,label:value}))}/>
         <GlassButton {...chip} disabled={busy||(!members&&!limit)} onClick={()=>send('delegation')}>{w('儲存')}</GlassButton></>}
       </>}

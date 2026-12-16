@@ -26,7 +26,6 @@ import {
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import type { ThemeMode } from '@/theme';
-import { QuickJump } from './QuickJump';
 import { w } from '../work/words';
 import { tabs as tabOrder } from '../navigation';
 
@@ -59,7 +58,6 @@ const tabs = () => [
 }));
 
 type Props = {
-  openWork?: (where:import('../navigation').WorkLocation)=>void;
   tab: TabKey;
   onTabChange: (tab: TabKey) => void;
   theme: ThemeMode;
@@ -75,7 +73,7 @@ type Props = {
 
 export function TopBar({
   tab,
-  onTabChange, openWork,
+  onTabChange,
   theme,
   onToggleTheme,
   username,
@@ -88,6 +86,21 @@ export function TopBar({
 }: Props) {
   const locale = languageState().resolved;
   const mobileNav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    function focusSearch(e: KeyboardEvent) {
+      if (e.key !== '/' || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || e.ctrlKey || e.metaKey ||
+          !(e.target instanceof HTMLElement) || e.target.isContentEditable || e.target.closest('textarea,input,select') ||
+          document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')) return;
+      const field = document.querySelector<HTMLInputElement>('[data-current] input[type="search"]');
+      if (field?.getClientRects().length && !field.disabled) {
+        e.preventDefault();
+        field.focus();
+        field.select();
+      }
+    }
+    window.addEventListener('keydown', focusSearch);
+    return () => window.removeEventListener('keydown', focusSearch);
+  }, []);
   useLayoutEffect(() => {
     const nav = mobileNav.current!;
     const positions = new WeakMap<HTMLElement, number>();
@@ -163,7 +176,7 @@ export function TopBar({
             }
           >
             <span className="relative shrink-0">
-              <img src="/union.svg" alt="" width="24" height="24" className="rounded-md" />
+              <img src="/union.svg?v=2" alt="" width="24" height="24" />
               <span className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-white dark:border-[#1C1C1E] ${
                 frozen ? 'bg-[#FF3B30]' : connected ? 'bg-[#34C759]' : 'bg-[#FF9500]'
               }`} />
@@ -173,7 +186,6 @@ export function TopBar({
               <span className="hidden lg:inline text-[11px] font-normal text-[#6E6E73] dark:text-[#98989D]">{t('連線中')}</span>
             ) : null}
           </a>
-          <QuickJump openWork={openWork} pages={tabs()} go={value => onTabChange(value as TabKey)} />
           </div>
 
           <nav ref={mobileNav} aria-label={t('主導覽')} className="fixed inset-x-0 bottom-0 flex justify-center px-1 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] md:static md:p-0 md:pointer-events-auto">

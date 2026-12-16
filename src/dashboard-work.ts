@@ -4,14 +4,14 @@ import { sendJson, readJsonBody, baseSecurityHeaders } from './dashboard-http.js
 import type { WorkStore } from './work-store.js';
 import { activeRoot, changeProject, projects } from './work-projects.js';
 import { projectDiff, projectFiles } from './work-projects-diff.js';
-import { listWorkModels } from './work-codex.js';
+import { workModelAvailability } from './work-runtime.js';
 
 export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, res:ServerResponse,
   local:boolean, confirmPassword:(body:unknown)=>boolean) {
   const {pathname}=url;
   const method=req.method;
   if(pathname==='/api/work/models' && method==='GET'){
-    sendJson(res,200,{models:await listWorkModels()});
+    sendJson(res,200,await workModelAvailability());
     return true;
   }
   if(pathname==='/api/work/projects' && (method==='GET'||method==='POST')){

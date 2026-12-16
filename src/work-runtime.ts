@@ -66,12 +66,31 @@ export async function models(rpc:Rpc) {
   throw invalid();
 }
 
-export async function listWorkModels() {
+async function discover<T>(read:(rpc:Rpc)=>Promise<T>) {
   const rpc = openCodex(()=>{},()=>{});
   try {
     await initialize(rpc);
-    return await models(rpc);
+    return await read(rpc);
   } finally { await rpc.close(); }
+}
+
+export async function listWorkModels() {
+  return discover(models);
+}
+
+export async function workModelAvailability() {
+  try {
+    return await discover(async rpc=>{
+      const {account,requiresOpenaiAuth}=validate(z.object({
+        account:z.object({type:z.string().min(1)}).nullable(),requiresOpenaiAuth:z.boolean(),
+      }),await rpc.request('account/read',{refreshToken:false}));
+      if (requiresOpenaiAuth && !account) return {models:[],status:'signed_out'} as const;
+      const rows=await models(rpc);
+      return {models:rows,status:rows.length?'ready':'unavailable'} as const;
+    });
+  } catch {
+    return {models:[],status:'unavailable'} as const;
+  }
 }
 
 export function contextInput({context,images=[]}:Task) {

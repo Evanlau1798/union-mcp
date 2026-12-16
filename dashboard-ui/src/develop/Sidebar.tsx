@@ -1,17 +1,13 @@
 import { useState } from 'react';
-import { GlassButton } from '../components/liquid-glass';
-import { chip, primary } from '../work/Composer';
 import type { Change } from '../work/data';
 import { w } from '../work/words';
 import { active, type Conversation, type Project, type Snapshot } from './data';
 import { d } from './labels';
 
-export function Sidebar({data,projects,current,choose,start,manage,change}:{
+export function Sidebar({data,projects,current,choose,start,query,archived,change}:{
   data:Snapshot;projects:Project[];current?:string;choose:(id:string)=>void;
-  start:(project?:Project)=>void;manage?:()=>void;change:Change;
+  start:(project?:Project)=>void;query:string;archived:boolean;change:Change;
 }) {
-  const [query,search]=useState('');
-  const [archived,toggle]=useState(false);
   const [edit,rename]=useState<Conversation>();
   const [busy,setBusy]=useState(false);
   const tasks=new Map(data.tasks.map(t=>[t.id,t]));
@@ -25,22 +21,14 @@ export function Sidebar({data,projects,current,choose,start,manage,change}:{
     groups.set(s.cwd,group);
   }
   if(!archived)for(const p of projects)if(!groups.has(p.root)&&match(p.name+' '+p.root))groups.set(p.root,[]);
-  const older=archived?[]:data.tasks.filter(t=>!t.session_id&&match(t.title+' '+t.cwd));
+  const older=archived?[]:data.tasks.filter(t=>!t.session_id&&data.rooms.some(r=>r.id===t.room_id&&r.kind==='development')&&match(t.title+' '+t.cwd));
   async function save(s:Conversation,changes:Partial<Record<'archived'|'pinned'|'name',boolean|string>>) {
     setBusy(true);
     const result=await change({action:'session_edit',session_id:s.id,...changes});
     setBusy(false);
     if(result)rename(undefined);
   }
-  return <aside className="wk-inbox">
-    <div className="wk-header"><h1>{w('工作階段')}</h1>
-      <GlassButton {...primary} onClick={()=>start()}>＋ {d('新對話')}</GlassButton>
-    </div>
-    <div className="wk-filters">
-      <input type="search" value={query} placeholder={d('搜尋專案或對話')} aria-label={d('搜尋專案或對話')}
-        onChange={e=>search(e.target.value)}/>
-    </div>
-    <div className="wk-scroll">
+  return <>
       {[...groups].map(([cwd,items])=>{
         const project=roots.get(cwd);
         return <section key={cwd}>
@@ -76,11 +64,5 @@ export function Sidebar({data,projects,current,choose,start,manage,change}:{
       {older.map(t=><button className="wk-row" key={t.id} aria-current={current===t.id} onClick={()=>choose(t.id)}>
         <strong>{t.title}</strong><small>{w(t.status)} · {data.agents.find(a=>a.id===t.agent_id)?.name??t.agent_id}</small>
       </button>)}
-      {!older.length && !groups.size && <p className="wk-empty">{w('沒有結果')}</p>}
-    </div>
-    <div className="wk-tools wk-add">
-      {manage && <GlassButton {...chip} onClick={manage}>{d('專案')}</GlassButton>}
-      <GlassButton {...chip} aria-pressed={archived} onClick={()=>toggle(!archived)}>{w(archived?'工作階段':'已封存')}</GlassButton>
-    </div>
-  </aside>;
+  </>;
 }

@@ -78,7 +78,7 @@ function Home(){
 function Footer(){
   return <footer>
     <div className="identity">
-      <a className="brand" href={link('')}><img width="36" height="36" src="/union.svg" alt=""/>Union MCP</a>
+      <a className="brand" href={link('')}><img width="36" height="36" src="/union.svg?v=2" alt=""/>Union MCP</a>
       <a href="https://evanlau1798.com/">Evan Lau ↗</a>
     </div>
     <nav aria-label={t('Resources','資源','资源','リソース')}>
@@ -112,7 +112,7 @@ function App(){
     :t('Switch to dark mode','切換為深色模式','切换为深色模式','ダークモードに切り替え');
   return <GlassAppearance.Provider value={appearance}>
     <header>
-      <a className="brand" href={link('')}><img width="32" height="32" src="/union.svg" alt=""/>Union MCP</a>
+      <a className="brand" href={link('')}><img width="32" height="32" src="/union.svg?v=2" alt=""/>Union MCP</a>
       <a href={link('guide')}>{t('Guide','教學','教程','ガイド')}</a>
       <a href={link('docs')}>{t('Docs','文件','文档','マニュアル')}</a>
       <GlassButton className="theme-toggle" material="clear" size="md" tint={0.4}

@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { request } from '../api';
-import { GlassButton } from '../components/liquid-glass';
+import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import { chip } from '../work/Composer';
 import { w } from '../work/words';
 import { type ErrorHandler, type Project, type Projects, useResource } from './data';
 import { d } from './labels';
+import './project-dialog.css';
 
 export function ProjectManager({projects,error,saved,close}:{
   projects:Project[]; error:ErrorHandler; saved:()=>void; close:()=>void;
@@ -33,11 +34,11 @@ export function ProjectManager({projects,error,saved,close}:{
     <GlassDialogContent>
       <GlassDialogTitle>{d('專案')}</GlassDialogTitle>
       <form className="wk-form dev-projects" onSubmit={e=>{e.preventDefault();void submit();}}>
-        <select disabled={busy} aria-label={d('專案')} value={selected?.id??''}
-          onChange={e=>{select(projects.find(p=>p.id===e.target.value));setPassword('');}}>
-          <option value="">{d('新增專案')}</option>
-          {projects.map(p=><option key={p.id} value={p.id}>{p.name}{p.archived?' · '+w('已封存'):''}</option>)}
-        </select>
+        <GlassSelect tempo="quick" disabled={busy} label={d('專案')} hideLabel value={selected?.id??'-'}
+          onValueChange={id=>{select(projects.find(p=>p.id===id));setPassword('');}}
+          options={[{value:'-',label:d('新增專案')}, ...projects.map(p=>({
+            value:p.id,label:p.name+(p.archived?' · '+w('已封存'):''),
+          }))]}/>
         {selected ? <code>{selected.root}</code> : <>
           <label>{w('工作目錄')}<input required value={root} disabled={busy} onChange={e=>setRoot(e.target.value)}/></label>
           <label>{w('名稱')}<input maxLength={100} placeholder={w('選填')} value={name} disabled={busy} onChange={e=>rename(e.target.value)}/></label>

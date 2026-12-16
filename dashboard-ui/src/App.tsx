@@ -22,7 +22,7 @@ import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
 import { authSweepColors, useSlide } from './motion';
 import { pendingRestart, restartResult } from './useRestart';
 import { useTheme } from './theme';
-import { Workspace } from './Workspace';
+import { WorkView } from './work/WorkView';
 import type { AuthState, OverviewSnapshot } from './types';
 
 export function App() {
@@ -378,7 +378,7 @@ export function App() {
         <div inert={loggingOut} className="relative h-dvh w-full overflow-hidden">
           <TopBar
             tab={tab}
-            onTabChange={handleTabChange} openWork={navigation.openWork}
+            onTabChange={handleTabChange}
             theme={theme}
             onToggleTheme={toggleTheme}
             username={auth.username}
@@ -441,7 +441,7 @@ export function App() {
                   />
                 </div>
               )}
-              {tab === 'work' && <Workspace revision={workRevision} onUnauthorized={markUnauthorized}
+              {tab === 'work' && <WorkView revision={workRevision} onUnauthorized={markUnauthorized}
                 location={navigation.entry.work} open={navigation.openWork} session={navigation.homes.work.filters} />}
               <SettingsPage active={tab === 'settings'}>
                 <SettingsView

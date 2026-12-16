@@ -172,8 +172,6 @@ export default {
   "已連線{0}": ["Connected{0}","已连接{0}","接続済み{0}"],
   "即時串流重新連線中": ["Reconnecting to live stream","实时流重新连接中","ストリームに再接続中"],
   "連線中": ["Connecting","连接中","接続中"],
-  "快速切換": ["Quick switch","快速切换","クイック切り替え"],
-  "找不到頁面": ["No matching pages","没有匹配的页面","該当するページがありません"],
   "主導覽": ["Main navigation","主导览","メインナビゲーション"],
   "控制台動作": ["Dashboard actions","控制台动作","ダッシュボード操作"],
   "切換外觀": ["Toggle appearance","切换外观","外観を切り替え"],

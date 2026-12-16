@@ -4,8 +4,7 @@ import type { Activity } from './types';
 
 export const tabs: TabKey[] = ['overview', 'work', 'sessions', 'channels', 'traffic', 'settings'];
 function workStart() {
-  const hash = location.hash;
-  return hash === '#work/develop' || (hash === '#work' && localStorage.getItem('union-work-view') === 'develop')
+  return location.hash === '#work/develop'
     ? { room: '', develop: true } : undefined;
 }
 function readTab() {
@@ -66,11 +65,7 @@ export function useDashboardNavigation(ready: boolean) {
   const write = useCallback((next: Entry, replace = false) => {
     const key = crypto.randomUUID();
     const { index, visit } = next;
-    if(next.work?.develop)visit.filters.set('lastDev',next.work.task);
-    else if(visit.tab==='work')visit.filters.set('lastRoom',next.work?.room);
-    const section = next.work?.develop ? 'develop' : 'messages';
-    if (visit.tab === 'work') localStorage.setItem('union-work-view',section);
-    history[replace ? 'replaceState' : 'pushState']({ key, index }, '', visit.tab === 'work' ? '#work/' + section : '#' + visit.tab);
+    history[replace ? 'replaceState' : 'pushState']({ key, index }, '', '#' + visit.tab);
     entries.current.set(key, next);
     if (entries.current.size > 100) entries.current.delete(entries.current.keys().next().value!);
     active.current = next;
@@ -91,7 +86,6 @@ export function useDashboardNavigation(ready: boolean) {
         const tab = readTab();
         write({ visit: tab === 'work' ? homes.work : createVisit(tab), work: workStart(), index: history.state?.index ?? current.index + 1 }, true);
       } else {
-        if (found.visit.tab === 'work') localStorage.setItem('union-work-view',found.work?.develop ? 'develop' : 'messages');
         active.current = found;
         setEntry(found);
       }
@@ -120,8 +114,7 @@ export function useDashboardNavigation(ready: boolean) {
   const navigate = useCallback((tab: TabKey, target?: {channel?: string; tool?: string; request?: Activity}) => {
     if (active.current.visit.tab === tab) return;
     const visit = target ? createVisit(tab, target.channel, target.tool) : defaultVisit(tab, homes);
-    const work = tab === 'work' && localStorage.getItem('union-work-view') === 'develop' ? {room:'',develop:true} : undefined;
-    write({ visit, work, index: active.current.index + 1 });
+    write({ visit, index: active.current.index + 1 });
     if (target?.request) inspect(target.request);
   }, [homes, inspect, write]);
   const clearVisits = useCallback(() => {

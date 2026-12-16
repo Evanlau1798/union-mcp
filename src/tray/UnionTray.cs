@@ -27,6 +27,7 @@ namespace UnionMcpTray
         private TraySnapshot _snapshot = new TraySnapshot();
         private string _lastVisualKey = string.Empty;
         private volatile bool _disposed = false;
+        private bool _lightTaskbar = LightTaskbar();
         private bool _menuOpen = false;
 
         public TrayApplicationContext(TrayOptions options)
@@ -46,6 +47,7 @@ namespace UnionMcpTray
             RefreshSnapshot();
             UpdateIconAndTooltip();
             _notifyIcon.Visible = true;
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
 
             _pollTimer = new System.Windows.Forms.Timer();
             _pollTimer.Interval = 1500;
@@ -87,6 +89,7 @@ namespace UnionMcpTray
         {
             if (_disposed) return;
             _disposed = true;
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
             try { _pollTimer.Stop(); _pollTimer.Dispose(); } catch { }
             try
             {
@@ -322,6 +325,24 @@ namespace UnionMcpTray
             }
         }
 
+        private static bool LightTaskbar()
+        {
+            try
+            {
+                return Equals(Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                    "SystemUsesLightTheme", 1), 1);
+            }
+            catch (UnauthorizedAccessException) { return true; }
+            catch (System.Security.SecurityException) { return true; }
+            catch (IOException) { return true; }
+        }
+
+        private void OnPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs args)
+        {
+            _lightTaskbar = LightTaskbar();
+        }
+
         private void UpdateIconAndTooltip()
         {
             string state;
@@ -331,7 +352,7 @@ namespace UnionMcpTray
             else if (count > 0 || _snapshot.InFlightTools > 0 || _snapshot.RunningJobs > 0) state = "active";
             else state = "online";
 
-            string visualKey = state + ":" + Math.Min(count, 10).ToString();
+            string visualKey = _lightTaskbar.ToString() + state + ":" + Math.Min(count, 10).ToString();
             if (visualKey != _lastVisualKey)
             {
                 _lastVisualKey = visualKey;
@@ -369,6 +390,16 @@ namespace UnionMcpTray
                 return decoded.ToBitmap();
         }
 
+        internal static Bitmap ThemeBitmap(bool light)
+        {
+            var bitmap = LoadBrandBitmap(32);
+            if (!light)
+                for (int y = 0; y < bitmap.Height; y++)
+                    for (int x = 0; x < bitmap.Width; x++)
+                        bitmap.SetPixel(x, y, Color.FromArgb(bitmap.GetPixel(x, y).A, Color.White));
+            return bitmap;
+        }
+
         private void SetRenderedIcon(string state, int activeCount)
         {
             var status = state == "frozen" ? Color.FromArgb(244, 63, 94)
@@ -377,7 +408,7 @@ namespace UnionMcpTray
                 : Color.FromArgb(135, 141, 155);
             bool counted = activeCount > 0 && state != "offline";
             var badge = counted ? new RectangleF(14, 14, 17, 17) : new RectangleF(22, 22, 9, 9);
-            using (var bmp = LoadBrandBitmap(32))
+            using (var bmp = ThemeBitmap(_lightTaskbar))
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;

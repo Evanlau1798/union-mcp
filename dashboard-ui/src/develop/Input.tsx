@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import { Folder01Icon, LaptopIcon, PlusSignIcon, Shield01Icon } from '@hugeicons/core-free-icons';
+import { HugeiconsIcon } from '@hugeicons/react';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { toast } from '../components/liquid-glass/glass-toast';
+import { useLanguage } from '../i18n';
+import { ChatBox, SendButton } from '../work/ChatBox';
 import { chip, primary } from '../work/Composer';
 import type { Change, Room, Session } from '../work/data';
 import { w } from '../work/words';
 import { active, type Approval, type Conversation, type Model, type Pending, type Project, type Turn } from './data';
 import { request } from '../api';
 import { d } from './labels';
+import './input.css';
 
 export function Approvals({items,change}:{items:Approval[];change:Change}) {
   const [busy,setBusy] = useState(false);
@@ -63,9 +68,24 @@ type Props = {
   session:Session; change:Change; open:(id?:string)=>void;
   turn?:Turn; conversation?:Conversation; queue?:Pending[];
   project?:Project; projects?:Project[]; rooms?:Room[]; models?:Model[];
+  onProject?:(id:string)=>void;
+  status?:'ready'|'signed_out'|'unavailable'|'loading';
 };
-type Draft = {text:string; image?:string; cwd?:string; room?:string; title?:string; model?:string; effort?:string};
-export function Input({session,change,open,turn,conversation,queue,project,projects,rooms,models}:Props) {
+const copy = {
+  'zh-TW':['選擇專案','專案沙盒','依本機設定可寫入專案或僅供讀取。沙盒外的命令須另行核准。'],
+  'zh-CN':['选择项目','项目沙盒','根据本机设置，项目可写或只读。沙盒外的命令需要单独批准。'],
+  en:['Choose project','Project sandbox','Local settings allow project writes or read-only access. Commands outside the sandbox require separate approval.'],
+  ja:['プロジェクトを選択','サンドボックス','ローカル設定によりプロジェクトは書き込み可または読み取り専用です。サンドボックス外のコマンドには個別の承認が必要です。'],
+};
+type Draft = {text:string; image?:string; room?:string; title?:string; model?:string; effort?:string};
+
+function reasoning(model:Model, preferred?:string) {
+  if (preferred && model.efforts.includes(preferred)) return preferred;
+  return model.efforts.includes(model.defaultEffort) ? model.defaultEffort : model.efforts[0];
+}
+
+export function Input({session,change,open,turn,conversation,queue,project,projects,rooms,models,onProject,status='ready'}:Props) {
+  const [chooseProject,permission,permissionHint] = copy[useLanguage().resolved];
   const key='dev-draft:'+(conversation?.id??('new:'+(project?.id??'')));
   const [draft,set] = useState<Draft>(()=>session.get(key) as Draft ?? {text:''});
   const [busy,setBusy] = useState(false);
@@ -80,11 +100,11 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
   }
   const running=!!turn && active(turn);
   const disabled=busy || !!turn?.stop_requested || turn?.status==='unknown' || (!!turn && !running && !turn.thread_id);
+  const cannotSend=disabled || status!=='ready';
   const text=draft.text.trim();
-  const cwd=draft.cwd??project?.root??'';
   const model=models?.find(m=>m.model===draft.model)??models?.find(m=>m.isDefault)??models?.[0];
-  const effort=model?.efforts.includes(draft.effort??'')?draft.effort:model?.defaultEffort;
-  const source=project??projects?.find(p=>p.root===cwd);
+  const effort=model && reasoning(model,draft.effort);
+  const source=conversation ? project : projects?.find(p=>!p.archived && p.id===project?.id);
   const [matches,setMatches]=useState<string[]>([]);
   const [selected,select]=useState(0);
   const [dismissed,dismiss]=useState(false);
@@ -117,11 +137,13 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
   const valid=!!text && (!!conversation || (!!source && (!draft.room ||
     (groups.some(g=>g.id===draft.room) && !!draft.title?.trim()))));
   async function send(action:string) {
-    if (disabled || (menu && action!=='stop') || (action!=='stop' && !valid)) return;
+    if (disabled || (action!=='steer' && action!=='stop' && cannotSend) ||
+      (action!=='stop' && (menu || !valid || (running && draft.image)))) return;
+    if (action==='develop' && !conversation && !source) return;
     setBusy(true);
     const input=action==='develop'
       ? conversation ? {session_id:conversation.id,title:text,image:draft.image}
-        : {title:text,cwd:cwd.trim(),model:model?.model,effort,room_id:draft.room||undefined,
+        : {title:text,cwd:source?.root,model:model?.model,effort,room_id:draft.room||undefined,
           public_title:draft.room?draft.title?.trim():undefined,image:draft.image}
       : action==='enqueue'?{session_id:conversation?.id,text}
       : {task_id:turn?.id,text:action==='stop'?undefined:text};
@@ -153,20 +175,70 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
   return <>
     {!!queue?.length && <Queue change={change} items={queue} steer={running}/>}
     {turn?.status==='unknown' && <p role="status" className="wk-empty">{d('等待確認結果')}</p>}
-    {!conversation && <div className="dev-setup wk-form">
-      {!!projects?.length && <GlassSelect label={d('專案')} placeholder={d('專案')} value={cwd||undefined}
-        options={projects.map(p=>({value:p.root,label:p.name}))} disabled={busy}
-        onValueChange={next=>update({cwd:next??''})}/>}
-      {source?<label>{w('工作目錄')}<code className="block break-all">{source.root}</code></label>:
-        <p role="status">{d('請先選擇或登記專案')}</p>}
-      {!!groups.length && <GlassSelect label={d('群組連結')} disabled={busy} value={draft.room||'-'}
-        options={[{value:'-',label:d('私人對話')},...groups.map(r=>({value:r.id,label:r.name}))]}
-        onValueChange={room=>update({room:room==='-'?'':room??'',title:''})}/>}
-      {draft.room && <label>{d('公開任務標題')}<input required maxLength={100} value={draft.title??''}
-        disabled={busy} onChange={e=>update({title:e.target.value})}/></label>}
-    </div>}
-    <div className="wk-compose glass-tools" onDragOver={e=>e.preventDefault()}
-      onDrop={e=>{e.preventDefault();attach(e.dataTransfer.files[0]);}}>
+    <ChatBox onDragOver={e=>e.preventDefault()}
+      onDrop={e=>{e.preventDefault();attach(e.dataTransfer.files[0]);}}
+      header={<>
+        <span className="dev-device flex shrink-0 items-center gap-1.5 text-xs font-medium" title={d('這部電腦')}>
+          <HugeiconsIcon icon={LaptopIcon} size={16} aria-hidden/><span>{d('這部電腦')}</span>
+        </span>
+        {!conversation && !!projects?.length ?
+          <div className="flex min-w-0 flex-1 items-center gap-1" title={source?.root}>
+            <HugeiconsIcon icon={Folder01Icon} size={16} className="shrink-0" aria-hidden/>
+            <GlassSelect className="flex-1" label={d('專案')} hideLabel tempo="quick"
+              placeholder={chooseProject} value={source?.id??null} disabled={busy||!onProject}
+              options={projects.filter(p=>!p.archived).map(p=>({value:p.id,label:p.name}))}
+              onValueChange={id=>{if(id)onProject?.(id)}}/>
+          </div> :
+          <span title={conversation?.cwd} className="flex min-w-0 items-center gap-1.5 text-xs">
+            <HugeiconsIcon icon={Folder01Icon} size={16} className="shrink-0" aria-hidden/>
+            <span className="truncate">{source?.name??conversation?.cwd??d('請先選擇或登記專案')}</span>
+          </span>}
+        {!conversation && (!!groups.length || draft.room) &&
+          <GlassSelect className="max-w-[44%] flex-1" label={d('群組連結')} hideLabel tempo="quick"
+            disabled={busy} value={draft.room||'-'} placeholder={d('群組連結')}
+            options={[{value:'-',label:d('私人對話')},...groups.map(r=>({value:r.id,label:r.name}))]}
+            onValueChange={room=>update({room:room==='-'?'':room??'',title:''})}/>}
+      </>}
+      tools={<>
+        {!running && <>
+          <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden
+            onChange={e=>{attach(e.target.files?.[0]);e.target.value='';}}/>
+          <button className="wk-icon" disabled={disabled} aria-label={w('加入圖片')} onClick={()=>file.current?.click()}>
+            <HugeiconsIcon icon={PlusSignIcon} size={18} aria-hidden/>
+          </button>
+        </>}
+        <span className="dev-access mr-auto flex min-w-0 items-center gap-1 text-xs text-[var(--muted)]" title={permissionHint}>
+          <HugeiconsIcon icon={Shield01Icon} size={16} className="shrink-0" aria-hidden/>
+          <span className="truncate">{permission}</span><span className="sr-only">{permissionHint}</span>
+        </span>
+        {!turn && model && models && <>
+          <GlassSelect label={d('模型')} hideLabel tempo="quick" className="dev-model"
+            disabled={busy} value={model.model}
+            options={models.map(m=>({value:m.model,label:m.model}))}
+            onValueChange={value=>{
+              const next=models.find(m=>m.model===value);
+              if(next)update({model:next.model,effort:reasoning(next,effort)});
+            }}/>
+          {effort && <GlassSelect label={d('思考程度')} hideLabel tempo="quick" className="dev-effort"
+            disabled={busy} value={effort} options={model.efforts.map(v=>({value:v,label:v}))}
+            onValueChange={value=>{if(value)update({effort:value});}}/>}
+        </>}
+        {running && confirm ? <>
+          <GlassButton {...chip} disabled={busy} onClick={()=>ask(false)}>{w('取消')}</GlassButton>
+          <GlassButton {...chip} className="chip danger" disabled={busy} onClick={()=>send('stop')}>{w('確認停止')}</GlassButton>
+        </> : <>
+          {running && <>
+            <GlassButton {...chip} disabled={busy} onClick={()=>ask(true)}>{w('停止工作')}</GlassButton>
+            <GlassButton {...chip} disabled={menu||disabled||!valid||!!draft.image} onClick={()=>send('steer')}>{d('立即引導')}</GlassButton>
+          </>}
+          <SendButton disabled={menu||cannotSend||!valid||(running&&!!draft.image)} onClick={()=>send(action)}
+            label={running?d('排隊'):w(turn?'傳送':'啟動')}/>
+        </>}
+      </>}>
+      {!conversation && draft.room && <label className="wk-form">
+        {d('公開任務標題')}<input required maxLength={100} value={draft.title??''}
+          disabled={busy} onChange={e=>update({title:e.target.value})}/>
+      </label>}
       {draft.image && <button className="wk-preview" disabled={busy} onClick={()=>update({image:undefined})}>
         <img width={48} alt={w('圖片')} src={draft.image}/>{w('移除圖片')} ×
       </button>}
@@ -197,32 +269,6 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
           e.preventDefault();
           if (!confirm && !e.repeat && !(running && draft.image)) void send(action);
         }}/>
-      <div className="wk-tools justify-end">
-        {!running && <>
-          <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden
-            onChange={e=>{attach(e.target.files?.[0]);e.target.value='';}}/>
-          <button className="wk-icon" disabled={disabled} aria-label={w('加入圖片')} onClick={()=>file.current?.click()}>＋</button>
-        </>}
-        {!turn && model && models && <>
-          <GlassSelect label={d('模型')} hideLabel value={model.model} disabled={busy}
-            options={models.map(m=>({value:m.model,label:m.model}))} onValueChange={m=>update({model:m??undefined,effort:undefined})}/>
-          {!!model.efforts.length && <GlassSelect label={d('思考程度')} hideLabel value={effort} disabled={busy}
-            options={model.efforts.map(value=>({value,label:value}))} onValueChange={v=>update({effort:v??undefined})}/>}
-        </>}
-        <span className="grow"/>
-        {running && confirm ? <>
-          <GlassButton {...chip} disabled={busy} onClick={()=>ask(false)}>{w('取消')}</GlassButton>
-          <GlassButton {...chip} className="chip danger" disabled={busy} onClick={()=>send('stop')}>{w('確認停止')}</GlassButton>
-        </> : <>
-          {running && <>
-            <GlassButton {...chip} disabled={busy} onClick={()=>ask(true)}>{w('停止工作')}</GlassButton>
-            <GlassButton {...chip} disabled={menu||disabled||!valid||!!draft.image} onClick={()=>send('steer')}>{d('立即引導')}</GlassButton>
-          </>}
-          <GlassButton {...primary} disabled={menu||disabled||!valid||(running&&!!draft.image)} onClick={()=>send(action)}>
-            {running?d('排隊'):w(turn?'傳送':'啟動')}
-          </GlassButton>
-        </>}
-      </div>
-    </div>
+    </ChatBox>
   </>;
 }
