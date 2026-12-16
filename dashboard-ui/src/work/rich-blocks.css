@@ -1,0 +1,28 @@
+.wk-table, .wk-equation, .wk-diagram > div {
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+}
+.wk-table table { border-collapse: collapse; width: 100%; }
+.wk-table :is(th, td) {
+  border: 1px solid var(--edge);
+  padding: .35em .7em;
+  vertical-align: top;
+  min-width: 5em;
+  max-width: 36ch;
+  white-space: normal;
+}
+.wk-table th { background: var(--wash); font-weight: 600; }
+.wk-equation { display: block; padding-block: .4em; white-space: pre-wrap; }
+.wk-formula { display: inline-block; vertical-align: middle; max-width: 100%; overflow-x: auto; }
+.wk-equation math, .wk-formula math { font-size: 1.12em; white-space: normal; }
+.wk-diagram > div { max-height: 50dvh; background: white; border-radius: 10px; }
+.wk-bubble .wk-diagram img {
+  display: block;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 8px;
+}
+.dark .wk-diagram > div { filter: invert(1) hue-rotate(180deg); }
+.wk-diagram summary { margin-top: .35em; }

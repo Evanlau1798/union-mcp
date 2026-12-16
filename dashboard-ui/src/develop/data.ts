@@ -15,8 +15,8 @@ export type Approval = { id:string; task_id:string; summary:string };
 export type Snapshot = Omit<NonNullable<Feed['data']>,'tasks'> & {
   tasks:Turn[]; sessions?:Conversation[]; queue?:Pending[]; nativeApprovals?:Approval[];
 };
-export type Project = {id:string;name:string;root:string;archived:boolean};
-export type Projects = {projects:Project[];local:boolean};
+export type Project = {id:string;name:string;root:string;archived:boolean;registered?:boolean};
+export type Projects = {projects:Project[];local:boolean;home:Project|null};
 export type Model = {model:string;efforts:string[];defaultEffort:string;isDefault:boolean};
 export type ErrorHandler = (err:unknown)=>void;
 export function active(task:Turn) {

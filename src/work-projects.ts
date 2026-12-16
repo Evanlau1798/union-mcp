@@ -1,3 +1,4 @@
+import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {lstatSync,realpathSync} from 'node:fs';
 import path from 'node:path';
@@ -16,12 +17,12 @@ function init(db:DatabaseSync){
 }
 
 // Resolve one component at a time so even a junction targeting a network share is rejected before traversal.
-function identify(value:string){
+export function identify(value:string,allowDrive=false){
   try{
     if(!value||/^[\\/]{2}|[\x00-\x1f]|(?:^|[\\/])\.\.?(?:[\\/]|$)/.test(value))return;
     const target=path.resolve(absolutePath(value));
     let current=path.parse(target).root;
-    if(target===current)return;
+    if(!allowDrive&&target===current)return;
     for(const component of target.slice(current.length).split(path.sep)){
       current=path.join(current,component);
       if(!lstatSync(current).isDirectory())return;
@@ -44,8 +45,29 @@ export function projectRoot(db:DatabaseSync,cwd:string):string|undefined{
 
 export function projects(db:DatabaseSync){
   init(db);
-  return db.prepare('SELECT id,name,root,archived FROM work_projects ORDER BY archived,name,id').all()
-    .map(row=>({...row,archived:Boolean(row.archived)}));
+  return db.prepare(`SELECT id,name,root,archived FROM work_projects p ORDER BY archived,
+    (SELECT max(t.rowid) FROM tasks t JOIN dev_turns d ON d.task=t.id WHERE t.cwd=p.root) DESC,p.rowid DESC`).all()
+    .map(row=>({id:String(row.id),root:String(row.root),name:String(row.name),archived:Boolean(row.archived)}));
+}
+
+export function homeDirectory(){return identify(homedir())?.root}
+
+export function projectCatalog(db:DatabaseSync,local:boolean){
+  const list=projects(db),root=homeDirectory();
+  const home=root ? {id:'home',name:path.basename(root),root,archived:false,registered:!!projectRoot(db,root)} : null;
+  return {projects:list,home,local};
+}
+
+function register(db:DatabaseSync,dir:{root:string;identity:string},name?:string){
+  db.prepare('INSERT INTO work_projects(id,name,root,identity,archived) VALUES(?,?,?,?,0) ON CONFLICT(root) DO UPDATE SET name=excluded.name,identity=excluded.identity,archived=0')
+    .run(randomUUID(),name??path.basename(dir.root),dir.root,dir.identity);
+}
+
+export function grantHome(db:DatabaseSync,cwd:unknown){
+  const dir=identify(homedir());
+  if(!dir||dir.root!==cwd)throw Error('Home unavailable');
+  init(db);
+  register(db,dir);
 }
 
 export function changeProject(db:DatabaseSync,body:unknown){
@@ -58,8 +80,7 @@ export function changeProject(db:DatabaseSync,body:unknown){
     if(data.action==='register'){
       const dir=identify(data.root);
       if(!dir)return false;
-      db.prepare('INSERT INTO work_projects(id,name,root,identity,archived) VALUES(?,?,?,?,0) ON CONFLICT(root) DO UPDATE SET name=excluded.name,identity=excluded.identity,archived=0')
-        .run(randomUUID(),data.name??path.basename(dir.root),dir.root,dir.identity);
+      register(db,dir,data.name);
     }else{
       const row=db.prepare('SELECT root,identity FROM work_projects WHERE id=?').get(data.id);
       if(!row||(!data.archived&&identify(String(row.root))?.identity!==row.identity))return false;

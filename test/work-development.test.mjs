@@ -28,6 +28,21 @@ test('development sessions keep prompts and streaming items private, publish onl
   assert.ok(!JSON.stringify(theirs).includes('private'));
   await assert.rejects(call('enqueue',{session_id:own.sessions[0].id,text:'bad'},agent_id));
 });
+test('session title starts with a compact Unicode excerpt without shortening the task or group plan',async t=>{
+  const {store,call}=setup(t);
+  const {agent_id}=await call('pair',{name:'Test'});
+  const {room_id}=await call('room',{name:'Group',members:[agent_id]});
+  const title='修正\n   '+'字'.repeat(55)+'👩🏽‍💻完成 private details';
+  const {task_id}=await call('develop',{cwd:process.cwd(),room_id,title});
+  const name='修正 '+'字'.repeat(55)+'👩🏽‍💻…';
+  const snap=await call('snapshot');
+  assert.equal(snap.sessions[0].name,name);
+  assert.equal(snap.rooms.find(r=>r.kind==='development').name,name);
+  assert.equal(store.claim().title,title);
+  store.event(task_id,{status:'completed',text:'done'});
+  assert.equal((await call('snapshot')).sessions[0].name,name);
+  assert.deepEqual((await call('snapshot',{},agent_id)).messages.map(m=>m.text),['Codex']);
+});
 test('queue orders turns, resumes once and pauses after failure',async t=>{
   const {store,call}=setup(t);
   const {task_id}=await call('develop',{cwd:process.cwd(),title:'first'});

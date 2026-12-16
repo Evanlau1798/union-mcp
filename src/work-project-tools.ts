@@ -18,9 +18,10 @@ export const projectTools=[
 ];
 
 const limit=256*1024;
-const reserved=/^(?:\.git|\.codex|\.agents|\.union-mcp|\.artifacts|\.env(?:\..*)?|\.ssh|\.aws|\.gnupg|\.npmrc|auth\.json|(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?)$/i;
+export const privateProjectPath=/(^|\/)(?:\.(?:git|codex|agents|union-mcp|artifacts|env(?:\..*)?|ssh|aws|gnupg|npmrc|netrc|pypirc|kube|config|docker|azure|cloudflared|gcloud|git-credentials|gitconfig|local|mozilla|password-store|vault-token|kaggle|terraform\.d|cargo|gradle|m2|nuget|gem|npm|cache|(?:bash|zsh|python|node_repl)_history)|AppData|NTUSER\.DAT|_netrc|auth\.json|credentials(?:\.[^/]*)?|id_(?:rsa|ed25519|ecdsa|dsa)|[^/]*\.(?:key|pem|p12|pfx|kdbx|jks|sqlite|db))(\/|$)/i;
+const reserved=/^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?$/i;
 function safe(name:string){
-  return !!name && !reserved.test(name) && !/[<>:"\\|?*/\x00-\x1f]|[. ]$/.test(name);
+  return !!name && !privateProjectPath.test(name) && !reserved.test(name) && !/[<>:"\\|?*/\x00-\x1f]|[. ]$/.test(name);
 }
 
 // Create an empty sibling with the same permissions before staging any private content.

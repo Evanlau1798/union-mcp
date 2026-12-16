@@ -5,7 +5,7 @@ import { isWithin } from './native.js';
 import { redactCliString } from './telemetry-display-redact.js';
 import { projectConfig, projectTool, projectTools } from './work-project-tools.js';
 import { openCodex } from './work-codex-rpc.js';
-import { commandApproval, contextInput, initialize, invalid, itemId, localDirectory, models, toolDetail, validate, visible,
+import { commandApproval, contextInput, initialize, invalid, itemId, localDirectory, models, sessionText, toolDetail, validate, visible,
   type Emit, type Task } from './work-runtime.js';
 export { listWorkModels, type Task } from './work-runtime.js';
 
@@ -47,12 +47,18 @@ function diagnostic(value: unknown) {
   if (/verification failed|failed to find expected lines/i.test(value)) return 'patch context mismatch';
 }
 
-function itemEvent(raw: unknown, emit: Emit, diagnostics?: Map<string, string>, phase?: 'started' | 'completed', cwd?: string) {
+function itemEvent(raw: unknown, emit: Emit, diagnostics?: Map<string, string>, phase?: 'started' | 'completed', cwd?: string,
+  onTitle?: Task['onTitle']) {
   if (!raw || typeof raw !== 'object') return;
   const item = raw as Frame;
   function show(kind: string, value: unknown, detail?:string) {
     if (typeof value !== 'string' || !value.trim()) return;
-    emit({ kind, text: visible(value), ...(phase && itemId(item.id) ? { item_id:item.id, phase } : {}),
+    let text=visible(value);
+    if(onTitle && item.type==='agentMessage'){
+      text=sessionText(text,onTitle);
+      if(!text.trim())return;
+    }
+    emit({ kind, text, ...(phase && itemId(item.id) ? { item_id:item.id, phase } : {}),
       ...(detail ? {detail} : {}) });
   }
   function operation(kind: string, label: unknown) {
@@ -175,7 +181,7 @@ export class WorkCodex {
           const now=Date.now();
           if(now-msg.last<100) return;
           // Re-redact the entire prefix and withhold unfinished credentials across chunk boundaries.
-          const safe=visible(msg.text);
+          const safe=task.onTitle ? sessionText(visible(msg.text)) : visible(msg.text);
           let end=safe.length;
           while (end && /[A-Za-z0-9_./+=-]/.test(safe[end-1])) end--;
           const text=safe.slice(0,end);
@@ -190,7 +196,7 @@ export class WorkCodex {
             messages.delete(key);
             operations.delete(key);
           }
-          if (itemEvent(params.item, emit, diagnostics, stream ? 'completed' : undefined, cwd)) unconfirmed = true;
+          if (itemEvent(params.item, emit, diagnostics, stream ? 'completed' : undefined, cwd, task.onTitle)) unconfirmed = true;
         }
         if (method === 'denied') {
           unconfirmed = true;

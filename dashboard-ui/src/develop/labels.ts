@@ -1,10 +1,19 @@
 import { languageState } from '../i18n';
 
 const labels = {
+  'AI 可列出、讀取和編輯此資料夾及子資料夾的文字檔。常見憑證位置會被排除，其他私人檔案仍可能被讀取。':['AI can list, read and edit text files here and in subfolders. Common credential locations are excluded, but other private files may be accessible.','AI 可列出、读取和编辑这个文件夹及子文件夹中的文本文件。常见的凭据位置会被排除，但其他私人文件仍可能被读取。','AI はこのフォルダと配下のテキストファイルを一覧表示、読み取り、編集できます。一般的な認証情報の保存場所は除外されますが、他の個人ファイルは読み取られる可能性があります。'],
+  '封存會撤銷專案授權並取消尚未派送的指令，執行中的工作會繼續。':['Archiving revokes project access and cancels commands awaiting dispatch. Running tasks continue.','归档会撤销项目授权并取消尚未派发的指令，运行中的任务会继续。','アーカイブするとプロジェクトへのアクセス権が取り消され、未送信のコマンドはキャンセルされます。実行中のタスクは続行します。'],
   登入提示:['Run codex login on this computer, then retry.','请在这台电脑上运行 codex login，然后重试。','このコンピュータで codex login を実行してから再試行してください。'],
   連線提示:['Unable to connect. Check that the Codex CLI is installed on this computer.','无法连接，请检查这台电脑上是否已安装 Codex CLI。','接続できません。このコンピュータに Codex CLI がインストールされているか確認してください。'],
   重試:['Retry','重试','再試行'],
   選擇專案:['Choose project','选择项目','プロジェクトを選択'],
+  最近存取:['Recently accessed','最近访问','最近使ったプロジェクト'],
+  家目錄:['Home folder','主目录','ホームフォルダ'],
+  '允許在家目錄工作？':['Allow work in your home folder?','允许在主目录工作？','ホームフォルダでの作業を許可しますか？'],
+  瀏覽:['Browse','浏览','参照'],
+  上層目錄:['Parent folder','上级目录','親フォルダ'],
+  沒有子資料夾:['No subfolders','没有子文件夹','サブフォルダはありません'],
+  輸入密碼以瀏覽伺服器資料夾:['Enter your password to browse server folders.','输入密码以浏览服务器文件夹','パスワードを入力してサーバーのフォルダを参照してください。'],
   權限:['Permissions','权限','権限'],
   專案內可寫:['Project files','项目内可写','プロジェクト内の編集'],
   完整存取:['Full access','完全访问','フルアクセス'],

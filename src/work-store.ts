@@ -1,6 +1,7 @@
 import {randomBytes, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {check,clean,hash,num,str,terminal,type Row} from './work-data.js';
+import {grantHome} from './work-projects.js';
 import {WorkDevelopment} from './work-development.js';
 import {WorkDelegation} from './work-delegation.js';
 import {DashboardMedia,validImage} from './dashboard-media.js';
@@ -20,7 +21,7 @@ export class WorkStore extends WorkDevelopment {
     super(file);
     this.media=new DashboardMedia(this.db,Date.now,true);
   }
-  async call(actor:string,input:Row,signal?:AbortSignal):Promise<Row>{
+  async call(actor:string,input:Row,signal?:AbortSignal,authorizeHome=false):Promise<Row>{
     this.active(actor);
     const action=str(input.action);
     if(action==='snapshot'){
@@ -73,6 +74,10 @@ export class WorkStore extends WorkDevelopment {
         const value=JSON.parse(String(old.result));
         if(value.room_id)this.room(actor,value.room_id,false);
         return value;
+      }
+      if(authorizeHome){
+        check(actor==='user'&&action==='develop'&&!input.session_id);
+        grantHome(this.db,input.cwd);
       }
       let result:Row;
       if(actor!=='user'&&control.includes(action)&&this.ask()){

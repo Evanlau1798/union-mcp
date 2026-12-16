@@ -13,6 +13,7 @@ export type Task = {
   id:string; title:string; cwd:string; thread_id:string | null;
   access?:'project'|'full'; authorized?:()=>boolean;
   root?:string; model?:string; effort?:string; context?:string; images?:string[]; stream?:boolean;
+  onTitle?:(name:string)=>void;
   approve?:(request:Approval, signal:AbortSignal) => Promise<boolean>;
 };
 export type Emit = (event: {
@@ -94,12 +95,30 @@ export async function workModelAvailability() {
   }
 }
 
-export function contextInput({context,images=[]}:Task) {
+const titleMarker='[session-title]';
+
+// Strip metadata only after redacting the whole message, including multi-line credentials.
+export function sessionText(text:string,onTitle?:Task['onTitle']){
+  const value=text.trimStart();
+  if(!onTitle && titleMarker.startsWith(value))return '';
+  if(!value.startsWith(titleMarker))return text;
+  const end=value.indexOf('\n');
+  if(onTitle){
+    const name=value.slice(titleMarker.length,end<0?undefined:end).trim();
+    if(name && name.length<=100 && !/\[REDACTED|[\p{Cc}\p{Cs}\u2028-\u202e\u2066-\u2069]/u.test(name)){
+      try{onTitle(name)}catch{ /* Keep the opening excerpt if metadata cannot be saved. */ }
+    }
+  }
+  return end<0?'':value.slice(end+1);
+}
+
+export function contextInput({context,images=[],onTitle}:Task) {
   const parts = [];
   if (context !== undefined) {
     validate(z.string().max(64000),context);
     if (context.trim()) parts.push({type:'text',text:context,text_elements:[]});
   }
+  if(onTitle)parts.push({type:'text',text:`Start your first commentary with a separate line: ${titleMarker} <concise task title in the user's language, at most 36 characters, no secrets>. Then continue normally.`,text_elements:[]});
   if (!Array.isArray(images) || images.length>4) throw invalid();
   let size=0;
   for(const url of images) {

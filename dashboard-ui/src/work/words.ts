@@ -1,7 +1,10 @@
 import { languageState } from '../i18n';
 
 const labels = {
-  '本機 AI': ['Local AI','本地 AI','ローカル AI'],
+  引用對話:['Quote a conversation','引用对话','会話を引用'],
+  加入草稿:['Insert into draft','加入草稿','下書きに挿入'],
+  超過訊息長度:['Not enough space in this draft.','草稿剩余字数不足。','下書きの文字数制限を超えています。','草稿剩餘字數不足。'],
+  '本機 AI': ['Work mode','工作模式','作業モード','工作模式'],
   '歡迎使用工作區': ['Welcome to Work','欢迎使用工作区','ワークへようこそ'],
   在專案中工作: ['Work on a project','在项目中工作','プロジェクトで作業'],
   尚未配對機器人: ['No bots paired yet','尚未配对机器人','連携済みのボットはありません'],

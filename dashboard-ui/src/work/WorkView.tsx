@@ -35,8 +35,16 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const [manage,showProjects] = useState(false);
   const [generation,bump] = useState(0);
   const [panel,inspectLocal] = useState<Inspection>();
-  const listing = useResource<Projects>('/api/work/projects',error,generation);
-  const projects = listing?.data?.projects.filter(p=>!p.archived) ?? [];
+  const listing = useResource<Projects>('/api/work/projects',error,generation+refresh);
+  const catalog=listing?.data;
+  const home=catalog?.home;
+  const folders=catalog?.projects.filter(p=>p.root!==home?.root || (home.registered && !p.archived))??[];
+  const base=home && (folders.find(p=>p.root===home.root)??home);
+  if(home && base===home)folders.push(home);
+  const projects=folders.filter(p=>!p.archived);
+  const selected=location?.project;
+  const useHome=!selected || selected==='home' || catalog?.projects.some(p=>p.id===selected && p.root===home?.root);
+  const manageProjects=catalog ? ()=>showProjects(true) : undefined;
   const develop = (task?:string,project?:string) => open({room:'',develop:true,task,project});
   const local = !!location?.develop;
   const id = local ? undefined : location?.room;
@@ -121,21 +129,22 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
     data-wide={details && wide} data-page="work">
     <Inbox feed={query ? results : inbox} names={names} location={location} session={session}
       edit={setEdit} open={open} reload={reload} search={search} develop={develop}
-      manage={listing?.data?.local ? ()=>showProjects(true) : undefined}
+      manage={manageProjects}
       list={(query,archived)=>raw && <Sidebar data={raw} query={query} archived={archived}
         projects={projects} current={local ? current?.session_id??current?.id : undefined}
         choose={develop} start={p=>develop(undefined,p?.id)} change={change}/>}
       setSearch={text => { session.set('inbox-search',text); setSearch(text); }}/>
-    {manage && listing?.data?.local && <ProjectManager projects={listing.data.projects} close={()=>showProjects(false)}
+    {manage && catalog && <ProjectManager projects={folders} local={catalog.local===true}
+      close={()=>showProjects(false)} choose={id=>{showProjects(false);develop(undefined,id);}}
       error={error} saved={()=>bump(v=>v+1)}/>}
     {data && edit && <RoomEditor agents={data.agents} edit={edit} close={() => setEdit(undefined)}
       enter={enter} change={change}/>}
     {!local && !id && data ? <Welcome agents={data.agents} rooms={data.rooms} change={change} enter={enter}
       back={()=>open()} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :
     local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
-      taskId={location?.task} projectId={location?.project} projects={projects} listed={!!listing}
+      taskId={location?.task} projectId={useHome ? base?.id : selected} projects={projects} listed={!!listing}
       panel={panel} inspect={inspectLocal} change={change} error={error} reload={reload}
-      open={develop} chat={enter} back={()=>open()} manage={listing?.data?.local ? ()=>showProjects(true) : undefined}/> : room && data ? <>
+      open={develop} chat={enter} back={()=>open()} local={catalog?.local===true} manage={manageProjects}/> : room && data ? <>
       <section className="wk-chat" aria-label={roomName(room,names)}>
         <div className="wk-header">
           <button className="wk-link wk-back" onClick={() => open()}>‹ {w('返回')}</button>

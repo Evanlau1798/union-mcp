@@ -16,7 +16,7 @@ import './develop.css';
 export type Inspection = {task:string;tab:Panel;target?:number;opener?:HTMLElement};
 type Props={
   version:string; session:Session; change:Change; error:ErrorHandler; reload:()=>void;
-  data:Snapshot; failed:boolean; projects:Project[]; listed:boolean; back:()=>void; manage?:()=>void;
+  data:Snapshot; failed:boolean; projects:Project[]; listed:boolean; back:()=>void; local:boolean; manage?:()=>void;
   panel?:Inspection; inspect:(panel?:Inspection)=>void;
   taskId?:string; projectId?:string; open:(taskId?:string,project?:string)=>void; chat:(roomId:string)=>void;
 };
@@ -32,7 +32,7 @@ function Clock({task}:{task:Turn}) {
   return <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>;
 }
 
-export function Develop({version,session,change,error,reload,data,failed,projects,listed,back,manage,panel,inspect,taskId,projectId,open,chat}:Props) {
+export function Develop({version,session,change,error,reload,data,failed,projects,listed,back,local,manage,panel,inspect,taskId,projectId,open,chat}:Props) {
   const task=data?.tasks.find(t=>t.id===taskId);
   const room=data?.rooms.find(r=>r.id===task?.room_id);
   const conversation=data?.sessions?.find(s=>s.id===task?.session_id);
@@ -69,15 +69,12 @@ export function Develop({version,session,change,error,reload,data,failed,project
       {!taskId?<div className="wk-scroll dev-start">
         <div className="dev-welcome">
           <span aria-hidden="true"/>
-          <h2>{project ? d('想在 {0} 做些什麼？').replace('{0}',()=>project.name) : d('開始新對話')}</h2>
-        {notice}
-        {status==='ready' && !projects.length && manage && <div className="text-center">
-          <GlassButton {...chip} onClick={manage}>＋ {d('新增專案')}</GlassButton>
-        </div>}
+          <h2>{project && project.id!=='home' ? d('想在 {0} 做些什麼？').replace('{0}',()=>project.name) : d('開始新對話')}</h2>
+          {notice}
+          {listed && !manage && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
         </div>
-        {status==='ready' && !!projects.length && (projectId&&!project ? <p className="wk-empty">{w(listed?'沒有結果':'載入中')}</p> :
-        <Input local={!!manage} key={project?.id??'new'} status={status} onProject={id=>open(undefined,id)} session={session} change={change} open={open} projects={projects}
-          rooms={data.rooms} project={project} models={models}/>)}
+        <Input local={local} key={project?.id??'new'} status={status} onProject={manage} session={session} change={change} open={open}
+          rooms={data.rooms} project={project} models={models}/>
       </div>:task&&room?<>
         <div className="dev-meta">
           <strong>{names.get(task.agent_id)??task.agent_id}</strong>
@@ -94,7 +91,7 @@ export function Develop({version,session,change,error,reload,data,failed,project
           <Messages key={task.id} feed={feed} names={names} agents={data.agents} change={change} onTools={show} canClear={active(task)}/>
           {!latest?<button className="wk-link" onClick={()=>open(conversation.task_id)}>↓ {d('回到最新一輪')}</button>
             :conversation.archived?<p className="wk-empty">{w('已封存')}</p>
-            :<>{notice}<Input local={!!manage} status={status} key={conversation.id} session={session} change={change} open={open} turn={task} project={project}
+            :<>{notice}<Input local={local} status={status} key={conversation.id} session={session} change={change} open={open} turn={task} project={project}
               conversation={conversation} queue={data.queue?.filter(q=>q.session_id===conversation.id)}/></>}
         </>:<TaskPanel error={error} key={task.id} selected={task.id} tasks={data.tasks.filter(t=>t.room_id===room.id)} room={room}
           names={names} agents={data.agents} feed={feed} toolFeed={feed} change={change} choose={id=>open(id||undefined)}
@@ -103,6 +100,6 @@ export function Develop({version,session,change,error,reload,data,failed,project
     </section>
     {task&&details&&<Inspector key={task.id} value={details.tab} select={tab=>inspect({...details,tab})}
       close={close} feed={feed} data={data} names={names} change={change} open={open} task={task}
-      project={project} error={error} target={details.target} session={session}/>}
+      project={project?.id==='home'?undefined:project} error={error} target={details.target} session={session}/>}
   </>;
 }

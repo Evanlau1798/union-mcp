@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
 import { sendJson, readJsonBody, baseSecurityHeaders } from './dashboard-http.js';
 import type { WorkStore } from './work-store.js';
-import { activeRoot, changeProject, projects } from './work-projects.js';
+import {directories} from './work-directories.js';
+import { activeRoot, changeProject, homeDirectory,identify,projectCatalog,projectRoot } from './work-projects.js';
 import { projectDiff, projectFiles } from './work-projects-diff.js';
 import { workModelAvailability } from './work-runtime.js';
 
@@ -14,14 +15,26 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
     sendJson(res,200,await workModelAvailability());
     return true;
   }
+  async function browse(path:unknown){
+    const data=await directories(path);
+    sendJson(res,data?200:400,data??{code:'INVALID_PROJECT'});
+    return true;
+  }
+  if(pathname==='/api/work/directories' && method==='GET'){
+    if(!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
+    return browse(url.searchParams.get('path'));
+  }
   if(pathname==='/api/work/projects' && (method==='GET'||method==='POST')){
+    let root:string|undefined;
     if(method==='POST'){
-      if(!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
-      const body=await readJsonBody(req);
+      const body=z.record(z.string(),z.unknown()).parse(await readJsonBody(req));
       if(!confirmPassword(body))return true;
+      if(body.action==='browse')return browse(body.path);
       if(!changeProject(work.db,body)){sendJson(res,400,{code:'INVALID_PROJECT'});return true}
+      if(body.action==='register')root=identify(String(body.root).trim())?.root;
     }
-    sendJson(res,200,{projects:projects(work.db),local});
+    const catalog=projectCatalog(work.db,local);
+    sendJson(res,200,{...catalog,project:catalog.projects.find(p=>p.root===root)});
     return true;
   }
   const diff=/^\/api\/work\/projects\/([\da-f-]{36})\/(diff|files)$/.exec(pathname);
@@ -39,8 +52,9 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
     if(input.access!==undefined && (input.action!=='develop'||(input.access!=='project'&&input.access!=='full'))){
       sendJson(res,400,{code:'INVALID_ACCESS'});return true;
     }
-    if(input.access==='full'){
-      if(!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
+    const home=input.action==='develop'&&!input.session_id&&typeof input.cwd==='string'&&input.cwd===homeDirectory()&&!projectRoot(work.db,input.cwd);
+    if(home||input.access==='full'){
+      if(input.access==='full'&&!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
       if(!confirmPassword(input))return true;
     }
     delete input.password;
@@ -49,7 +63,7 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
     }
     const controller=new AbortController();
     res.once('close',()=>controller.abort());
-    const result=await work.call('user',input,controller.signal);
+    const result=await work.call('user',input,controller.signal,home);
     sendJson(res,200,result);
     return true;
   }

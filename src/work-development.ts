@@ -5,6 +5,13 @@ import { WorkData, check, clean, num, str, terminal, type Row } from './work-dat
 type Change = (input: Row) => Row;
 const actions = new Set(['develop','publish','session_edit','enqueue','queue_edit','queue_cancel','queue_move','queue_steer','native_approve']);
 
+const graphemes=new Intl.Segmenter();
+function openingName(text:string){
+  const line=text.replace(/\s+/g,' ').trim();
+  const chars=Array.from(graphemes.segment(line),part=>part.segment);
+  return chars.length>60?chars.slice(0,59).join('').trimEnd()+'…':line;
+}
+
 export class WorkDevelopment extends WorkData {
   constructor(file:string) {
     super(file);
@@ -19,6 +26,15 @@ export class WorkDevelopment extends WorkData {
         phase TEXT,PRIMARY KEY(task,item));
       CREATE TABLE IF NOT EXISTS dev_access(task TEXT PRIMARY KEY,access TEXT NOT NULL CHECK(access IN ('project','full')));
       CREATE TABLE IF NOT EXISTS dev_turns(task TEXT PRIMARY KEY,model TEXT,effort TEXT,started INTEGER,ended INTEGER);
+      CREATE TABLE IF NOT EXISTS dev_pending_titles(task TEXT PRIMARY KEY);
+      CREATE TRIGGER IF NOT EXISTS dev_named AFTER UPDATE OF name ON dev_sessions BEGIN
+        DELETE FROM dev_pending_titles WHERE task=new.task_id;
+        UPDATE rooms SET name=new.name WHERE id=new.room_id AND kind='development';
+      END;
+      CREATE TRIGGER IF NOT EXISTS dev_title_end AFTER UPDATE OF status ON tasks
+      WHEN new.native AND new.status IN ('failed','stopped','unknown','completed') BEGIN
+        DELETE FROM dev_pending_titles WHERE task=new.id;
+      END;
       CREATE TRIGGER IF NOT EXISTS dev_end AFTER UPDATE OF status ON tasks
       WHEN new.native AND new.status IN ('failed','stopped','unknown','completed') BEGIN
         UPDATE dev_turns SET ended=coalesce(ended,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE task=new.id;
@@ -86,14 +102,15 @@ export class WorkDevelopment extends WorkData {
       return {};
     }
     if(action==='develop'&&!i.session_id){
-      const id=randomUUID(),room=randomUUID(),title=clean(i.title,4096);
+      const id=randomUUID(),room=randomUUID(),name=openingName(clean(i.title,4096));
       const group=i.room_id?str(i.room_id):null;
       if(group)check(this.room(actor,group).kind==='group');
-      this.run("INSERT INTO rooms(id,name,kind) VALUES(?,?,'development')",room,title.slice(0,100));
+      this.run("INSERT INTO rooms(id,name,kind) VALUES(?,?,'development')",room,name);
       this.run("INSERT INTO members(room,actor) VALUES(?,'user')",room);
       this.run('INSERT INTO dev_sessions(id,room_id,public_room_id,name,cwd) VALUES(?,?,?,?,?)',
-        id,room,group,title.slice(0,100),str(i.cwd,32767));
+        id,room,group,name,str(i.cwd,32767));
       const result=this.startTurn(id,i,change,image);
+      this.run('INSERT INTO dev_pending_titles VALUES(?)',String(result.task_id));
       if(group)this.publish(group,String(result.task_id),clean(i.public_title||'Codex',100),'plan');
       return result;
     }
@@ -121,6 +138,16 @@ export class WorkDevelopment extends WorkData {
     }
     check(terminal.includes(String(current.status))&&current.status!=='unknown'&&current.thread_id);
     return this.startTurn(id,i,change,image);
+  }
+
+  titleWriter(task:string){
+    if(!this.get('SELECT 1 FROM dev_pending_titles WHERE task=?',task))return;
+    return (name:string)=>{
+      if(Array.from(graphemes.segment(name)).length>36 || clean(name,100)!==name)return;
+      // Check eligibility at write time, even when a user saved the original name again.
+      this.tx(()=>this.run(`UPDATE dev_sessions SET name=? WHERE task_id=?
+        AND task_id IN (SELECT task FROM dev_pending_titles)`,name,task));
+    };
   }
 
   private publish(room:string,task:string,text:string,kind:string){

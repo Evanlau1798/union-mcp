@@ -11,9 +11,11 @@ import path from 'node:path';
 import { setImmediate as tick } from 'node:timers/promises';
 import * as runtime from '../dist/work-codex.js';
 import { serveWork } from '../dist/dashboard-work.js';
+import { WorkDispatch } from '../dist/work-dispatch.js';
+import { WorkStore } from '../dist/work-store.js';
+import { changeProject } from '../dist/work-projects.js';
 
-function fixture(t, {account, empty=false}={}) {
-  const cwd = realpathSync('.');
+function fixture(t, {account, empty=false, cwd=realpathSync('.')}={}) {
   const task = { id:'task', title:'inspect', cwd, thread_id:null, stream:true };
   const thread = { id:randomUUID(), cwd, status:{type:'idle'} };
   const turn = { id:randomUUID(), status:'inProgress' };
@@ -58,8 +60,67 @@ function fixture(t, {account, empty=false}={}) {
   });
   const ask = (n,params={})=>emit('item/commandExecution/requestApproval',{itemId:'item'+n,command:'pwd',cwd,...params},n);
   const response = id=>calls.find(c=>c.id===id && !c.method)?.result.decision;
-  return {client,task,turn,events,calls,overrides,emit,ask,response,start:()=>client.start(task,e=>events.push(e))};
+  return {client,task,thread,turn,events,calls,overrides,emit,ask,response,start:()=>client.start(task,e=>events.push(e))};
 }
+
+for(const manual of [false,true])test('private first-turn session title, manual rename: '+manual,async t=>{
+  const cwd=realpathSync('test');
+  const {calls,thread,turn,overrides,emit}=fixture(t,{cwd});
+  Object.assign(overrides,{servers:[],thread:{...thread,environments:[]}});
+  const store=new WorkStore(':memory:');
+  const dispatch=new WorkDispatch(store);
+  t.after(async()=>{await dispatch.close();store.close()});
+  assert.ok(changeProject(store.db,{action:'register',root:cwd,password:''}));
+  const call=(action,data={},actor='user')=>store.call(actor,{action,operation_id:randomUUID(),...data});
+  const {agent_id}=await call('pair',{name:'Reviewer'});
+  const {room_id}=await call('room',{name:'Group',members:[agent_id]});
+  const title='private request';
+  const {session_id}=await call('develop',{room_id,cwd,title,public_title:'Review'});
+  dispatch.poll();
+  await tick();
+  const turns=calls.filter(c=>c.method==='turn/start');
+  assert.equal(turns.length,1);
+  assert.equal(turns[0].params.input[0].text,title);
+  if(manual){
+    await call('session_edit',{session_id,name:'Custom'});
+    await call('session_edit',{session_id,name:title});
+  }else await call('session_edit',{session_id,pinned:true});
+  const item={id:'a',type:'agentMessage',phase:'commentary'};
+  const line='[session-title] 修復登入錯誤';
+  emit('item/started',{item});
+  for(const delta of ['[session-', 'title] 修復登入錯誤'])emit('item/agentMessage/delta',{itemId:item.id,delta});
+  const pending=await call('snapshot');
+  assert.equal(pending.sessions[0].name,title);
+  assert.ok(!pending.messages.some(m=>m.kind==='commentary'));
+  emit('item/completed',{item:{...item,text:line+'\nChecking files.'}});
+  emit('item/completed',{item:{...item,id:'b',text:'[session-title] late'}});
+  emit('turn/completed',{turn:{...turn,status:'completed'}});
+  const snap=await call('snapshot');
+  assert.equal(snap.sessions[0].name,manual?title:'修復登入錯誤');
+  assert.deepEqual(snap.messages.filter(m=>m.kind==='commentary').map(m=>m.text),['Checking files.']);
+  assert.equal(snap.tasks[0].title,title);
+  assert.doesNotMatch(JSON.stringify(snap),/session-title/);
+  const group=await call('snapshot',{},agent_id);
+  assert.deepEqual(group.messages.map(m=>m.text),['Review']);
+  assert.doesNotMatch(JSON.stringify(group),/private|修復|session-title/);
+  assert.match(JSON.stringify(turns[0].params.input),/session-title/);
+});
+
+test('session metadata cannot bypass redaction or break ordinary replies on a failed rename',async t=>{
+  const {task,start,emit,events,turn}=fixture(t);
+  const names=[];
+  task.onTitle=name=>{names.push(name);throw Error('write failed')};
+  await start();
+  const reply=(text,phase='commentary')=>emit('item/completed',{item:{type:'agentMessage',phase,text:'[session-title] '+text}});
+  reply('hidden','analysis');
+  reply('password="secret\nprivate suffix"');
+  assert.doesNotMatch(JSON.stringify(events),/private suffix|secret|hidden/);
+  reply('Short name\nVisible progress');
+  emit('turn/completed',{turn:{...turn,status:'completed'}});
+  assert.deepEqual(names,['Short name']);
+  assert.equal(events.at(-2).text,'Visible progress');
+  assert.equal(events.at(-1).status,'completed');
+});
 
 test('only known public items stream, with stable snapshots and no split tokens or raw tool output',async t=>{
   const {start,events,emit}=fixture(t);

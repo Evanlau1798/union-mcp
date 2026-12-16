@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { SessionPicker } from './SessionPicker';
 import { ChatBox, SendButton } from './ChatBox';
 import { roomName } from './data';
 import { toast } from '../components/liquid-glass/glass-toast';
@@ -151,6 +152,8 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
           <rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/>
         </svg>
       </button>
+      <SessionPicker exclude={room.id} disabled={disabled} remaining={16000-draft.text.length}
+        onInsert={text=>save({text:draft.text+text})}/>
       <span className="grow"/>
       <span className="chat-bots" title={bots}>Bots{bots && ' · ' + bots}</span>
       <SendButton label={w('傳送')} disabled={disabled || (!draft.text.trim() && !draft.image)} onClick={send}/>

@@ -7,4 +7,23 @@
 }
 
 .dev-projects code { overflow-wrap: anywhere; }
+.dev-projects :is(section,details,label) { min-width:0; }
+.dev-projects :is(h3,summary,p,small) { color:var(--muted); font-size:13px; }
+.dev-projects :is(summary,button:enabled) { cursor:pointer; }
+.dev-projects :is(button,summary):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.dev-projects button:disabled { opacity:.6; }
+.dev-project-row,.dev-path { display:flex; align-items:center; gap:6px; }
+.dev-project-row button:first-child,.dev-path label { flex:1; min-width:0; }
+.dev-path { align-items:end; }
+.dev-path button,.dev-project-row button,.dev-folders button {
+  display:flex; align-items:center; gap:9px; min-height:42px; border-radius:12px; padding:7px 9px;
+  text-align:start; overflow-wrap:anywhere;
+}
+.dev-project-row button span { display:grid; gap:2px; min-width:0; }
+.dev-project-row strong { font-weight:550; }
+.dev-projects button:enabled:hover { background:var(--wash); }
+.dev-folders { overflow:auto; flex:none; max-height:min(26dvh,240px); overscroll-behavior:contain; }
+.dev-folders .wk-tools { flex-wrap:wrap; gap:4px; color:var(--accent); }
+.dev-folders > button { width:100%; }
+.dev-folders p { padding:6px; }
 :is(.wk-form, .wk-context) [role=combobox] { overflow: clip; }

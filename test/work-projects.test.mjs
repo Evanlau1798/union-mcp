@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {execFileSync} from 'node:child_process';
 import {existsSync,linkSync,mkdirSync,mkdtempSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {tmpdir} from 'node:os';
+import {homedir,tmpdir} from 'node:os';
 import {DashboardAuthManager,writeAuthFile} from '../dist/dashboard-auth.js';
 import {createDashboardRoutes} from '../dist/dashboard-routes.js';
 import {WorkStore} from '../dist/work-store.js';
@@ -42,13 +42,17 @@ function setup(t){
   return {root,dir,work,call,register:{action:'register',root,password}};
 }
 
-test('only the local authenticated dashboard can grant a project with password and CSRF',async t=>{
+test('project grants require dashboard authentication, password and CSRF on desktop and LAN',async t=>{
   const {call,register,work,root}=setup(t);
   assert.equal((await call(api,undefined,{cookie:''})).status,401);
   assert.equal((await call(api,register,{'x-union-csrf':''})).status,403);
-  assert.equal((await call(api,register,{},true)).status,403);
+  assert.equal((await call(api,{...register,password:''},{},true)).status,403);
+  assert.equal((await call(api,register,{'x-union-csrf':''},true)).status,403);
   assert.equal((await call(api,{...register,password:'wrong'})).status,403);
-  assert.deepEqual((await call(api)).data,{projects:[],local:true});
+  const catalog=(await call(api)).data;
+  assert.deepEqual(catalog.projects,[]);
+  assert.equal(catalog.local,true);
+  assert.equal(catalog.home.root,realpathSync.native(homedir()));
   const revision=work.revision();
   const created=await call(api,register);
   assert.equal(created.status,200);
@@ -216,6 +220,19 @@ test('project file tools write original files with revision checks and reject es
   const {projectTool}=await import('../dist/work-project-tools.js');
   const {root,dir}=setup(t);
   const run=(tool,path,data={})=>projectTool(root,{tool:'project_'+tool,arguments:{path,...data}});
+  for(const name of ['.kube','.config','.docker','.azure','AppData','.cloudflared']){
+    mkdirSync(path.join(root,name));
+    writeFileSync(path.join(root,name,'config'),'synthetic');
+    assert.throws(()=>run('read',name+'/config'),name);
+    assert.throws(()=>run('list',name));
+    assert.throws(()=>run('write',name+'/new',{text:'oops',revision:'new'}));
+    assert.ok(!run('list','.').entries.includes(name+'/'));
+  }
+  for(const name of ['.netrc','.git-credentials','id_ed25519','client.pem','.bash_history']){
+    writeFileSync(path.join(root,name),'synthetic');
+    assert.throws(()=>run('read',name),name);
+    assert.ok(!run('list','.').entries.includes(name));
+  }
   const file=path.join(root,'demo.ts');
   writeFileSync(file,'before');
   const {revision}=run('read','demo.ts');
@@ -282,4 +299,49 @@ test('project edits keep the permissions and only publish complete revisions to 
   try{assert.throws(()=>write('longer than the original contents'))}
   finally{flush.mock.restore();syncBuiltinESMExports()}
   assert.equal(read().text,'edited');
+});
+
+test('desktop and authenticated phone picker list only real folders and keep recent projects first',async t=>{
+  const {call,root,dir,register}=setup(t);
+  const endpoint='/api/work/directories?path='+encodeURIComponent(dir);
+  const link=path.join(dir,'alias');
+  symlinkSync(root,link,'junction');
+  const other=path.join(dir,'a 開發');mkdirSync(other);
+  assert.equal((await call(endpoint,undefined,{cookie:''})).status,401);
+  assert.equal((await call(endpoint,undefined,{},true)).status,403);
+  const browse={action:'browse',path:dir,password};
+  assert.equal((await call(api,{...browse,password:''},{},true)).status,403);
+  const local=await call(endpoint);
+  assert.equal(local.status,200);
+  assert.deepEqual(local.data.dirs.map(x=>x.path),[other,root]);
+  assert.ok(local.data.roots.includes(path.parse(dir).root));
+  assert.deepEqual((await call(api,browse,{},true)).data,local.data);
+  for(const bad of [link,'//server/share','../x',dir+'/..'])assert.equal((await call(api,{...browse,path:bad})).status,400);
+  const phone=await call(api,register,{},true);
+  assert.equal(phone.status,200);
+  assert.equal(phone.data.local,false);
+  assert.equal(phone.data.project.root,root);
+  await call(api,{...register,root:other});
+  assert.equal((await call('/api/work',{action:'develop',operation_id:crypto.randomUUID(),cwd:root,title:'visit'})).status,200);
+  assert.equal((await call(api)).data.projects[0].root,root);
+});
+
+test('opening home is inert and first send registers it only after successful explicit authorization',async t=>{
+  const {work,call}=setup(t);
+  const {home}= (await call(api)).data;
+  assert.equal(home.registered,false);
+  assert.equal((await call('/api/work')).data.sessions.length,0);
+  const body={action:'develop',operation_id:crypto.randomUUID(),title:'hello',cwd:home.root};
+  assert.equal((await call('/api/work',body)).status,403);
+  await assert.rejects(call('/api/work',{...body,password,title:''}),{code:'INVALID_ARGUMENT'});
+  assert.equal((await call(api)).data.home.registered,false);
+  assert.equal((await call('/api/work',{...body,password})).status,200);
+  assert.equal((await call(api)).data.home.registered,true);
+  assert.equal((await call('/api/work')).data.sessions.length,1);
+  assert.equal(work.db.prepare('select count(*) n from work_projects').get().n,1);
+  // A real home grant must remain revocable like any other project.
+  const {id}=(await call(api)).data.projects[0];
+  assert.equal((await call(api,{action:'archive',id,archived:true,password})).status,200);
+  assert.equal((await call(api)).data.home.registered,false);
+  assert.equal((await call('/api/work',{...body,operation_id:crypto.randomUUID()})).status,403);
 });

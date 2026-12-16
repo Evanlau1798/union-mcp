@@ -5,6 +5,8 @@ import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { toast } from '../components/liquid-glass/glass-toast';
 import { ConfirmFull, FlatSelect } from './Access';
 import { ChatBox, SendButton } from '../work/ChatBox';
+import { SessionPicker } from '../work/SessionPicker';
+import { ConfirmHome } from './Projects';
 import { chip, primary } from '../work/Composer';
 import type { Change, Room, Session } from '../work/data';
 import { w } from '../work/words';
@@ -67,8 +69,8 @@ function Queue({items,change,steer}:{items:Pending[];change:Change;steer:boolean
 type Props = {
   local:boolean; session:Session; change:Change; open:(id?:string)=>void;
   turn?:Turn; conversation?:Conversation; queue?:Pending[];
-  project?:Project; projects?:Project[]; rooms?:Room[]; models?:Model[];
-  onProject?:(id:string)=>void;
+  project?:Project; rooms?:Room[]; models?:Model[];
+  onProject?:()=>void;
   status?:'ready'|'signed_out'|'unavailable'|'loading';
 };
 type Draft = {text:string; image?:string; room?:string; title?:string; model?:string; effort?:string};
@@ -78,7 +80,7 @@ function reasoning(model:Model, preferred?:string) {
   return model.efforts.includes(model.defaultEffort) ? model.defaultEffort : model.efforts[0];
 }
 
-export function Input({local,session,change,open,turn,conversation,queue,project,projects,rooms,models,onProject,status='ready'}:Props) {
+export function Input({local,session,change,open,turn,conversation,queue,project,rooms,models,onProject,status='ready'}:Props) {
   const [full,setFull]=useState(false);
   const [prompt,setPrompt]=useState(false);
   const access=local&&full?'full':'project';
@@ -95,17 +97,18 @@ export function Input({local,session,change,open,turn,conversation,queue,project
     session.set(key,next);
   }
   const running=!!turn && active(turn);
-  const disabled=busy || !!turn?.stop_requested || turn?.status==='unknown' || (!!turn && !running && !turn.thread_id);
+  const disabled=busy || (!turn && !project) || !!turn?.stop_requested || turn?.status==='unknown' || (!!turn && !running && !turn.thread_id);
   const cannotSend=disabled || status!=='ready';
   const text=draft.text.trim();
   const model=models?.find(m=>m.model===draft.model)??models?.find(m=>m.isDefault)??models?.[0];
   const effort=model && reasoning(model,draft.effort);
-  const source=conversation ? project : projects?.find(p=>!p.archived && p.id===project?.id);
+  const source=project && !project.archived ? project : undefined;
+  const homeApproval=source?.registered===false && !conversation;
   const [matches,setMatches]=useState<string[]>([]);
   const [selected,select]=useState(0);
   const [dismissed,dismiss]=useState(false);
   const field=useRef<HTMLTextAreaElement>(null);
-  const query=source&&text.startsWith('/file ')?text.slice(6):source&&draft.text==='/file '?'':null;
+  const query=source && source.id!=='home' && draft.text.startsWith('/file ')?draft.text.slice(6).trim():null;
   useEffect(()=>{
     select(0);
     setMatches([]);
@@ -121,7 +124,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
     /^\/[a-z]*$/i.test(draft.text)?[
       {label:'/plan · '+d('擬定計畫'),value:d('擬定計畫')+' '},
       {label:'/review · '+d('檢查變更'),value:d('檢查變更')+' '},
-      ...(source?[{label:'/file · '+d('參照檔案'),value:'/file '}]:[])
+      ...(source && source.id!=='home'?[{label:'/file · '+d('參照檔案'),value:'/file '}]:[])
     ].filter(o=>o.label.startsWith(text)):[];
   const menu=!dismissed && (options.length>0||query!==null);
   function pick(value:string) {
@@ -136,7 +139,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
     if (disabled || (action!=='steer' && action!=='stop' && cannotSend) ||
       (action!=='stop' && (menu || !valid || (running && draft.image)))) return;
     if (action==='develop' && !conversation && !source) return;
-    if(action==='develop' && access==='full' && !password){setPrompt(true);return}
+    if(action==='develop' && (access==='full'||homeApproval) && !password){setPrompt(true);return}
     setBusy(true);
     const input=action==='develop'
       ? conversation ? {session_id:conversation.id,title:text,image:draft.image}
@@ -173,19 +176,19 @@ export function Input({local,session,change,open,turn,conversation,queue,project
   return <>
     {prompt && access==='full' && !running && <ConfirmFull busy={busy} cwd={source?.root??conversation?.cwd??''}
       cancel={()=>setPrompt(false)} submit={password=>send('develop',password)}/>}
+    {prompt && access==='project' && homeApproval && <ConfirmHome busy={busy} cwd={source.root}
+      cancel={()=>setPrompt(false)} submit={password=>send('develop',password)}/>}
     {!!queue?.length && <Queue change={change} items={queue} steer={running}/>}
     {turn?.status==='unknown' && <p role="status" className="wk-empty">{d('等待確認結果')}</p>}
     <ChatBox onDragOver={e=>e.preventDefault()}
       onDrop={e=>{e.preventDefault();attach(e.dataTransfer.files[0]);}}
       header={!conversation && <>
-        {!!projects?.length &&
-          <div className="flex min-w-0 flex-1 items-center gap-1" title={source?.root}>
-            <HugeiconsIcon icon={Folder01Icon} size={16} className="shrink-0" aria-hidden/>
-            <GlassSelect className="flex-1" label={d('專案')} hideLabel tempo="quick"
-              placeholder={d('選擇專案')} value={source?.id??null} disabled={busy||!onProject}
-              options={projects.filter(p=>!p.archived).map(p=>({value:p.id,label:p.name}))}
-              onValueChange={id=>{if(id)onProject?.(id)}}/>
-          </div>}
+        <button type="button" className="dev-flat min-w-0 flex-1" title={source?.root} aria-haspopup="dialog"
+          aria-label={d('選擇專案')+(source?' · '+source.name:'')} disabled={busy||!onProject} onClick={onProject}>
+          <HugeiconsIcon icon={Folder01Icon} size={16} className="shrink-0" aria-hidden/>
+          <span className="truncate">{source && source.id!=='home'?source.name:d('選擇專案')}</span>
+          <span aria-hidden="true">⌄</span>
+        </button>
         {(!!groups.length || draft.room) &&
           <GlassSelect className="max-w-[44%] flex-1" label={d('群組連結')} hideLabel tempo="quick"
             disabled={busy} value={draft.room||'-'} placeholder={d('群組連結')}
@@ -199,6 +202,8 @@ export function Input({local,session,change,open,turn,conversation,queue,project
           <button className="wk-icon" disabled={disabled} aria-label={w('加入圖片')} onClick={()=>file.current?.click()}>
             <HugeiconsIcon icon={PlusSignIcon} size={18} aria-hidden/>
           </button>
+          <SessionPicker disabled={disabled} remaining={4096-draft.text.length} exclude={conversation?.id}
+            onInsert={text=>update({text:draft.text+text})}/>
         </>}
         {!running ? <FlatSelect label={d('權限')} className={access==='full'?'dev-access dev-full':'dev-access'}
           icon={<HugeiconsIcon icon={Shield01Icon} size={16} className="shrink-0" aria-hidden/>}

@@ -8,6 +8,7 @@ import { MentionText } from './mentions';
 import { groupTools, ToolRecord, ToolStack } from './ToolStack';
 import { w } from './words';
 import { History, Picture } from './History';
+import { Formula, Mermaid } from './RichBlocks';
 
 type Prose = { text: string; mentions: string[]; names: Map<string,string> };
 async function copy(text: string) {
@@ -16,17 +17,26 @@ async function copy(text: string) {
     toast.success(w('已複製'));
   } catch { toast.error(t('無法存取剪貼簿，請手動選取複製')); }
 }
-function inline(text: string, { mentions, names }: Prose) {
+function inline(text: string, { mentions, names, allowFormula }: Prose & {allowFormula:()=>boolean}) {
   const prose = (value: string, key: number) => mentions.length && value.includes('@')
     ? <MentionText key={key} text={value} mentions={mentions} names={names}/> : value;
-  const tokens = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]{1,256}\]\(https?:\/\/[^\s)]+\))/gi;
+  const tokens = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|(?<!!)\[[^\]\n]{1,256}\]\(https?:\/\/[^\s)]+\)|(?<!\\)\\\(.{1,2048}?\\\)|(?<![\\$])\$(?![\s$])(?:\\[^\n]|[^$\\\n])+(?<!\s)\$(?![\d$]))/gi;
   return text.split(tokens).map((s,i) => {
     if (!(i % 2)) return prose(s,i);
     if (s.startsWith('`')) return <code key={i}>{s.slice(1,-1)}</code>;
     if (s.startsWith('**')) return <strong key={i}>{prose(s.slice(2,-2),i)}</strong>;
     if (s.startsWith('*')) return <em key={i}>{prose(s.slice(1,-1),i)}</em>;
+    if (s.startsWith('$') || s.startsWith('\\(')) {
+      if (!allowFormula()) return s;
+      const n = s.startsWith('$') ? 1 : 2;
+      return <Formula key={i} tex={s.slice(n,-n)}>{prose(s,i)}</Formula>;
+    }
     const end = s.indexOf('](');
-    return <a key={i} href={s.slice(end+2,-1)} rel="noopener noreferrer" target="_blank">{prose(s.slice(1,end),i)}</a>;
+    const href = s.slice(end+2,-1);
+    if (!URL.canParse(href)) return prose(s,i);
+    const url = new URL(href);
+    if (url.username || url.password) return prose(s,i);
+    return <a key={i} href={href} rel="noopener noreferrer" target="_blank">{prose(s.slice(1,end),i)}</a>;
   });
 }
 
@@ -38,30 +48,101 @@ function snippet(value:string,language:string) {
       /^\d/.test(t)?'text-orange-700 dark:text-orange-300':'text-violet-700 dark:text-violet-300'}>{t}</span>);
 }
 
-// Markdown is rendered as React text. Only authenticated attachments produce images.
-const Markdown = memo(function Markdown(props: Prose) {
+function cells(line: string) {
+  const row = line.trim();
+  const values: string[] = [];
+  let start = 0;
+  for (const part of row.matchAll(/`[^`]+`|\\[\\|]|\|/g)) {
+    if (part[0] !== '|') continue;
+    if (part.index) values.push(row.slice(start,part.index));
+    start = part.index + 1;
+  }
+  if (start < row.length) values.push(row.slice(start));
+  return values.map(s => s.trim().replaceAll('\\|','|'));
+}
+
+function tableAt(input: string[], i: number) {
+  if (!input[i].includes('|') || !input[i+1]?.includes('-')) return;
+  const rule = cells(input[i+1]);
+  if (!rule.length || rule.length > 64 || !rule.every(s => /^:?-+:?$/.test(s))) return;
+  const header = cells(input[i]);
+  if (header.length !== rule.length) return;
+  const align = rule.map(s => s.endsWith(':') ? s.startsWith(':') ? 'center' : 'right' : 'left');
+  const rows = [];
+  let end = i+1;
+  while (input[end+1]?.includes('|') && !input[end+1].startsWith('```')) {
+    const row = cells(input[end+1]);
+    if (row.length > header.length || (rows.length+1)*header.length > 2048) break;
+    rows.push(row);
+    end++;
+  }
+  return { header, align, rows, end };
+}
+
+// User text stays in React text nodes. Links require explicit HTTP(S).
+const Markdown = memo(function Markdown(inputProps: Prose) {
   useLanguage();
+  // Share the per-message limit across tables, inline math, and display blocks.
+  let remaining = 32;
+  const props = {...inputProps, allowFormula:() => remaining-- > 0};
   const blocks: ReactNode[] = [];
   let lines: string[] = [];
   let code = false;
   let language = '';
   let list = '';
-  function flush() {
+  function flush(closed = false) {
     if (!lines.length) return;
     const value = lines.join('\n');
     const Tag = list === 'ol' ? 'ol' : 'ul';
-    blocks.push(code ? <div key={blocks.length} className="wk-snippet">
-      <div><span>{language}</span><button className="wk-link" onClick={() => void copy(value)}>{w('複製程式碼')}</button></div>
-      <pre><code>{snippet(value,language)}</code></pre>
-    </div> : list ? <Tag key={blocks.length}>{lines.map((s,i) => <li key={i}>{inline(s,props)}</li>)}</Tag> :
-      <p key={blocks.length}>{inline(value,props)}</p>);
+    const key = blocks.length;
+    if (code) {
+      const source = <div key={key} className="wk-snippet">
+        <div><span>{language}</span><button className="wk-link" onClick={() => void copy(value)}>{w('複製程式碼')}</button></div>
+        <pre><code>{snippet(value,language)}</code></pre>
+      </div>;
+      const type = closed ? language.trim().toLowerCase() : '';
+      if (type === 'mermaid' && value.length <= 6000) {
+        blocks.push(<Mermaid key={key} source={value}>{source}</Mermaid>);
+      } else if ((type === 'math' || type === 'latex' || type === 'tex') && props.allowFormula()) {
+        blocks.push(<Formula key={key} tex={value} display fenced>{source}</Formula>);
+      } else blocks.push(source);
+    } else blocks.push(list ? <Tag key={key}>{lines.map((s,i) => <li key={i}>{inline(s,props)}</li>)}</Tag> :
+      <p key={key}>{inline(value,props)}</p>);
     lines = [];
     list = '';
   }
-  for (const line of props.text.split(/\r?\n/)) {
-    if (line.startsWith('```')) { flush(); code = !code; language = line.slice(3,35); }
-    else if (code) lines.push(line);
-    else if (/^#{1,6} /.test(line)) { flush(); blocks.push(<h3 key={blocks.length}>{inline(line.replace(/^#+ /,''),props)}</h3>); }
+  const input = props.text.split(/\r?\n/);
+  for (let i = 0; i < input.length; i++) {
+    const line = input[i];
+    if (line.startsWith('```')) { flush(code); code = !code; language = line.slice(3,35); continue; }
+    if (code) { lines.push(line); continue; }
+    const table = tableAt(input,i);
+    const trimmed = line.trim();
+    const close = trimmed.startsWith('$$') ? '$$' : trimmed.startsWith('\\[') ? '\\]' : '';
+    if (table) {
+      flush();
+      const { header, align, rows, end } = table;
+      blocks.push(<div className="wk-table" key={blocks.length} tabIndex={0}>
+        <table>
+          <thead><tr>{header.map((s,j) => <th key={j} scope="col" style={{textAlign:align[j]}}>{inline(s,props)}</th>)}</tr></thead>
+          <tbody>{rows.map((row,k) => <tr key={k}>{header.map((_,j) =>
+            <td key={j} style={{textAlign:align[j]}}>{inline(row[j] ?? '',props)}</td>)}</tr>)}</tbody>
+        </table>
+      </div>);
+      i = end;
+    } else if (close && (trimmed.length === 2 || trimmed.endsWith(close))) {
+      let end = i;
+      if (trimmed.length === 2) {
+        while (end+1 < input.length && end-i < 80 && !input[end+1].startsWith('```')) {
+          if (input[++end].trim() === close) break;
+        }
+        if (end === i || input[end].trim() !== close) { lines.push(line); continue; }
+      }
+      flush();
+      const raw = input.slice(i,end+1).join('\n');
+      blocks.push(props.allowFormula() ? <Formula key={blocks.length} tex={raw.trim().slice(2,-2)} display>{raw}</Formula> : raw);
+      i = end;
+    } else if (/^#{1,6} /.test(line)) { flush(); blocks.push(<h3 key={blocks.length}>{inline(line.replace(/^#+ /,''),props)}</h3>); }
     else if (/^> /.test(line)) { flush(); blocks.push(<blockquote key={blocks.length}>{inline(line.slice(2),props)}</blockquote>); }
     else if (!line) flush();
     else {

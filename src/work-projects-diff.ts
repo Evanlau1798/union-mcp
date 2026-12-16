@@ -6,13 +6,14 @@ import path from 'node:path';
 import {setImmediate} from 'node:timers/promises';
 import {promisify} from 'node:util';
 import type {DatabaseSync} from 'node:sqlite';
+import {privateProjectPath} from './work-project-tools.js';
 import {projectRoot} from './work-projects.js';
 import {readBinarySnapshot} from './native.js';
 import {redactStoredPreview} from './telemetry-display-redact.js';
 
 const run=promisify(execFile);
 const limit=128*1024;
-const hidden=/(^|\/)(?:\.git|\.ssh|\.aws|\.gnupg|\.env(?:\..*)?|\.npmrc|\.netrc|\.pypirc|auth\.json|id_(?:rsa|ed25519|ecdsa)|[^/]*(?:secret|credential|password|token)[^/]*|[^/]*\.(?:key|pem|p12|pfx|kdbx|jks|sqlite|db))(\/|$)/i;
+const hidden=(name:string)=>privateProjectPath.test(name)||/secret|credential|password|token/i.test(name);
 const unsafe=/(?:password|passwd|secret|api[_-]?key|token|authorization|cookie|private[_-]?key|credential)["']?\s*[:=]|-----BEGIN [^\r\n]*PRIVATE KEY|:\/\/[^\s/]+:[^\s/]+@/i;
 type Blob={oid:string,size:number};
 type Change={path:string,status:string,added:number,removed:number,omitted:boolean,origin?:string};
@@ -125,7 +126,7 @@ export async function captureTurnBaseline(db:DatabaseSync,task:string,root:strin
     for(const name of snapshot.entries.keys()){
       if(++count>1000||bytes>8*1024*1024||Date.now()>deadline){complete=false;break}
       if(count%25===0)await setImmediate();
-      if(hidden.test(name))continue;
+      if(hidden(name))continue;
       try{
         const data=workingFile(root,name);
         bytes+=data?.length??0;
@@ -164,7 +165,7 @@ function evidence(db:DatabaseSync,task:string,root:string,head:string){
 export async function projectDiff(db:DatabaseSync,root:string,requested:string|null,task:string|null){
   try{
     if(task!==null&&!turn(db,task,root))return;
-    if(requested!==null&&(!requested||hidden.test(requested)||/[\\:\x00-\x1f]|(?:^|\/)\.\.?(?:\/|$)|^\//.test(requested)))return;
+    if(requested!==null&&(!requested||hidden(requested)||/[\\:\x00-\x1f]|(?:^|\/)\.\.?(?:\/|$)|^\//.test(requested)))return;
     const snapshot=await inventory(root);
     if(!snapshot)return;
     const {entries,head}=snapshot;
@@ -178,7 +179,7 @@ export async function projectDiff(db:DatabaseSync,root:string,requested:string|n
       if(requested!==null&&requested!==name)continue;
       if(++visited>4000||files.length>=150||bytes>32*1024*1024||Date.now()>deadline){truncated=true;break}
       if(visited%40===0)await setImmediate();
-      if(hidden.test(name)){truncated=true;continue}
+      if(hidden(name)){truncated=true;continue}
       try{
         const current=workingFile(root,name);
         if(!blob&&!current)continue;
@@ -216,7 +217,7 @@ export async function projectFiles(root:string,query:string){
     const needle=query.toLowerCase().slice(0,160);
     let visited=0;
     for(const name of tree.entries.keys()){
-      if(!name.toLowerCase().includes(needle)||hidden.test(name)||/[`\r\n]/.test(name))continue;
+      if(!name.toLowerCase().includes(needle)||hidden(name)||/[`\r\n]/.test(name))continue;
       if(++visited>80||files.length>=12)break;
       try{
         const data=workingFile(root,name);
