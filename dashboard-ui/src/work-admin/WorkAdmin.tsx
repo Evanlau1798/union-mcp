@@ -10,7 +10,7 @@ import { w } from './labels';
 import { Agents, Pair, chip, type Snapshot, type Change } from './AgentForms';
 import './admin.css';
 
-type Props = { inline: true; onChange?: never } | { inline?: false; onChange: () => void };
+type Props = { inline: true; onChange?: never; pair?: never } | { inline?: false; onChange: () => void; pair?: boolean };
 type Receipt = { pending?: boolean; agent_id?: string; token?: string; instruction?: string };
 type Operation = Parameters<Change>[0] & { operation_id: string };
 
@@ -59,13 +59,15 @@ function Approvals({ data, change }: { data: Snapshot; change: Change }) {
   });
 }
 
-function Panel({ inline, onChange, busy, setBusy }: Props & { busy: boolean; setBusy: (v: boolean) => void }) {
-  const [tab, setTab] = useState('agents');
+function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & {
+  busy: boolean; setBusy: (v: boolean) => void;
+  result?:Receipt; show:(receipt?:Receipt)=>void;
+}) {
+  const [tab, setTab] = useState(pair ? 'pair' : 'agents');
   const [data, setData] = useState<Snapshot>();
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState<Operation>();
-  const [result, show] = useState<Receipt>();
   const [revision, reload] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const posting = useRef(false);
@@ -146,7 +148,7 @@ function Panel({ inline, onChange, busy, setBusy }: Props & { busy: boolean; set
           onClick={refresh}>{w('重新整理')}</GlassButton>}
       </div> : <div className="flex flex-wrap items-center justify-between gap-2">
         <GlassDialogTitle>Union MCP Work</GlassDialogTitle>
-        <GlassDialogClose disabled={busy} className="h-9! px-4! text-sm!">{t('關閉')}</GlassDialogClose>
+        <GlassDialogClose disabled={busy || !!output} className="h-9! px-4! text-sm!">{t('關閉')}</GlassDialogClose>
       </div>}
       <div className={inline ? 'panel work-admin min-w-0 p-3 text-sm sm:p-4'
         : 'work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm'}>
@@ -192,11 +194,16 @@ export function WorkAdmin(props: Props) {
   useLanguage();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const panel = <Panel {...props} busy={busy} setBusy={setBusy} />;
+  const [result, show] = useState<Receipt>();
+  const panel = <Panel {...props} busy={busy} setBusy={setBusy} result={result} show={show} />;
   if (props.inline) return <section aria-label="Bots" className="grid min-w-0 grid-cols-1 gap-5">{panel}</section>;
   return (
-    <GlassDialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
-      <GlassDialogTrigger {...chip}>{w('管理代理')}</GlassDialogTrigger>
+    <GlassDialog open={open} onOpenChange={next => {
+      if (busy || result?.token || result?.instruction) return;
+      if (!next) show(undefined);
+      setOpen(next);
+    }}>
+      <GlassDialogTrigger {...chip}>{w(props.pair?'配對代理':'管理代理')}</GlassDialogTrigger>
       <GlassDialogContent tint={0.94} className="w-[min(32rem,calc(100%-2rem))]!">
         {open && panel}
       </GlassDialogContent>

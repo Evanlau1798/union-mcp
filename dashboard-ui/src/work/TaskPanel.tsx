@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GlassButton, GlassSelect, GlassTabs } from '../components/liquid-glass';
-import { useResource } from '../develop/data';
+import type { ErrorHandler } from '../develop/data';
+import { useLocalModels } from '../develop/LocalModels';
 import { d } from '../develop/labels';
 import { ChatBox, SendButton } from './ChatBox';
 import { chip, primary } from './Composer';
@@ -10,24 +11,22 @@ import { groupTools, type ToolSelection } from './ToolStack';
 import { w } from './words';
 
 type Props = {
+  error: ErrorHandler;
   room: Room; tasks: Task[]; agents: Agent[]; selected: string; feed: Feed; change: Change;
   choose: (id: string) => void; close: () => void; expand: () => void; wide: boolean; names: Map<string,string>;
   tool?: ToolSelection; toolFeed: Feed; switchTab: (tab: ToolSelection['tab']) => void;
   onTools: (m: Msg) => void; onReply?: (m: Msg) => void;
 };
-const inlineError = () => {}; // Failed discovery is shown inline without interrupting bot tasks.
-function Start({ room, agents, change, choose, resume }: Pick<Props,'room'|'agents'|'change'|'choose'> & { resume?: Task }) {
-  const [revision, retry] = useState(0);
-  const models = useResource<{status:'ready'|'signed_out'|'unavailable'}>('/api/work/models', inlineError, revision);
-  const ready = models?.data?.status === 'ready';
+function Start({ room, agents, change, choose, resume, error }: Pick<Props,'error'|'room'|'agents'|'change'|'choose'> & { resume?: Task }) {
   const available = resume ? [] : agents.filter(a => !a.archived && a.id !== 'codex' && room.members.includes(a.id));
-  const [agent, assign] = useState(available[0]?.id ?? 'codex');
+  const [agent, assign] = useState(resume ? 'codex' : available[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [cwd, setCwd] = useState(resume?.cwd ?? '');
   const [thread, setThread] = useState(resume?.thread_id ?? '');
   const [busy, setBusy] = useState(false);
-  const native = ready && agent === 'codex';
-  const valid = !!title.trim() && (native ? !!cwd.trim() : available.some(a => a.id === agent));
+  const native = agent === 'codex';
+  const {status,notice} = useLocalModels(native,error);
+  const valid = !!title.trim() && (native ? status==='ready' && !!cwd.trim() : available.some(a => a.id === agent));
   async function start() {
     if (busy || !valid) return;
     setBusy(true);
@@ -38,31 +37,26 @@ function Start({ room, agents, change, choose, resume }: Pick<Props,'room'|'agen
     if (result?.task_id) choose(result.task_id);
     if (result?.pending) choose('');
   }
-  const hint = !ready && <div role="status">
-    {!models ? w('載入中') : <>
-      {d(models.data?.status === 'signed_out' ? '登入提示' : '連線提示')}
-      <button type="button" className="wk-link" onClick={() => retry(n => n + 1)}>{d('重試')}</button>
-    </>}
-  </div>;
-  if (!ready && !available.length) return <div className="wk-form">{hint}</div>;
   return <form className="wk-form" onSubmit={e => { e.preventDefault(); void start(); }}>
-    <GlassSelect tempo="quick" label={w('指派給')} placeholder={w('指派給')} value={agent} disabled={busy}
-      options={[...(ready ? [{value:'codex', label:d('這部電腦')}] : []),
+    <GlassSelect tempo="quick" label={w('指派給')} placeholder={w('指派給')} value={agent||null} disabled={busy}
+      options={[{value:'codex', label:w('本機 AI')},
         ...available.map(a => ({value:a.id, label:a.name+' · '+a.platform+' · '+a.id.slice(0,8)}))]}
       onValueChange={id => { if (id && id !== agent) { assign(id); setCwd(''); setThread(''); } }}/>
-    {hint}
-    <label>{w('工作內容')}
-      <textarea required rows={3} maxLength={4096} value={title} onChange={e => setTitle(e.target.value)}/>
-    </label>
-    <label>{w('工作目錄')}
-      <input required={native} placeholder={native ? undefined : w('選填')} maxLength={32767} value={cwd} onChange={e => setCwd(e.target.value)}/>
-    </label>
-    {native && <label>{w('執行緒')}
-      <input placeholder={w('選填')} maxLength={512} value={thread} onChange={e => setThread(e.target.value)}/>
-    </label>}
-    <GlassButton {...primary} type="submit" disabled={!valid || busy}>
-      {w(native && thread.trim() ? '續接' : '啟動')}
-    </GlassButton>
+    {notice}
+    {agent && (!native || status==='ready') && <>
+      <label>{w('工作內容')}
+        <textarea required rows={3} maxLength={4096} value={title} onChange={e => setTitle(e.target.value)}/>
+      </label>
+      <label>{w('工作目錄')}
+        <input required={native} placeholder={native ? undefined : w('選填')} maxLength={32767} value={cwd} onChange={e => setCwd(e.target.value)}/>
+      </label>
+      {native && <label>{w('執行緒')}
+        <input placeholder={w('選填')} maxLength={512} value={thread} onChange={e => setThread(e.target.value)}/>
+      </label>}
+      <GlassButton {...primary} type="submit" disabled={!valid || busy}>
+        {w(native && thread.trim() ? '續接' : '啟動')}
+      </GlassButton>
+    </>}
   </form>;
 }
 
@@ -93,7 +87,7 @@ function Instructions({ task, change }: { task:Task; change:Change }) {
   </ChatBox>;
 }
 
-export function TaskPanel({ room, tasks, agents, selected, feed, change, choose, close, expand, wide, names,
+export function TaskPanel({ error, room, tasks, agents, selected, feed, change, choose, close, expand, wide, names,
   tool, toolFeed, switchTab, onTools, onReply }: Props) {
   const task = tasks.find(t => t.id === selected);
   const [resume, setResume] = useState<Task>();
@@ -142,7 +136,7 @@ export function TaskPanel({ room, tasks, agents, selected, feed, change, choose,
         {active && <Instructions key={task.id} change={change} task={task}/>}
       </> : <div className="wk-scroll">
         {resume && <button className="wk-link" onClick={() => setResume(undefined)}>{w('取消')}</button>}
-        {!room.archived && <Start key={resume?.id} room={room} agents={agents} change={change}
+        {!room.archived && <Start error={error} key={resume?.id} room={room} agents={agents} change={change}
           choose={id => { setResume(undefined); choose(id); }} resume={resume}/>}
       </div>}
     </div>

@@ -5,7 +5,8 @@ import { useFeed, type Change, type Msg, type Session } from '../work/data';
 import { Messages } from '../work/Messages';
 import { TaskPanel } from '../work/TaskPanel';
 import { w } from '../work/words';
-import { active, type Model, type Project, type ErrorHandler, type Snapshot, type Turn, useResource } from './data';
+import { useLocalModels } from './LocalModels';
+import { active, type Project, type ErrorHandler, type Snapshot, type Turn } from './data';
 import { Approvals, Input } from './Input';
 import { Inspector, type Panel } from './Inspector';
 import { d } from './labels';
@@ -15,7 +16,7 @@ import './develop.css';
 export type Inspection = {task:string;tab:Panel;target?:number;opener?:HTMLElement};
 type Props={
   version:string; session:Session; change:Change; error:ErrorHandler; reload:()=>void;
-  data:Snapshot; failed:boolean; projects:Project[]; listed:boolean; back:()=>void;
+  data:Snapshot; failed:boolean; projects:Project[]; listed:boolean; back:()=>void; manage?:()=>void;
   panel?:Inspection; inspect:(panel?:Inspection)=>void;
   taskId?:string; projectId?:string; open:(taskId?:string,project?:string)=>void; chat:(roomId:string)=>void;
 };
@@ -31,21 +32,12 @@ function Clock({task}:{task:Turn}) {
   return <time>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</time>;
 }
 
-export function Develop({version,session,change,error,reload,data,failed,projects,listed,back,panel,inspect,taskId,projectId,open,chat}:Props) {
+export function Develop({version,session,change,error,reload,data,failed,projects,listed,back,manage,panel,inspect,taskId,projectId,open,chat}:Props) {
   const task=data?.tasks.find(t=>t.id===taskId);
   const room=data?.rooms.find(r=>r.id===task?.room_id);
   const conversation=data?.sessions?.find(s=>s.id===task?.session_id);
   const feed=useFeed(task?JSON.stringify({room_id:task.room_id,task_id:task.id}):null,version,error,true);
-  const [generation,bump]=useState(0);
-  const models=useResource<{models:Model[];status:'ready'|'signed_out'|'unavailable'}>(
-    !taskId || conversation ? '/api/work/models' : undefined,error,generation);
-  const status=models ? models.data?.status??'unavailable' : 'loading';
-  const notice=status==='ready'?null:<div role="status" className="dev-notice">
-    {status==='loading'?w('載入中'):<>
-      {d(status==='signed_out'?'登入提示':'連線提示')}
-      <button className="wk-link" onClick={()=>bump(v=>v+1)}>{d('重試')}</button>
-    </>}
-  </div>;
+  const {models,status,notice}=useLocalModels(!taskId || !!conversation,error);
   const project=projects.find(p=>task?p.root===task.cwd:p.id===projectId);
   const details=task && panel?.task===task.id?panel:undefined;
   function close() {
@@ -66,8 +58,8 @@ export function Develop({version,session,change,error,reload,data,failed,project
   return <>
     <section className="wk-chat">
       <div className="wk-header">
-        <button className="wk-link wk-back" onClick={back}>‹ {w('返回')}</button>
-        <h2 title={conversation?.name??task?.title}>{conversation?.name??task?.title??d('新對話')}</h2>
+        <button className="wk-link" onClick={back}>‹ {w('返回')}</button>
+        <h2 title={conversation?.name??task?.title}>{conversation?.name??task?.title??w('本機 AI')}</h2>
         {linked && <button className="wk-link" onClick={()=>chat(linked)}>{d('工作群組')}</button>}
         {task && <GlassButton {...chip} aria-expanded={!!details} onClick={()=>details?close():show()}>{w(details?'收合':'詳情')}</GlassButton>}
       </div>
@@ -75,9 +67,12 @@ export function Develop({version,session,change,error,reload,data,failed,project
       {!taskId?<div className="wk-scroll dev-start">
         <h2>{d('開始新對話')}</h2>
         {notice}
-        {projectId&&!project ? <p className="wk-empty">{w(listed?'沒有結果':'載入中')}</p> :
+        {status==='ready' && !projects.length && manage && <div className="text-center">
+          <GlassButton {...chip} onClick={manage}>＋ {d('新增專案')}</GlassButton>
+        </div>}
+        {status==='ready' && (projectId&&!project ? <p className="wk-empty">{w(listed?'沒有結果':'載入中')}</p> :
         <Input key={project?.id??'new'} status={status} onProject={id=>open(undefined,id)} session={session} change={change} open={open} projects={projects}
-          rooms={data.rooms} project={project} models={models?.data?.models}/>}
+          rooms={data.rooms} project={project} models={models}/>)}
       </div>:task&&room?<>
         <div className="dev-meta">
           <strong>{names.get(task.agent_id)??task.agent_id}</strong>
@@ -95,7 +90,7 @@ export function Develop({version,session,change,error,reload,data,failed,project
             :conversation.archived?<p className="wk-empty">{w('已封存')}</p>
             :<>{notice}<Input status={status} key={conversation.id} session={session} change={change} open={open} turn={task} project={project}
               conversation={conversation} queue={data.queue?.filter(q=>q.session_id===conversation.id)}/></>}
-        </>:<TaskPanel key={task.id} selected={task.id} tasks={data.tasks.filter(t=>t.room_id===room.id)} room={room}
+        </>:<TaskPanel error={error} key={task.id} selected={task.id} tasks={data.tasks.filter(t=>t.room_id===room.id)} room={room}
           names={names} agents={data.agents} feed={feed} toolFeed={feed} change={change} choose={id=>open(id||undefined)}
           close={()=>open()} expand={()=>show()} wide={false} switchTab={()=>show()} onTools={show}/>}
       </>:<p className="wk-empty">{w('沒有結果')}</p>}

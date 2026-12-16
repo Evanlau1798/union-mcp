@@ -100,7 +100,8 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
     if (filter === '私訊') return r.kind === 'dm';
     if (filter === '群組') return r.kind === 'group';
     return true;
-  }).sort((a,b) => Number(pinned(b.id)) - Number(pinned(a.id)) || (recent.get(b.id)?.id ?? 0) - (recent.get(a.id)?.id ?? 0));
+  }).sort((a,b) => Number(pinned(b.id)) - Number(pinned(a.id)) ||
+    Number(b.unread > 0) - Number(a.unread > 0) || (recent.get(b.id)?.id ?? 0) - (recent.get(a.id)?.id ?? 0));
   const sessions = filter === '工作階段';
   const matches = results ? data?.messages.filter(m => query ? m.text.toLowerCase().includes(query) :
     m.mentions.includes(data.me) && !rooms.get(m.room_id)?.archived).reverse().map(m =>
@@ -118,7 +119,7 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
       const m = recent.get(r.id);
       const peer = r.kind === 'dm' && data?.agents.find(a => r.members.includes(a.id));
       const preview = m?.task_id && m.kind !== 'message' ? data?.tasks.find(t => t.id === m.task_id) : undefined;
-      return <button className="wk-row" key={r.id} aria-current={location?.room === r.id}
+      return <button className="wk-row" key={r.id} data-unread={r.unread>0 || undefined} aria-current={location?.room === r.id}
         onClick={() => open({ room:r.id })}>
         {peer ? <Avatar agent={peer}/> : <span className="wk-initial" aria-hidden="true">{r.kind === 'dm' ? '@' : '#'}</span>}
         <strong>{pinned(r.id) && <span className="wk-pin" aria-label={w('已置頂')} title={w('已置頂')}>◆ </span>}{roomName(r,names)}</strong>
@@ -140,10 +141,11 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
   }}>
     <div className="wk-header">
       <h1>{w('工作區')}</h1>
-      <button className="wk-icon" aria-label={d('新對話')} title={d('新對話')} onClick={()=>develop()}>
+      <button className="wk-icon wk-new" aria-label={d('新對話')} title={d('新對話')} onClick={()=>open({room:''})}>
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
           <path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M18 3a2.1 2.1 0 0 1 3 3l-9 9-4 1 1-4z"/>
         </svg>
+        <span>{d('新對話')}</span>
       </button>
       <WorkAdmin onChange={reload}/>
     </div>

@@ -10,6 +10,7 @@ import type { WorkLocation } from '../navigation';
 import { Composer, chip } from './Composer';
 import { ConversationInfo } from './Conversation';
 import { Inbox, RoomEditor, type Edit } from './Inbox';
+import { Welcome } from './Welcome';
 import { Messages } from './Messages';
 import { TaskPanel } from './TaskPanel';
 import type { ToolSelection } from './ToolStack';
@@ -38,9 +39,9 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const listing = useResource<Projects>('/api/work/projects',error,generation);
   const projects = listing?.data?.projects.filter(p=>!p.archived) ?? [];
   const develop = (task?:string,project?:string) => open({room:'',develop:true,task,project});
-  const local = !location || !!location.develop;
-  const id = local ? undefined : location.room;
-  const task = local ? undefined : location.task;
+  const local = !!location?.develop;
+  const id = local ? undefined : location?.room;
+  const task = local ? undefined : location?.task;
   const info = task === ':info';
   const target = location?.message;
   const tool = location?.tool;
@@ -130,10 +131,12 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
       error={error} saved={()=>bump(v=>v+1)}/>}
     {data && edit && <RoomEditor agents={data.agents} edit={edit} close={() => setEdit(undefined)}
       enter={enter} change={change}/>}
-    {local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
+    {!local && !id && data ? <Welcome agents={data.agents} rooms={data.rooms} change={change} enter={enter}
+      back={()=>open()} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :
+    local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
       taskId={location?.task} projectId={location?.project} projects={projects} listed={!!listing}
       panel={panel} inspect={inspectLocal} change={change} error={error} reload={reload}
-      open={develop} chat={enter} back={()=>open()}/> : room && data ? <>
+      open={develop} chat={enter} back={()=>open()} manage={listing?.data?.local ? ()=>showProjects(true) : undefined}/> : room && data ? <>
       <section className="wk-chat" aria-label={roomName(room,names)}>
         <div className="wk-header">
           <button className="wk-link wk-back" onClick={() => open()}>‹ {w('返回')}</button>
@@ -170,7 +173,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
       </section>
       {info && <ConversationInfo room={room} agents={data.agents} names={names} tasks={related}
         close={close} choose={choose} develop={develop}/>}
-      {details && !info && <TaskPanel key={room.id + '/' + task} room={room} tasks={tasks} agents={data.agents} selected={task}
+      {details && !info && <TaskPanel error={error} key={room.id + '/' + task} room={room} tasks={tasks} agents={data.agents} selected={task}
         feed={timeline} change={change} choose={choose} close={close} expand={() => setWide(!wide)}
         tool={tool} toolFeed={tool?.fromTask ? timeline : chat} switchTab={switchTab} onTools={m => inspect(m,true)}
         onReply={replyTo} wide={wide} names={names}/>}

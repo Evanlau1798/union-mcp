@@ -1,6 +1,12 @@
 import { languageState } from '../i18n';
 
 const labels = {
+  '本機 AI': ['Local AI','本地 AI','ローカル AI'],
+  '歡迎使用工作區': ['Welcome to Work','欢迎使用工作区','ワークへようこそ'],
+  在專案中工作: ['Work on a project','在项目中工作','プロジェクトで作業'],
+  尚未配對機器人: ['No bots paired yet','尚未配对机器人','連携済みのボットはありません'],
+  安裝指南: ['Installation guide','安装指南','インストール手順'],
+  登入指南: ['Sign-in guide','登录指南','ログイン手順'],
   工作區: ['Work', '工作区', 'ワーク'],
   收件匣: ['Inbox', '收件箱', '受信箱'],
   待處理: ['Needs attention','待处理','要対応'],
@@ -36,7 +42,7 @@ const labels = {
   取消封存: ['Unarchive', '取消归档', 'アーカイブを解除'],
   沒有結果: ['No matches', '没有结果', '該当なし'],
   選擇對話: ['Select a conversation', '选择对话', '会話を選択'],
-  新對話提示: ['Start a group or message an agent.', '创建群组或向智能体发送私信。', 'グループを作成するか、エージェントに DM を送りましょう。'],
+  新對話提示: ['Start a group or message an agent.', '创建群组或向智能体发送私信。', 'グループを作成するか、エージェントに DM を送りましょう。', '建立群組或私訊機器人，開始對話。'],
   新增代理提示: ['Pair a bot in Channels first.', '请先在通道页配对机器人。', 'チャンネルでボットをペアリングしてください。', '請先到通道頁配對機器人。'],
   返回: ['Back', '返回', '戻る'],
   重新載入: ['Reload', '重新加载', '再読み込み'],

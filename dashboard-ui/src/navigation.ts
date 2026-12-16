@@ -3,10 +3,6 @@ import type { TabKey } from './components/TopBar';
 import type { Activity } from './types';
 
 export const tabs: TabKey[] = ['overview', 'work', 'sessions', 'channels', 'traffic', 'settings'];
-function workStart() {
-  return location.hash === '#work/develop'
-    ? { room: '', develop: true } : undefined;
-}
 function readTab() {
   if (['#work/develop','#work/messages'].includes(location.hash)) return 'work';
   const tab = location.hash.replace(/^#\/?/, '') as TabKey;
@@ -58,7 +54,7 @@ export function useVisitState<T>(key: string, initial: T) {
 
 export function useDashboardNavigation(ready: boolean) {
   const [homes, setHomes] = useState(createHomes);
-  const [entry, setEntry] = useState<Entry>(() => ({ visit: defaultVisit(readTab(), homes), work: workStart(), index: 0 }));
+  const [entry, setEntry] = useState<Entry>(() => ({ visit: defaultVisit(readTab(), homes), index: 0 }));
   const active = useRef(entry);
   const entries = useRef(new Map<string, Entry>());
   const guard = useRef<(() => void) | null>(null);
@@ -84,7 +80,7 @@ export function useDashboardNavigation(ready: boolean) {
       }
       if (!found || found.visit.tab !== readTab()) {
         const tab = readTab();
-        write({ visit: tab === 'work' ? homes.work : createVisit(tab), work: workStart(), index: history.state?.index ?? current.index + 1 }, true);
+        write({ visit: tab === 'work' ? homes.work : createVisit(tab), index: history.state?.index ?? current.index + 1 }, true);
       } else {
         active.current = found;
         setEntry(found);

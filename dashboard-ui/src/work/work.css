@@ -53,6 +53,9 @@
 }
 .wk-row strong, .wk-row small { grid-column:2; }
 .wk-row small { font-size:12px; color:var(--muted); }
+.wk-row[data-unread] { background:color-mix(in srgb,var(--accent) 9%, transparent); }
+.wk-row[data-unread] strong { color:var(--accent); font-weight:700; }
+.wk-new span { display:none; }
 .wk-row[aria-current=true] { background:light-dark(#dcecff,#193e6e); color:var(--accent); }
 .wk-row[aria-current=true] small { color:inherit; }
 .wk-initial {
@@ -159,6 +162,8 @@
   .wk[data-panel=inbox] .wk-chat,.wk[data-panel=task] .wk-chat,.wk:not([data-panel=inbox]) .wk-inbox,.wk-wide { display:none; }
   .wk-inbox, .wk-task { width:100%; }
   .wk-back { display:block; }
+  .wk-new { display:flex; align-items:center; width:auto; gap:5px; font-size:13px; }
+  .wk-new span { display:inline; }
   .wk-header { min-height:52px; padding:8px 10px; gap:5px; }
   .wk input[type=search],.wk select,.wk textarea,.wk-form :is(input:not([type=checkbox]),textarea,select) { font-size:16px; }
   .wk-bubble { max-width:98%; }
@@ -168,4 +173,26 @@
   .wk-compose textarea { height:42px; resize:none; }
   .wk-header { min-height:40px; padding-block:4px; }
   .wk-info { max-height:40px; }
+}
+.wk-welcome-mobile { display:none; }
+.wk-welcome { align-content:safe center; padding:clamp(16px,3vw,44px); }
+.wk-welcome > div { max-width:590px; margin:auto; }
+.wk-welcome > div > img { margin:auto; }
+.wk .wk-welcome h2 { text-align:center; font-size:clamp(21px,2.2vw,29px); font-weight:650; margin:12px 0 28px; }
+.wk-welcome .wk-tools { margin:22px 4px 10px; }
+.wk-welcome h3 { font-size:16px; font-weight:600; }
+.wk-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(222px,100%),1fr)); gap:10px; }
+.wk-choices button {
+  display:flex; align-items:center; gap:13px; min-width:0; padding:14px 16px;
+  border-radius:18px; background:var(--surface); text-align:start; font-weight:600;
+  box-shadow:inset 0 0 0 1px var(--edge); cursor:pointer;
+}
+.wk-choices button:focus-visible { outline:2px solid var(--accent); }
+.wk-choices button:disabled { opacity:.6; cursor:wait; }
+.wk-choices svg { margin-inline:8px; color:var(--accent); flex:none; }
+.wk-choices span { overflow-wrap:anywhere; }
+.wk-choices small { display:block; font-size:12px; color:var(--muted); font-weight:400; }
+@media (max-width:767px) {
+  .wk-welcome-mobile { display:flex; }
+  .wk-welcome { align-content:start; padding-block:28px; }
 }

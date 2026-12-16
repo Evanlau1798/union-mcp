@@ -6,7 +6,7 @@ const labels = {
   連線提示:['Unable to connect. Check that the Codex CLI is installed on this computer.','无法连接，请检查这台电脑上是否已安装 Codex CLI。','接続できません。このコンピュータに Codex CLI がインストールされているか確認してください。'],
   重試:['Retry','重试','再試行'],
   開始新對話:['Start a conversation','开始新对话','会話を始める'],
-  新對話:['New session','新会话','新しいセッション'],
+  新對話:['New chat','新对话','新しいチャット'],
   未分類:['Unfiled','未分类','未分類'],
   專案:['Projects','项目','プロジェクト'],
   新增專案:['Add project','添加项目','プロジェクトを追加'],

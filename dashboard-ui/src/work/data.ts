@@ -4,7 +4,7 @@ import { toast } from '../components/liquid-glass/glass-toast';
 import { w } from './words';
 
 export type Agent = {
-  bio?: string; avatar?: string;
+  bio?: string; avatar?: string; scope?:string|null;
   id: string; name: string; platform: string; parent_id: string | null; archived: boolean;
   last_seen: number; wake_at: number | null; interval_min: number; until: number | null;
 };

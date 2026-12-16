@@ -26,7 +26,7 @@ export function active(task:Turn) {
 export function useResource<T>(url:string | undefined, error:ErrorHandler, revision=0) {
   const [result, set] = useState<{url:string;data?:T}>();
   useEffect(() => {
-    if (!url) return;
+    if (!url) { set(undefined); return; }
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
     void request<T>(url,{signal}).then(data => {
