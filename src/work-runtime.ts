@@ -11,6 +11,7 @@ type Rpc = ReturnType<typeof openCodex>;
 type Approval = { id:string; item_id:string; kind:'command'; text:string; cwd:string; expires_at:number };
 export type Task = {
   id:string; title:string; cwd:string; thread_id:string | null;
+  access?:'project'|'full'; authorized?:()=>boolean;
   root?:string; model?:string; effort?:string; context?:string; images?:string[]; stream?:boolean;
   approve?:(request:Approval, signal:AbortSignal) => Promise<boolean>;
 };
@@ -34,9 +35,9 @@ export function localDirectory(value: string) {
   return resolved;
 }
 
-export async function initialize(rpc: Rpc) {
+export async function initialize(rpc: Rpc, experimental=false) {
   const init = validate(z.object({ userAgent: z.string().min(1), codexHome: z.string() }),
-    await rpc.request('initialize', { clientInfo: { name: 'union-mcp-work', version: '1' } }));
+    await rpc.request('initialize', { ...(experimental?{capabilities:{experimentalApi:true}}:{}),clientInfo: { name: 'union-mcp-work', version: '1' } }));
   if (directoryPath(init.codexHome) !== rpc.home) throw invalid();
   rpc.send({ method:'initialized' });
 }

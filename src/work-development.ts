@@ -17,6 +17,7 @@ export class WorkDevelopment extends WorkData {
       CREATE TABLE IF NOT EXISTS runtime_approvals(id TEXT PRIMARY KEY,task_id TEXT,summary TEXT,expires INTEGER,decision INTEGER);
       CREATE TABLE IF NOT EXISTS runtime_items(task TEXT,item TEXT,msg INTEGER UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
         phase TEXT,PRIMARY KEY(task,item));
+      CREATE TABLE IF NOT EXISTS dev_access(task TEXT PRIMARY KEY,access TEXT NOT NULL CHECK(access IN ('project','full')));
       CREATE TABLE IF NOT EXISTS dev_turns(task TEXT PRIMARY KEY,model TEXT,effort TEXT,started INTEGER,ended INTEGER);
       CREATE TRIGGER IF NOT EXISTS dev_end AFTER UPDATE OF status ON tasks
       WHEN new.native AND new.status IN ('failed','stopped','unknown','completed') BEGIN
@@ -31,13 +32,19 @@ export class WorkDevelopment extends WorkData {
     if(actor!=='user')return state;
     const sessions=this.all('SELECT * FROM dev_sessions ORDER BY pinned DESC,rowid DESC');
     const byRoom=new Map(sessions.map(s=>[s.room_id,s]));
-    const turns=new Map(this.all('SELECT * FROM dev_turns').map(t=>[t.task,t]));
+    const turns=new Map(this.all('SELECT * FROM dev_turns LEFT JOIN dev_access USING(task)').map(t=>[t.task,t]));
     for(const t of state.tasks){
       const s=byRoom.get(t.room_id);
       if(s)Object.assign(t,{session_id:s.id,public_room_id:s.public_room_id},turns.get(t.id));
     }
     return Object.assign(state,{sessions,queue:this.all('SELECT * FROM dev_queue ORDER BY pos,id'),
       nativeApprovals:this.all('SELECT id,task_id,summary FROM runtime_approvals WHERE decision IS NULL AND expires>?',Date.now())});
+  }
+
+  steersFull(i:Row){
+    const task=i.action==='steer'?str(i.task_id):this.get(
+      'SELECT task_id FROM dev_queue q JOIN dev_sessions s ON q.session_id=s.id WHERE q.id=?',num(i.id))?.task_id;
+    return !!task && !!this.get("SELECT 1 FROM dev_access WHERE task=? AND access='full'",String(task));
   }
 
   protected checkSteer(task:string){
@@ -128,7 +135,11 @@ export class WorkDevelopment extends WorkData {
     const previous=s.task_id?this.task('user',String(s.task_id)):null;
     const model=i.model?str(i.model,128):s.model as string|null;
     const effort=i.effort?str(i.effort,32):s.effort as string|null;
-    const next=change({action:'codex_start',room_id:s.room_id,title:i.title,cwd:s.cwd,thread_id:previous?.thread_id});
+    const access=i.access??'project';
+    check(access==='project'||access==='full');
+    const resume=access==='project' && previous && this.get("SELECT 1 FROM dev_access WHERE task=? AND access='project'",String(previous.id));
+    const next=change({action:'codex_start',room_id:s.room_id,title:i.title,cwd:s.cwd,thread_id:resume?previous.thread_id:null});
+    this.run('INSERT INTO dev_access(task,access) VALUES(?,?)',String(next.task_id),access);
     this.run('UPDATE dev_sessions SET task_id=?,model=?,effort=? WHERE id=?',String(next.task_id),model,effort,id);
     this.run('INSERT INTO dev_turns(task,model,effort,started) VALUES(?,?,?,?)',String(next.task_id),model,effort,Date.now());
     if(image)this.run('UPDATE messages SET image_id=? WHERE id=?',image,Number(next.message_id));

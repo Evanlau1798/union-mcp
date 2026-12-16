@@ -7,7 +7,7 @@ export type Conversation = {
   pinned:number; archived:number; model?:string; effort?:string;
 };
 export type Turn = Task & {
-  session_id?:string; started?:number; ended?:number; parent_id?:string; stop_requested?:boolean;
+  access?:'project'|'full'; session_id?:string; started?:number; ended?:number; parent_id?:string; stop_requested?:boolean;
   delegation?:{ members:string[]; limit:number };
 };
 export type Pending = { id:number; session_id:string; text:string };

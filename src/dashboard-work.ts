@@ -34,7 +34,19 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
     return true;
   }
   if (pathname === '/api/work' && (method==='GET'||method==='POST')){
-    const input=method==='GET'?{action:'snapshot'}:z.record(z.string(),z.unknown()).parse(await readJsonBody(req,3*1024*1024));
+    const input:Record<string,unknown>=method==='GET'?{action:'snapshot'}:z.record(z.string(),z.unknown()).parse(await readJsonBody(req,3*1024*1024));
+    if(typeof input.action==='string')input.action=input.action.trim();
+    if(input.access!==undefined && (input.action!=='develop'||(input.access!=='project'&&input.access!=='full'))){
+      sendJson(res,400,{code:'INVALID_ACCESS'});return true;
+    }
+    if(input.access==='full'){
+      if(!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
+      if(!confirmPassword(input))return true;
+    }
+    delete input.password;
+    if(!local && (input.action==='steer'||input.action==='queue_steer') && work.steersFull(input)){
+      sendJson(res,403,{code:'LOCAL_ONLY'});return true;
+    }
     const controller=new AbortController();
     res.once('close',()=>controller.abort());
     const result=await work.call('user',input,controller.signal);

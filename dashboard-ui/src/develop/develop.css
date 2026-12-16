@@ -16,15 +16,17 @@
 .dev-meta { overflow-wrap:anywhere; padding-inline:16px; }
 .dev-meta time { font-variant-numeric:tabular-nums; }
 .dev-turn { width:min(100%,190px); margin-inline-start:auto; }
-.dev-start { align-content:safe center; }
-.dev-start > h2 { margin:0 auto 18px; font-size:24px; font-weight:600; text-align:center; }
-.dev-start > :is(.chat-box,.wk-form) { max-width:690px; margin:18px auto; }
+.dev-cwd { min-width:0; max-width:50%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; color:var(--muted); }
+.dev-start { display:flex; flex-direction:column; }
+.dev-welcome { margin:auto; padding:24px 0; text-align:center; max-width:min(100%,46rem); }
+.dev-welcome > span { display:block; width:44px; height:44px; background:currentColor; opacity:.35; mask:url('/union.svg') center/contain; margin:0 auto 20px; }
+.dev .dev-welcome h2 { margin:0 auto 14px; font-size:clamp(20px,2vw,28px); font-weight:500; overflow-wrap:anywhere; text-wrap:balance; }
+.dev-start > .chat-box { width:min(100%,46rem); margin:0 auto 6px; }
 .dev-start .wk-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); }
 .dev-start label { min-width:0; }
 .dev .wk-chat > .chat-box { max-height:48%; overflow:auto; flex-shrink:0; }
 .dev-notice { padding:4px 12px; color:var(--muted); font-size:13px; text-align:center; }
 .wk-no-rooms:has(~ section), .wk-no-rooms:has(~ .dev-group) { display:none; }
-.dev .wk-compose [role=combobox] { min-width:86px; }
 .dev .wk-compose .wk-tools > div { max-width:100%; }
 .dev-pending { max-height:24%; overflow:auto; border-block-start:1px solid var(--edge); padding:10px 16px; }
 .dev-pending:has([role=alert]) { max-height:40%; min-height:min(144px,25dvh); }

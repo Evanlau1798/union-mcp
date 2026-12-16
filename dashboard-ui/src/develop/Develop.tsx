@@ -39,6 +39,7 @@ export function Develop({version,session,change,error,reload,data,failed,project
   const feed=useFeed(task?JSON.stringify({room_id:task.room_id,task_id:task.id}):null,version,error,true);
   const {models,status,notice}=useLocalModels(!taskId || !!conversation,error);
   const project=projects.find(p=>task?p.root===task.cwd:p.id===projectId);
+  const cwd=task?.cwd||project?.root;
   const details=task && panel?.task===task.id?panel:undefined;
   function close() {
     inspect(undefined);
@@ -50,7 +51,7 @@ export function Develop({version,session,change,error,reload,data,failed,project
   }
   const names=new Map(data.agents.map(a=>[a.id,a.name]));
   names.set('user',w('我'));
-  names.set('codex',d('這部電腦'));
+  names.set('codex',w('本機 AI'));
   const history=conversation?data.tasks.filter(t=>t.session_id===conversation.id):[];
   const linked=conversation?conversation.public_room_id:task?.room_id;
   const latest=conversation?.task_id===taskId;
@@ -60,22 +61,27 @@ export function Develop({version,session,change,error,reload,data,failed,project
       <div className="wk-header">
         <button className="wk-link" onClick={back}>‹ {w('返回')}</button>
         <h2 title={conversation?.name??task?.title}>{conversation?.name??task?.title??w('本機 AI')}</h2>
+        {cwd && <code dir="ltr" className="dev-cwd" title={cwd}>{cwd}</code>}
         {linked && <button className="wk-link" onClick={()=>chat(linked)}>{d('工作群組')}</button>}
         {task && <GlassButton {...chip} aria-expanded={!!details} onClick={()=>details?close():show()}>{w(details?'收合':'詳情')}</GlassButton>}
       </div>
       {(failed||feed.failed||(!task&&taskId)) && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
       {!taskId?<div className="wk-scroll dev-start">
-        <h2>{d('開始新對話')}</h2>
+        <div className="dev-welcome">
+          <span aria-hidden="true"/>
+          <h2>{project ? d('想在 {0} 做些什麼？').replace('{0}',()=>project.name) : d('開始新對話')}</h2>
         {notice}
         {status==='ready' && !projects.length && manage && <div className="text-center">
           <GlassButton {...chip} onClick={manage}>＋ {d('新增專案')}</GlassButton>
         </div>}
-        {status==='ready' && (projectId&&!project ? <p className="wk-empty">{w(listed?'沒有結果':'載入中')}</p> :
-        <Input key={project?.id??'new'} status={status} onProject={id=>open(undefined,id)} session={session} change={change} open={open} projects={projects}
+        </div>
+        {status==='ready' && !!projects.length && (projectId&&!project ? <p className="wk-empty">{w(listed?'沒有結果':'載入中')}</p> :
+        <Input local={!!manage} key={project?.id??'new'} status={status} onProject={id=>open(undefined,id)} session={session} change={change} open={open} projects={projects}
           rooms={data.rooms} project={project} models={models}/>)}
       </div>:task&&room?<>
         <div className="dev-meta">
           <strong>{names.get(task.agent_id)??task.agent_id}</strong>
+          {task.access && <span>{d(task.access==='full'?'完整存取':'專案內可寫')}</span>}
           {conversation?.model && <span>{conversation.model} {conversation.effort}</span>}
           <span data-state={task.status}>{w(task.stop_requested&&['queued','running','waiting'].includes(task.status)?'stop':task.status)}</span>
           <Clock task={task}/>
@@ -88,7 +94,7 @@ export function Develop({version,session,change,error,reload,data,failed,project
           <Messages key={task.id} feed={feed} names={names} agents={data.agents} change={change} onTools={show} canClear={active(task)}/>
           {!latest?<button className="wk-link" onClick={()=>open(conversation.task_id)}>↓ {d('回到最新一輪')}</button>
             :conversation.archived?<p className="wk-empty">{w('已封存')}</p>
-            :<>{notice}<Input status={status} key={conversation.id} session={session} change={change} open={open} turn={task} project={project}
+            :<>{notice}<Input local={!!manage} status={status} key={conversation.id} session={session} change={change} open={open} turn={task} project={project}
               conversation={conversation} queue={data.queue?.filter(q=>q.session_id===conversation.id)}/></>}
         </>:<TaskPanel error={error} key={task.id} selected={task.id} tasks={data.tasks.filter(t=>t.room_id===room.id)} room={room}
           names={names} agents={data.agents} feed={feed} toolFeed={feed} change={change} choose={id=>open(id||undefined)}

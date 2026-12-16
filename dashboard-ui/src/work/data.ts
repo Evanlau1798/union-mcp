@@ -30,7 +30,7 @@ type Snapshot = {
   messages: Msg[]; cursor: number;
 };
 type Result = { pending?: boolean; id?: string; room_id?: string; message_id?: number; task_id?: string };
-export type Change = (input: Record<string, unknown>) => Promise<Result | undefined>;
+export type Change = (input: Record<string, unknown>, password?: string) => Promise<Result | undefined>;
 export type Draft = { text: string; reply?: Msg; mentions?: Record<string,string>; image?: string; filename?: string };
 export type Session = Map<string, unknown>;
 
@@ -47,7 +47,7 @@ export function useWork(session: Session, onUnauthorized: () => void) {
     toast.error(err instanceof ApiError ? err.message : w('操作失敗'));
   }, [onUnauthorized]);
 
-  const change = useCallback<Change>(async input => {
+  const change = useCallback<Change>(async (input,password) => {
     // Retain the receipt key across ambiguous failures, including tab changes.
     const key = JSON.stringify(input);
     const previous = session.get(key) as { id: string; busy: boolean } | undefined;
@@ -56,7 +56,7 @@ export function useWork(session: Session, onUnauthorized: () => void) {
     session.set(key, op);
     try {
       const result = await request<Result>('/api/work', {
-        method: 'POST', body: JSON.stringify({ ...input, operation_id: op.id }), signal: AbortSignal.timeout(60000),
+        method: 'POST', body: JSON.stringify({ ...input, password, operation_id: op.id }), signal: AbortSignal.timeout(60000),
       });
       session.delete(key);
       if (result.pending) toast.info(w('等待核准'));

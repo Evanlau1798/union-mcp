@@ -40,7 +40,7 @@ function denial(method: string) {
 }
 
 type Approval = (params: Frame, signal: AbortSignal, expires: number) => Promise<boolean>;
-export function openCodex(notify: (method: string, params: Frame) => void, lost: () => void, approve?: Approval) {
+export function openCodex(notify: (method: string, params: Frame) => void, lost: () => void, approve?: Approval, project?:(params:Frame)=>unknown) {
   const home = directoryPath(process.env.CODEX_HOME ?? process.env.UNION_CODEX_DAEMON_HOME ?? path.join(homedir(), '.codex'));
   const env = { ...process.env, CODEX_HOME: home };
   // This new CLI process is not the packaged Core that launched the dashboard.
@@ -122,6 +122,13 @@ export function openCodex(notify: (method: string, params: Frame) => void, lost:
       if (id !== undefined) {
         if (typeof id !== 'string' && typeof id !== 'number') throw unavailable();
         if (approvals.has(id)) throw unavailable();
+        if (project && method==='item/tool/call' && params && typeof params==='object'){
+          let output;
+          try { output=project(params as Frame); } catch { /* Never return native file errors. */ }
+          send({id,result:{success:!!output,contentItems:[{type:'inputText',text:output?JSON.stringify(output):
+            'Project operation refused. Check the relative path, file size, permissions and revision.'}]}});
+          return;
+        }
         if (approve && method === 'item/commandExecution/requestApproval' && params && typeof params === 'object'
           && approvals.size < 8) return review(id, params as Frame, approve);
         send({ id, ...denial(method) });

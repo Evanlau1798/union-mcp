@@ -17,7 +17,7 @@ export function Agents({task,data,change,open}:{task:Turn;data:Snapshot;change:C
   const candidates=data.agents.filter(a=>room?.members.includes(a.id)&&!a.archived&&
     ![task.agent_id,'user','codex'].includes(a.id)&&!('scope' in a&&a.scope));
   const children=data.tasks.filter(t=>t.parent_id===task.id);
-  const name=(id:string)=>id==='codex'?d('這部電腦'):data.agents.find(a=>a.id===id)?.name??id;
+  const name=(id:string)=>id==='codex'?w('本機 AI'):data.agents.find(a=>a.id===id)?.name??id;
   const selected=members??task.delegation?.members??[];
   const count=limit??task.delegation?.limit??3;
   const agentId=agent||candidates[0]?.id;

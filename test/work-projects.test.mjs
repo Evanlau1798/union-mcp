@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
+import fs from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
 import {EventEmitter} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {execFileSync} from 'node:child_process';
@@ -182,4 +184,102 @@ test('diff binds evidence to one authorized development turn and leaves later ch
   assert.equal((await call(detail)).data.origin,'unknown');
   await call(api,{action:'archive',id,password,archived:true});
   assert.equal((await call(detail)).status,404);
+});
+
+test('full access requires a local password for this turn only and never follows the queue',async t=>{
+  const {call,register,work,root}=setup(t);
+  await call(api,register);
+  const post=(input,remote=false)=>call('/api/work',{operation_id:crypto.randomUUID(),...input},{},remote);
+  const full={action:'develop',cwd:root,title:'test',access:'full'};
+  assert.equal((await post(full)).status,403);
+  assert.equal((await post({...full,password},true)).status,403);
+  assert.equal((await post({...full,password:'wrong'})).status,403);
+  assert.equal((await post({...full,access:'bad'})).status,400);
+  const {task_id,session_id}= (await post({...full,password})).data;
+  assert.ok(task_id);
+  const snapshot=async()=> (await call('/api/work')).data;
+  assert.equal((await snapshot()).tasks[0].access,'full');
+  assert.equal((await post({action:'steer',task_id,text:'test'},true)).status,403);
+  assert.equal((await post({action:' steer ',task_id,text:'test'},true)).status,403);
+  const cmd=work.claim();work.finish(cmd,true);
+  assert.equal((await post({action:'enqueue',session_id,text:'next',access:'full'})).status,400);
+  assert.equal((await post({action:'enqueue',session_id,text:'next'})).status,200);
+  work.event(task_id,{status:'completed',thread_id:crypto.randomUUID(),text:'done'});
+  work.advance();
+  const next=work.claim();
+  assert.equal(next.thread_id,null);
+  assert.equal((await snapshot()).tasks.find(t=>t.id===next.task).access,'project');
+  assert.ok(!JSON.stringify(await snapshot()).includes(password));
+});
+
+test('project file tools write original files with revision checks and reject escapes, links and reserved names',async t=>{
+  const {projectTool}=await import('../dist/work-project-tools.js');
+  const {root,dir}=setup(t);
+  const run=(tool,path,data={})=>projectTool(root,{tool:'project_'+tool,arguments:{path,...data}});
+  const file=path.join(root,'demo.ts');
+  writeFileSync(file,'before');
+  const {revision}=run('read','demo.ts');
+  assert.throws(()=>run('write','demo.ts',{text:'oops',revision:'new'}));
+  run('write','demo.ts',{text:'after',revision});
+  assert.equal(run('read','demo.ts').text,'after');
+  assert.throws(()=>run('write','demo.ts',{text:'oops',revision}));
+  run('write','new.ts',{text:'new',revision:'new'});
+  assert.ok(existsSync(path.join(root,'new.ts')));
+  symlinkSync(dir,path.join(root,'jump'),'junction');
+  linkSync(file,path.join(dir,'hard'));
+  for(const name of ['../escape','jump/out','C:/tmp/x','abc:meta','.git/config','.codex/config.toml','demo.ts','CON.txt']){
+    assert.throws(()=>run('write',name,{text:'oops',revision:'new'}));
+    assert.throws(()=>run('read',name));
+  }
+  assert.ok(!existsSync(path.join(dir,'out')));
+});
+
+test('unstarted full access expires on restart without an active delivery',async t=>{
+  const {work,call,register,root}=setup(t);
+  await call(api,register);
+  const {task_id,message_id}= (await call('/api/work',{operation_id:crypto.randomUUID(),action:'develop',cwd:root,title:'Test',access:'full',password})).data;
+  work.recover();
+  assert.equal(work.claim(),undefined);
+  assert.equal(work.db.prepare('SELECT status FROM tasks WHERE id=?').get(task_id).status,'failed');
+  assert.equal(work.db.prepare('SELECT state FROM messages WHERE id=?').get(message_id).state,'cancelled');
+});
+
+test('project edits keep the permissions and only publish complete revisions to concurrent readers',async t=>{
+  const {projectTool}=await import('../dist/work-project-tools.js');
+  const {root}=setup(t);
+  const file=path.join(root,'private.txt');
+  writeFileSync(file,'private text',{mode:0o600});
+  function acl(command=''){
+    if(process.platform!=='win32')return;
+    return execFileSync('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',
+      ['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop';$file=$env:TEST_FILE;"+command+"[IO.File]::GetAccessControl($file).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::All)"],
+      {encoding:'utf8',env:{...process.env,TEST_FILE:file}}).trim();
+  }
+  const security=acl(`
+    $acl=[Security.AccessControl.FileSecurity]::new()
+    $acl.SetAccessRuleProtection($true,$false)
+    $user=[Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user,'FullControl','Allow'))
+    [IO.File]::SetAccessControl($file,$acl)
+  `);
+  const before=fs.statSync(file,{bigint:true});
+  const read=()=>projectTool(root,{tool:'project_read',arguments:{path:'private.txt'}});
+  const write=text=>projectTool(root,{tool:'project_write',arguments:{path:'private.txt',revision:read().revision,text}});
+  const observed=[];
+  const flushToDisk=fs.fsyncSync;
+  const flushSpy=t.mock.method(fs,'fsyncSync',(...args)=>{observed.push(read().text);return flushToDisk(...args)});
+  syncBuiltinESMExports();
+  try{
+    write('edited');
+    assert.deepEqual([...new Set(observed)],['private text']);
+  }finally{flushSpy.mock.restore();syncBuiltinESMExports()}
+  const after=fs.statSync(file,{bigint:true});
+  assert.equal(acl(),security);
+  assert.equal(after.mode,before.mode);
+  assert.equal(read().text,'edited');
+  const flush=t.mock.method(fs,'fsyncSync',()=>{throw Error('disk failure')},{times:1});
+  syncBuiltinESMExports();
+  try{assert.throws(()=>write('longer than the original contents'))}
+  finally{flush.mock.restore();syncBuiltinESMExports()}
+  assert.equal(read().text,'edited');
 });

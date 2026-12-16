@@ -24,8 +24,8 @@ test('real App Server handles read-only turns, steering, interruption and isolat
       if (hold) return hold();
       if (commands.length) {
         const cmd = commands.shift();
-        const item = { type: 'function_call', name: 'exec_command', id: 'fc1', call_id: 'c1',
-          arguments: JSON.stringify({ cmd, login: false }) };
+        const item = { type: 'function_call', name: typeof cmd==='string'?'exec_command':'project_write', id: 'fc1', call_id: 'c1',
+          arguments: JSON.stringify(typeof cmd==='string'?{cmd,login:false}:cmd) };
         emit({ type: 'response.output_item.added', item });
         emit({ type: 'response.output_item.done', item });
         emit({ type: 'response.completed', response: { id: 'r1', status: 'completed' } });
@@ -105,6 +105,21 @@ stream_max_retries = 0
     if (process.platform !== 'win32') return;
 
     hold = undefined;
+    const local={...task,root:cwd,access:'project',authorized:()=>true,thread_id:null};
+    for(const file of ['first.ts','second.ts']){
+      commands.push({path:file,text:'hello',revision:'new'});
+      const events=[];
+      let end;
+      const done=new Promise(resolve=>{end=resolve});
+      await client.start(local,event=>{
+        events.push(event);
+        if(event.status && event.status!=='running')end();
+      });
+      await done;
+      assert.equal(events.at(-1).status,'completed',JSON.stringify(events));
+      assert.equal(await readFile(path.join(cwd,file),'utf8'),'hello');
+      local.thread_id=events[0].thread_id;
+    }
     const originalConfig = await readFile(path.join(home, 'config.toml'), 'utf8');
     process.env.UNION_MCP_WORK_ROOT = cwd;
     for (const id of ['write', 'failure']) {
@@ -121,7 +136,7 @@ stream_max_retries = 0
       assert.match(events.find(e => e.kind === 'tool')?.text ?? '', id === 'write' ? /success/i : /failed/i);
       assert.equal(status, id === 'write' ? 'completed' : 'unknown');
       assert.equal((await readFile(path.join(cwd, 'demo.js'), 'utf8')).trim(), 'test');
-      assert.deepEqual(await readdir(cwd), ['demo.js']);
+      assert.deepEqual(await readdir(cwd), ['demo.js','first.ts','second.ts']);
     }
     assert.equal(await readFile(path.join(home, 'config.toml'), 'utf8'), originalConfig);
   });

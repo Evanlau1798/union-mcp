@@ -406,6 +406,12 @@ export class WorkStore extends WorkDevelopment {
 
   recover(){
     this.tx(()=>{
+      const expired="SELECT id FROM tasks WHERE status='queued' AND id IN (SELECT task FROM dev_access WHERE access='full')";
+      const pending="SELECT msg FROM commands WHERE state IN ('queued','attaching') AND task IN ("+expired+")";
+      this.run("UPDATE messages SET state='cancelled' WHERE id IN ("+pending+")");
+      this.run("DELETE FROM delivery WHERE msg IN ("+pending+")");
+      this.run("UPDATE commands SET state='cancelled' WHERE msg IN ("+pending+")");
+      this.run("UPDATE tasks SET status='failed' WHERE id IN ("+expired+")");
       this.run("UPDATE tasks SET status='failed' WHERE id IN (SELECT task FROM commands WHERE state='attaching')");
       this.run("UPDATE commands SET state='cancelled' WHERE state='attaching'");
       this.run("UPDATE tasks SET status='unknown' WHERE native AND (status IN ('running','waiting') OR id IN (SELECT task FROM commands WHERE state='dispatching'))");

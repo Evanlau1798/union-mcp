@@ -1,10 +1,18 @@
 import { languageState } from '../i18n';
 
 const labels = {
-  這部電腦:['This computer','这台电脑','このコンピュータ'],
   登入提示:['Run codex login on this computer, then retry.','请在这台电脑上运行 codex login，然后重试。','このコンピュータで codex login を実行してから再試行してください。'],
   連線提示:['Unable to connect. Check that the Codex CLI is installed on this computer.','无法连接，请检查这台电脑上是否已安装 Codex CLI。','接続できません。このコンピュータに Codex CLI がインストールされているか確認してください。'],
   重試:['Retry','重试','再試行'],
+  選擇專案:['Choose project','选择项目','プロジェクトを選択'],
+  權限:['Permissions','权限','権限'],
+  專案內可寫:['Project files','项目内可写','プロジェクト内の編集'],
+  完整存取:['Full access','完全访问','フルアクセス'],
+  '僅能列出、讀取和編輯專案文字檔。':['List, read and edit project text files only.','只能列出、读取和编辑项目文本文件。','プロジェクト内のテキストファイルの一覧表示・読み取り・編集のみ。'],
+  '允許這一輪完整存取？':['Allow full access for this turn?','允许本轮完全访问？','今回のみフルアクセスを許可しますか？'],
+  'AI 可執行命令、連網及修改專案外的檔案，執行前不會再詢問。':['The AI can run commands, access the network and change files outside this project without asking again.','AI 可以执行命令、联网和修改项目外的文件，无需再次确认。','AI は確認なしでコマンドの実行、ネットワークへの接続、プロジェクト外のファイル変更ができます。'],
+  '佇列中的下一輪使用專案權限。':['Queued turns use project access.','排队的下一轮使用项目权限。','次のキューはプロジェクト内の編集に戻ります。'],
+  '想在 {0} 做些什麼？':['What should we work on in {0}?','想在 {0} 做些什么？','{0} で何をしますか？'],
   開始新對話:['Start a conversation','开始新对话','会話を始める'],
   新對話:['New chat','新对话','新しいチャット'],
   未分類:['Unfiled','未分类','未分類'],
@@ -35,7 +43,6 @@ const labels = {
   公開任務標題:['Public task title','公开任务标题','公開用のタスク名'],
   公開摘要:['Public summary','公开摘要','公開用の要約'],
   發佈到群組:['Post to group','发送到群组','グループに投稿'],
-  請先選擇或登記專案:['Choose or register a project first.','请先选择或登记项目','先にプロジェクトを選択または登録してください'],
   參照檔案:['Reference a file','引用文件','ファイルを参照'],
   檢查變更:['Review changes','检查更改','変更をレビュー'],
   擬定計畫:['Plan the work','制定计划','計画を作成'],

@@ -1,5 +1,4 @@
 import { Develop, type Inspection } from '../develop/Develop';
-import { d } from '../develop/labels';
 import { Sidebar } from '../develop/Sidebar';
 import { ProjectManager } from '../develop/Projects';
 import { useResource, type Projects, type Snapshot } from '../develop/data';
@@ -81,7 +80,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const related = data?.tasks.filter(t => t.room_id === id || t.public_room_id === id) ?? [];
   const names = new Map(data?.agents.map(a => [a.id,a.name]));
   names.set('user',w('我'));
-  names.set('codex',d('這部電腦'));
+  names.set('codex',w('本機 AI'));
   const enter = (room: string) => open({ room });
   const latest = () => {
     if (!id) return;

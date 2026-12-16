@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Folder01Icon, LaptopIcon, PlusSignIcon, Shield01Icon } from '@hugeicons/core-free-icons';
+import { Folder01Icon, PlusSignIcon, Shield01Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { toast } from '../components/liquid-glass/glass-toast';
-import { useLanguage } from '../i18n';
+import { ConfirmFull, FlatSelect } from './Access';
 import { ChatBox, SendButton } from '../work/ChatBox';
 import { chip, primary } from '../work/Composer';
 import type { Change, Room, Session } from '../work/data';
@@ -65,17 +65,11 @@ function Queue({items,change,steer}:{items:Pending[];change:Change;steer:boolean
 }
 
 type Props = {
-  session:Session; change:Change; open:(id?:string)=>void;
+  local:boolean; session:Session; change:Change; open:(id?:string)=>void;
   turn?:Turn; conversation?:Conversation; queue?:Pending[];
   project?:Project; projects?:Project[]; rooms?:Room[]; models?:Model[];
   onProject?:(id:string)=>void;
   status?:'ready'|'signed_out'|'unavailable'|'loading';
-};
-const copy = {
-  'zh-TW':['選擇專案','專案沙盒','依本機設定可寫入專案或僅供讀取。沙盒外的命令須另行核准。'],
-  'zh-CN':['选择项目','项目沙盒','根据本机设置，项目可写或只读。沙盒外的命令需要单独批准。'],
-  en:['Choose project','Project sandbox','Local settings allow project writes or read-only access. Commands outside the sandbox require separate approval.'],
-  ja:['プロジェクトを選択','サンドボックス','ローカル設定によりプロジェクトは書き込み可または読み取り専用です。サンドボックス外のコマンドには個別の承認が必要です。'],
 };
 type Draft = {text:string; image?:string; room?:string; title?:string; model?:string; effort?:string};
 
@@ -84,8 +78,10 @@ function reasoning(model:Model, preferred?:string) {
   return model.efforts.includes(model.defaultEffort) ? model.defaultEffort : model.efforts[0];
 }
 
-export function Input({session,change,open,turn,conversation,queue,project,projects,rooms,models,onProject,status='ready'}:Props) {
-  const [chooseProject,permission,permissionHint] = copy[useLanguage().resolved];
+export function Input({local,session,change,open,turn,conversation,queue,project,projects,rooms,models,onProject,status='ready'}:Props) {
+  const [full,setFull]=useState(false);
+  const [prompt,setPrompt]=useState(false);
+  const access=local&&full?'full':'project';
   const key='dev-draft:'+(conversation?.id??('new:'+(project?.id??'')));
   const [draft,set] = useState<Draft>(()=>session.get(key) as Draft ?? {text:''});
   const [busy,setBusy] = useState(false);
@@ -136,10 +132,11 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
   const groups=rooms?.filter(r=>r.kind==='group'&&!r.archived)??[];
   const valid=!!text && (!!conversation || (!!source && (!draft.room ||
     (groups.some(g=>g.id===draft.room) && !!draft.title?.trim()))));
-  async function send(action:string) {
+  async function send(action:string,password?:string) {
     if (disabled || (action!=='steer' && action!=='stop' && cannotSend) ||
       (action!=='stop' && (menu || !valid || (running && draft.image)))) return;
     if (action==='develop' && !conversation && !source) return;
+    if(action==='develop' && access==='full' && !password){setPrompt(true);return}
     setBusy(true);
     const input=action==='develop'
       ? conversation ? {session_id:conversation.id,title:text,image:draft.image}
@@ -147,7 +144,8 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
           public_title:draft.room?draft.title?.trim():undefined,image:draft.image}
       : action==='enqueue'?{session_id:conversation?.id,text}
       : {task_id:turn?.id,text:action==='stop'?undefined:text};
-    const result=await change({action,...input});
+    const result=await change(action==='develop'?{action,...input,access}:{action,...input},password);
+    if(result){setFull(false);setPrompt(false)}
     if (result && action!=='stop') {
       if (session.get(key)===draft) session.delete(key);
       if (mounted.current) {
@@ -173,27 +171,22 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
   const action=running?'enqueue':'develop';
   const placeholder=turn ? d(running?'結束後執行':'續接提示') : w('工作內容');
   return <>
+    {prompt && access==='full' && !running && <ConfirmFull busy={busy} cwd={source?.root??conversation?.cwd??''}
+      cancel={()=>setPrompt(false)} submit={password=>send('develop',password)}/>}
     {!!queue?.length && <Queue change={change} items={queue} steer={running}/>}
     {turn?.status==='unknown' && <p role="status" className="wk-empty">{d('等待確認結果')}</p>}
     <ChatBox onDragOver={e=>e.preventDefault()}
       onDrop={e=>{e.preventDefault();attach(e.dataTransfer.files[0]);}}
-      header={<>
-        <span className="dev-device flex shrink-0 items-center gap-1.5 text-xs font-medium" title={d('這部電腦')}>
-          <HugeiconsIcon icon={LaptopIcon} size={16} aria-hidden/><span>{d('這部電腦')}</span>
-        </span>
-        {!conversation && !!projects?.length ?
+      header={!conversation && <>
+        {!!projects?.length &&
           <div className="flex min-w-0 flex-1 items-center gap-1" title={source?.root}>
             <HugeiconsIcon icon={Folder01Icon} size={16} className="shrink-0" aria-hidden/>
             <GlassSelect className="flex-1" label={d('專案')} hideLabel tempo="quick"
-              placeholder={chooseProject} value={source?.id??null} disabled={busy||!onProject}
+              placeholder={d('選擇專案')} value={source?.id??null} disabled={busy||!onProject}
               options={projects.filter(p=>!p.archived).map(p=>({value:p.id,label:p.name}))}
               onValueChange={id=>{if(id)onProject?.(id)}}/>
-          </div> :
-          <span title={conversation?.cwd} className="flex min-w-0 items-center gap-1.5 text-xs">
-            <HugeiconsIcon icon={Folder01Icon} size={16} className="shrink-0" aria-hidden/>
-            <span className="truncate">{source?.name??conversation?.cwd??d('請先選擇或登記專案')}</span>
-          </span>}
-        {!conversation && (!!groups.length || draft.room) &&
+          </div>}
+        {(!!groups.length || draft.room) &&
           <GlassSelect className="max-w-[44%] flex-1" label={d('群組連結')} hideLabel tempo="quick"
             disabled={busy} value={draft.room||'-'} placeholder={d('群組連結')}
             options={[{value:'-',label:d('私人對話')},...groups.map(r=>({value:r.id,label:r.name}))]}
@@ -207,19 +200,21 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
             <HugeiconsIcon icon={PlusSignIcon} size={18} aria-hidden/>
           </button>
         </>}
-        <span className="dev-access mr-auto flex min-w-0 items-center gap-1 text-xs text-[var(--muted)]" title={permissionHint}>
-          <HugeiconsIcon icon={Shield01Icon} size={16} className="shrink-0" aria-hidden/>
-          <span className="truncate">{permission}</span><span className="sr-only">{permissionHint}</span>
-        </span>
+        {!running ? <FlatSelect label={d('權限')} className={access==='full'?'dev-access dev-full':'dev-access'}
+          icon={<HugeiconsIcon icon={Shield01Icon} size={16} className="shrink-0" aria-hidden/>}
+          value={access} disabled={!local||disabled} onValueChange={value=>setFull(value==='full')}
+          options={[{value:'project',label:d('專案內可寫')},{value:'full',label:d('完整存取')}]}
+          hint={access==='project'?d('僅能列出、讀取和編輯專案文字檔。'):d('AI 可執行命令、連網及修改專案外的檔案，執行前不會再詢問。')}/>
+          : <small className="mr-auto">{turn?.access==='full' && d('佇列中的下一輪使用專案權限。')}</small>}
         {!turn && model && models && <>
-          <GlassSelect label={d('模型')} hideLabel tempo="quick" className="dev-model"
+          <FlatSelect label={d('模型')} className="dev-model"
             disabled={busy} value={model.model}
             options={models.map(m=>({value:m.model,label:m.model}))}
             onValueChange={value=>{
               const next=models.find(m=>m.model===value);
               if(next)update({model:next.model,effort:reasoning(next,effort)});
             }}/>
-          {effort && <GlassSelect label={d('思考程度')} hideLabel tempo="quick" className="dev-effort"
+          {effort && <FlatSelect label={d('思考程度')} className="dev-effort"
             disabled={busy} value={effort} options={model.efforts.map(v=>({value:v,label:v}))}
             onValueChange={value=>{if(value)update({effort:value});}}/>}
         </>}
@@ -248,7 +243,7 @@ export function Input({session,change,open,turn,conversation,queue,project,proje
           className="text-left rounded-xl px-3 py-2 truncate aria-selected:bg-blue-500/20"
           onMouseDown={e=>e.preventDefault()} onClick={()=>pick(o.value)}>{o.label}</button>)}
       </div>}
-      <textarea ref={field} rows={3} disabled={busy||disabled} maxLength={4096} aria-label={placeholder} placeholder={placeholder}
+      <textarea ref={field} rows={2} disabled={busy||disabled} maxLength={4096} aria-label={placeholder} placeholder={placeholder}
         value={draft.text} onChange={e=>{dismiss(false);select(0);update({text:e.target.value})}}
         onPaste={e=>{if(e.clipboardData.files.length){e.preventDefault();attach(e.clipboardData.files[0]);}}}
         onKeyDown={e=>{

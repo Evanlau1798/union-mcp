@@ -40,7 +40,7 @@ function fixture(t, {account, empty=false}={}) {
       const session = {thread,cwd,model:model.model,approvalPolicy:params.approvalPolicy,approvalsReviewer:params.approvalsReviewer,
         sandbox:{type:'readOnly',networkAccess:false},...overrides};
       const result = {
-        initialize:{userAgent:'codex',codexHome:cwd}, 'config/read':{config:{}},
+        initialize:{userAgent:'codex',codexHome:cwd}, 'config/read':{config:{}},'mcpServerStatus/list':{data:overrides.servers??[{runtimeStatus:'ready'}],nextCursor:null},
         'thread/start':session, 'turn/start':{turn}, 'turn/interrupt':{},
         'account/read':account,
         'model/list':params.cursor ? {data:empty?[]:[model],nextCursor:null} : {data:[{...model,hidden:true}],nextCursor:'next'}
@@ -272,4 +272,44 @@ test('legacy callbacks never get tool details',async t=>{
     command:'pwd',durationMs:10,aggregatedOutput:'secret'}});
   assert.equal(events.at(-1).detail,undefined);
   assert.doesNotMatch(JSON.stringify(events),/secret/);
+});
+
+test('project turns require a verified empty environment and reject active MCP servers',async t=>{
+  const {task,start,calls,overrides}=fixture(t);
+  Object.assign(task,{root:task.cwd,access:'project',authorized:()=>true});
+  await assert.rejects(start());
+  assert.equal(calls.some(c=>c.method==='turn/start'),false);
+  const options=calls.find(c=>c.method==='thread/start').params;
+  assert.deepEqual(options.environments,[]);
+  assert.ok(options.dynamicTools.some(tool=>tool.name==='project_write'));
+  assert.equal(options.sandbox,undefined);
+  overrides.thread={id:randomUUID(),status:{type:'idle'},cwd:task.cwd,environments:[]};
+  await assert.rejects(start());
+  assert.equal(calls.some(c=>c.method==='turn/start'),false);
+});
+
+test('only a confirmed fresh full turn accepts a no-sandbox response',async t=>{
+  const {task,start,calls,overrides}=fixture(t);
+  overrides.sandbox={type:'dangerFullAccess'};
+  await assert.rejects(start());
+  Object.assign(task,{root:task.cwd,access:'full',authorized:()=>false});
+  await assert.rejects(start());
+  task.authorized=()=>true;
+  await assert.rejects(start());
+  overrides.thread={id:randomUUID(),status:{type:'idle'},cwd:task.cwd,ephemeral:true};
+  await start();
+  assert.equal(calls.filter(c=>c.method==='turn/start').length,1);
+  assert.equal(calls.find(c=>c.method==='turn/start').params.sandboxPolicy.type,'dangerFullAccess');
+  assert.equal(calls.filter(c=>c.method==='thread/start').at(-1).params.ephemeral,true);
+});
+
+test('a default workspace profile cannot prevent detached project tools or enable native commands',async t=>{
+  const {task,start,calls,overrides}=fixture(t);
+  Object.assign(task,{root:task.cwd,access:'project',authorized:()=>true});
+  Object.assign(overrides,{thread:{id:randomUUID(),status:{type:'idle'},cwd:task.cwd,environments:[]},
+    servers:[],sandbox:{type:'workspaceWrite',writableRoots:[],networkAccess:false,excludeTmpdirEnvVar:false,excludeSlashTmp:false}});
+  await start();
+  const turn=calls.find(c=>c.method==='turn/start').params;
+  assert.deepEqual(turn.environments,[]);
+  assert.equal(turn.sandboxPolicy,undefined);
 });
