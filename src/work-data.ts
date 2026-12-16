@@ -25,7 +25,7 @@ export function num(value:unknown,max=Number.MAX_SAFE_INTEGER){
   return value;
 }
 export function clean(value:unknown,max=16000){
-  const text=str(value,max).replace(/\b(?:uw|uevt)_[a-f0-9]{64}\b/gi,'[REDACTED]');
+  const text=str(value,max).replace(/\b(?:uw|uevt|uwake)_[a-f0-9]{64}\b/gi,'[REDACTED]');
   // Keep wake codes like 123456e12345 literal through JSON-aware redaction.
   const prose=/^[0-9a-f]{12}$/i.test(text)||/^\[(?:running|failed|declined|unconfirmed|success)\b[^\]]*\] |^\[[^\]\n]+\]\(/.test(text);
   const result=String(JSON.parse(redactPreview(prose?'Work: '+text:text,128000).preview));

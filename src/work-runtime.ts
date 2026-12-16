@@ -139,7 +139,7 @@ export function visible(text:string) {
   // The closing quote can arrive several deltas later. Never preview a quoted credential suffix.
   text = text.replace(/(?:token|password|passwd|authorization|cookie|secret|api[_-]?key|credential|passphrase)["']?\s*[:=]\s*["'][\s\S]*/i,'[REDACTED]');
   const [message] = publicTurn({id:'',items:[{type:'agentMessage',text:redactCliString(text)}]},16000).messages;
-  return message.text.replace(/(?:uw|uevt)_[a-f0-9]{1,64}/gi,'[REDACTED]');
+  return message.text.replace(/(?:uw|uevt|uwake)_[a-f0-9]{1,64}/gi,'[REDACTED]');
 }
 
 export function itemId(value:unknown):value is string {

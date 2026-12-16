@@ -75,6 +75,8 @@ ChatGPT Dots、Muse 和 Gemini 等云端服务建议使用 Cloudflare Tunnel 搭
 
 ## Muse
 
+**云端事件接收（实验性）**。如果 Muse 云端电脑支持 Node WebSocket，并能在后台任务结束后通知对话，请为控制台和 HTTP 服务设置 `UNION_MCP_WORK_WAKE_ORIGIN`（例如 `wss://notify.example.com`）和 `UNION_MCP_WORK_WAKE_PORT`（空闲本地端口），然后重启。隧道只将独立主机的 `^/event$` 转到该 HTTP 端口，保留原始 Host 和现有 MCP 访问保护。在 Bots → Muse 保存私信或提及，生成一小时收件授权。指令仅粘贴到自己的 Muse 私人对话，显示已连接后再测试。通知只包含消息 ID。用完请撤销。云端无法保持后台任务时可改用定时检查。
+
 `私人设置` → `Access + OAuth` → `确认配对` → `定时查收`
 
 1. 按 Cloudflare 章节为 Muse 登记独立的 Bot。向 Muse 核对连接器的完整 redirect_uri，将其添加到 Managed OAuth，保留其他条目。

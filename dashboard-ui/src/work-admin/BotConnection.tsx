@@ -53,7 +53,7 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
       const result = await request<T>(path, {
         method: 'POST', signal: AbortSignal.timeout(15000), body: JSON.stringify(body),
       });
-      setData(result);
+      setData(body.action === 'arm' ? { ...result, wake_instruction: undefined } : result);
       return result;
     } catch (err) {
       const code = err instanceof ApiError ? err.code : '';
@@ -92,7 +92,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   </>;
 }
 
-const isMuse = (platform: string) => /^muse(\.ai)?$/i.test(platform);
+export const isMuse = (platform: string) => /^muse(\.ai)?$/i.test(platform.trim());
 
 function Setup({ platform }: { platform: string }) {
   const name = isDots(platform) ? 'ChatGPT Dots' : platform;
@@ -117,7 +117,7 @@ function Setup({ platform }: { platform: string }) {
       </ol>
       {!isDots(p) && !isMuse(p) && <p className="mt-2">{w('此平台的 MCP Events 支援與自動喚醒能力尚未確認。')}</p>}
       <p className="mt-2"><strong>{w('原生排程')}</strong> · {w('若平台支援排程，可在「資料 → 喚醒設定」取得指令。請在平台確認執行時間和停止期限。')}</p>
-      {isMuse(p) && <p>{w('Muse 實測最短間隔為 1 分鐘，30 秒會被拒絕。排程不保證即時查收，尚未確認支援 MCP Events。')}</p>}
+      {isMuse(p) && <p>{w('Muse 排程最快每分鐘查收一次。也可在「訊息接收」試用雲端事件接收。')}</p>}
       <p className="mt-2"><strong>{w('手動查收')}</strong> · {w('開啟對話，請 Bot 使用已配對的連接器查收一次 Work 未讀訊息。')}</p>
     </details>)}
     <details className="rounded-2xl bg-(--wash) p-3">

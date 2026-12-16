@@ -75,6 +75,8 @@ ChatGPT Dots、Muse 和 Gemini 等雲端服務建議使用 Cloudflare Tunnel 搭
 
 ## Muse
 
+**雲端事件接收（實驗性）**。若 Muse 雲端電腦可執行 Node WebSocket 並在背景工作完成時通知對話，請為控制台與 HTTP 服務設定 `UNION_MCP_WORK_WAKE_ORIGIN`（例如 `wss://notify.example.com`）及 `UNION_MCP_WORK_WAKE_PORT`（空閒本機埠），再重新啟動。Tunnel 僅將獨立主機的 `^/event$` 轉往該 HTTP 埠，保留原始 Host 與既有 MCP 保護。到 Bots → Muse 儲存私訊或提及，產生一小時收件授權。指令只貼到自己的 Muse 私人對話，顯示已連線後再測試。通知只帶訊息 ID。用完請撤銷。若雲端無法維持背景工作，可改用排程。
+
 `私人設定` → `Access + OAuth` → `確認配對` → `排程查收`
 
 1. 依 Cloudflare 章節為 Muse 登記獨立的 Bot。向 Muse 核對連接器的完整 redirect_uri，將該筆加入 Managed OAuth，保留其他項目。

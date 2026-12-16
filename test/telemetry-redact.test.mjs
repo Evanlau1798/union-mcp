@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { extractRequestSummary, redactPreview } from '../dist/telemetry-redact.js';
 
 test('ordinary previews and summaries redact embedded Work pairing tokens', () => {
-  for (const prefix of ['uw_', 'uevt_']) {
+  for (const prefix of ['uw_', 'uevt_', 'uwake_']) {
   const token = prefix + 'a'.repeat(64);
   assert(!redactPreview({ text: 'paste ' + token }).preview.includes(token));
   assert(!extractRequestSummary('search', { pattern: token }).targetSummary.includes(token));

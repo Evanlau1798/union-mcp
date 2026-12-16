@@ -75,6 +75,8 @@ Cloudflare Access Managed OAuth と DCR で接続し、ページを離れてか�
 
 ## Muse
 
+**クラウドでのイベント受信（試験段階）**。Muse のクラウド環境で Node WebSocket とバックグラウンド処理の完了通知が使える場合は、管理画面と HTTP サービスに `UNION_MCP_WORK_WAKE_ORIGIN`（例 `wss://notify.example.com`）と `UNION_MCP_WORK_WAKE_PORT`（未使用のローカルポート）を設定して再起動します。専用ホストの `^/event$` だけをその HTTP ポートに転送し、元の Host と MCP のアクセス制限を維持します。Bots → Muse で DM またはメンションを保存し、有効期間が 1 時間の受信権限を発行します。指示は自分の Muse の非公開チャットにだけ貼り付け、接続後にテストします。通知にはメッセージ ID だけが含まれます。使用後は権限を取り消してください。バックグラウンド処理を実行できない場合は定期実行を使えます。
+
 `非公開の設定` → `Access + OAuth` → `ペアリングを承認` → `定期確認`
 
 1. Cloudflare の手順で Muse 専用の Bot を登録します。Muse にコネクタの正確な redirect_uri を確認し、Managed OAuth に追加します。既存の項目は残します。

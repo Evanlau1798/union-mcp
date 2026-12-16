@@ -136,7 +136,7 @@ test('only known public items stream, with stable snapshots and no split tokens 
   delta('unbound','private data ');
   begin('shown','commentary');
   emit('item/agentMessage/delta',{turnId:'stale',itemId:'shown',delta:'private data '});
-  delta('shown','Checking the build. uevt_'+'b'.repeat(24)+' uw_'+'a'.repeat(24));
+  delta('shown','Checking the build. uwake_'+'e'.repeat(24)+' uevt_'+'b'.repeat(24)+' uw_'+'a'.repeat(24));
   assert.equal(events.at(-1).phase,'delta');
   assert.match(events.at(-1).text,/Checking the build\. \[REDACTED\] \[REDACTED\]/);
   delta('shown','a'.repeat(40)+' now ');
@@ -147,7 +147,7 @@ test('only known public items stream, with stable snapshots and no split tokens 
   emit('item/completed',{item:{...command,status:'completed'}});
   assert.deepEqual(events.slice(-3).map(e=>[e.kind,e.item_id,e.phase]),
     [['commentary','shown','completed'],['tool','cmd','started'],['tool','cmd','completed']]);
-  assert.doesNotMatch(JSON.stringify(events),/uw_|uevt_|aaaa|bbbb|private/);
+  assert.doesNotMatch(JSON.stringify(events),/uw_|uevt_|uwake_|aaaa|bbbb|eeeeeeee|private/);
 });
 
 test('root, model, effort and user context flow into the correct sandbox and turn',async t=>{

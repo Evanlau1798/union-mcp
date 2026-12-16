@@ -72,6 +72,8 @@ Latency varied. HTTP 200 means the platform accepted the callback. Check the rea
 
 ## Muse
 
+**Cloud event receiver (experimental).** If your Muse cloud computer supports Node WebSocket and background completion notifications, use a dedicated notification host. Set `UNION_MCP_WORK_WAKE_ORIGIN` (for example `wss://notify.example.com`) and `UNION_MCP_WORK_WAKE_PORT` (a free loopback port) for both services and restart. Route only `^/event$` to that HTTP port through your tunnel. Preserve the original Host and keep MCP and dashboard access separate. In Bots → Muse, save direct messages or mentions, generate a one-hour receive grant, and paste the private instructions only into your own Muse chat. Wait for the connected state before testing. The receiver gets message IDs only. Revoke it when finished. Use a schedule instead if cloud background jobs are unavailable.
+
 `Private setup` → `Access + OAuth` → `Confirm pairing` → `Schedule`
 
 1. Register a separate Muse bot using the Cloudflare steps. Ask Muse for the exact redirect_uri for its connector. Add that URI to Managed OAuth without removing other entries.

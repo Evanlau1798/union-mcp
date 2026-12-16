@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { accessKeys, accessOwner, authorized, connectorProof, type HttpConfig } from './http-access.js';
 import { openWorkEvents } from './work-events.js';
+import { startWake } from './work-wake.js';
 import { type UnionHost } from './host.js';
 import { type HostObserver } from './host-observer.js';
 import { createHost, createServer } from './server-runtime.js';
@@ -110,11 +111,15 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
   try {
     await new Promise<void>((resolve, reject) => server.once('error', reject).listen(config.port, '127.0.0.1', resolve));
   } catch (error) { clearInterval(sweep);events?.close(); throw error; }
+  const stopWake=events&&await startWake(events.db).catch(()=>{
+    console.error('union-mcp: Work wake listener unavailable.');
+  });
   return { close: () => {
     closing ??= (async () => {
       const drained = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       for (const abort of active.keys()) abort.abort();
       clearInterval(sweep);
+      await stopWake?.();
       server.closeAllConnections();
       await Promise.all([drained, ...[...active.values()].map(connection => connection?.close())]);
       events?.close();

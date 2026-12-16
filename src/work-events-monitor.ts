@@ -108,6 +108,7 @@ export function eventMonitor(db: DatabaseSync, actor: string) {
   const now = Date.now();
   const expires_at = db.prepare(`SELECT min(s.expires) time ${eligible} AND a.id=?`).get(now, actor)!.time;
   const logs = db.prepare(`SELECT l.kind event,l.room room_id,l.msg message_id,l.created created_at,
+    CASE WHEN l.subscription LIKE 'wss:%' THEN 'wss' ELSE 'webhook' END transport,
     l.sent_at,l.ack_at,l.http_status,l.error,l.attempts,
     CASE WHEN s.expires>? THEN l.retry_at END retry_at,l.read_at,l.reply_at
     FROM work_event_logs l LEFT JOIN work_event_links s ON s.id=l.subscription
