@@ -19,6 +19,8 @@ const status = z.enum(['running', 'waiting', 'completed', 'failed', 'unknown', '
 const kind = z.enum(['message', 'commentary', 'tool', 'file', 'search', 'mcp', 'image', 'result', 'plan', 'status']);
 const effects = { readOnly: false, destructive: true } as const;
 export const inboxWaitMax = 300000;
+export const inboxPageMax = 40;
+export const ignoredReason = z.enum(['duplicate', 'not_for_me', 'no_action', 'superseded', 'out_of_scope']);
 
 export function wakeInstruction(at:number|null, until:number|null, interval:number) {
   if (!at) return 'Cancel only your Union MCP Work inbox schedule and confirm cancellation via wake_report.';
@@ -60,9 +62,10 @@ export const workTools = {
   },
   inbox: {
     ...effects,
-    description: 'Get one pending delivery by message_id (messages is empty if unavailable), wait for deliveries, update room read position or acknowledge read or adopted instructions. Get and wait leave deliveries pending.',
+    description: 'Get one pending delivery by message_id or a page with after (start at 0, then use cursor) and optional limit. Get and wait leave deliveries pending. Acknowledge read, adopted or ignored with a reason code. Use read to update room read position.',
     schema: z.union([
       z.strictObject({ context_id, action: z.literal('get'), message_id: sequence.positive() }),
+      z.strictObject({ context_id, action: z.literal('get'), after: sequence, limit: sequence.min(1).max(inboxPageMax).optional() }),
       z.strictObject({ context_id, action: z.literal('wait'), after: sequence,
         wait_ms: sequence.max(inboxWaitMax).describe('Return on delivery. Stay below client and proxy timeouts. Use 20000 or less if unknown.'),
         standby_until: sequence.max(8640000000000000).optional().describe('For dashboard standby only, pass its exact Unix ms deadline. Stop on standby_ended.') }),
@@ -70,11 +73,12 @@ export const workTools = {
         active: z.boolean().describe('For a retrieved message, signal drafting for 60 seconds or cancel. Sending a reply clears it.') }),
       z.strictObject({ ...change, action: z.literal('read'), room_id: id, through: sequence }),
       z.strictObject({ ...change, action: z.literal('ack'), message_id: sequence, state: z.enum(['read', 'adopted']) }),
+      z.strictObject({ ...change, action: z.literal('ack'), message_id: sequence.positive(), state: z.literal('ignored'), reason: ignoredReason }),
     ]),
   },
   message: {
     ...effects,
-    description: 'Open a Work DM, retrieve an image by image_id or send authorized messages and images to room participants. Use mentions with member IDs. Replying by reply_to to a delivered group message notifies the sending agent unless mentions is set (use [] for no mention). Check recipients before sharing.',
+    description: 'Open a Work DM, retrieve an image by image_id or send authorized messages and images to room participants. In groups only explicit mentions with member IDs notify Bots. reply_to links messages. Check recipients before sharing.',
     schema: z.union([
       z.strictObject({ ...change, action: z.literal('room'), peer_id: id }),
       z.strictObject({ context_id, action: z.literal('image'), image_id: id }),

@@ -13,7 +13,7 @@ type Connection = {
 };
 type Catalog = { local: boolean; origin?: string; connections: Connection[] };
 
-export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interval: number) {
+export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interval: number, refresh = 0) {
   const [data, setData] = useState<T>();
   const [failed, fail] = useState(false);
   const [error, report] = useState('');
@@ -21,6 +21,7 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
   const reading = useRef<AbortController | null>(null);
   const posting = useRef(false);
   useEffect(() => {
+    if (!interval) return;
     async function read() {
       if (posting.current || reading.current) return;
       const controller = reading.current = new AbortController();
@@ -42,7 +43,7 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
       reading.current?.abort();
       reading.current = null;
     };
-  }, [path, revision, interval]);
+  }, [path, revision, interval, refresh]);
   async function post(body: { action: string; agent_id: string; [field: string]: unknown }) {
     if (posting.current || failed) return;
     posting.current = true;
@@ -53,11 +54,13 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
       const result = await request<T>(path, {
         method: 'POST', signal: AbortSignal.timeout(15000), body: JSON.stringify(body),
       });
-      setData(body.action === 'arm' ? { ...result, wake_instruction: undefined } : result);
+      setData(body.action === 'arm' || body.action === 'pair_device' ? { ...result, wake_instruction: undefined } : result);
       return result;
     } catch (err) {
       const code = err instanceof ApiError ? err.code : '';
       report(code === 'LOCAL_ONLY' ? t('請在主機上進行此操作。')
+        : body.action === 'test' && body.room_id ? w('群組測試未確認，請檢查成員資格、靜音與提及訂閱。')
+        : body.action === 'remind' ? w('提醒未確認，請檢查投遞狀態與提醒次數。')
         : code === 'WORK_DENIED' || code === 'WORK_INVALID' ? w('請重新整理並確認目前的連線。')
         : code === 'DM_ARCHIVED' ? w('請先在工作區還原已封存的私訊。')
         : body.action === 'test' && code === 'INVALID_ARGUMENT' ? w('未能傳送測試私訊，請重新整理並確認私訊訂閱。')

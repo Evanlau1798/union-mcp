@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import {installRecovery,deliveryStatus,enabled} from './work-recovery.js';
+
 export const descriptions = {
   'work.mentioned': 'Someone mentioned the paired Work agent.',
   'work.direct_message': 'The paired Work agent received a direct message.',
@@ -83,6 +85,7 @@ export function install(db: DatabaseSync) {
           SELECT 1 FROM work_event_preferences p WHERE p.actor=new.actor AND kind IN (${selected}));
       END;`).join('')}
   `);
+  installRecovery(db);
   if (!db.isTransaction) installed.add(db);
 }
 
@@ -110,11 +113,21 @@ export function eventMonitor(db: DatabaseSync, actor: string) {
   const logs = db.prepare(`SELECT l.kind event,l.room room_id,l.msg message_id,l.created created_at,
     CASE WHEN l.subscription LIKE 'wss:%' THEN 'wss' ELSE 'webhook' END transport,
     l.sent_at,l.ack_at,l.http_status,l.error,l.attempts,
-    CASE WHEN s.expires>? THEN l.retry_at END retry_at,l.read_at,l.reply_at
+    CASE WHEN s.expires>? THEN l.retry_at END retry_at,l.read_at,l.reply_at,rd.replying_until,d.state,
+    coalesce(q.reminders,CASE WHEN l.subscription LIKE 'wss:%' THEN max(0,l.attempts-1) ELSE 0 END) reminders,
+    NOT (${enabled('l.actor','l.room')}) blocked
     FROM work_event_logs l LEFT JOIN work_event_links s ON s.id=l.subscription
+    LEFT JOIN work_recovery q ON q.actor=l.actor AND q.msg=l.msg
+    LEFT JOIN delivery d ON d.actor=l.actor AND d.msg=l.msg
+    LEFT JOIN work_reads rd ON rd.actor=l.actor AND rd.msg=l.msg
     WHERE l.actor=? ORDER BY l.created DESC,l.rowid DESC LIMIT 30`).all(now, actor);
   const test = db.prepare(`SELECT msg message_id,created created_at,expires expires_at,passed_at,
     CASE WHEN passed_at IS NOT NULL THEN 'passed' WHEN expires<=? THEN 'timeout' ELSE 'pending' END status
     FROM work_event_tests WHERE actor=?`).get(now, actor) ?? null;
-  return { expires_at, logs, test };
+  const history=logs.map(row=>({...row,status:deliveryStatus(row,now)}));
+  const rooms=db.prepare(`SELECT r.id,r.name,EXISTS(SELECT 1 FROM work_silent z WHERE z.actor=m.actor AND z.room=r.id) muted
+    FROM members m JOIN rooms r ON r.id=m.room WHERE m.actor=? AND r.kind='group' AND NOT r.archived ORDER BY r.name`)
+    .all(actor).map(r=>({...r,muted:!!r.muted}));
+  const paused=!!db.prepare("SELECT 1 FROM work_silent WHERE actor=? AND room=''").get(actor);
+  return { expires_at, logs:history, test, rooms, paused, delayed:history.filter(r=>['delayed','failed'].includes(r.status)).length };
 }

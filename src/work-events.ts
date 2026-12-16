@@ -1,6 +1,7 @@
 import { ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { DatabaseSync } from 'node:sqlite';
+import {advanceRecovery,enabled,recoveryNext,unwatch} from './work-recovery.js';
 import { WorkStore } from './work-store.js';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { check, hash } from './work-data.js';
@@ -83,12 +84,13 @@ function maxTtl() {
   return Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(86400, Math.max(240, seconds)) * 1000 : 86400000;
 }
 
-const next = `SELECT n.id FROM work_notifications n
+const next = `coalesce((SELECT n.id FROM work_notifications n
   JOIN members m ON m.actor=n.actor AND m.room=n.room
   JOIN rooms r ON r.id=n.room AND NOT r.archived
   JOIN messages msg ON msg.id=n.msg AND msg.room_id=n.room AND msg.state!='cancelled'
   WHERE n.actor=s.actor AND n.kind=s.kind AND n.id>s.position AND (s.room IS NULL OR n.room=s.room)
-  ORDER BY n.id LIMIT 1`;
+  AND ${enabled('n.actor','n.room')}
+  ORDER BY n.id LIMIT 1),(${recoveryNext}))`;
 
 export class WorkEvents {
   private binding = new Map<string, ReturnType<WorkEvents['bind']>>();
@@ -135,6 +137,7 @@ export class WorkEvents {
         const { name, arguments: args, delivery } = input.data;
         const ticket = this.ticket(input.data, actor, epoch);
         if (actor !== undefined) {
+          unwatch(this.db,ticket);
           this.db.prepare('DELETE FROM work_event_links WHERE ticket=? AND actor=? AND owner=?').run(ticket, actor, this.owner);
           return {};
         }
@@ -212,7 +215,7 @@ export class WorkEvents {
     const expires = Date.now() + Math.min(input.ttlMs ?? Infinity, maxTtl());
     const result = this.db.prepare(`UPDATE work_event_links AS s SET
       id=?, owner=?, target=?, room=?, expires=?, verified=?, sealed=?, version=version+1,
-      position=coalesce(position,(SELECT coalesce(max(id),0) FROM work_notifications))
+      position=coalesce(position,coalesce((SELECT seq FROM sqlite_sequence WHERE name='work_notifications'),0))
       WHERE ticket=? AND kind=? AND (owner IS NULL OR owner=?) AND version=? AND expires>? AND EXISTS (
         SELECT 1 FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
         WHERE a.id=s.actor AND ${activeAgent} AND s.kind IN (${selected}) AND (? IS NULL OR EXISTS (${membership()})))`)
@@ -233,7 +236,7 @@ export class WorkEvents {
           WHERE l.actor=s.actor AND l.subscription=s.id AND l.ack_at>? AND l.reply_at IS NULL AND d.state='stored'
         ))
       ORDER BY s.due,notification LIMIT 4`)
-      .all(now, this.owner, now,now-15000);
+      .all({clock:now},now, this.owner, now,now-15000);
     await Promise.all(rows.map(async row => {
       const lease = randomUUID(), id = String(row.id), notification = Number(row.notification);
       const attempts = row.pending === notification ? Number(row.attempts) : 0;
@@ -243,19 +246,20 @@ export class WorkEvents {
         .run(lease, now + 45000, notification, attempts, id, row.version, row.position, now).changes) return;
       const allowed = () => !signal?.aborted && !!this.db.prepare(`SELECT 1 ${eligible}
         AND s.lease=? AND s.version=? AND s.owner=? AND (${next})=?`)
-        .get(Date.now(), lease, row.version, this.owner, notification);
-      const item = this.db.prepare('SELECT * FROM work_notifications WHERE id=?').get(notification);
+        .get({clock:Date.now()},Date.now(), lease, row.version, this.owner, notification);
+      const item = notification<0 ? this.db.prepare('SELECT * FROM work_recovery WHERE actor=? AND msg=?').get(row.actor,-notification)
+        : this.db.prepare('SELECT * FROM work_notifications WHERE id=?').get(notification);
       if (!item) return;
       const log = [row.actor, item.msg, id];
       // A notification queued before monitoring was installed has no history yet.
       this.db.prepare(`INSERT OR IGNORE INTO work_event_logs(actor,msg,subscription,kind,room,created)
-        SELECT actor,msg,?,kind,room,created FROM work_notifications WHERE id=?`).run(id, notification);
+        VALUES(?,?,?,?,?,?)`).run(row.actor,item.msg,id,item.kind,item.room,item.created);
       let status = 0, failure = 'decrypt';
       try {
         const target = await this.decode(id, row.sealed as Uint8Array);
         failure = 'transport';
         if (allowed()) {
-          const eventId = 'evt_' + hash(id + ':' + notification);
+          const eventId = 'evt_' + hash(id + ':' + notification + (notification<0 ? ':'+item.reminders+':'+item.notified : ''));
           const event = { eventId, name: row.kind, timestamp: new Date(Number(item.created)).toISOString(),
             data: { room_id: item.room, message_id: item.msg }, cursor: null };
           status = (await post(target, event, eventId, false, () => {
@@ -280,13 +284,15 @@ export class WorkEvents {
           this.db.prepare(`UPDATE work_event_logs SET ack_at=?,http_status=?,error=?,attempts=?,retry_at=?
             WHERE actor=? AND msg=? AND subscription=?`)
             .run(ack ? finished : null, status || null, ack ? null : status ? 'http' : failure, attempts + 1, retry, ...log);
+          if (!retry && String(row.ticket).startsWith('auto:'))advanceRecovery(this.db,String(row.actor),Number(item.msg),finished,ack);
           if (status === 410) {
+            unwatch(this.db,String(row.ticket));
             this.db.prepare('DELETE FROM work_event_links WHERE lease=? AND version=?').run(lease, row.version);
           } else if (retry) {
             this.db.prepare('UPDATE work_event_links SET due=?, attempts=?, lease=NULL WHERE lease=?')
               .run(retry, attempts + 1, lease);
           } else {
-            this.db.prepare('UPDATE work_event_links SET position=?,pending=NULL,attempts=0,due=0,lease=NULL WHERE lease=?')
+            this.db.prepare('UPDATE work_event_links SET position=max(position,?),pending=NULL,attempts=0,due=0,lease=NULL WHERE lease=?')
               .run(notification, lease);
           }
         }

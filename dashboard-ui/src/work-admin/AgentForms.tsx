@@ -4,6 +4,8 @@ import { ArrowRight01Icon } from '@hugeicons/core-free-icons';
 import { GlassButton, GlassInput, GlassSelect, GlassTabs, Switch } from '@/components/liquid-glass';
 import { languageState, t } from '@/i18n';
 import { Avatar, makeAvatar } from './Avatar';
+import type { Subscription } from './EventSubscriptions';
+import { DeliverySummary } from './Delivery';
 import { w } from './labels';
 
 type Agent = {
@@ -274,7 +276,7 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
   );
 }
 
-function AgentRow({ agent, edit }: { agent: Agent; edit: (id: string) => void }) {
+function AgentRow({ agent, edit, item }: { item?: Subscription; agent: Agent; edit: (id: string) => void }) {
   return (
     <article className="min-w-0">
       <button type="button" aria-haspopup="dialog" onClick={() => edit(agent.id)}
@@ -284,8 +286,9 @@ function AgentRow({ agent, edit }: { agent: Agent; edit: (id: string) => void })
           <strong>{agent.name}</strong>
           <span className="muted text-xs">{platformLabel(agent.platform)} · {agent.id.slice(0, 8)}</span>
           {agent.bio && <span className="line-clamp-2 whitespace-pre-wrap">{agent.bio}</span>}
-          {agent.id !== 'codex' && <span className="text-xs text-(--accent)" aria-live="polite">
-            {agent.archived ? w('已封存') : w('喚醒狀態') + ' · ' + report(agent.wake_status)}
+          {!agent.archived && item && <DeliverySummary item={item} compact />}
+          {agent.id !== 'codex' && (!item || agent.wake_status !== 'off') && <span className="text-xs text-(--accent)" aria-live="polite">
+            {agent.archived ? w('已封存') : w('原生排程') + ' · ' + report(agent.wake_status)}
           </span>}
         </span>
         <HugeiconsIcon icon={ArrowRight01Icon} aria-hidden="true" className="muted size-4 shrink-0" />
@@ -294,9 +297,9 @@ function AgentRow({ agent, edit }: { agent: Agent; edit: (id: string) => void })
   );
 }
 
-export function Agents({ data, edit }: { data: Snapshot; edit: (id: string) => void }) {
+export function Agents({ data, edit, subscriptions }: { subscriptions?: Subscription[]; data: Snapshot; edit: (id: string) => void }) {
   const archived = data.agents.filter(a => a.archived);
-  const row = (agent: Agent) => <AgentRow key={agent.id} agent={agent} edit={edit} />;
+  const row = (agent: Agent) => <AgentRow key={agent.id} agent={agent} item={subscriptions?.find(s => s.agent_id === agent.id)} edit={edit} />;
   if (!data.agents.length) return <p className="muted">{w('尚未配對代理')}</p>;
   return <>
     {data.agents.filter(a => !a.archived).map(row)}

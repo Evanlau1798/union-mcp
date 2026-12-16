@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import {deliveryStatus,enabled} from './work-recovery.js';
 import type { Row } from './work-data.js';
 
 // Retrieval is distinct from acknowledgement. A crashed client can still recover pending mail.
@@ -49,6 +50,14 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
   const chat = new Map(messages.filter(m => m.kind==='message' && m.state!=='cancelled')
     .map(m => [m.id,m]));
   if (!chat.size) return;
+  const history=new Map<string,Row>();
+  if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='work_recovery'").get()){
+    const rows=db.prepare(`SELECT l.msg,l.actor,l.created created_at,l.sent_at,l.error,l.retry_at,
+      NOT (${enabled('l.actor','l.room')}) blocked,coalesce(q.reminders,max(0,l.attempts-1)) reminders
+      FROM work_event_logs l LEFT JOIN work_recovery q ON q.actor=l.actor AND q.msg=l.msg
+      WHERE l.msg IN (SELECT value FROM json_each(?)) ORDER BY l.rowid`).all(JSON.stringify([...chat.keys()]));
+    for(const row of rows)history.set(row.msg+':'+row.actor,row);
+  }
   const rows = db.prepare(`SELECT d.msg,d.actor,d.state,r.read_at,r.replying_until,r.replied_at
     FROM delivery d LEFT JOIN work_reads r USING(msg,actor)
     WHERE d.msg IN (SELECT value FROM json_each(?)) AND d.state!='cancelled' AND d.actor NOT IN ('user','codex')
@@ -56,7 +65,9 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
   const now=Date.now();
   for (const {msg,actor,state,read_at,replying_until,replied_at} of rows) {
     const list=(chat.get(msg)!.receipts ??= []) as Row[];
-    list.push({actor,...(read_at!=null ? {read_at} : (state==='read'||state==='adopted') && {read:true}),...(replied_at!=null && {replied_at}),
+    const log=history.get(msg+':'+actor);
+    const extra=log?{status:deliveryStatus({...log,state,read_at,replying_until,replied_at},now),reminders:log.reminders}:{};
+    list.push({actor,...extra,...(read_at!=null ? {read_at} : (state==='read'||state==='adopted') && {read:true}),...(replied_at!=null && {replied_at}),
       ...(Number(replying_until)>now && replied_at==null && {replying_until})});
   }
 }

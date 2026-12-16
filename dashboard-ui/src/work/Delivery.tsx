@@ -1,0 +1,138 @@
+import { useEffect, useState } from 'react';
+import { request } from '../api';
+import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
+import { t, useLanguage } from '../i18n';
+import type { DeliveryStatus, Msg, Room } from './data';
+import { w } from './words';
+
+const url = '/api/work/events';
+const labels = {
+  pending:'等待通知', notified:'已通知', retrieved:'已查收', processing:'處理中', replied:'已回覆',
+  acknowledged:'已確認收件', ignored:'已忽略', blocked:'已阻擋', cancelled:'已取消', delayed:'已延遲', failed:'failed',
+} as const satisfies Record<DeliveryStatus, Parameters<typeof w>[0]>;
+const issues = new Set<DeliveryStatus>(['delayed','failed','blocked','ignored']);
+const remindable = new Set<DeliveryStatus>(['notified','retrieved','delayed','failed']);
+type Log = {
+  can_remind:boolean;
+  event:string; message_id:number; room_id:string; status:DeliveryStatus; reminders:number;
+  sent_at:number|null; read_at:number|null; reply_at:number|null;
+};
+
+// A paged receipt can predate the latest notification, but a later live reply or acknowledgement wins.
+function deliveryStatus(status?:DeliveryStatus, latest?:DeliveryStatus) {
+  if (status === 'replied' || latest === 'replied') return 'replied';
+  if (!status || !latest) return status ?? latest;
+  if (status === 'pending' || status === 'notified') return latest;
+  if ((status === 'delayed' || status === 'failed') && latest !== 'pending' && latest !== 'notified') return latest;
+  return status;
+}
+type Events = {
+  local:boolean;
+  subscriptions:{agent_id:string; paused:boolean; rooms:{id:string; muted:boolean}[]; logs:Log[]}[];
+};
+
+export function DeliveryIssue({message,open}:{message:Msg;open:()=>void}) {
+  if (!message.receipts?.some(r => r.status && issues.has(r.status))) return null;
+  return <button type="button" className="grid size-8 shrink-0 place-items-center rounded-full text-amber-800 dark:text-amber-300"
+    aria-label={w('交付異常')+' · #'+message.id} title={w('交付詳情')} aria-haspopup="dialog" onClick={open}>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.3 4a2 2 0 0 1 3.4 0l8.2 14a2 2 0 0 1-1.7 3H3.8a2 2 0 0 1-1.7-3Z M12 9v4m0 4h.01"/>
+    </svg>
+  </button>;
+}
+
+export function DeliveryDetails({message,room,names,close}:{
+  message:Msg; room:Room; names:Map<string,string>; close:()=>void;
+}) {
+  const {resolved} = useLanguage();
+  const [events,setEvents] = useState<Events>();
+  const [failed,fail] = useState(false);
+  const [revision,reload] = useState(0);
+  const [busy,setBusy] = useState(false);
+  const [sent,setSent] = useState<string[]>([]);
+  const [error,setError] = useState<string>();
+  const receipts = new Map(message.receipts?.map(r => [r.actor,r]));
+  const members = new Set(room.members);
+  const actors = [...new Set([...members,...message.mentions,...receipts.keys()])]
+    .filter(id => id !== 'user' && id !== 'codex' && id !== message.sender_id);
+  const needed = actors.length > 0;
+  useEffect(() => {
+    if (!needed) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
+    void request<Events>(url,{signal,cache:'no-store'}).then(data => {
+      if (!controller.signal.aborted) setEvents(data);
+    }).catch(() => { if (!controller.signal.aborted) fail(true); });
+    return () => controller.abort();
+  },[needed,revision]);
+
+  async function remind(agent_id:string) {
+    if (busy || !events?.local) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await request<Events>(url,{method:'POST',signal:AbortSignal.timeout(15000),
+        body:JSON.stringify({action:'remind',agent_id,message_id:message.id})});
+      setEvents(result);
+      setSent(previous => [...previous,agent_id]);
+    } catch { setError(agent_id); }
+    finally { setBusy(false); }
+  }
+
+  const date = new Intl.DateTimeFormat(resolved,{dateStyle:'medium',timeStyle:'medium'});
+  return <GlassDialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+    <GlassDialogContent>
+      <GlassDialogTitle>{w('交付詳情')} · #{message.id}</GlassDialogTitle>
+      <div className="grid min-w-0 gap-2 overflow-auto overscroll-contain text-sm wrap-anywhere" data-glass-skip="">
+        {!needed ? <p>{w('無其他機器人')}</p> : failed ? <div role="alert">
+          {w('無法載入通知紀錄')}
+          <button type="button" className="wk-link" onClick={() => {fail(false);reload(n=>n+1);}}>{w('重新載入')}</button>
+        </div> : !events ? <p role="status">{w('載入中')}</p> :
+          !events.local && <p>{t('請在主機上進行此操作。')}</p>}
+        {actors.map(actor => {
+          const name = names.get(actor) || actor;
+          const receipt = receipts.get(actor);
+          const sub = events?.subscriptions.find(s => s.agent_id === actor);
+          const log = sub?.logs.find(l => l.room_id === room.id && l.message_id === message.id &&
+            l.event !== 'work.task_completed');
+          const muted = sub?.rooms?.find(r => r.id === room.id)?.muted;
+          const member = members.has(actor);
+          const mentioned = message.mentions.includes(actor);
+          const read = receipt?.read_at ?? log?.read_at;
+          const reply = receipt?.replied_at ?? log?.reply_at;
+          const status = reply != null ? 'replied' : deliveryStatus(receipt?.status,log?.status);
+          const reminders = Math.max(receipt?.reminders ?? 0,log?.reminders ?? 0);
+          const times = [[w('通知時間'),log?.sent_at],[w('已查收'),read],[w('已回覆'),reply]] as const;
+          const canRemind = log?.can_remind && events?.local && sub && !sub.paused && !muted && !room.archived && member &&
+            receipt && message.state !== 'cancelled' && status && remindable.has(status);
+          return <section key={actor} className="grid min-w-0 gap-1 rounded-2xl bg-(--wash) p-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <strong><bdi>{name}</bdi></strong>
+              <span className={status && issues.has(status) ? 'text-amber-800 dark:text-amber-300' : undefined}>
+                {status ? w(Object.hasOwn(labels,status) ? labels[status] : 'unknown') : read != null || receipt?.read ? w('已讀') :
+                  receipt ? w('未讀') : w('無收件紀錄')}
+              </span>
+            </div>
+            <p className="text-xs text-(--muted)">
+              {room.archived ? w('已封存') : !member ? w('已離開對話') : w(room.kind === 'group' ? '群組可見' : '私訊')}
+              {room.kind === 'group' && ' · '+w(mentioned ? '已提及' : '未提及')}
+              {sub?.paused && ' · '+w('暫停通知')}{muted && ' · '+w('群組已靜音')}
+            </p>
+            {times.map(([label,time]) => time != null && <p key={label} className="text-xs">
+              {label} · <time dateTime={new Date(time).toISOString()}>{date.format(time)}</time>
+            </p>)}
+            {(receipt || log) && <div className="flex flex-wrap items-center justify-between gap-x-2">
+              <span>{w('提醒次數')} · {reminders}</span>
+              {sent.includes(actor) ? <span role="status">{w('已要求提醒')}</span> :
+                canRemind && <button type="button" className="wk-link" aria-label={w('提醒')+' · '+name}
+                  disabled={busy} onClick={() => void remind(actor)}>{w('提醒')}</button>}
+            </div>}
+            {error === actor && <p role="alert">{w('無法確認提醒結果')}</p>}
+          </section>;
+        })}
+      </div>
+      <GlassDialogFooter><GlassDialogClose disabled={busy}>{t('關閉')}</GlassDialogClose></GlassDialogFooter>
+    </GlassDialogContent>
+  </GlassDialog>;
+}

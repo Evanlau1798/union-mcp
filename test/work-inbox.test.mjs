@@ -175,6 +175,84 @@ test('a connection cannot fall back to a pairing token when unpaired', async t =
   await assert.rejects(host.work.open(request, undefined, { actor: agent_id, id: randomUUID() }), { code: 'WORK_AUTH' });
 });
 
+test('exact inbox metadata counts only my pending rooms and never retrieves other messages', async t => {
+  const { open, send, user, room_id, agent_id, db, peer } = await fixture(t);
+  const other = await send({ mentions: [peer.agent_id] });
+  const first = await send();
+  const { message_id } = await send();
+  const dm = await user('room', { peer_id: agent_id });
+  const direct = await user('send', { ...dm, text: 'private' });
+  const hidden = await user('room', { name: 'hidden', members: [agent_id] });
+  await send(hidden);
+  await user('edit_room', { ...hidden, archived: true });
+  const now = Date.now();
+  db.prepare('UPDATE messages SET created_at=? WHERE id=?').run(now-63900, first.message_id);
+  t.mock.method(Date, 'now', () => now);
+  const { work, work_hint } = await open({ inbox_message_id: message_id });
+  assert.deepEqual(work.inbox_summary, { unread_count: 3, pending_rooms: 2, oldest_unread_seconds: 63 });
+  assert.equal(work_hint, 3);
+  assert.deepEqual(work.delivery, { message_id, room_id, room_name: 'group', kind: 'group', reply_allowed: true });
+  assert.deepEqual(db.prepare('SELECT msg FROM work_reads').all().map(r=>r.msg), [message_id]);
+  assert(!JSON.stringify(work).includes(dm.room_id));
+  const miss = (await open({ inbox_message_id: other.message_id })).work;
+  assert.equal(miss.delivery, undefined);
+  assert.deepEqual(miss.messages, []);
+  assert.deepEqual(miss.inbox_summary, work.inbox_summary);
+  assert.deepEqual((await open({ inbox_message_id: direct.message_id })).work.delivery, {
+    message_id: direct.message_id, room_id: dm.room_id, room_name: 'DM', kind: 'dm', reply_allowed: true,
+  });
+});
+
+test('bounded inbox get paginates only pending deliveries and records only the requested page', async t => {
+  const { open, host, send, db, peer } = await fixture(t);
+  const first = await send();
+  await send({ mentions: [peer.agent_id] });
+  const second = await send();
+  const { context_id } = await open({ inbox_after: second.message_id });
+  const get = args => host.call('inbox', { context_id, action: 'get', ...args });
+  const page = await get({ after: 0, limit: 1 });
+  assert.deepEqual(page.messages.map(m=>m.id), [first.message_id]);
+  assert.equal(page.cursor, first.message_id);
+  assert.deepEqual(db.prepare('SELECT msg FROM work_reads').all().map(r=>r.msg), [first.message_id]);
+  assert.deepEqual((await get({ after: page.cursor })).messages.map(m=>m.id), [second.message_id]);
+  assert.deepEqual((await get({ after: 0 })).messages.map(m=>m.id), [first.message_id, second.message_id]);
+  for(const args of [{ after: -1 }, { after: 0, limit: 41 }, { after: 0, limit: 0 },
+    { after: 0, message_id: first.message_id }, { message_id: first.message_id, limit: 1 }])
+    await assert.rejects(get(args), { code: 'INVALID_ARGUMENT' });
+});
+
+test('ignored acknowledgement is private, durable and terminal for only the addressed recipient', async t => {
+  const { open, host, send, db, user, room_id, peer, agent_id, store } = await fixture(t);
+  const { message_id } = await send({ mentions: [agent_id, peer.agent_id] });
+  const { context_id } = await open({ inbox_message_id: message_id });
+  const args = { context_id, message_id, action: 'ack', state: 'ignored', operation_id: randomUUID() };
+  for(const invalid of [{}, { reason: 'free text' }, { reason: 'duplicate', state: 'adopted' }])
+    await assert.rejects(host.call('inbox', { ...args, ...invalid }), { code: 'INVALID_ARGUMENT' });
+  await host.call('inbox', { context_id, message_id, action: 'typing', active: true, operation_id: randomUUID() });
+  const ignore = { ...args, reason: 'out_of_scope' };
+  const result = await host.call('inbox', ignore);
+  assert.deepEqual(await host.call('inbox', ignore), result);
+  assert.equal(store.hint(agent_id), 0);
+  assert.equal(store.hint(peer.agent_id), 1);
+  const { work } = await open({ inbox_message_id: message_id });
+  assert.deepEqual(work.inbox_summary, { unread_count: 0, pending_rooms: 0, oldest_unread_seconds: 0 });
+  assert.equal(work.delivery, undefined);
+  assert.deepEqual(work.messages, []);
+  assert.deepEqual((await host.call('inbox', { context_id, action:'wait', after:0, wait_ms:0 })).messages, []);
+  assert.equal(db.prepare('SELECT 1 FROM work_notifications WHERE actor=? AND msg=?').get(agent_id,message_id), undefined);
+  await host.call('inbox', { context_id, action:'read', room_id, through:message_id, operation_id:randomUUID() });
+  await assert.rejects(host.call('message', { context_id, action:'send', room_id, text:'late', reply_to:message_id,
+    ack_reply:true, operation_id:randomUUID() }));
+  assert.equal(db.prepare('SELECT state FROM delivery WHERE msg=? AND actor=?').get(message_id,agent_id).state, 'ignored');
+  const receipt = (await user('snapshot')).messages[0].receipts.find(r=>r.actor===agent_id);
+  assert.equal(db.prepare('SELECT reason FROM work_ignored WHERE msg=? AND actor=?').get(message_id,agent_id).reason, 'out_of_scope');
+  assert.equal(receipt.replying_until, undefined);
+  assert.equal((await store.call(peer.agent_id, {action:'snapshot'})).messages[0].receipts, undefined);
+  await user('edit_room', { room_id, members:[peer.agent_id] });
+  assert.equal((await user('snapshot')).messages[0].receipts.length, 1);
+  assert.equal(db.prepare('SELECT 1 FROM work_ignored WHERE msg=?').get(message_id), undefined);
+});
+
 function connection({ db, agent_id }) {
   const origin = 'https://union.example.invalid';
   const change = (action, url) => changeConnection(db, origin, { action, agent_id, url });

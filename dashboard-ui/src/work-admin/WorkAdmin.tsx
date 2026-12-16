@@ -8,8 +8,8 @@ import {
 } from '@/components/liquid-glass/glass-dialog';
 import { w } from './labels';
 import { AgentEditor, Agents, Pair, chip, type Snapshot, type Change } from './AgentForms';
-import { eligible, EventSubscriptions, Monitor } from './EventSubscriptions';
-import { BotConnection } from './BotConnection';
+import { eligible, EventSubscriptions, Monitor, eventsUrl, type Catalog } from './EventSubscriptions';
+import { BotConnection, useCatalog } from './BotConnection';
 import './admin.css';
 
 type Props = { inline: true; onChange?: never; pair?: never } | { inline?: false; onChange: () => void; pair?: boolean };
@@ -162,6 +162,8 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
     if (!locked) void submit({ ...input, operation_id: crypto.randomUUID() });
   };
   const agent = data?.agents.find(a => a.id === editing);
+  const events = useCatalog<Catalog>(eventsUrl, setBusy,
+    tab === 'agents' && !agent && data?.agents.some(eligible) ? 10000 : 0, revision);
   const setup = result?.setup && result.agent_id === editing;
   function finishSetup() {
     show(current => current === result ? undefined : current);
@@ -216,7 +218,7 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
                 { value: 'events', label: w('事件') },
                 { value: 'approvals', label: w('待確認') + ' ' + data.approvals.length },
               ]} />
-            {tab === 'agents' && <Agents data={data} edit={id => { setView('connect'); edit(id); }} />}
+            {tab === 'agents' && <Agents data={data} subscriptions={events.data?.subscriptions} edit={id => { setView('connect'); edit(id); }} />}
             {tab === 'pair' && <Pair data={data} change={change} />}
             {tab === 'events' && <Monitor key={revision} agents={data.agents} setBusy={setBusy}
               edit={id => { setView('messages'); edit(id); }} />}

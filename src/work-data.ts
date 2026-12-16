@@ -1,4 +1,6 @@
 import {installReceipts,attachReceipts} from './work-receipts.js';
+import {ignoredReason,inboxPageMax} from './work-mcp-contracts.js';
+import {preferences} from './work-sharing.js';
 import {messageAttachments} from './work-attachments.js';
 import {DatabaseSync, type SQLInputValue} from 'node:sqlite';
 import {createHash} from 'node:crypto';
@@ -25,13 +27,16 @@ export function num(value:unknown,max=Number.MAX_SAFE_INTEGER){
   return value;
 }
 export function clean(value:unknown,max=16000){
-  const text=str(value,max).replace(/\b(?:uw|uevt|uwake)_[a-f0-9]{64}\b/gi,'[REDACTED]');
+  const text=str(value,max).replace(/(?:uw|uevt|uwake|upair)_[a-f0-9]{64}/gi,'[REDACTED]');
   // Keep wake codes like 123456e12345 literal through JSON-aware redaction.
   const prose=/^[0-9a-f]{12}$/i.test(text)||/^\[(?:running|failed|declined|unconfirmed|success)\b[^\]]*\] |^\[[^\]\n]+\]\(/.test(text);
   const result=String(JSON.parse(redactPreview(prose?'Work: '+text:text,128000).preview));
   return prose?result.replace(/^Work: /,''):result;
 }
 export const terminal=['completed','stopped','unknown','failed'];
+const pendingMail=`FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
+  JOIN members a ON a.actor=d.actor AND a.room=r.id
+  WHERE d.actor=? AND d.state='stored' AND m.state!='cancelled' AND NOT r.archived`;
 export class WorkData {
   readonly db:DatabaseSync;
   constructor(file:string){
@@ -54,6 +59,8 @@ export class WorkData {
       CREATE TABLE IF NOT EXISTS delivery(msg INTEGER,actor TEXT,state TEXT,PRIMARY KEY(msg,actor));
       CREATE INDEX IF NOT EXISTS unread ON delivery(actor,state,msg);
       CREATE TABLE IF NOT EXISTS work_reply_acks(msg INTEGER,actor TEXT,PRIMARY KEY(msg,actor),
+        FOREIGN KEY(msg,actor) REFERENCES delivery(msg,actor) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS work_ignored(msg INTEGER,actor TEXT,reason TEXT NOT NULL,PRIMARY KEY(msg,actor),
         FOREIGN KEY(msg,actor) REFERENCES delivery(msg,actor) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS receipts(actor TEXT,op TEXT,digest TEXT,result TEXT,PRIMARY KEY(actor,op));
       CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,actor TEXT,action TEXT,summary TEXT,created_at INTEGER,input TEXT);
@@ -101,8 +108,7 @@ export class WorkData {
   }
   hint(actor:string){
     this.active(actor);
-    return Number(this.get(`SELECT count(*) n FROM delivery d JOIN messages m ON m.id=d.msg
-      JOIN rooms r ON m.room_id=r.id WHERE d.actor=? AND d.state='stored' AND NOT r.archived`,actor)!.n);
+    return Number(this.get('SELECT count(*) n '+pendingMail,actor)!.n);
   }
   protected rows(rows:Row[]):Row[]{
     return rows.map(m=>({...m,attachments:messageAttachments(this.db,Number(m.id)),mentions:JSON.parse(String(m.mentions))}));
@@ -111,39 +117,68 @@ export class WorkData {
     check(actor!=='user'&&typeof active==='boolean');
     const until=active?Date.now()+60000:null;
     check(this.run(`UPDATE work_reads SET replying_until=? WHERE msg=? AND actor=? AND replied_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM work_ignored i WHERE i.msg=work_reads.msg AND i.actor=work_reads.actor)
       AND EXISTS(SELECT 1 FROM messages m JOIN rooms r ON r.id=m.room_id JOIN members a ON a.room=r.id
         WHERE m.id=work_reads.msg AND a.actor=work_reads.actor AND NOT r.archived
           AND m.kind='message' AND m.state!='cancelled')`,until,id,actor).changes);
     return {message_id:id,replying_until:until};
   }
-  protected acknowledge(actor:string,id:number,state:string,reply=false){
+  protected acknowledge(actor:string,id:number,state:string,reply=false,reason?:unknown){
     const m=this.get('SELECT room_id,state FROM messages WHERE id=?',id);
-    check(m&&m.state!=='cancelled'&&['read','adopted'].includes(state));
+    check(m&&m.state!=='cancelled');
     this.room(actor,String(m.room_id));
+    if(state==='ignored'){
+      const code=ignoredReason.safeParse(reason);
+      check(code.success&&actor!=='user');
+      check(this.run("UPDATE delivery SET state='ignored' WHERE msg=? AND actor=? AND state='stored'",id,actor).changes);
+      this.run('INSERT INTO work_ignored VALUES(?,?,?)',id,actor,code.data);
+      this.run(`INSERT INTO work_reads(msg,actor,read_at) VALUES(?,?,?)
+        ON CONFLICT(msg,actor) DO UPDATE SET replying_until=NULL`,id,actor,Date.now());
+      this.run('DELETE FROM work_notifications WHERE actor=? AND msg=?',actor,id);
+      return {message_id:id,state,reason:code.data};
+    }
+    check(reason===undefined&&['read','adopted'].includes(state));
     check(this.run(`UPDATE delivery SET state=CASE WHEN state='adopted' THEN state ELSE ? END
-      WHERE actor=? AND msg=? AND state!='cancelled'`,state,actor,id).changes);
+      WHERE actor=? AND msg=? AND state NOT IN ('cancelled','ignored')`,state,actor,id).changes);
     if(reply)check(this.run('INSERT OR IGNORE INTO work_reply_acks VALUES(?,?)',id,actor).changes,
       'This delivery already has an acknowledged reply.');
     this.run("UPDATE messages SET state=? WHERE id=? AND state!='adopted'",state,id);
     return {message_id:id};
   }
-  protected pending(actor:string,bound:number,exact=false){
-    const rows=this.all(`SELECT m.* FROM messages m JOIN delivery d ON d.msg=m.id JOIN rooms r ON m.room_id=r.id
-      JOIN members a ON a.actor=d.actor AND a.room=r.id
-      WHERE d.actor=? AND d.msg${exact?'=':'>'}? AND d.state='stored' AND m.state!='cancelled'
-      AND NOT r.archived ORDER BY d.msg LIMIT 40`,actor,bound);
+  protected pending(actor:string,bound:number,exact=false,limit=inboxPageMax){
+    const rows=this.all(`SELECT m.* ${pendingMail} AND d.msg${exact?'=':'>'}? ORDER BY d.msg LIMIT ?`,actor,bound,limit);
     return {messages:this.rows(rows),cursor:rows.at(-1)?.id??bound};
   }
-  protected deliveryView(actor:string,input:Row){
-    const exact=input.inbox_message_id!==undefined;
-    if(!exact&&input.inbox_after===undefined)return this.snapshot(actor,input);
-    check(actor!=='user'&&(!exact||input.inbox_after===undefined));
-    const bound=num(exact?input.inbox_message_id:input.inbox_after);
-    check(!exact||bound>0);
+  protected nextDepth(room:string,parent?:Row|null){
+    const prev=this.get("SELECT depth FROM messages WHERE room_id=? AND kind='message' ORDER BY id DESC LIMIT 1",room);
+    return Math.max(Number(prev?.depth??0),Number(parent?.depth??0))+1;
+  }
+  private canReply(actor:string,room:Row,message:Row){
+    if(message.kind!=='message')return false;
+    if(room.kind!=='dm'||String(room.dm).split(':').includes('user'))return true;
+    const id=String(room.id);
+    return !!this.get(`SELECT 1 FROM members m JOIN agents a ON a.id=m.actor
+      WHERE m.room=? AND m.actor!=? AND NOT a.archived`,id,actor)
+      &&this.nextDepth(id,message)<=Number(preferences(this.db).max_chain);
+  }
+  protected deliveryView(actor:string,input:Row,get:boolean){
+    const id=get?input.message_id:input.inbox_message_id,after=get?input.after:input.inbox_after;
+    if(!get&&id===undefined&&after===undefined)return this.snapshot(actor,input);
+    const exact=id!==undefined,bound=num(exact?id:after);
+    const limit=get&&input.limit!==undefined?num(input.limit,inboxPageMax):inboxPageMax;
+    check(actor!=='user'&&limit>0&&(!exact||bound>0&&after===undefined&&input.limit===undefined));
     const tasks=this.all(`SELECT id,agent_id,status FROM tasks WHERE agent_id=? AND status IN ('queued','running','waiting')
       AND ${this.visible(actor)} ORDER BY created_at DESC`,actor,actor);
-    const {messages,cursor}=this.pending(actor,bound,exact);
-    return {me:actor,tasks,messages,...(exact?{}:{cursor})};
+    const {messages,cursor}=this.pending(actor,bound,exact,limit);
+    if(!exact)return {me:actor,tasks,messages,cursor};
+    const {unread_count,pending_rooms,oldest}=this.get(`SELECT count(*) unread_count,
+      count(DISTINCT r.id) pending_rooms,min(m.created_at) oldest ${pendingMail}`,actor)!;
+    const inbox_summary={unread_count,pending_rooms,oldest_unread_seconds:oldest==null?0:Math.max(0,Math.floor((Date.now()-Number(oldest))/1000))};
+    const message=messages[0];
+    if(!message)return {me:actor,tasks,messages,inbox_summary};
+    const room=this.room(actor,String(message.room_id));
+    const delivery={message_id:message.id,room_id:room.id,room_name:room.name,kind:room.kind,reply_allowed:this.canReply(actor,room,message)};
+    return {me:actor,tasks,messages,inbox_summary,delivery};
   }
   protected snapshot(actor:string,input:Row){
     const params:SQLInputValue[]=actor==='user'?[]:[actor];

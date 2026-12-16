@@ -6,7 +6,8 @@ import type {WorkStore} from './work-store.js';
 import {preferences} from './work-sharing.js';
 import {activeEvents,issueEventTicket,revokeEventTickets} from './work-events.js';
 import {activeAgent,eventMonitor,install,names as events} from './work-events-monitor.js';
-import {changeWake,readyWake,wakeState,wakeTestEnabled} from './work-wake.js';
+import {mute,wakeAllowed} from './work-recovery.js';
+import {remindWake,changeDevice,changeWake,readyWake,wakeState,wakeTestEnabled} from './work-wake.js';
 
 export async function workSettings(store:WorkStore,path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(b:unknown)=>boolean){
   const db=store.db;
@@ -29,13 +30,41 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
   let ticket={};
   const i=req.method==='POST'?await readJsonBody(req) as Row:undefined;
   const listener=local?await readyWake(db):undefined;
+  const remindable=`WHERE actor=? AND msg=? AND manual=0 AND notified AND EXISTS (
+    SELECT 1 FROM work_event_links s WHERE s.actor=q.actor AND s.kind=q.kind AND s.expires>?
+      AND s.owner=q.owner AND s.ticket LIKE 'auto:%' AND (s.room IS NULL OR s.room=q.room)
+      AND s.lease IS NULL)`;
   if(i){
     const actor=str(i.agent_id);
     check(db.prepare(`SELECT 1 FROM agents a WHERE a.id=? AND ${activeAgent}`).get(actor));
-    if(i.action==='arm'||i.action==='disarm'){
+    if(i.action==='pause'||i.action==='mute_room'){
+      check(local);
+      const room=i.action==='pause'?'':str(i.room_id);
+      const silent=room?i.muted:i.paused;
+      check(typeof silent==='boolean');
+      if(room)check(db.prepare("SELECT 1 FROM rooms r JOIN members b ON b.room=r.id WHERE r.id=? AND r.kind='group' AND b.actor=? AND NOT r.archived").get(room,actor));
+      mute(db,actor,room,silent);
+    }else if(i.action==='remind'){
+      const msg=num(i.message_id),now=Date.now();
+      check(local&&wakeAllowed(db,actor,msg,now));
+      const pushed=db.prepare(`UPDATE work_recovery AS q SET manual=1,due=? ${remindable}`).run(now,actor,msg,now);
+      check(pushed.changes||(listener&&remindWake(db,actor,msg)));
+    }else if(i.action==='pair_device'||i.action==='revoke_device'){
+      check(local);
+      ticket=changeDevice(db,actor,i.action==='pair_device',listener);
+    }else if(i.action==='arm'||i.action==='disarm'){
       check(local);
       ticket=changeWake(db,actor,i.action==='arm',listener);
+    }else if(i.action==='test'&&i.room_id!==undefined){
+      check(local);
+      const room=str(i.room_id);
+      check(db.prepare("SELECT 1 FROM rooms r JOIN members b ON b.room=r.id WHERE r.id=? AND r.kind='group' AND b.actor=? AND NOT r.archived").get(room,actor));
+      check(!db.prepare("SELECT 1 FROM work_silent WHERE actor=? AND room IN ('',?)").get(actor,room));
+      const wake=wakeState(db,actor).wake;
+      check(activeEvents(db,actor,room).includes(events[0])||(listener&&wake?.connected&&wake.events.includes(events[0])));
+      store.sendWakeTest(actor,room,'Union MCP · Wake test. Reply to this message within 120 seconds with only this code: '+randomBytes(6).toString('hex'));
     }else if(i.action==='test'){
+      check(!db.prepare("SELECT 1 FROM work_silent WHERE actor=? AND room=''").get(actor));
       const user=(action:string,p:Row)=>store.call('user',{action,operation_id:randomUUID(),...p});
       if(direct(actor)?.archived){sendJson(res,400,{code:'DM_ARCHIVED'});return true}
       const push=listener&&wakeTestEnabled(db,actor);
@@ -65,8 +94,17 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
       (room?activeEvents(db,agent_id,String(room.id)).includes(events[1]):
         !!db.prepare('SELECT 1 FROM work_event_links WHERE actor=? AND kind=? AND id IS NOT NULL AND room IS NULL AND expires>?')
           .get(agent_id,events[1],Date.now()));
+    const history=eventMonitor(db,agent_id);
+    const logs=history.logs.map((row:Row)=>{
+      if(!local||!['notified','retrieved','delayed','failed'].includes(String(row.status)))return {...row,can_remind:false};
+      const msg=Number(row.message_id),now=Date.now();
+      const can_remind=wakeAllowed(db,agent_id,msg,now)&&!!(
+        db.prepare('SELECT 1 FROM work_recovery AS q '+remindable).get(agent_id,msg,now)||
+        (listener&&remindWake(db,agent_id,msg,true)));
+      return {...row,can_remind};
+    });
     return {agent_id,...state,dm_archived:!!room?.archived,can_test:can_test||!!(listener&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
-      active:!!active_events.length,active_events,...eventMonitor(db,agent_id)};
+      active:!!active_events.length,active_events,...history,logs};
   });
   sendJson(res,200,{events,subscriptions,local,wake_url:listener?.url,...ticket});
   return true;

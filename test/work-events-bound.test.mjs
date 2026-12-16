@@ -320,3 +320,103 @@ test('existing queued notifications survive an upgrade and log DNS errors withou
   db.prepare('DELETE FROM messages WHERE id=?').run(message_id);
   assert.deepEqual((await view()).logs, []);
 });
+
+test('accepted but unread events get two bounded reminders across refresh and restart',async t=>{
+  const {service,run,room,user,db,fake,view,actor}=await fixture(t);
+  const p=params();
+  await run(subscribe,p);
+  const {message_id}=await user('send',{room_id:room,text:'missed'});
+  await service.deliver();
+  pruneNotifications(db);
+  fake.now+=179999;
+  await service.deliver();
+  assert.equal(fake.calls.length,1);
+  fake.now++;
+  await new WorkEvents(db,'access').deliver();
+  assert.equal(fake.calls.length,2);
+  assert.notEqual(fake.calls[0].eventId,fake.calls[1].eventId);
+  fake.now+=420000;
+  await run(subscribe,p);
+  await service.deliver();
+  fake.now+=20000;
+  await service.deliver();
+  assert.deepEqual(fake.calls.map(c=>c.data.message_id),Array(3).fill(message_id));
+  assert.equal((await view()).logs[0].reminders,2);
+  db.prepare('INSERT INTO work_reads(msg,actor,read_at) VALUES(?,?,?)').run(message_id,actor,fake.now);
+  fake.now+=600000;
+  await run(subscribe,p);
+  await service.deliver();
+  assert.equal(fake.calls.length,4,'one reminder after late retrieval');
+  fake.now+=600000;
+  await run(subscribe,p);
+  await service.deliver();
+  assert.equal(fake.calls.length,4);
+});
+
+test('recover only subscription gaps, skip muted groups and user pauses',async t=>{
+  const {service,run,user,db,actor,fake,settings,room}=await fixture(t);
+  const p=params();
+  await user('send',{room_id:room,text:'old'});
+  await run(subscribe,p);
+  fake.now+=250000;
+  await service.deliver();
+  const {message_id}=await user('send',{room_id:room,text:'gap'});
+  pruneNotifications(db);
+  await run(subscribe,p);
+  await service.deliver();
+  assert.deepEqual(fake.calls.map(c=>c.data.message_id),[message_id]);
+  await settings({action:'pause',paused:true});
+  await user('send',{room_id:room,text:'paused'});
+  await settings({action:'pause',paused:false});
+  const {room_id}=await user('room',{name:'group',members:[actor]});
+  await run(subscribe,params(names[0]));
+  await settings({action:'mute_room',room_id,muted:true});
+  await user('send',{room_id,text:'silent',mentions:[actor]});
+  await settings({action:'mute_room',room_id,muted:false});
+  fake.now+=20000;
+  await service.deliver();
+  assert.equal(fake.calls.length,1);
+  assert.deepEqual(db.prepare('SELECT DISTINCT msg FROM work_event_logs').all().map(r=>r.msg),[message_id]);
+});
+
+test('manual reminders use original id and never revive a completed or muted delivery',async t=>{
+  const {service,run,user,fake,room,settings,reply,view}=await fixture(t);
+  await run(subscribe,params());
+  const {message_id}=await user('send',{room_id:room,text:'waiting'});
+  await service.deliver();
+  fake.now+=60001;
+  assert.equal((await view()).logs[0].status,'delayed');
+  assert.equal((await user('snapshot')).messages.find(m=>m.id===message_id).receipts[0].status,'delayed');
+  await settings({action:'remind',message_id});
+  await service.deliver();
+  assert.deepEqual(fake.calls.map(c=>c.data.message_id),[message_id,message_id]);
+  await reply(message_id,'done');
+  await assert.rejects(settings({action:'remind',message_id}));
+  assert.equal((await view()).logs[0].status,'replied');
+});
+
+test('accepted room broadcasts without inbox delivery do not time out',async t=>{
+  const {db,actor,run,user,service,fake,view}=await fixture(t);
+  const kind='work.message_created';
+  db.prepare('INSERT INTO work_event_preferences VALUES(?,?)').run(actor,JSON.stringify([kind]));
+  const {room_id}=await user('room',{name:'news',members:[actor]});
+  await run(subscribe,params(kind));
+  await user('send',{room_id,text:'news',mentions:[]});
+  await service.deliver();
+  fake.now+=1800001;
+  const {logs,delayed}=await view();
+  assert.equal(logs[0].http_status,200);
+  assert.equal(logs[0].status,'notified');
+  assert.equal(delayed,0);
+});
+
+test('resuming a paused subscription does not offer to remind discarded messages',async t=>{
+  const {run,user,room,service,settings,view}=await fixture(t);
+  await run(subscribe,params());
+  await user('send',{room_id:room,text:'hi'});
+  await service.deliver();
+  assert.equal((await view()).logs[0].can_remind,true);
+  await settings({action:'pause',paused:true});
+  await settings({action:'pause',paused:false});
+  assert.equal((await view()).logs[0].can_remind,false);
+});

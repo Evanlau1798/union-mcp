@@ -18,8 +18,11 @@ export type Task = {
   status: 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'unknown' | 'stopped';
 };
 export type Attachment = { id:string; name:string; mime:string; size:number; expired?:boolean };
+export type DeliveryStatus = 'pending' | 'notified' | 'retrieved' | 'processing' | 'replied' | 'acknowledged' |
+  'ignored' | 'blocked' | 'cancelled' | 'delayed' | 'failed';
 export type Msg = {
-  receipts?: { actor: string; read?: boolean; read_at?: number; replying_until?: number; replied_at?: number }[];
+  receipts?: { actor: string; read?: boolean; read_at?: number; replying_until?: number; replied_at?: number;
+    status?: DeliveryStatus; reminders?: number }[];
   attachments?: Attachment[];
   phase?: 'started' | 'delta' | 'completed';
   detail?: string;

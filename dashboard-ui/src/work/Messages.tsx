@@ -4,6 +4,7 @@ import { MenuItem } from '@ui-sdk/react/menu';
 import { RowMenu } from './Navigation';
 import { toast } from '../components/liquid-glass/glass-toast';
 import { conversationRows, Receipts, TaskCard, type ConversationRow } from './Conversation';
+import { DeliveryDetails, DeliveryIssue } from './Delivery';
 import { Avatar, UserAvatar } from '../work-admin/Avatar';
 import type { Agent, Change, Feed, Msg, Session } from './data';
 import { MentionText } from './mentions';
@@ -194,6 +195,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
   const pinned = useRef(!records);
   const [away, setAway] = useState(false);
   const [picture, setPicture] = useState<string>();
+  const [delivery, showDelivery] = useState<number>();
   const jumped = useRef<number | undefined>(undefined);
   const through = useRef(0);
   const rows = records ?? feed.data?.messages;
@@ -212,7 +214,8 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
   const destination = original && (history.find(row => row.id === quoteId || row.tools?.some(t => t.id === quoteId))
     ?? history.find(row => row.card?.id === original.task_id));
   const last = rows?.at(-1);
-  const group = develop && feed.data?.rooms.find(r => r.id === last?.room_id)?.kind === 'group';
+  const room = feed.data?.rooms.find(r => r.id === last?.room_id);
+  const selected = delivery && rows?.find(m => m.id === delivery && m.room_id === room?.id);
   const positionKey = !target && !records && session && last
     ? (develop ? 'scroll:'+last.room_id : 'scroll:task:'+last.task_id) : undefined;
   const restored = useRef(false);
@@ -340,6 +343,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
           const placeholder = (image && m.text==='📷') || (m.attachments?.length && m.text==='📎');
           const canCopy = row.tools ? row.tools.some(tool=>tool.text.trim()) : !placeholder && !!m.text.trim();
           const kind = m.kind;
+          const chat = kind === 'message' && room && room.kind !== 'development' && room.id === m.room_id && !records;
           const reply = m.reply_to && map.get(m.reply_to);
           const quote = reply ? <MentionText text={reply.text.slice(0,160)} mentions={reply.mentions} names={names}/> : '#' + m.reply_to;
           return <div key={row.id} className="wk-entry" data-continued={row.continued}>
@@ -373,16 +377,21 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
               <img loading="lazy" src={image} alt={w('圖片')}/>
             </button>}
             {m.attachments?.map(file=><TimelineAttachment key={file.id} file={file} preview={setPicture}/>)}
-            {(canCopy || onReply) && <RowMenu name={(names.get(m.sender_id) ?? m.sender_id)+' · #'+m.id}>
+            {(canCopy || onReply || chat) && <RowMenu name={(names.get(m.sender_id) ?? m.sender_id)+' · #'+m.id}>
               {canCopy && <MenuItem onSelect={() => void copy(row.tools ? row.tools.map(tool=>tool.text).join('\n') : visibleText(m.text))}>{w('複製訊息')}</MenuItem>}
               {onReply && <MenuItem onSelect={() => onReply(m)}>{w('回覆')}</MenuItem>}
+              {chat && <MenuItem onSelect={() => showDelivery(m.id)}>{w('交付詳情')}</MenuItem>}
             </RowMenu>}
             </div>
-            {develop && !!m.receipts?.length &&
-              <Receipts receipts={m.receipts} group={!!group} names={names}/>}
+            {develop && !!m.receipts?.length && <div className="flex max-w-full items-start">
+              {chat && <DeliveryIssue message={m} open={() => showDelivery(m.id)}/>}
+              <Receipts receipts={m.receipts} group={room?.kind === 'group'} names={names}/>
+            </div>}
           </article></div>;
       }}/>
     </div>
+    {selected && room && <DeliveryDetails key={selected.id} message={selected} room={room} names={names}
+      close={() => showDelivery(undefined)}/>}
     {picture && <Picture src={picture} close={() => setPicture(undefined)}/>}
     {(away || latest) && <button type="button" className="wk-latest" data-new={fresh}
       title={w('最新訊息')} aria-label={w(fresh ? '新訊息' : '最新訊息')} onClick={() => {

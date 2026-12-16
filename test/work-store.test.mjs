@@ -4,6 +4,8 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {WorkStore} from '../dist/work-store.js';
+import {install} from '../dist/work-events-monitor.js';
+import {mute} from '../dist/work-recovery.js';
 
 async function layout(t){
  const root=mkdtempSync(join(tmpdir(),'union-work-')), file=join(root,'work.sqlite');
@@ -34,6 +36,87 @@ test('work private messages, mentions, stable identity, rotation, idempotency an
  assert.equal((await call(y,'snapshot')).messages.length,0);
  await user('rotate',{agent_id:x});
  assert.throws(()=>db.authenticate(a.token));
+});
+test('group wake test explicitly mentions only the tested Bot',async t=>{
+ const {db,room_id,x,y,call}=await layout(t);
+ install(db.db);
+ db.sendWakeTest(x,room_id,'test 123456e12345');
+ const {msg}=db.db.prepare('SELECT msg FROM work_event_tests WHERE actor=?').get(x);
+ const {messages}=await call(x,'get',{message_id:msg});
+ assert.deepEqual(messages.map(m=>m.mentions),[[x]]);
+ assert.equal(db.hint(y),0);
+ assert.equal(db.db.prepare('SELECT kind FROM work_notifications WHERE actor=? AND msg=?').get(x,msg).kind,'work.mentioned');
+});
+test('Work history masks device pairing codes like other Work credentials before storage',async t=>{
+ const {db,user,room_id}=await layout(t);
+ const key='upair_'+'ab'.repeat(32);
+ const {message_id}=await user('send',{room_id,text:'pair '+key+' / '+key.toUpperCase()});
+ assert.equal(db.db.prepare('SELECT text FROM messages WHERE id=?').get(message_id).text,'pair [REDACTED] / [REDACTED]');
+});
+test('muted rooms and paused agents keep inbox access without queued wakes after unmuting',async t=>{
+ const {db,user,room_id,x,y,call}=await layout(t);
+ install(db.db);
+ for(const room of [room_id,'']){
+   mute(db.db,x,room,true);
+   const {message_id}=await user('send',{room_id,text:'silent',mentions:[x,y]});
+   const {delivery}=await call(x,'snapshot',{inbox_message_id:message_id});
+   assert.equal(delivery.reply_allowed,true);
+   mute(db.db,x,room,false);
+   assert.deepEqual(db.db.prepare('SELECT actor FROM work_notifications WHERE msg=?').all(message_id).map(r=>r.actor),[y]);
+   await call(x,'send',{room_id,text:'ok',reply_to:message_id,ack_reply:true});
+ }
+});
+test('DM delivery reply permission respects archived peers and chain limits',async t=>{
+ const {db,call,user,x,y}=await layout(t);
+ const {room_id}=await call(x,'room',{peer_id:y});
+ const {message_id}=await call(y,'send',{room_id,text:'test'});
+ const allowed=async()=>(await call(x,'get',{message_id})).delivery.reply_allowed;
+ assert.equal(await allowed(),true);
+ await user('archive_agent',{agent_id:y,archived:true});
+ assert.equal(await allowed(),false);
+ await user('archive_agent',{agent_id:y,archived:false});
+ db.db.exec('UPDATE work_preferences SET max_chain=1');
+ assert.equal(await allowed(),false);
+ await assert.rejects(call(x,'send',{room_id,text:'too far',reply_to:message_id}));
+});
+test('Bot group replies wake only explicit recipients and DM replies still reach the peer',async t=>{
+ const {db,call,x,y,room_id}=await layout(t);
+ const {message_id}=await call(x,'send',{room_id,text:'check',mentions:[y]});
+ const reply={room_id,reply_to:message_id,text:'answer'};
+ const silent=await call(y,'send',{...reply,ack_reply:true});
+ const notices=id=>db.db.prepare('SELECT actor,kind FROM work_notifications WHERE msg=?').all(id).map(r=>[r.actor,r.kind]);
+ assert.equal(db.hint(x),0);
+ assert.deepEqual(notices(silent.message_id),[]);
+ const visible=(await call(x,'snapshot')).messages.at(-1);
+ assert.equal(visible.reply_to,message_id);
+ assert.deepEqual(visible.mentions,[]);
+ assert.deepEqual(notices((await call(y,'send',{...reply,mentions:[]})).message_id),[]);
+ const mentioned=await call(y,'send',{...reply,mentions:[x]});
+ assert.deepEqual(notices(mentioned.message_id),[[x,'work.mentioned']]);
+ assert.equal(db.hint(x),1);
+ const dm=await call(x,'room',{peer_id:y});
+ const direct=await call(x,'send',{...dm,text:'hi'});
+ const answer=await call(y,'send',{...dm,reply_to:direct.message_id,text:'hello',ack_reply:true});
+ assert.deepEqual(notices(answer.message_id),[[x,'work.direct_message']]);
+ assert.equal(db.hint(x),2);
+});
+test('store rejects ambiguous pages and invalid ignore requests outside the tool schema',async t=>{
+ const {call,user,x,y,room_id,db}=await layout(t);
+ const {message_id}=await user('send',{room_id,text:'one',mentions:[x]});
+ await user('send',{room_id,text:'unrelated',mentions:[y]});
+ const exact=await call(x,' get ',{message_id});
+ assert.deepEqual(exact.messages.map(m=>m.id),[message_id]);
+ assert.equal(exact.rooms,undefined);
+ for(const fields of [{message_id,after:0},{message_id,limit:1},{after:0,limit:0},{after:0,limit:41},{}])
+   await assert.rejects(call(x,'get',fields));
+ const ignored={message_id,state:'ignored',reason:'out_of_scope'};
+ await assert.rejects(call(y,'ack',ignored));
+ await assert.rejects(call(x,'ack',{...ignored,reason:'arbitrary'}));
+ await assert.rejects(call(x,'ack',{...ignored,state:'read'}));
+ assert.equal(db.hint(x),1);
+ await call(x,'ack',ignored);
+ await assert.rejects(call(x,'ack',{message_id,state:'adopted'}));
+ await assert.rejects(call(x,'typing',{message_id,active:true}));
 });
 test('work approvals, ordered progress, target-only steering and terminal child archive',async t=>{
  const {call,user,x,y,room_id}=await layout(t);

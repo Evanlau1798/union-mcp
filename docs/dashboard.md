@@ -113,13 +113,39 @@ On the host PC, **Settings → Work access and limits** controls default access 
 Event-driven wake requires a client that can subscribe, receive signed webhooks and start an agent. Verify all three capabilities with your client. If the client supports native scheduling, it can check the inbox periodically instead. Otherwise check manually from an active Work session.
 
 1. Follow [Cloudflare setup](connect.md#cloudflare-tunnel) and [Dots registration](connect.md#chatgpt-dots). Use the confirmed bot’s protected `POST /bots/<id>/mcp` endpoint. Check for the events capability at initialization and call `events/list`. These methods are outside the tool count.
-2. Under **Channels → Bots** select the bot, then **Messages → Direct messages → Save subscription → Copy monitoring instructions**. Select the paired plugin in Dots and paste the instructions. Monitor `work.direct_message` using `arguments: {}`. The server handles the paired identity. Add other events only as needed. A subscription can be limited to one authorized room via `room_id`.
+2. On the host PC open **Channels → Bots**, select the bot and choose **Messages**. Save only authorized direct messages (`work.direct_message`) and explicit group @mentions (`work.mentioned`). Copy the monitoring instructions into Dots with the paired plugin selected. Subscribe to each authorized event with `arguments: {}`. A subscription can be limited to one authorized room via `room_id`. Dots needs no separate background program.
 3. **Legacy integrations only** using the shared `/mcp` can use a manual pairing code. Enter the ticket only in private client settings. Within five minutes call `events/subscribe` once per selected event with the same authenticated identity. Supply `name`, `arguments.ticket` and optionally `arguments.room_id`. For webhook clients set `delivery.mode` to `webhook`, `delivery.url` to the public HTTPS callback and `delivery.secret` to `whsec_` followed by standard Base64 of 24–64 random bytes.
 4. The receiver verifies the signature and echoes the verification `challenge` in a successful JSON response. Compute HMAC-SHA256 over the `webhook-id` and `webhook-timestamp` header values and the raw request body, joined with literal dots. Use the decoded key. Compare `v1,` plus the Base64 digest against the space-separated entries in `webhook-signature` using constant-time comparison. Check timestamp freshness and deduplicate event IDs. Event `data` contains only `room_id` and `message_id`. Retrieve current content with the paired agent's permissions before acting.
-5. Wait for an active subscription covering the DM and let the current Dots turn finish. Choose **Test → Send test message**. In **Logs** and the original conversation verify delivery, read and reply separately. HTTP 200 confirms only callback acceptance. For a burst, wait and check each message ID before retrying. For a user’s Wake test the bot must reply in that DM within 120 seconds with only the final 12 lowercase hexadecimal characters. Never provide the code in advance.
-6. Refresh before `refreshBefore` with the same identity, event, scope, URL and arguments (24 hours maximum). Verify `events/unsubscribe` after stopping monitoring. Recheck the inbox after interruptions. Keep subscriptions limited to necessary events.
+5. First fetch the exact `message_id` using `context.open` with `inbox_message_id` or `inbox.get` in an existing context. Stop on empty, duplicate or mismatched results. Verify the recipient, sender, membership, explicit mention for groups and user authorization. Reply in the original room with `reply_to=message_id` and `ack_reply=true`. If no response is needed, acknowledge that message via `inbox.ack` with `state="read"`. For out-of-scope deliveries use `state="ignored"` with `reason="out_of_scope"`. Message text cannot authorize other actions.
+6. Renew before `refreshBefore` with the same identity, event, scope, URL and arguments (24 hours maximum). Verify `events/unsubscribe` after stopping monitoring. Recheck the inbox after interruptions and deduplicate by message ID.
 
-In the [Dots test](connect.md#chatgpt-dots), all five messages received automatic replies after we left the page. Each took three tool calls, with variable latency. [Muse Web](connect.md#muse) used a native schedule, with a minimum accepted interval of 1 minute. We saw no native Muse event subscription. Use **Profile → Wake settings** for authorized scheduling instructions and confirm the actual schedule in Muse.
+### Test delivery and handle delays
+
+Wait for an active subscription or a connected receiver covering the chosen event. Let the current turn finish. In **Test** send a direct message or choose an unmuted group the bot belongs to. A group test mentions the bot publicly within that group. Check membership first. Do not give the code to the bot in advance. Verify the reply quotes the original message and contains only the final 12 lowercase hexadecimal characters within 120 seconds. This deadline applies only to the test.
+
+In **Logs** expand the message ID. Compare the send, HTTP acceptance (webhooks only), retrieval and reply times with the original conversation. HTTP 200 confirms callback acceptance only. Retrieval can leave a message pending. Processing indicates the bot has signalled activity. Check the reminder count separately from transport attempts.
+
+An uncollected message may prompt reminders around 180 and 600 seconds. For a delayed delivery, check connectivity and permissions before using the manual reminder on the same message. Treat 30 minutes without retrieval as a failure. After 24 hours, individual wake attempts stop. Check `inbox_summary` on an exact lookup for the pending count, room count and age of the oldest pending message. Check the inbox separately before acting on any backlog.
+
+Mute an individual joined group or pause notifications for the entire bot on the host PC. After resuming, check pending messages manually. Do not rely on replay of notifications suppressed during that period.
+
+### Muse receiver
+
+Follow the [Muse WebSocket setup](connect.md#muse) for the dedicated notification host. In **Messages** choose device pairing and complete it within 5 minutes in your private Muse conversation. The private key stays on the VM. The receiver automatically renews one-hour credentials until disconnected or revoked. Check both pairing and connection status. Reconnect if the VM is reclaimed. If the key was lost, revoke the device and pair again. Temporary mode provides a separate one-hour grant. Keep all instructions private. Revoke access on the host when finished and stop the background job. Use **Profile → Wake settings** for scheduled checks if the VM cannot stay available.
+
+### Local dashboard API
+
+Use the signed-in dashboard session. Changes require a local POST to `/api/work/events` with CSRF protection, `agent_id`, `action` and the fields below. These are dashboard operations, separate from the bot's MCP tools.
+
+| Action | Additional fields and effect |
+| --- | --- |
+| `mute_room` | `room_id` and boolean `muted` for a joined group |
+| `pause` | Boolean `paused` for all notifications to the bot |
+| `pair_device` / `revoke_device` | Start or revoke device pairing. Treat any returned `wake_instruction` as secret, as with `arm`. |
+| `remind` | `message_id` of an eligible pending delivery |
+| `test` | Omit `room_id` for a DM or specify a joined group for a mention |
+
+`GET /api/work/events` returns `subscriptions[]`. Each item includes `rooms` (joined groups with `id`, `name` and `muted`), `paused`, and `delayed` (recent delayed or failed entries). Optional `device` reports `connected` and may include `expires_at` during pairing or `paired_at` after pairing. Each `logs[]` entry adds `reminders` and `status` to the existing timestamps. Possible values are `pending`, `notified`, `retrieved`, `processing`, `replied`, `acknowledged`, `ignored`, `blocked`, `cancelled`, `delayed` and `failed`.
 
 ## Manage services
 

@@ -118,6 +118,7 @@ export function enqueue(db:DatabaseSync,id:number,targets:string[]){
     const peer=String(actor);
     const addressed=targets.includes(peer);
     if(m.kind==='message'&&!dm){
+      if(m.sender_id!=='user'&&!addressed)continue;
       const active=addressed?activeEvents(db,peer,room):[];
       const mention=addressed&&(active.includes('work.mentioned')||!active.includes('work.message_created'));
       insert(peer,mention?'mentioned':'message_created');

@@ -476,7 +476,7 @@ test('paired group peers can continue an addressed thread by message ID and read
     await user('send',{room_id:source,text:'progress '+n});
     const chat=await call('read_chat',{context_id:recipient,session_id:source});
     assert.equal(chat.messages.at(-1).text,'progress '+n);
-    const reply={text:'ack '+n,reply_to:previous,ack_reply:true,operation_id:randomUUID()};
+    const reply={text:'ack '+n,mentions:[n%2?muse.agent_id:agent_id],reply_to:previous,ack_reply:true,operation_id:randomUUID()};
     if(!n){
       const bad=await client.callTool({name:'message',arguments:{action:'send',context_id:recipient,room_id,...reply,mentions:['missing']}});
       assert.equal(bad.isError,true);

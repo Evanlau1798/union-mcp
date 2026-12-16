@@ -23,7 +23,7 @@ export class WorkStore extends WorkDevelopment {
   }
   sendWakeTest(actor:string,room_id:string,text:string){
     this.tx(()=>{
-      const {message_id}=this.change('user',{action:'send',room_id,text},null);
+      const {message_id}=this.change('user',{action:'send',room_id,text,mentions:[actor]},null);
       check(this.run(`INSERT OR REPLACE INTO work_event_tests(actor,msg,created,expires)
         SELECT ?,id,created_at,created_at+120000 FROM messages WHERE id=? AND sender_id='user' AND text=?`,
         actor,num(message_id),text).changes);
@@ -64,9 +64,11 @@ export class WorkStore extends WorkDevelopment {
     if(action==='snapshot'||action==='get'){
       this.db.exec('BEGIN');
       try{
-        const result=this.deliveryView(actor,action==='get'?{inbox_message_id:num(input.message_id)}:input);
+        const result=this.deliveryView(actor,input,action==='get');
         this.delegation.decorate(actor,result.tasks,result.messages);
-        return action==='get'?{messages:result.messages}:result;
+        if(action!=='get')return result;
+        const {me,tasks,...page}=result;
+        return page;
       }finally{this.db.exec('COMMIT')}
     }
     if(action==='wait')return this.wait(actor,input,signal);
@@ -160,8 +162,7 @@ export class WorkStore extends WorkDevelopment {
     for(const a of targets){check(members.includes(a));this.active(a)}
     const parent=reply?this.get('SELECT * FROM messages WHERE room_id=? AND id=?',room,reply):null;
     if(reply)check(parent);
-    const prev=this.get('SELECT depth FROM messages WHERE room_id=? AND kind=? ORDER BY id DESC LIMIT 1',room,'message');
-    const depth=actor==='user'?0:Math.max(Number(prev?.depth??0),Number(parent?.depth??0))+1;
+    const depth=actor==='user'?0:this.nextDepth(room,parent);
     if(kind==='message'&&targets.some(a=>a!=='user'))check(depth<=Number(preferences(this.db).max_chain),'Waiting for human input.');
     const id=Number(this.run('INSERT INTO messages(room_id,sender_id,text,kind,task_id,reply_to,mentions,created_at,state,image_id,depth) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       room,actor,clean(text),kind,task,reply,JSON.stringify(targets),Date.now(),'stored',image,depth).lastInsertRowid);
@@ -344,8 +345,8 @@ export class WorkStore extends WorkDevelopment {
         check(this.get('SELECT id FROM messages WHERE room_id=? AND id=?',id,through));
         this.run('UPDATE members SET seen=max(seen,?) WHERE room=? AND actor=?',through,id,actor);
         this.run(`UPDATE messages SET state='read' WHERE room_id=? AND id<=? AND state='stored'
-          AND id IN (SELECT msg FROM delivery WHERE actor=?)`,id,through,actor);
-        this.run("UPDATE delivery SET state='read' WHERE actor=? AND msg IN (SELECT id FROM messages WHERE room_id=? AND id<=? AND kind='message')",actor,id,through);
+          AND id IN (SELECT msg FROM delivery WHERE actor=? AND state='stored')`,id,through,actor);
+        this.run("UPDATE delivery SET state='read' WHERE actor=? AND state='stored' AND msg IN (SELECT id FROM messages WHERE room_id=? AND id<=? AND kind='message')",actor,id,through);
         return {};
       }
       const task=i.task_id?str(i.task_id):null;
@@ -355,16 +356,10 @@ export class WorkStore extends WorkDevelopment {
         this.acknowledge(actor,num(i.reply_to),'read',true);
       }
       const to=room.kind==='dm'?this.members(id).filter(a=>a!=='user'||room.dm?.toString().split(':').includes('user')):ids(i.mentions??[]);
-      if(!user&&room.kind==='group'&&i.mentions===undefined&&i.reply_to){
-        const peer=this.get(`SELECT m.sender_id FROM messages m JOIN delivery d ON d.msg=m.id
-          JOIN agents a ON a.id=m.sender_id AND NOT a.archived JOIN members r ON r.actor=a.id AND r.room=m.room_id
-          WHERE m.id=? AND m.room_id=? AND m.kind='message' AND d.actor=? AND d.state!='cancelled'`,num(i.reply_to),id,actor);
-        if(peer)to.push(String(peer.sender_id));
-      }
       return this.post(actor,id,clean(i.text||(image?'📷':Array.isArray(i.attachments)&&i.attachments.length?'📎':'')),'message',task,to,i.reply_to?num(i.reply_to):null,image);
     }
     if(action==='typing')return this.typing(actor,num(i.message_id),i.active);
-    if(action==='ack')return this.acknowledge(actor,num(i.message_id),str(i.state));
+    if(action==='ack')return this.acknowledge(actor,num(i.message_id),str(i.state),false,i.reason);
     if(action==='task'||action==='codex_start'){
       const native=action==='codex_start';
       const room=str(i.room_id),agent=native?'codex':str(i.agent_id);
