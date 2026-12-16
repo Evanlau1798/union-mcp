@@ -1,5 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t, useLanguage } from '../i18n';
+import { MenuItem } from '@ui-sdk/react/menu';
+import { RowMenu } from './Navigation';
 import { toast } from '../components/liquid-glass/glass-toast';
 import { conversationRows, TaskCard, type ConversationRow } from './Conversation';
 import { Avatar, UserAvatar } from '../work-admin/Avatar';
@@ -182,11 +184,11 @@ export function Earlier({feed}: {feed: Feed}) {
 }
 
 type Props = {
-  session?: Session; develop?: (taskId:string) => void; jump?: (message:number) => void;
+  session?: Session; develop?: (taskId:string) => void; latest?: () => void; newer?: boolean;
   feed: Feed; names: Map<string,string>; change: Change; target?: number; unread?: number;
   agents: Agent[]; onReply?: (msg: Msg) => void; canClear?: boolean;
 } & ({ onTools: (msg: Msg) => void; records?: never } | { records: Msg[]; onTools?: never });
-export function Messages({ feed, names, agents, change, target, unread, onReply, onTools, records, canClear, develop, session, jump }: Props) {
+export function Messages({ feed, names, agents, change, target, unread, onReply, onTools, records, canClear, develop, session, latest, newer }: Props) {
   const { resolved } = useLanguage();
   const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(!records);
@@ -195,6 +197,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
   const jumped = useRef<number | undefined>(undefined);
   const through = useRef(0);
   const rows = records ?? feed.data?.messages;
+  const [quoteId, jump] = useState<number>();
   const [boundary, setBoundary] = useState<number>();
   const me = feed.data?.me;
   const firstUnread = unread && rows ? rows.filter(m => m.sender_id !== me).at(-unread)?.id : undefined;
@@ -204,6 +207,10 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
   const history = useMemo<ConversationRow[]>(() => develop ?
     conversationRows(rows ?? [],feed.data?.tasks ?? [],target,boundary ?? firstUnread,resolved) :
     records ?? groupTools(rows ?? []), [records,rows,!!develop,feed.data?.tasks,target,boundary,firstUnread,resolved]);
+  // Keep the existing card or stack mounted when a reply points to one of its events.
+  const original = quoteId ? rows?.find(m => m.id === quoteId) : undefined;
+  const destination = original && (history.find(row => row.id === quoteId || row.tools?.some(t => t.id === quoteId))
+    ?? history.find(row => row.card?.id === original.task_id));
   const last = rows?.at(-1);
   const positionKey = !target && !records && session && last
     ? (develop ? 'scroll:'+last.room_id : 'scroll:task:'+last.task_id) : undefined;
@@ -280,7 +287,7 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
         for (const item of el.querySelectorAll<HTMLElement>('[data-message]')) {
           const rect = item.getBoundingClientRect();
           if (rect.bottom <= top) continue;
-          session?.set(positionKey,{ id:Number(item.dataset.message), offset:rect.top-top, last:seen || last?.id, expanded });
+          session?.set(positionKey,{ id:Number(item.dataset.message), offset:rect.top-top, last:away && seen ? seen : last?.id, expanded });
           break;
         }
       }
@@ -292,49 +299,63 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
     if (toggling.current && list.current) remember(list.current);
     toggling.current=false;
   },[expanded]);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || !quoteId || !rows) return;
+    const item = destination && el.querySelector<HTMLElement>(`[data-message="${destination.id}"]`);
+    if (item) {
+      const rect = item.getBoundingClientRect();
+      el.scrollTop += rect.top - el.getBoundingClientRect().top - Math.max(0,(el.clientHeight-rect.height)/2);
+      item.focus({ preventScroll:true });
+      item.querySelector('.wk-content')?.animate([
+        { backgroundColor:'color-mix(in srgb, var(--accent) 25%, transparent)', boxShadow:'0 0 0 3px var(--accent)' },
+        { backgroundColor:'transparent', boxShadow:'0 0 0 3px transparent' },
+      ],1000);
+      remember(el);
+      jump(undefined);
+    } else if (feed.more && rows[0]?.id > quoteId) {
+      if (!feed.paging) void feed.earlier().then(ok => {
+        if (ok === false) jump(id => id === quoteId ? undefined : id);
+      });
+    } else {
+      toast.error(w('找不到原訊息'));
+      jump(undefined);
+    }
+  },[quoteId,destination,rows,feed.paging,feed.more]);
   if (!rows) return <div className="wk-log">
     <p role="status" className="wk-empty">{w(feed.failed ? '操作失敗' : '載入中')}</p>
   </div>;
   const map = new Map(rows.map(m => [m.id, m]));
+  const fresh = newer || !!(seen && last && last.id > seen);
   const date = new Intl.DateTimeFormat(resolved, { ...(develop ? {} : {month:'short',day:'numeric'}), hour:'2-digit', minute:'2-digit' });
   return <div className={develop?'wk-log':'wk-log wk-timeline'}>
     <div className="wk-scroll" tabIndex={0} aria-label={w(records ? '工具紀錄' : '訊息')} ref={list} onScroll={e=>remember(e.currentTarget)}>
       {!records && <Earlier feed={feed}/>}
       {!history.length && <p className="wk-empty">{w('尚無訊息')}</p>}
-      <History rows={history} target={target ?? anchor?.id} render={(row:ConversationRow) => {
+      <History rows={history} target={destination?.id ?? target ?? anchor?.id} render={(row:ConversationRow) => {
           const m = row.tools?.find(t => t.id === target) ?? row;
           const own = m.sender_id === feed.data?.me;
           const image = m.image_id && '/api/work/images/' + encodeURIComponent(m.image_id);
+          const placeholder = (image && m.text==='📷') || (m.attachments?.length && m.text==='📎');
+          const canCopy = row.tools ? row.tools.some(tool=>tool.text.trim()) : !placeholder && !!m.text.trim();
           const kind = m.kind;
           const reply = m.reply_to && map.get(m.reply_to);
           const quote = reply ? <MentionText text={reply.text.slice(0,160)} mentions={reply.mentions} names={names}/> : '#' + m.reply_to;
           return <div key={row.id} className="wk-entry" data-continued={row.continued}>
             {row.divider && <div className="wk-divider">{row.divider}</div>}
             {row.unread && <div className="wk-divider wk-unread">{w('未讀')}</div>}
-            <article data-message={m.id} data-own={own} data-hit={m.id === target}>
+            <article data-message={m.id} data-own={own} data-hit={m.id === target} tabIndex={-1}>
             {(develop || onReply) && <div className="wk-byline">
               {!row.continued && (own ? <UserAvatar/> : <Avatar agent={agents.find(a => a.id === m.sender_id)}/>)}
               <strong className={row.continued ? 'sr-only' : ''}>{names.get(m.sender_id) ?? m.sender_id}</strong>
               <time dateTime={new Date(m.created_at).toISOString()}>{date.format(m.created_at)}</time>
-              {develop && !row.card && m.text && <button type="button" className="wk-copy" aria-label={w('複製訊息')}
-                title={w('複製訊息')} onClick={() => void copy(m.text)}>
-                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2"/>
-                </svg>
-              </button>}
-              {onReply && <button type="button" className="wk-reply" aria-label={w('回覆')}
-                title={w('回覆')} onClick={() => onReply(m)}>
-                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8">
-                  <path d="m10 5-7 6 7 6v-4c5 0 8 1 11 6 0-7-3-10-11-10V5Z"/>
-                </svg>
-              </button>}
             </div>}
+            <div className="wk-content">
             {row.card && develop ? <TaskCard task={row.card} names={names} summary={row.summary} develop={develop}/> :
             row.tools && onTools ? <ToolStack tools={row.tools} open={onTools} expanded={expanded} toggle={toggle}/> :
             (m.text || m.reply_to || kind!=='message' && kind!=='image') && <div className="wk-bubble">
-              {m.reply_to && <blockquote>{jump ? <button className="wk-quote" aria-label={w('前往原訊息')}
-                onClick={() => jump(m.reply_to!)}>{quote}</button> : quote}</blockquote>}
+              {m.reply_to && <blockquote><button type="button" className="wk-quote" aria-label={w('前往原訊息')}
+                onClick={() => jump(m.reply_to!)}>{quote}</button></blockquote>}
               {records ? <ToolRecord message={m}/> : <>
                 {kind !== 'commentary' && kind !== 'message' && kind !== 'image' &&
                   (develop || (kind!=='result' && !(own && kind==='plan'))) && <b className="wk-kind">{w(kind)}</b>}
@@ -351,12 +372,29 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
               <img loading="lazy" src={image} alt={w('圖片')}/>
             </button>}
             {m.attachments?.map(file=><TimelineAttachment key={file.id} file={file} preview={setPicture}/>)}
+            {(canCopy || onReply) && <RowMenu name={(names.get(m.sender_id) ?? m.sender_id)+' · #'+m.id}>
+              {canCopy && <MenuItem onSelect={() => void copy(row.tools ? row.tools.map(tool=>tool.text).join('\n') : visibleText(m.text))}>{w('複製訊息')}</MenuItem>}
+              {onReply && <MenuItem onSelect={() => onReply(m)}>{w('回覆')}</MenuItem>}
+            </RowMenu>}
+            </div>
           </article></div>;
       }}/>
     </div>
     {picture && <Picture src={picture} close={() => setPicture(undefined)}/>}
-    {away && <button className="wk-latest" onClick={() => {
-      if (list.current) list.current.scrollTop = list.current.scrollHeight;
-    }}>↓ {w(seen && last && last.id > seen ? '新訊息' : '最新訊息')}</button>}
+    {(away || latest) && <button type="button" className="wk-latest" data-new={fresh}
+      title={w('最新訊息')} aria-label={w(fresh ? '新訊息' : '最新訊息')} onClick={() => {
+        jump(undefined);
+        if (latest) return latest();
+        const el = list.current;
+        if (el) {
+          pinned.current = true;
+          el.scrollTop = el.scrollHeight;
+          el.focus({ preventScroll:true });
+        }
+      }}>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>
+      {fresh && w('新訊息')}
+    </button>}
   </div>;
 }

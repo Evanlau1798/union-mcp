@@ -147,8 +147,10 @@ export function useFeed(key: string | null, version: string, error: (e: unknown)
       const { messages } = await fetchPage(controller.signal, before);
       if (!controller.signal.aborted) update(prev => prev?.key === key && prev.data.messages[0]?.id === before
         ? { key, data: { ...prev.data, messages: merge(messages, prev.data.messages) }, more: messages.length === 120 } : prev);
+      return true;
     } catch (err) {
       if (!controller.signal.aborted) error(err);
+      return false;
     } finally {
       if (!controller.signal.aborted) { older.current = null; setPaging(false); }
     }

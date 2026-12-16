@@ -109,6 +109,12 @@ export class WorkData {
       WHERE d.actor=? AND m.id>? AND d.state='stored' AND NOT r.archived ORDER BY m.id LIMIT 40`,actor,after);
     return {messages:this.rows(rows),cursor:rows.at(-1)?.id??after};
   }
+  protected inboxSnapshot(actor:string,after:number){
+    check(actor!=='user');
+    const tasks=this.all(`SELECT id,agent_id,status FROM tasks WHERE agent_id=? AND status IN ('queued','running','waiting')
+      AND ${this.visible(actor)} ORDER BY created_at DESC`,actor,actor);
+    return {me:actor,tasks,...this.pending(actor,after)};
+  }
   protected snapshot(actor:string,input:Row){
     const params:SQLInputValue[]=actor==='user'?[]:[actor];
     const rooms=this.all(`SELECT r.*,EXISTS(SELECT 1 FROM work_pins WHERE room=r.id) pinned,(SELECT count(*) FROM messages m WHERE m.room_id=r.id AND m.sender_id<>a.actor AND m.id>a.seen) unread

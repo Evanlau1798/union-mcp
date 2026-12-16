@@ -57,7 +57,7 @@ export class WorkStore extends WorkDevelopment {
     if(action==='snapshot'){
       this.db.exec('BEGIN');
       try{
-        const result=this.snapshot(actor,input);
+        const result=input.inbox_after===undefined?this.snapshot(actor,input):this.inboxSnapshot(actor,num(input.inbox_after));
         this.delegation.decorate(actor,result.tasks,result.messages);
         return result;
       }finally{this.db.exec('COMMIT')}

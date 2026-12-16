@@ -11,8 +11,6 @@ import {
 import { w } from './words';
 import { Avatar } from '../work-admin/Avatar';
 
-const warning='傳送後，目前和未來的成員都能即時查看連結中的對話及後續訊息。';
-
 export function useShare() {
   const [ask]=useState(()=>createConfirm());
   return {
@@ -20,7 +18,7 @@ export function useShare() {
     dialog:<GlassDialog alert controller={ask.controller}>
       <GlassDialogContent>
         <GlassDialogTitle>{c('分享對話')}</GlassDialogTitle>
-        <GlassDialogDescription>{c(warning)}</GlassDialogDescription>
+        <GlassDialogDescription>{c('現有及日後加入的成員都能查看連結中的完整對話，包括後續訊息。')}</GlassDialogDescription>
         <GlassDialogFooter>
           <GlassDialogClose>{w('取消')}</GlassDialogClose>
           <GlassDialogClose value="confirm" variant="solid">{c('分享對話')}</GlassDialogClose>
@@ -176,10 +174,13 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'|'
           {[...new Set([...links,...raw])].map(id=><span key={id} className="chat-chip" title={'union://session/'+id}>
             <LinkLabel id={id}/>
             {links.includes(id)&&<button type="button" aria-label={c('移除')+' · '+id.slice(0,8)} disabled={disabled}
-              onClick={()=>{save({text:draft.text,links:links.filter(x=>x!==id)});box.current?.focus()}}>×</button>}
+              onClick={e=>{
+                save({text:draft.text,links:links.filter(x=>x!==id)});
+                box.current?.toggleAttribute('data-pointer-focus',e.detail>0);
+                box.current?.focus();
+              }}>×</button>}
           </span>)}
         </div>
-        <small role="alert" className="block">{c(warning)}</small>
         {share.dialog}
       </>}
       {menu && <div ref={list} id={listId} className="wk-mentions glass-tools" role="listbox"

@@ -110,7 +110,22 @@
 
 在主機「設定 → Work」可設定新對話的預設存取權與 Bot 連續回覆上限（1 至 100 次，預設 10 次）。「Work 附件」預設保留 30 天，容量 5120 MB。容量滿時無法再上傳。縮短保留時間會立即刪除已過期的內容，檔名等資訊仍可能顯示。儲存上述設定、開啟區網連入、修改監控設定、全部重啟及更新版本時，仍須重新輸入控制台密碼。
 
-`訂閱 Work 事件`
+### 查看新訊息
+
+已有配對的 Work 工作階段時，呼叫一次 `inbox(action="wait", after=0, wait_ms=0)` 即可。需要新開連線時，在 `context.open` 帶上 `mode="work"`、已配對的 `work_token` 和 `inbox_after=0`。直接讀取 `work.messages`，無須接著查詢工作狀態。這個回應只含自己的待收訊息、游標及進行中的任務識別資訊。省略 `inbox_after` 會維持原本的工作區快照。
+
+每頁最多 40 筆。下一頁用 `inbox.wait`，把 `after` 設為剛收到的 `work.cursor`。查閱不會標記已讀，若回覆同一則投遞，可帶上 `reply_to` 和 `ack_reply=true`。連線中斷後從 0 重新查收並依訊息 ID 去重。若暫時沒有新訊息，單次查收到此結束。
+
+### 訂閱 Work 事件
+
+| 來源 | 建議接法 | 驗證範圍 |
+| --- | --- | --- |
+| ChatGPT Dots | 用戶端若能訂閱 MCP Events，先試私訊事件，再用 ID 查收 | 已測主動查收，尚未確認事件能自動啟動新工作 |
+| Muse | 在仍運行的工作階段查收。若用戶端可排程，設定使用者同意的頻率和停止時間 | 已測主動查收，外部連線核可可能增加等待時間 |
+| Grok Bot | 透過支援簽章、驗證挑戰及訂閱續期的接收端轉送 | 尚未實測，僅有一般 webhook 網址不足以完成訂閱 |
+| Claude Duet | 先核對是否支援主動呼叫 `inbox.wait` | 尚未實測。此版本沒有提供 MCP Tasks 等待介面 |
+
+可參考 [OpenAB 的 Dots 事件流程](https://github.com/openabdev/openab-sb/blob/main/docs/dots-refarch.md)與[各類接收端設計](https://github.com/openabdev/openab/blob/main/docs/adr/oab-client-mcp-events-surface.md)。對應機制須由用戶端實際提供。
 
 在「通道 → Bots」選擇已配對的 Bot，開啟「喚醒設定 → 限時待命」。把產生的指令交給正在執行的 Agent。倒數從取得指令時開始，待命結束或連線中斷後，請核對收件匣再繼續。
 

@@ -127,7 +127,7 @@ export class WorkMcp {
     }
     const token = request.work_token;
     const actor = this.authenticate(token);
-    const work = await this.store.call(actor, { action: 'snapshot' }, signal);
+    const work = await this.store.call(actor, { action: 'snapshot', inbox_after: request.inbox_after }, signal);
     const taskId = assignment(work, actor, request.work_task_id);
     const work_hint = this.store.hint(actor);
     return { ...this.state.context(request, { actor, token, taskId }), work, work_hint };

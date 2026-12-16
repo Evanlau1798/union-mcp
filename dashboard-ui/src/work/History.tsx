@@ -7,14 +7,14 @@ import { w } from './words';
 
 // Window groups of variable-height messages. Keep a measured spacer so opening
 // a tool or loading an image does not change the position of later pages.
-function Block({ rows, render, initial }: {
-  rows: HistoryRow[]; render: (m: HistoryRow) => ReactNode; initial: boolean;
+function Block({ rows, render, initial, hit }: {
+  rows: HistoryRow[]; render: (m: HistoryRow) => ReactNode; initial: boolean; hit: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const height = useRef(0);
-  const [visible, setVisible] = useState(initial);
+  const [visible, setVisible] = useState(initial || hit);
   const [focused, setFocused] = useState(false);
-  const mounted = visible || focused;
+  const mounted = visible || focused || hit;
   useLayoutEffect(() => {
     const el = ref.current!;
     const observer = new IntersectionObserver(([entry]) => {
@@ -41,7 +41,7 @@ export function History({ rows, render, target }: {
     const end = i === 0 && partial ? partial : i + 15;
     const block = rows.slice(i,end);
     const hit = target !== undefined && block.some(m => m.id === target || m.tools?.some(t => t.id === target));
-    blocks.push(<Block key={rows[i].id} rows={block} initial={hit || end >= rows.length} render={render}/>);
+    blocks.push(<Block key={rows[i].id} rows={block} initial={end >= rows.length} hit={hit} render={render}/>);
     i = end;
   }
   return <div role="log" aria-relevant="additions">{blocks}</div>;

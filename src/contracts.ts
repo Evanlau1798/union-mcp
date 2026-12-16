@@ -17,6 +17,7 @@ const openContext = z.strictObject({
 const contextSchema = z.union([
   openContext,
   openContext.extend({ mode: z.literal('work'), work_token: id.describe('Private Work pairing token.'),
+    inbox_after: z.int().nonnegative().optional().describe('Check pending deliveries on open instead of loading conversation history. Start at 0. Returns work.messages and work.cursor without marking read.'),
     work_task_id: id.optional().describe('Assigned task for public tool updates when multiple tasks are active.') }),
   z.object({ action: z.literal('status'), context_id: id }).strict(),
   z.object({ action: z.literal('refresh'), context_id: id, cwd: nativePath.optional(), targets: z.array(nativePath).max(32).optional() }).strict(),
@@ -191,7 +192,7 @@ export const toolDefinitions = {
   browser_use: browserTool,
   computer_use: desktopTool,
   context: {
-    description: 'Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone. For optional Work collaboration use mode="work" and work_token to receive guide:work and a private snapshot. Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
+    description: 'Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone. For optional Work collaboration use mode="work" and work_token to receive guide:work and a private snapshot. To check new messages in one call add inbox_after:0. Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
     schema: contextSchema,
     readOnly: false,
     destructive: false,

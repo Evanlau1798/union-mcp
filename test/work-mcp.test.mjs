@@ -204,11 +204,9 @@ test('Work gates documents, selects only an assigned task and preserves normal r
 
 async function connected(t, options) {
   const { cwd, db, host, cleanup } = sandbox(t, options);
-  const dbPath = path.join(cwd, 'observer.sqlite');
-  const channelId = 'work-test';
+  const dbPath = path.join(cwd, 'observer.sqlite'), channelId = 'work-test';
   const observer = new HostObserver(host, { dbPath, channelId, transport: 'stdio', pollIntervalMs: 0 });
-  host.setObserver(observer);
-  observer.start();
+  host.setObserver(observer); observer.start();
   const store = new WorkStore(db);
   const telemetry = new TelemetryStore({ dbPath });
   const server = createServer(host);
@@ -273,14 +271,16 @@ test(action+' during a Work poll prevents subsequent delivery', {timeout:5000}, 
 test('real MCP transport pairs through the isolated SQLite store and protects previews even when paused', async t => {
   const { host, client, call, user, telemetry, channelId, agent_id, room_id, work_token, cwd } = await connected(t);
   const { task_id } = await user('task', { room_id, agent_id, title: 'private-assignment' });
-  const opened = await call('context', { action: 'open', cwd, task: 'private-task', mode: 'work', work_token });
-  assert.equal(opened.work.me, agent_id);
-  assert.equal(opened.work_hint, 1);
-  const { context_id } = opened;
-  const inbox = await call('inbox', { action: 'wait', context_id, after: 0, wait_ms: 0 });
+  const open = inbox_after => call('context', { action: 'open', cwd, task: 'private-task', mode: 'work', work_token, inbox_after });
+  const {work:inbox, context_id, work_hint} = await open(0);
+  assert.equal(inbox.me, agent_id);
+  assert.equal(work_hint, 1);
   assert.equal(inbox.messages[0].task_id, task_id);
+  assert.equal(telemetry.listRequests({ channelId }).length, 1);
+  assert.deepEqual((await open(inbox.cursor)).work.messages, []);
   const ack = await call('inbox', { action: 'ack', context_id, operation_id: randomUUID(), message_id: inbox.cursor, state: 'adopted' });
   assert.equal(ack.work_hint, 0);
+  assert.deepEqual((await open(0)).work.messages, []);
   const send = { action: 'send', context_id, operation_id: randomUUID(), room_id, text: 'private-message' };
   const sent = await call('message', send);
   assert.equal((await call('message', send)).message_id, sent.message_id);

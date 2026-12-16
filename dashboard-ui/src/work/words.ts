@@ -21,6 +21,7 @@ const labels = {
   關聯任務: ['Related tasks','关联任务','関連タスク'],
   在開發頁開啟: ['Open in Development','在开发页打开','開発で開く'],
   前往原訊息: ['Go to message','跳转到原消息','元のメッセージへ'],
+  找不到原訊息: ['Original message not found','找不到原消息','元のメッセージが見つかりません'],
   複製訊息: ['Copy message','复制消息','メッセージをコピー'],
   複製程式碼: ['Copy code','复制代码','コードをコピー'],
   已複製: ['Copied','已复制','コピーしました'],

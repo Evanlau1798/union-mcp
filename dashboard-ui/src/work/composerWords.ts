@@ -17,10 +17,10 @@ const labels = {
   放大圖片:['Enlarge image','放大图片','画像を拡大'],
   關閉:['Close','关闭','閉じる'],
   分享對話:['Share conversation','分享会话','会話を共有'],
-  '傳送後，目前和未來的成員都能即時查看連結中的對話及後續訊息。':[
-    'Once sent, current and future members can view linked conversations and new messages as they arrive.',
-    '发送后，当前和未来的成员都能实时查看链接中的会话和后续消息。',
-    '送信すると、現在および今後のメンバーがリンク先の会話と新着メッセージをリアルタイムで閲覧できます。'],
+  '現有及日後加入的成員都能查看連結中的完整對話，包括後續訊息。':[
+    'Current and future members can read the full history of linked chats and all new messages.',
+    '现有及日后加入的成员都能查看链接中的完整会话，包括后续消息。',
+    '現在のメンバーも今後参加するメンバーも、リンク先の会話の履歴と今後のメッセージを閲覧できます。'],
   '允許這個對話完整存取？':['Allow full access for this conversation?','允许此会话完全访问？','この会話にフルアクセスを許可しますか？'],
 } as const;
 

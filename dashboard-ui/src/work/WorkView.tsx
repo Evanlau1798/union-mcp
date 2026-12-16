@@ -193,7 +193,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   return <div data-current="" className={local?'wk dev':'wk'} data-panel={details || inspecting ? 'task' : location ? 'chat' : 'inbox'}
     onClickCapture={e => {
       if (local || details || !(e.target instanceof Element)) return;
-      const button = e.target.closest<HTMLElement>('.wk-chat .wk-tool-stack, .wk-chat [aria-expanded]');
+      const button = e.target.closest<HTMLElement>('.wk-chat .wk-tool-stack, .wk-chat [aria-expanded]:not(.wk-more)');
       if (button) opener.current = button;
     }}
     onKeyDown={e => {
@@ -237,9 +237,9 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
         {(chat.failed || timeline.failed || inbox.failed) && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
         <Messages key={room.id + '/' + target} feed={chat} change={change} target={target}
           names={names} agents={data.agents} unread={target ? 0 : room.unread}
-          session={session} develop={develop} jump={message => open({room:room.id,message})}
+          session={session} develop={develop} latest={target ? latest : undefined}
+          newer={!!target && data.messages.some(m=>m.room_id===room.id && m.id>target)}
           onReply={replyTo} onTools={m => inspect(m,false)}/>
-        {target && <button className="wk-link" onClick={latest}>↓ {w('最新訊息')}</button>}
         {room.archived ? <p className="wk-empty">{w('已封存')}</p> :
           <Composer key={room.id} room={room} agents={data.agents} change={change} session={session}
             onSent={() => { if (target) latest(); }}
