@@ -76,7 +76,7 @@ export function readChat(db:DatabaseSync,actor:string,i:Row,localRoom?:string){
 }
 
 function readPage(db:DatabaseSync,actor:string,i:Row,localRoom?:string){
-  const room=findRoom(db,str(i.session_id).replace(/^union:\/\/session\//,''));
+  const room=findRoom(db,str(i.session_id).toLowerCase().replace(/^union:\/\/session\//,''));
   check(canRead(db,actor,room,localRoom));
   const n=num(i.turn_limit??10,50),max=num(i.max_output_chars_per_item??4000,16000);
   check(n>0&&max>0);

@@ -15,7 +15,9 @@ export function mentionDirectory(names: Map<string,string>, recipients: string[]
     lookup.set(name, lookup.has(name) && lookup.get(name) !== id ? null : id);
   }
   for (const [id,name] of names) {
-    register(name,id);
+    // Reserve UUIDs for actual identities, including after a member leaves.
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(name)) register(name,id);
+    if (id.length === 36) register(id,id);
     register(name + '·' + id.slice(0,8),id);
     register(name + '·' + id,id);
   }
@@ -88,11 +90,6 @@ export function mentionTrigger(value: string, { start:caret, end:selectionEnd, t
   return { start, end: Math.max(end,hit?.end ?? 0), query };
 }
 
-export function manualTrigger(value: string, range: Position, hits: Hit[]) {
-  const token = mentionTrigger(value,range,hits);
-  return { ...(token && !after.test(token.query) ? token : range), manual:true };
-}
-
 export function mentionOptions(members: Agent[], handles: Map<string,string>, query: string) {
   const search = query.toLowerCase();
   const ranked: { agent: Agent; rank: number }[] = [];
@@ -109,11 +106,13 @@ export function mentionOptions(members: Agent[], handles: Map<string,string>, qu
 }
 
 export function completeMention(text: string, { start, end }: Trigger, id: string, directory: ReturnType<typeof mentionDirectory>) {
+  const query = text.slice(start+1,end).toLowerCase();
   const prefix = text.slice(0,start) + (start && !before.test(text[start-1]) ? ' ' : '');
   const suffix = text.slice(end);
   const gap = !suffix || !after.test(suffix[0]) ? ' ' : '';
   // Existing prose after the caret may turn a short name into a different, longer name.
-  for (const handle of [directory.handles.get(id),directory.qualified.get(id)]) {
+  const preferred = query.length >= 8 && id.startsWith(query) ? id : directory.handles.get(id);
+  for (const handle of [preferred,directory.qualified.get(id)]) {
     if (!handle) continue;
     const inserted = prefix + '@' + handle + gap;
     const value = inserted + suffix;

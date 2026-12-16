@@ -7,7 +7,7 @@ import { sessionLinks } from './quote';
 import { toast } from '../components/liquid-glass/glass-toast';
 import type { Agent, Draft, Room } from './data';
 import {
-  completeMention, Highlight, manualTrigger, mentionDirectory, mentionHits, mentionOptions, mentionTrigger, type Position,
+  completeMention, Highlight, mentionDirectory, mentionHits, mentionOptions, mentionTrigger, type Position,
 } from './mentions';
 import { w } from './words';
 import { Avatar } from '../work-admin/Avatar';
@@ -50,7 +50,7 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)
   names.set('user',w('我'));
   const directory = mentionDirectory(names,members.map(a => a.id),draft.mentions);
   const hits = mentionHits(draft.text,directory);
-  const trigger = position && (position.manual ? { ...position, query:'' } : mentionTrigger(draft.text,position,hits));
+  const trigger = position && mentionTrigger(draft.text,position,hits);
   const query=trigger?.query.toLowerCase()??'';
   const links=sessionLinks(draft.text);
   const catalog=useFeed((trigger&&!disabled)||links.length?'':null,String(version),ignore,true);
@@ -59,16 +59,19 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)
   allNames.set('user',w('我'));
   allNames.set('codex',w('本機 AI'));
   const entries=[
-    ...(data?.sessions??[]).map(s=>({id:s.id,label:s.name})),
+    ...(data?.sessions??[]).map(s=>({id:s.id,label:s.name,archived:s.archived})),
     ...(data?.rooms??[]).filter(r=>r.kind!=='development')
-      .map(r=>({id:r.id,label:(r.kind==='dm'?'@':'#')+' '+roomName(r,allNames)})),
+      .map(r=>({id:r.id,archived:r.archived,label:(r.kind==='dm'?'@':'#')+' '+roomName(r,allNames)})),
   ].filter(s=>s.id!==exclude);
-  const options=trigger && !disabled ? [
+  const byId=/^[0-9a-f]{8}(?:-[0-9a-f-]*)?$/.test(query);
+  const tag=(s:typeof entries[number])=>(s.archived?w('已封存')+' · ':'')+s.id.slice(0,8);
+  const matches=trigger && !disabled ? [
     ...mentionOptions(members,directory.handles,query),
-    ...entries.filter(s=>('session '+s.label).toLowerCase().includes(query)),
+    ...entries.filter(s=>s.id.startsWith(query) || ('session '+s.label).toLowerCase().includes(query)),
   ] : [];
+  const options=byId?matches.filter(a=>a.id.startsWith(query)):matches;
   const selected = active < options.length ? active : 0;
-  const menu = !!trigger && !disabled && (!!options.length || !query || query==='session');
+  const menu = !!trigger && !disabled && (!!options.length || !query || query==='session' || (byId && !data));
 
   function syncScroll() {
     if (box.current && mirror.current) mirror.current.scrollTop = box.current.scrollTop;
@@ -112,14 +115,6 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)
     input.addEventListener('selectionchange',moved);
     return () => input.removeEventListener('selectionchange',moved);
   }, [suggest]);
-  function toggleMenu() {
-    const input = box.current;
-    if (!input || composing.current) return;
-    input.focus();
-    const range = { start:input.selectionStart, end:input.selectionEnd, typing:position?.typing };
-    setPosition(menu ? null : manualTrigger(input.value,range,hits));
-    setActive(0);
-  }
   function choose(agent: Agent|{id:string;label:string}) {
     if (!trigger || disabled || composing.current) return false;
     const prefix=draft.text.slice(0,trigger.start);
@@ -140,15 +135,16 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)
     box, composing, hits, members,
     confirm:()=>!links.length || share.ask(),
     dismiss:()=>setPosition(null),
-    button:<button type="button" className="wk-icon" disabled={disabled} aria-expanded={menu}
-      aria-label={w('提及')+' / @Session'} title={w('提及')+' / @Session'} aria-haspopup="listbox"
-      aria-controls={menu ? listId : undefined} onMouseDown={e=>e.preventDefault()} onClick={toggleMenu}>@</button>,
     preview:<>
       {!!links.length && <>
         <div className="chat-chips">
-          {links.map(id=><span key={id} className="chat-chip" title={'union://session/'+id}>
-            <span className="truncate">@Session · {entries.find(s=>s.id===id)?.label??id}</span>
-          </span>)}
+          {links.map(id=>{
+            const item=entries.find(s=>s.id===id);
+            return <span key={id} className="chat-chip" title={'union://session/'+id}>
+              <span className="truncate">{item?.label??'@Session'}</span>
+              <small className="shrink-0">{item?tag(item):id.slice(0,8)}</small>
+            </span>;
+          })}
         </div>
         <small role="alert" className="block">{c(warning)}</small>
         {share.dialog}
@@ -157,8 +153,8 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'>)
         aria-label={w('提及')+' / @Session'} onMouseDown={e=>e.preventDefault()}>
         {options.map((a,i)=><div key={a.id} role="option" id={listId+'-'+i} aria-selected={selected===i}
           onMouseMove={()=>setActive(i)} onClick={()=>choose(a)}>
-          {'label' in a?<><small>@Session</small><span className="truncate" title={a.id}>{a.label}</span></>
-            :<><Avatar agent={a}/><span>@{directory.handles.get(a.id)}</span><small>{a.platform}</small></>}
+          {'label' in a?<><small>@Session</small><span className="truncate" title={a.id}>{a.label}</span><small>{tag(a)}</small></>
+            :<><Avatar agent={a}/><span className="truncate">@{directory.handles.get(a.id)}</span><small title={a.id}>{a.platform} · {a.id.slice(0,8)}</small></>}
         </div>)}
         {catalog.failed?<button type="button" onClick={()=>retry(n=>n+1)}>{w('重新載入')}</button>
           :!options.length&&<small>{w(data?'沒有結果':'載入中')}</small>}

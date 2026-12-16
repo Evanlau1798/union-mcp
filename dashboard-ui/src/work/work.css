@@ -42,9 +42,9 @@
 .wk-more { flex:none; color:var(--muted); }
 .wk-nav-row .wk-more { position:absolute; inset-inline-end:4px; top:50%; transform:translateY(-50%); }
 .wk-more:focus-visible, .wk-nav-row .wk-row:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-@media (hover:hover) and (pointer:fine) and (not (any-pointer:coarse)) {
-  :is(.wk-nav-row,.dev-project-row):not(:hover,:focus-within) .wk-more:not([aria-expanded=true]) {
-    opacity:0; pointer-events:none;
+@media (hover:hover) and (pointer:fine) {
+  html:not([data-work-touch]) :is(.wk-nav-row,.dev-project-row):not(:hover) .wk-more:not(:focus-visible,[aria-expanded=true]) {
+    opacity:0;
   }
 }
 .wk-actions {

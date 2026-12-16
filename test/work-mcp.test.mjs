@@ -409,8 +409,39 @@ test('MCP read_chat receives live shared results without granting access after r
   const link={session_id:source,target_id:room_id};
   await user('share_chat',link);
   await user('send',{room_id:source,text:'private-proof'});
-  const result=await call('read_chat',args);
+  const result=await call('read_chat',{...args,session_id:args.session_id.toUpperCase()});
   assert.equal(result.messages.at(-1).text,'private-proof');
   await user('revoke_share',link);
   assert.equal((await client.callTool({name:'read_chat',arguments:args})).isError,true);
+});
+
+test('paired group peers can continue an addressed thread by message ID and read fresh shared progress',async t=>{
+  const {call,user,client,agent_id,work_token,cwd}=await connected(t);
+  const muse=await user('pair',{name:'peer',platform:'Muse'});
+  const {room_id}=await user('room',{name:'QA',members:[agent_id,muse.agent_id]});
+  const {room_id:source}=await user('room',{name:'Review'});
+  const open=async token=>(await call('context',{action:'open',task:'review',cwd,mode:'work',work_token:token})).context_id;
+  const dots=await open(work_token),peer=await open(muse.token);
+  const send=(context_id,args)=>call('message',{action:'send',context_id,operation_id:randomUUID(),room_id,...args});
+  const inbox=async (context_id,after)=>(await call('inbox',{action:'wait',context_id,after,wait_ms:0})).messages;
+  await user('share_chat',{session_id:source,target_id:room_id});
+  const first=await send(dots,{text:'Check progress',mentions:[muse.agent_id]});
+  let previous=first.message_id;
+  for(let n=0;n<6;n++){
+    const recipient=n%2?dots:peer;
+    const messages=await inbox(recipient,previous-1);
+    assert.deepEqual(messages.map(m=>m.id),[previous]);
+    await user('send',{room_id:source,text:'progress '+n});
+    const chat=await call('read_chat',{context_id:recipient,session_id:source});
+    assert.equal(chat.messages.at(-1).text,'progress '+n);
+    previous=(await send(recipient,{text:'ack '+n,reply_to:previous})).message_id;
+  }
+  await send(peer,{text:'no notification',reply_to:previous,mentions:[]});
+  const broadcast=await send(dots,{text:'notice'});
+  await send(peer,{text:'unaddressed',reply_to:broadcast.message_id});
+  assert.deepEqual(await inbox(dots,previous),[]);
+  const foreign=await user('send',{room_id:source,text:'elsewhere'});
+  const response=await client.callTool({name:'message',arguments:{action:'send',context_id:peer,room_id,
+    text:'invalid',reply_to:foreign.message_id,operation_id:randomUUID()}});
+  assert.equal(response.isError,true);
 });

@@ -348,6 +348,12 @@ export class WorkStore extends WorkDevelopment {
       const task=i.task_id?str(i.task_id):null;
       if(task)check(this.task(actor,task).room_id===id);
       const to=room.kind==='dm'?this.members(id).filter(a=>a!=='user'||room.dm?.toString().split(':').includes('user')):ids(i.mentions??[]);
+      if(!user&&room.kind==='group'&&i.mentions===undefined&&i.reply_to){
+        const peer=this.get(`SELECT m.sender_id FROM messages m JOIN delivery d ON d.msg=m.id
+          JOIN agents a ON a.id=m.sender_id AND NOT a.archived JOIN members r ON r.actor=a.id AND r.room=m.room_id
+          WHERE m.id=? AND m.room_id=? AND m.kind='message' AND d.actor=? AND d.state!='cancelled'`,num(i.reply_to),id,actor);
+        if(peer)to.push(String(peer.sender_id));
+      }
       return this.post(actor,id,clean(i.text||(image?'📷':Array.isArray(i.attachments)&&i.attachments.length?'📎':'')),'message',task,to,i.reply_to?num(i.reply_to):null,image);
     }
     if(action==='ack'){

@@ -14,7 +14,7 @@ import { d } from './labels';
 import '../work/work.css';
 import './develop.css';
 
-export type Inspection = {task:string;tab:Panel;target?:number;opener?:HTMLElement};
+export type Inspection = {task:string;tab:Panel;target?:number};
 type Props={
   version:string; session:Session; change:Change; error:ErrorHandler; reload:()=>void;
   data:Snapshot; failed:boolean; projects:Project[]; listed:boolean; back:()=>void; local:boolean; manage?:()=>void;
@@ -45,11 +45,9 @@ export function Develop({version,session,change,error,reload,data,failed,project
   const details=task && panel?.task===task.id?panel:undefined;
   function close() {
     inspect(undefined);
-    const button=panel?.opener;
-    if(button?.isConnected)requestAnimationFrame(()=>button.focus({preventScroll:true}));
   }
   function show(m?:Msg) {
-    if(task)inspect({opener:document.activeElement as HTMLElement,task:task.id,tab:m?'tools':'agents',target:m?.id});
+    if(task)inspect({task:task.id,tab:m?'tools':'agents',target:m?.id});
   }
   const names=new Map(data.agents.map(a=>[a.id,a.name]));
   names.set('user',w('我'));

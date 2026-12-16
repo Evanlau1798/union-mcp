@@ -46,11 +46,9 @@
   line-height:1.7;
 }
 .wk-timeline .wk-entry [data-own=true] .wk-bubble {
-  background:var(--wash);
-  border-radius:16px;
-  padding:10px 16px;
-  max-width:min(92%,80ch);
-  width:fit-content;
+  background:none;
+  border-radius:0;
+  font-weight:600;
 }
 .wk-timeline .wk-entry [data-hit=true] .wk-bubble { outline:2px solid var(--accent); outline-offset:3px; }
 .wk-tool-list { width:100%; }

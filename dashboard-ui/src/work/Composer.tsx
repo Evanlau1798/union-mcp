@@ -58,7 +58,6 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   }
   const bots=picker.members.map(a=>a.name).join(', ');
   return <ChatBox {...files.drop} tools={<>
-    {picker.button}
     {files.button}
     <span className="grow"/>
     {bots && <span className="chat-bots" title={bots}>{w('成員')} · {bots}</span>}
@@ -72,7 +71,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     <div className="wk-editor">
       {picker.mirror}
       <textarea {...picker.props} rows={1} maxLength={16000} readOnly={sending}
-        placeholder={w('訊息')} aria-label={w('訊息')} onPaste={files.onPaste}
+        placeholder={w('訊息')+'  ·  @ID'} aria-label={w('訊息')} onPaste={files.onPaste}
         onKeyDown={e=>{
           if (picker.handled(e)) return;
           if (e.key==='Escape' && !sending && draft.reply) {

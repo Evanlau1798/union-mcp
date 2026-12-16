@@ -37,6 +37,15 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const [manage,showProjects] = useState(false);
   const [drawer,setDrawer] = useState(false);
   const showDrawer=()=>setDrawer(true);
+  useEffect(()=>{
+    // Portal menus share the same input mode. Keep the first tap's hit target even when hidden.
+    const input=(e:PointerEvent)=>document.documentElement.toggleAttribute('data-work-touch',e.pointerType==='touch');
+    window.addEventListener('pointerover',input,true);
+    return ()=>{
+      window.removeEventListener('pointerover',input,true);
+      document.documentElement.removeAttribute('data-work-touch');
+    };
+  },[]);
   useEffect(()=>setDrawer(false),[location]);
   useEffect(()=>{
     if(!drawer)return;
@@ -46,7 +55,12 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
     return ()=>desktop.removeEventListener('change',dismiss);
   },[drawer]);
   const [generation,bump] = useState(0);
-  const [panel,inspectLocal] = useState<Inspection>();
+  const panel=location?.inspection;
+  function inspectLocal(inspection?:Inspection) {
+    if (!location?.develop) return;
+    if (inspection && !panel) opener.current=document.activeElement as HTMLElement;
+    open({...location,inspection});
+  }
   const listing = useResource<Projects>('/api/work/projects',error,generation+refresh);
   const catalog=listing?.data;
   const home=catalog?.home;
@@ -73,7 +87,6 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
   const inbox = { ...snapshot, data:useMemo(()=>raw && conversations(raw),[raw]) };
   const current = location?.task ? raw?.tasks.find(t=>t.id===location.task) : undefined;
   const inspecting = local && !!panel && panel.task===current?.id;
-  useEffect(()=>inspectLocal(undefined),[location]);
   const results = useFeed(query ? JSON.stringify({ search:query }) : null, version, error);
   const chat = useFeed(id ? JSON.stringify({ room_id:id, before:target ? target+1 : undefined }) : null, version, error);
   const timeline = useFeed(task && !info ? JSON.stringify({ room_id:id, task_id:task }) : null, version, error);
@@ -147,10 +160,8 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
       if ((!details && !inspecting) || e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.nativeEvent.isComposing ||
           document.querySelector('[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')) return;
       e.preventDefault();
-      if (inspecting) {
-        inspectLocal(undefined);
-        requestAnimationFrame(()=>panel?.opener?.focus({preventScroll:true}));
-      } else if (tool?.fromTask && tool.tab === 'tools') switchTab('task');
+      if (inspecting) inspectLocal(undefined);
+      else if (tool?.fromTask && tool.tab === 'tools') switchTab('task');
       else close();
     }}
     data-wide={details && wide} data-page="work">

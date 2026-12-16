@@ -1,3 +1,4 @@
+import type { Inspection } from './develop/Develop';
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { TabKey } from './components/TopBar';
 import type { Activity } from './types';
@@ -18,7 +19,7 @@ type Visit = {
   scroll: number;
   listScroll: number;
 };
-export type WorkLocation = { room: string; develop?: boolean; project?: string; task?: string; message?: number };
+export type WorkLocation = { room: string; inspection?: Inspection; develop?: boolean; project?: string; task?: string; message?: number };
 type Entry = { visit: Visit; index: number; selected?: Activity; work?: WorkLocation };
 type Navigation = {
   hidden?: boolean;
@@ -121,6 +122,12 @@ export function useDashboardNavigation(ready: boolean) {
   }, [write]);
   const openWork = useCallback((work?: WorkLocation) => {
     const { visit, index, work: current } = active.current;
+    if (current?.develop && work?.develop && current.task === work.task && (current.inspection || work.inspection)) {
+      if (!work.inspection) return history.back();
+      const replace = !!current.inspection;
+      write({ visit, index: replace ? index : index + 1, work }, replace);
+      return;
+    }
     if (visit.tab !== 'work' || current?.develop || work?.develop) {
       const base = { visit: homes.work, index: index + 1 };
       if (!work?.develop && work?.room) {

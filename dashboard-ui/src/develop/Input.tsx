@@ -198,7 +198,6 @@ export function Input({local,session,change,open,turn,conversation,queue,project
       }
       tools={<>
         {!running && files.button}
-        {picker.button}
         {!running ? <FlatSelect label={d('權限')} className={access==='full'?'dev-access dev-full':'dev-access'}
           icon={<HugeiconsIcon icon={Shield01Icon} size={16} className="shrink-0" aria-hidden/>}
           value={access} disabled={!local||disabled} onValueChange={value=>{
@@ -242,7 +241,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
       </div>}
       <div className="wk-editor">
         {picker.mirror}
-        <textarea {...picker.props} rows={1} disabled={disabled} maxLength={4096} aria-label={placeholder} placeholder={placeholder}
+        <textarea {...picker.props} rows={1} disabled={disabled} maxLength={4096} aria-label={placeholder} placeholder={placeholder+'  ·  @ID'}
           onChange={e=>{
             dismiss(false);
             select(0);
