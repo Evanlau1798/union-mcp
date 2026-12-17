@@ -1,4 +1,5 @@
 import { removeChat } from './work-delete.js';
+import {routeDiscussion} from './work-discussion.js';
 import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './work-attachments.js';
 import {canReadFile,initSharing,readChat,linkMessage,preferences,findRoom,share,listShares,enqueue} from './work-sharing.js';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -356,7 +357,8 @@ export class WorkStore extends WorkDevelopment {
         this.acknowledge(actor,num(i.reply_to),'read',true);
       }
       const to=room.kind==='dm'?this.members(id).filter(a=>a!=='user'||room.dm?.toString().split(':').includes('user')):ids(i.mentions??[]);
-      return this.post(actor,id,clean(i.text||(image?'📷':Array.isArray(i.attachments)&&i.attachments.length?'📎':'')),'message',task,to,i.reply_to?num(i.reply_to):null,image);
+      const text=clean(i.text||(image?'📷':Array.isArray(i.attachments)&&i.attachments.length?'📎':''));
+      return routeDiscussion(this.db,actor,room,i,to,image,targets=>this.post(actor,id,text,'message',task,targets,i.reply_to?num(i.reply_to):null,image));
     }
     if(action==='typing')return this.typing(actor,num(i.message_id),i.active);
     if(action==='ack')return this.acknowledge(actor,num(i.message_id),str(i.state),false,i.reason);

@@ -1,6 +1,11 @@
 import { languageState } from '../i18n';
 
 const labels = {
+  輪流討論:['Take turns','轮流讨论','交互に議論'],
+  開始討論:['Start discussion','开始讨论','議論を始める'],
+  複製授權提示:['Copy authorization prompt','复制授权提示','許可用プロンプトをコピー'],
+  '依序各回覆三次，最多 15 分鐘。你在群組發言即可中止。':['Each bot replies three times in turn, for up to 15 minutes. Send a message to stop.','依次各回复三次，最多 15 分钟。你在群组发言即可中止。','順番に各 3 回、最長 15 分間です。グループに投稿すると終了します。'],
+  '請先啟用兩個 Bot 的提及通知。首次使用或授權過期時，請在各平台的私人對話貼上提示，只授權這個群組一小時的文字討論。':['Enable mentions for both bots. Before first use or after expiry, paste the prompt into each private bot chat to allow text discussions in this group for one hour.','请先启用两个 Bot 的提及通知。首次使用或授权过期时，在各平台私聊中粘贴提示，仅授权本群一小时的文字讨论。','両方の Bot のメンション通知を有効にしてください。初回と期限切れの際は各サービスの個別チャットにプロンプトを貼り付け、このグループでのテキスト討論のみ 1 時間許可します。'],
   '搜尋名稱或 ID':['Search by name or ID','搜索名称或 ID','名前または ID で検索'],
   '輸入訊息，@ 提及成員或引用對話':['Write a message. Type @ to mention a member or link a chat.','输入消息，@ 提及成员或引用会话','メッセージを入力。@ でメンバーにメンション、または会話を引用'],
   '輸入訊息，@ 引用對話':['Write a message. Type @ to link a chat.','输入消息，@ 引用会话','メッセージを入力。@ で会話を引用'],

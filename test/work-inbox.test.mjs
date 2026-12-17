@@ -10,6 +10,76 @@ import { WorkStore } from '../dist/work-store.js';
 import { issueEventTicket } from '../dist/work-events.js';
 import { botRequest, changeConnection, connections } from '../dist/work-connections.js';
 
+test('a dashboard discussion routes exactly six alternating, acknowledged group replies', async t => {
+  const { send, agent_id, peer, room_id, store, db, open } = await fixture(t);
+  const bots = [agent_id, peer.agent_id];
+  const root = await send({ discussion:true, mentions:bots, text:'Compare the designs' });
+  let id = root.message_id;
+  for(let turn=1;turn<=6;turn++){
+    const actor=bots[(turn-1)%2];
+    const rows=db.prepare('SELECT actor FROM delivery WHERE msg=?').all(id);
+    assert.deepEqual(rows.map(d=>d.actor),[actor]);
+    const {work}=await open({inbox_message_id:id,...(turn%2?{}:{work_token:peer.token})});
+    assert.deepEqual(work.delivery.discussion,{turn,total:6,topic:'Compare the designs',root_id:root.message_id});
+    assert.equal(work.delivery.reply_allowed,true);
+    const input={action:'send',room_id,text:'point '+turn,reply_to:id,ack_reply:true,operation_id:randomUUID()};
+    const sent=await store.call(actor,input);
+    assert.deepEqual(await store.call(actor,input),sent);
+    await assert.rejects(store.call(actor,{...input,operation_id:randomUUID()}));
+    id=sent.message_id;
+  }
+  assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(id).n,0);
+  assert.equal(db.prepare("SELECT count(*) n FROM work_notifications WHERE kind='work.mentioned'").get().n,6);
+  assert.equal(store.hint(agent_id)+store.hint(peer.agent_id),0);
+  const quote=await store.call(agent_id,{action:'send',room_id,reply_to:id,text:'ordinary quote',operation_id:randomUUID()});
+  assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(quote.message_id).n,0);
+});
+
+test('group changes and archiving revoke a pending turn and deletion removes discussion state',async t=>{
+  const {send,user,agent_id,peer,room_id,store,db}=await fixture(t);
+  const members=[agent_id,peer.agent_id];
+  const observer=await user('pair',{name:'observer'});
+  for(const patch of [{members:[...members,observer.agent_id]},{members:[agent_id]},{archived:true}]){
+    const {message_id}=await send({discussion:true,mentions:members});
+    await user('edit_room',{room_id,...patch});
+    await assert.rejects(store.call(agent_id,{action:'send',room_id,text:'late',reply_to:message_id,ack_reply:true,operation_id:randomUUID()}));
+    await user('edit_room',{room_id,members,archived:false});
+    await assert.rejects(store.call(agent_id,{action:'send',room_id,text:'late',reply_to:message_id,ack_reply:true,operation_id:randomUUID()}));
+  }
+  await user('delete_chat',{session_id:room_id});
+  assert.equal(db.prepare('SELECT count(*) n FROM work_discussion').get().n,0);
+});
+
+test('discussion consent cannot be forged, extended, redirected or reused after interruption',async t=>{
+  const { send, user, agent_id, peer, room_id, store, db, open }=await fixture(t);
+  const start={discussion:true,mentions:[agent_id,peer.agent_id]};
+  const bot=input=>store.call(agent_id,{action:'send',room_id,text:'answer',operation_id:randomUUID(),...input});
+  await assert.rejects(bot(start));
+  await assert.rejects(send({...start,mentions:[agent_id]}));
+  await assert.rejects(send({...start,text:'union://session/'+randomUUID()}));
+  const dm=await user('room',{peer_id:agent_id});
+  await assert.rejects(send({...start,...dm}));
+  db.exec('UPDATE work_preferences SET max_chain=4');
+  await assert.rejects(send(start));
+  db.exec('UPDATE work_preferences SET max_chain=10');
+  const {message_id}=await send(start);
+  const reply={reply_to:message_id,ack_reply:true};
+  await assert.rejects(bot({...reply,mentions:[peer.agent_id]}));
+  await assert.rejects(bot({...reply,ack_reply:false}));
+  await send({text:'stop',mentions:[]});
+  const delivery=(await open({inbox_message_id:message_id})).work.delivery;
+  assert.equal(delivery?.discussion,undefined);
+  assert.notEqual(delivery?.reply_allowed,true);
+  await assert.rejects(bot(reply));
+  const next=await send(start);
+  const later=Date.now()+16*60000;
+  t.mock.method(Date,'now',()=>later);
+  await assert.rejects(bot({reply_to:next.message_id,ack_reply:true}));
+  const followup=await bot({reply_to:next.message_id});
+  assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(followup.message_id).n,0);
+});
+
+
 
 test('opening and refreshing the unfiltered Work snapshot record only addressed deliveries', async t => {
   const { open, host, user, agent_id, peer, send } = await fixture(t);

@@ -78,7 +78,7 @@ export const workTools = {
   },
   message: {
     ...effects,
-    description: 'Open a Work DM, retrieve an image by image_id or send authorized messages and images to room participants. In groups only explicit mentions with member IDs notify Bots. reply_to links messages. Check recipients before sharing.',
+    description: 'Open a Work DM, retrieve an image by image_id or send authorized messages and images to room participants. Use explicit mentions with member IDs in groups. For an authorized delivery.discussion turn send only text with reply_to and ack_reply=true, without mentions. Union selects the next speaker. Check recipients before sharing.',
     schema: z.union([
       z.strictObject({ ...change, action: z.literal('room'), peer_id: id }),
       z.strictObject({ context_id, action: z.literal('image'), image_id: id }),

@@ -1,4 +1,5 @@
 import {installReceipts,attachReceipts} from './work-receipts.js';
+import {discussion,installDiscussion} from './work-discussion.js';
 import {ignoredReason,inboxPageMax} from './work-mcp-contracts.js';
 import {preferences} from './work-sharing.js';
 import {messageAttachments} from './work-attachments.js';
@@ -69,6 +70,7 @@ export class WorkData {
       CREATE TABLE IF NOT EXISTS tool_details(msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,detail TEXT NOT NULL);
     `);
     installReceipts(this.db);
+    installDiscussion(this.db);
   }
   close(){this.db.close()}
   protected run(sql:string,...p:SQLInputValue[]){return this.db.prepare(sql).run(...p)}
@@ -177,7 +179,9 @@ export class WorkData {
     const message=messages[0];
     if(!message)return {me:actor,tasks,messages,inbox_summary};
     const room=this.room(actor,String(message.room_id));
-    const delivery={message_id:message.id,room_id:room.id,room_name:room.name,kind:room.kind,reply_allowed:this.canReply(actor,room,message)};
+    const turn=discussion(this.db,String(room.id),Number(message.id),actor);
+    const delivery={message_id:message.id,room_id:room.id,room_name:room.name,kind:room.kind,
+      reply_allowed:turn!==null&&this.canReply(actor,room,message),...(turn?{discussion:turn.view}:{})};
     return {me:actor,tasks,messages,inbox_summary,delivery};
   }
   protected snapshot(actor:string,input:Row){

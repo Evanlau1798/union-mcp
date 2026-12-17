@@ -5,6 +5,7 @@ import { ChatBox, SendButton } from './ChatBox';
 import { c } from './composerWords';
 import type { Agent, Change, Draft, Msg, Room, Session } from './data';
 import { w } from './words';
+import { Discussion } from './Discussion';
 
 export const primary = { material: 'tinted', size: 'sm', className: 'chip primary', pull: false } as const;
 export const chip = { ...primary, className: 'chip' } as const;
@@ -18,7 +19,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   const [draft, setDraft] = useState<Draft>(() => session.get(key) as Draft ?? { text:'' });
   const [sending,setSending]=useState(false);
   const picker=usePicker(draft,save,sending,room.id,room,agents);
-  const files=useFiles(draft.files,files=>save({files}),sending,send);
+  const files=useFiles(draft.files,files=>save({files}),sending,()=>send());
   const ready=!!picker.message.trim() || !!draft.files?.length;
 
   function save(patch: Partial<Draft>) {
@@ -36,7 +37,13 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     picker.box.current?.focus();
   }, [reply]);
 
-  async function send() {
+  const mentions=[...new Set(picker.hits.map(h=>h.id))];
+  const participants=agents.filter(a=>room.members.includes(a.id)&&!a.archived&&!a.scope&&a.id!=='codex');
+  const pair=mentions.length?mentions:participants.map(a=>a.id);
+  const discuss=room.kind==='group'&&pair.length===2&&pair.every(id=>participants.some(a=>a.id===id))
+    &&!draft.reply&&!draft.files?.length&&!draft.links?.length&&!/union:\/\/session\//i.test(picker.message);
+
+  async function send(discussion=false) {
     if (sending || picker.composing.current || !ready) return;
     setSending(true);
     try {
@@ -44,7 +51,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
       const attachments=await files.upload();
       if (!attachments || session.get(key)!==draft) return;
       const result=await change({action:'send',room_id:room.id,text:picker.message.trim()?picker.message:'',attachments,
-        mentions:[...new Set(picker.hits.map(h=>h.id))],reply_to:draft.reply?.id});
+        ...(discussion?{discussion:true,mentions:pair}:{mentions}),reply_to:draft.reply?.id});
       if (result && session.get(key)===draft) {
         session.delete(key);
         onDraft();
@@ -60,9 +67,11 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   const bots=picker.bots;
   return <ChatBox {...files.drop} tools={<>
     {files.button}
+    {discuss && <Discussion room={room.id} bots={pair.map(id=>participants.find(a=>a.id===id)!)}
+      disabled={sending||!ready||picker.message.length>2000} start={()=>send(true)}/>}
     <span className="grow"/>
     {bots && <span className="chat-bots" title={bots}>{w('成員')} · {bots}</span>}
-    <SendButton label={w('傳送')} disabled={sending||!ready} onClick={send}/>
+    <SendButton label={w('傳送')} disabled={sending||!ready} onClick={()=>send()}/>
   </>}>
     {draft.reply && <button className="wk-preview" disabled={sending} onClick={()=>save({reply:undefined})}>
       <span>{w('回覆')} · {draft.reply.text}</span> ×
