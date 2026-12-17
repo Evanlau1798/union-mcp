@@ -403,3 +403,25 @@ test('outbox enqueues once and agent identity cannot grant a share',async t=>{
  await user('edit_room',{room_id,pinned:true});
  assert.equal((await user('snapshot')).rooms[0].pinned,true);
 });
+test('the human counts as a group recipient even when only one Bot is present',async t=>{
+ const {db,user,x,call}=await layout(t);
+ const {room_id}=await user('room',{name:'Solo',members:[x]});
+ const {message_id}=await user('send',{room_id,text:'question',mentions:[x]});
+ const input={room_id,text:'answer',reply_to:message_id,ack_reply:true};
+ assert.equal((await call(x,'get',{message_id})).delivery.reply_allowed,true);
+ const reply=await call(x,'send',input);
+ assert.equal(db.hint(x),0);
+ assert.equal((await user('snapshot',{room_id})).messages.at(-1).id,reply.message_id);
+ await assert.rejects(call(x,'send',input));
+});
+test('a single waited delivery includes its own routing, never another message’s permission',async t=>{
+ const {call,user,x,y,room_id}=await layout(t);
+ const wait=()=>call(x,'wait',{after:0,wait_ms:0});
+ assert.equal((await wait()).delivery,undefined);
+ const {message_id}=await user('send',{room_id,text:'question',mentions:[y]});
+ const expected=(await call(x,'get',{message_id})).delivery;
+ assert.equal(expected.addressed,false);
+ assert.deepEqual((await wait()).delivery,expected);
+ await user('send',{room_id,text:'another'});
+ assert.equal((await wait()).delivery,undefined);
+});

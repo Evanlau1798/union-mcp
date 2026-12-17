@@ -152,7 +152,9 @@ export class WorkData {
   }
   protected pending(actor:string,bound:number,exact=false,limit=inboxPageMax){
     const rows=this.all(`SELECT m.* ${pendingMail} AND d.msg${exact?'=':'>'}? ORDER BY d.msg LIMIT ?`,actor,bound,limit);
-    return {messages:this.rows(rows),cursor:rows.at(-1)?.id??bound};
+    const messages=this.rows(rows);
+    return {messages,cursor:rows.at(-1)?.id??bound,
+      ...(actor!=='user'&&messages.length===1?{delivery:this.routing(actor,messages[0]!)}:{})};
   }
   protected nextDepth(room:string,parent?:Row|null){
     const prev=this.get("SELECT depth FROM messages WHERE room_id=? AND kind='message' ORDER BY id DESC LIMIT 1",room);
@@ -162,8 +164,8 @@ export class WorkData {
     if(message.kind!=='message')return false;
     if(room.kind==='dm'&&String(room.dm).split(':').includes('user'))return true;
     const id=String(room.id);
-    return !!this.get(`SELECT 1 FROM members m JOIN agents a ON a.id=m.actor
-      WHERE m.room=? AND m.actor!=? AND NOT a.archived`,id,actor)
+    return !!this.get(`SELECT 1 FROM members m LEFT JOIN agents a ON a.id=m.actor
+      WHERE m.room=? AND m.actor!=? AND (NOT a.archived OR (m.actor='user' AND ?='group'))`,id,actor,String(room.kind))
       &&allowsDepth(this.db,this.nextDepth(id,message));
   }
   protected deliveryView(actor:string,input:Row,get:boolean){
@@ -174,13 +176,14 @@ export class WorkData {
     check(actor!=='user'&&limit>0&&(!exact||bound>0&&after===undefined&&input.limit===undefined));
     const tasks=this.all(`SELECT id,agent_id,status FROM tasks WHERE agent_id=? AND status IN ('queued','running','waiting')
       AND ${this.visible(actor)} ORDER BY created_at DESC`,actor,actor);
-    const {messages,cursor}=this.pending(actor,bound,exact,limit);
-    if(!exact)return {me:actor,tasks,messages,cursor};
+    const {cursor,...page}=this.pending(actor,bound,exact,limit);
+    if(!exact)return {me:actor,tasks,...page,cursor};
     const {unread_count,pending_rooms,oldest}=this.get(`SELECT count(*) unread_count,
       count(DISTINCT r.id) pending_rooms,min(m.created_at) oldest ${pendingMail}`,actor)!;
     const inbox_summary={unread_count,pending_rooms,oldest_unread_seconds:oldest==null?0:Math.max(0,Math.floor((Date.now()-Number(oldest))/1000))};
-    const message=messages[0];
-    if(!message)return {me:actor,tasks,messages,inbox_summary};
+    return {me:actor,tasks,...page,inbox_summary};
+  }
+  private routing(actor:string,message:Row){
     const room=this.room(actor,String(message.room_id));
     const turn=discussion(this.db,String(room.id),Number(message.id),actor);
     const mentions=message.mentions as string[];
@@ -189,9 +192,8 @@ export class WorkData {
       members:groupBots(this.db,String(room.id)),
       addressed:mentions.length?mentions.includes(actor):quoted===actor||(!quoted&&message.sender_id==='user')
     }:{};
-    const delivery={...group,message_id:message.id,room_id:room.id,room_name:room.name,kind:room.kind,
+    return {...group,message_id:message.id,room_id:room.id,room_name:room.name,kind:room.kind,
       reply_allowed:turn!==null&&(!!turn||this.canReply(actor,room,message)),...(turn?{discussion:turn.view}:{})};
-    return {me:actor,tasks,messages,inbox_summary,delivery};
   }
   protected snapshot(actor:string,input:Row){
     const params:SQLInputValue[]=actor==='user'?[]:[actor];

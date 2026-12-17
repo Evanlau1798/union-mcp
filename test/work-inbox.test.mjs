@@ -192,7 +192,11 @@ test('open can wait for a delivery without a second lookup and closes on abort o
   const wait=open({inbox_after:0,inbox_wait_ms:2500});
   await new Promise(r=>setTimeout(r,25));
   const {message_id}=await send();
-  assert.deepEqual((await wait).work.messages.map(m=>m.id),[message_id]);
+  const {work}=await wait;
+  assert.deepEqual(work.messages.map(m=>m.id),[message_id]);
+  assert.equal(work.delivery?.reply_allowed,true);
+  assert.equal(work.delivery.message_id,message_id);
+  assert.equal(work.delivery.addressed,true);
   const {bot,confirm,revoke}=connection(env);
   assert(confirm());
   const request={action:'open',mode:'work',cwd,task:'hold',inbox_after:message_id,inbox_wait_ms:2500};
