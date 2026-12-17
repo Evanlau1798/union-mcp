@@ -1,8 +1,7 @@
+import { CopyButton } from './CopyButton';
 import { t } from '@/i18n';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
-  ComputerTerminal01Icon,
-  Copy01Icon,
   LockPasswordIcon,
   Moon02Icon,
   RefreshIcon,
@@ -85,14 +84,6 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
 
   const initCommand = auth.init_command || FALLBACK_INIT_COMMAND;
 
-  const copyCommand = async (text = initCommand) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success(t('已複製指令，可直接貼到 PowerShell 執行'));
-    } catch {
-      toast.error(t('無法存取剪貼簿，請手動選取指令複製'));
-    }
-  };
 
   const handleRecheck = async () => {
     setChecking(true);
@@ -161,21 +152,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                     <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[#F2F2F7] font-mono text-[11px] text-[#6E6E73] dark:bg-[#2C2C2E] dark:text-[#98989D]">1</span>
                     <span>{t('開啟 PowerShell（無須切換目錄），貼上並執行：')}</span>
                   </div>
-                  <div className="flex items-start justify-between gap-2 rounded-2xl bg-[#F2F2F7] px-3.5 py-2.5 font-mono text-xs text-[#1D1D1F] dark:bg-[#161618] dark:text-[#F5F5F7]">
-                    <div className="flex min-w-0 items-start gap-2 pt-0.5">
-                      <HugeiconsIcon icon={ComputerTerminal01Icon} className="mt-0.5 size-4 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
-                      <code className="select-all break-all leading-relaxed">{initCommand}</code>
-                    </div>
-                    <GlassButton size="sm" pull={false} material="tinted"
-                      type="button"
-                      aria-label={t('複製初始化指令')}
-                      title={t('複製初始化指令')}
-                      onClick={() => void copyCommand(initCommand)}
-                      className="chip icon-control"
-                    >
-                      <HugeiconsIcon icon={Copy01Icon} className="size-4" />
-                    </GlassButton>
-                  </div>
+                  <CopyButton value={initCommand} label={t('複製初始化指令')} success={t('已複製指令，可直接貼到 PowerShell 執行')} />
                 </li>
 
                 <li className="flex items-start gap-2">
@@ -320,15 +297,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                       <span>{t('請先在主機核對憑證指紋，再登入控制台。')}</span>
                     ) : <>
                       <span>{t('忘記帳密？點擊下方指令複製後於終端機執行重設')}</span>
-                      <GlassButton size="sm" pull={false} material="tinted"
-                        type="button"
-                        className="reset-command w-full min-w-0 rounded-2xl font-mono"
-                        onClick={() => void copyCommand(initCommand)}
-                        title={t('點擊複製重設指令')}
-                      >
-                        <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />
-                        <code className="min-w-0 flex-1 text-left whitespace-pre-wrap wrap-anywhere">{initCommand}</code>
-                      </GlassButton>
+                      <CopyButton value={initCommand} label={t('點擊複製重設指令')} success={t('已複製指令，可直接貼到 PowerShell 執行')} />
                     </>}
                   </div>
                 </div>

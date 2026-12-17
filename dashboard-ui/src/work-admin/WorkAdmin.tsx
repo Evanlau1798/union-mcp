@@ -1,3 +1,4 @@
+import { CopyButton } from '@/components/CopyButton';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, request } from '@/api';
 import { t, useLanguage } from '@/i18n';
@@ -49,7 +50,7 @@ function Output({ result, done }: { result: Receipt; done: () => void }) {
       <code className="select-all rounded-2xl bg-(--wash) p-3 text-sm whitespace-pre-wrap">{value}</code>
       {message && <p role="status">{message}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        <GlassButton {...chip} autoFocus disabled={copying} onClick={copy}>{t('複製')}</GlassButton>
+        <CopyButton compact autoFocus disabled={copying} onCopy={copy} label={t('複製')} />
         <GlassButton {...chip} className="chip primary" onClick={done}>{t('完成')}</GlassButton>
       </div>
     </section>

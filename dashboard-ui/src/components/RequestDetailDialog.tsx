@@ -241,7 +241,7 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
       <GlassDialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
         <GlassDialogContent tint={0.92} className="w-[calc(100vw_-_2rem)]! max-w-3xl!">
           <GlassDialogTitle>{toolLabel(r)} · {status}</GlassDialogTitle>
-          <GlassDialogDescription>
+          <GlassDialogDescription className="wrap-anywhere">
             {formatTime(start)} · {r.channel_name}
           </GlassDialogDescription>
           <GlassTabs

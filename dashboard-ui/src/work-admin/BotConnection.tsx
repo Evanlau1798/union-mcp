@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, request } from '@/api';
 import { t, useLanguage } from '@/i18n';
 import { GlassButton } from '@/components/liquid-glass';
-import { toast } from '@/components/liquid-glass/glass-toast';
+import { CopyButton } from '@/components/CopyButton';
+export { CopyButton };
 import { chip, isDots, platformLabel } from './AgentForms';
 import { w } from './labels';
 
@@ -59,7 +60,7 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
     } catch (err) {
       const code = err instanceof ApiError ? err.code : '';
       report(code === 'LOCAL_ONLY' ? t('請在主機上進行此操作。')
-        : body.action === 'test' && body.room_id ? w('群組測試未確認，請檢查成員資格、靜音與提及訂閱。')
+        : body.action === 'test' && body.room_id ? w('群組測試未確認，請檢查成員資格、靜音與群組通知。')
         : body.action === 'remind' ? w('提醒未確認，請檢查投遞狀態與提醒次數。')
         : code === 'WORK_DENIED' || code === 'WORK_INVALID' ? w('請重新整理並確認目前的連線。')
         : code === 'DM_ARCHIVED' ? w('請先在工作區還原已封存的私訊。')
@@ -79,23 +80,6 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
     }}>{failed ? t('重試') : w('重新整理')}</GlassButton>
   </>;
   return { data: failed ? undefined : data, post, feedback };
-}
-
-export function CopyButton({ value, label }: { value: string; label: string }) {
-  const [failed, fail] = useState(false);
-  return <>
-    <GlassButton {...chip} onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(value);
-        fail(false);
-        toast.success(w('已複製'));
-      } catch { fail(true); }
-    }}>{label}</GlassButton>
-    {failed && <div role="alert" className="basis-full text-xs wrap-anywhere">
-      {t('無法存取剪貼簿，請手動選取複製')}
-      <p className="select-all whitespace-pre-wrap">{value}</p>
-    </div>}
-  </>;
 }
 
 export const isMuse = (platform: string) => /^muse(\.ai)?$/i.test(platform.trim());
@@ -129,7 +113,7 @@ function Setup({ platform: p }: { platform: string }) {
   ].join('\n');
   return <div className="grid min-w-0 grid-cols-1 gap-2 text-sm wrap-anywhere">
     <div className="flex flex-wrap items-center gap-2">
-      <CopyButton value={prompt} label={w('複製給 AI 的提示')} />
+      <CopyButton compact value={prompt} label={w('複製給 AI 的提示')} />
     </div>
     <details className="rounded-2xl bg-(--wash) p-3">
       <summary className="font-medium">{platformLabel(p)} · {w('安裝檢查')}</summary>
@@ -186,7 +170,7 @@ export function BotConnection({ id, platform, setBusy, children }: BotProps & { 
         </> : <>
           {!stale && connection.status === 'requested' && <p>{w('只確認你剛發起的要求。若來源不明，請撤銷連線。')} {w('請在五分鐘內確認。逾時請重新產生網址。')}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            {!stale && <CopyButton value={connection.url} label={w('複製網址')} />}
+            {!stale && <CopyButton compact value={connection.url} label={w('複製網址')} />}
             <GlassButton {...chip} onClick={() => setConfirm({ action: 'rotate', url: connection.url })}>{w('重新產生網址')}</GlassButton>
             <GlassButton {...chip} className="chip danger" onClick={() => setConfirm({ action: 'revoke', url: connection.url })}>{w('撤銷連線')}</GlassButton>
             {!stale && connection.status === 'requested' && !expired && <GlassButton {...chip} className="chip primary" onClick={() => change('confirm')}>{w('確認配對')}</GlassButton>}

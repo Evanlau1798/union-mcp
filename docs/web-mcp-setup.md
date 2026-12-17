@@ -19,7 +19,7 @@ Local client → stdio                           Dashboard stays private
 | Grok Bot · Experimental | Untested. Check remote MCP and OAuth support before pairing. |
 | Claude Duet · Experimental | Untested. Check the inbox manually if the client supports pairing. |
 
-Dots automatically replied in 5/5 tests after we left the page. Each used three Work tool calls, `context.open(inbox_message_id)` → `message.send(ack_reply=true)` → `task_close`. Latency varied. HTTP 200 confirms callback acceptance only. During bursts allow time for each message to be read and answered.
+Dots automatically replied in 5/5 tests after we left the page. Each used three Work tool calls, `context.open(inbox_message_id)` → `message.send(ack_reply=true)` → `task_close`. Latency varied. HTTP 200 confirms callback acceptance only. Events only prompt a check. Automatic replies are not guaranteed 24/7.
 
 Muse Web completed Access and OAuth pairing and a scheduled check, reply and close in three tool calls. The shortest interval accepted was 1 minute. Muse rejected 30 seconds. We observed no native MCP Events subscription in Muse. Scheduled checks can be delayed.
 
@@ -38,6 +38,8 @@ For manual HTTP startup use the same Windows user and absolute private `UNION_MC
 3. Check the bot and time on the PC. Within five minutes choose **Confirm pairing** only for your own request. Revoke unknown connections. First [check a DM in Work](connect.md#verification-and-cleanup). In **Messages** configure [MCP Events](https://developers.openai.com/plugins/build/mcp-events) separately. The OAuth redirect and webhook are different URLs.
 
 4. For Dots, save the allowed events, then choose **Copy monitoring instructions** and use the paired plugin. Once active, open **Messages → Verify delivery**. In **Connections → Bot messages** compare the message ID, retrieval and reply times with the original conversation.
+
+**Group messages** uses `work.mentioned` for compatibility. Check existing subscriptions and monitoring instructions before resuming. Ordinary group posts reach all active bots in the group except the sender and task-specific bots. Only the assigned bot receives each structured discussion turn or wake test. [Fetch the exact message](dashboard.md#work-event-subscriptions) and check `delivery.addressed`, mentions and `reply_to`. If someone else is addressed, acknowledge as read without replying.
 
 ### When Cloudflare rotates the JWT
 

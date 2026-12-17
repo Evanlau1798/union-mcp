@@ -70,4 +70,15 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
     list.push({actor,...extra,...(read_at!=null ? {read_at} : (state==='read'||state==='adopted') && {read:true}),...(replied_at!=null && {replied_at}),
       ...(Number(replying_until)>now && replied_at==null && {replying_until})});
   }
+  const incoming=[...chat.values()].filter(m=>m.sender_id!=='user'&&m.sender_id!=='codex').map(m=>m.id);
+  if(!incoming.length)return;
+  const seen=db.prepare(`SELECT m.id,a.seen,min(r.created_at) replied FROM messages m
+    JOIN members a ON a.room=m.room_id AND a.actor='user'
+    JOIN rooms g ON g.id=m.room_id AND (g.kind='group' OR (g.kind='dm' AND instr(':'||g.dm||':',':user:')>0))
+    LEFT JOIN messages r ON r.reply_to=m.id AND r.room_id=m.room_id AND r.sender_id='user' AND r.state!='cancelled'
+    WHERE m.id IN (SELECT value FROM json_each(?)) GROUP BY m.id`).all(JSON.stringify(incoming));
+  for(const r of seen){
+    const list=(chat.get(r.id)!.receipts??=[]) as Row[];
+    list.push({actor:'user',...(Number(r.seen)>=Number(r.id)&&{read:true}),...(r.replied!=null&&{replied_at:r.replied})});
+  }
 }

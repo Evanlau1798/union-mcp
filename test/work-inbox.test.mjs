@@ -9,10 +9,10 @@ import { UnionHost } from '../dist/host.js';
 import { WorkStore } from '../dist/work-store.js';
 import { issueEventTicket } from '../dist/work-events.js';
 import { botRequest, changeConnection, connections } from '../dist/work-connections.js';
-
 test('a dashboard discussion routes exactly six alternating, acknowledged group replies', async t => {
   const { send, agent_id, peer, room_id, store, db, open } = await fixture(t);
   const bots = [agent_id, peer.agent_id];
+  db.exec('UPDATE work_preferences SET max_chain=5');
   const root = await send({ discussion:true, mentions:bots, text:'Compare the designs' });
   let id = root.message_id;
   for(let turn=1;turn<=6;turn++){
@@ -31,10 +31,10 @@ test('a dashboard discussion routes exactly six alternating, acknowledged group 
   assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(id).n,0);
   assert.equal(db.prepare("SELECT count(*) n FROM work_notifications WHERE kind='work.mentioned'").get().n,6);
   assert.equal(store.hint(agent_id)+store.hint(peer.agent_id),0);
+  db.exec('UPDATE work_preferences SET max_chain=10');
   const quote=await store.call(agent_id,{action:'send',room_id,reply_to:id,text:'ordinary quote',operation_id:randomUUID()});
-  assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(quote.message_id).n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(quote.message_id).n,1);
 });
-
 test('group changes and archiving revoke a pending turn and deletion removes discussion state',async t=>{
   const {send,user,agent_id,peer,room_id,store,db}=await fixture(t);
   const members=[agent_id,peer.agent_id];
@@ -49,7 +49,6 @@ test('group changes and archiving revoke a pending turn and deletion removes dis
   await user('delete_chat',{session_id:room_id});
   assert.equal(db.prepare('SELECT count(*) n FROM work_discussion').get().n,0);
 });
-
 test('discussion consent cannot be forged, extended, redirected or reused after interruption',async t=>{
   const { send, user, agent_id, peer, room_id, store, db, open }=await fixture(t);
   const start={discussion:true,mentions:[agent_id,peer.agent_id]};
@@ -76,20 +75,17 @@ test('discussion consent cannot be forged, extended, redirected or reused after 
   t.mock.method(Date,'now',()=>later);
   await assert.rejects(bot({reply_to:next.message_id,ack_reply:true}));
   const followup=await bot({reply_to:next.message_id});
-  assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(followup.message_id).n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(followup.message_id).n,1);
 });
-
-
-
-test('opening and refreshing the unfiltered Work snapshot record only addressed deliveries', async t => {
+test('opening and refreshing the unfiltered Work snapshot record only the receiving Bot’s deliveries', async t => {
   const { open, host, user, agent_id, peer, send } = await fixture(t);
   await send({ mentions: [peer.agent_id] });
   const first = await send();
   const { context_id, work } = await open();
   assert.equal(work.messages.length, 2);
-  const receipts = async () => (await user('snapshot')).messages.map(m => m.receipts[0]);
+  const receipts = async () => (await user('snapshot')).messages.map(m => m.receipts.find(r=>r.actor===agent_id));
   const [other, initial] = await receipts();
-  assert.deepEqual(other, { actor: peer.agent_id });
+  assert.ok(other.read_at);
   assert.ok(initial.read_at);
   await host.call('inbox', { context_id, action:'typing', active:true, message_id:first.message_id, operation_id:randomUUID() });
   await send();
@@ -109,9 +105,8 @@ test('a Bot mention exposes read status to its owner, never to the other Bot', a
   assert.ok((await status())[0].replying_until);
   assert.equal((await store.call(peer.agent_id,{action:'snapshot'})).messages[0].receipts,undefined);
   await user('edit_room',{room_id,members:[peer.agent_id]});
-  assert.equal(await status(),undefined);
+  assert.deepEqual(await status(),[{actor:'user'}]);
 });
-
 test('legacy read deliveries and replies retain their individual status after an upgrade', async t => {
   const {db,room_id,send,peer,agent_id,store,user}=await fixture(t);
   const {message_id}=await send({mentions:[agent_id,peer.agent_id]});
@@ -127,9 +122,8 @@ test('legacy read deliveries and replies retain their individual status after an
   assert.equal(other.read,true);
   assert.equal(other.read_at,undefined);
 });
-
 test('a room read via read_chat only records returned user messages, without exposing receipts',async t=>{
-  const {open,send,room_id,host,user}=await fixture(t);
+  const {open,send,room_id,host,user,agent_id}=await fixture(t);
   await send();
   await send();
   const {context_id}=await open({inbox_after:999999});
@@ -137,10 +131,9 @@ test('a room read via read_chat only records returned user messages, without exp
   assert.equal(result.messages.length,1);
   assert(!('receipts' in result.messages[0]));
   const {messages}=await user('snapshot');
-  assert.equal(messages[0].receipts[0].read_at,undefined);
-  assert.ok(messages[1].receipts[0].read_at);
+  assert.equal(messages[0].receipts.find(r=>r.actor===agent_id).read_at,undefined);
+  assert.ok(messages[1].receipts.find(r=>r.actor===agent_id).read_at);
 });
-
 test('retrieval and typing belong to the recipient and do not consume a pending message', async t => {
   const { host, agent_id, peer, send, open, user, get, room_id, store } = await fixture(t);
   const { message_id } = await send({ mentions: [agent_id, peer.agent_id] });
@@ -173,13 +166,12 @@ test('retrieval and typing belong to the recipient and do not consume a pending 
   await assert.rejects(host.call('inbox', { ...typing, operation_id:randomUUID() }));
   assert.deepEqual(await receipt(peer.agent_id), {actor: peer.agent_id});
 });
-
 test('only explicit recipients can start typing and the lease expires without consuming mail', async t => {
-  const { host, open, send, peer, user, get } = await fixture(t);
+  const { host, open, send, peer, user, get, agent_id } = await fixture(t);
   const {context_id}=await open({});
   const other=await open({work_token:peer.token});
   const {message_id}=await send();
-  const state=async()=> (await user('snapshot')).messages[0].receipts[0];
+  const state=async()=> (await user('snapshot')).messages[0].receipts.find(r=>r.actor===agent_id);
   const typing={context_id,action:'typing',message_id,operation_id:randomUUID(),active:true};
   await assert.rejects(host.call('inbox',{...typing,context_id:other.context_id}));
   await assert.rejects(host.call('inbox',typing));
@@ -192,7 +184,6 @@ test('only explicit recipients can start typing and the lease expires without co
   assert.equal((await state()).replying_until,undefined);
   assert.equal((await get(context_id,message_id)).length,1);
 });
-
 test('open can wait for a delivery without a second lookup and closes on abort or revocation', async t => {
   const env=await fixture(t);
   const {open,send,host,cwd}=env;
@@ -238,16 +229,14 @@ async function fixture(t) {
   const get = async (context_id, message_id) => (await host.call('inbox', { context_id, action: 'get', message_id })).messages;
   return { cwd, host, store, db: store.db, agent_id, token, peer, room_id, user, open, send, get };
 }
-
 test('a connection cannot fall back to a pairing token when unpaired', async t => {
   const { host, cwd, token, agent_id } = await fixture(t);
   const request = { action: 'open', mode: 'work', cwd, task: 'check', work_token: token };
   await assert.rejects(host.work.open(request, undefined, { actor: agent_id, id: randomUUID() }), { code: 'WORK_AUTH' });
 });
-
 test('exact inbox metadata counts only my pending rooms and never retrieves other messages', async t => {
   const { open, send, user, room_id, agent_id, db, peer } = await fixture(t);
-  const other = await send({ mentions: [peer.agent_id] });
+  const other = await send(await user('room',{peer_id:peer.agent_id}));
   const first = await send();
   const { message_id } = await send();
   const dm = await user('room', { peer_id: agent_id });
@@ -261,7 +250,8 @@ test('exact inbox metadata counts only my pending rooms and never retrieves othe
   const { work, work_hint } = await open({ inbox_message_id: message_id });
   assert.deepEqual(work.inbox_summary, { unread_count: 3, pending_rooms: 2, oldest_unread_seconds: 63 });
   assert.equal(work_hint, 3);
-  assert.deepEqual(work.delivery, { message_id, room_id, room_name: 'group', kind: 'group', reply_allowed: true });
+  assert.deepEqual(work.delivery.members.map(m=>m.id).sort(),[peer.agent_id,agent_id].sort());
+  assert.deepEqual(work.delivery, { addressed:true,members:work.delivery.members,message_id, room_id, room_name: 'group', kind: 'group', reply_allowed: true });
   assert.deepEqual(db.prepare('SELECT msg FROM work_reads').all().map(r=>r.msg), [message_id]);
   assert(!JSON.stringify(work).includes(dm.room_id));
   const miss = (await open({ inbox_message_id: other.message_id })).work;
@@ -272,11 +262,10 @@ test('exact inbox metadata counts only my pending rooms and never retrieves othe
     message_id: direct.message_id, room_id: dm.room_id, room_name: 'DM', kind: 'dm', reply_allowed: true,
   });
 });
-
 test('bounded inbox get paginates only pending deliveries and records only the requested page', async t => {
-  const { open, host, send, db, peer } = await fixture(t);
+  const { open, host, send, db, peer, user } = await fixture(t);
   const first = await send();
-  await send({ mentions: [peer.agent_id] });
+  await send(await user('room',{peer_id:peer.agent_id}));
   const second = await send();
   const { context_id } = await open({ inbox_after: second.message_id });
   const get = args => host.call('inbox', { context_id, action: 'get', ...args });
@@ -290,7 +279,6 @@ test('bounded inbox get paginates only pending deliveries and records only the r
     { after: 0, message_id: first.message_id }, { message_id: first.message_id, limit: 1 }])
     await assert.rejects(get(args), { code: 'INVALID_ARGUMENT' });
 });
-
 test('ignored acknowledgement is private, durable and terminal for only the addressed recipient', async t => {
   const { open, host, send, db, user, room_id, peer, agent_id, store } = await fixture(t);
   const { message_id } = await send({ mentions: [agent_id, peer.agent_id] });
@@ -332,7 +320,6 @@ function connection({ db, agent_id }) {
   const bot = botRequest(db, id, origin, 'local-fixture');
   return { bot, id, confirm: () => change('confirm', url), revoke: () => change('revoke', url) };
 }
-
 test('Bot binding has no token, checks the paired actor and stops an outstanding wait on revocation', async t => {
   const env = await fixture(t);
   const { host, cwd, agent_id, peer, send } = env;
@@ -356,7 +343,6 @@ test('Bot binding has no token, checks the paired actor and stops an outstanding
   await assert.rejects(host.work.call({ context_id, action: 'get', message_id }), denied);
   await assert.rejects(host.work.authorize(context, 'discover', {}), denied);
 });
-
 test('an intervening revocation at the write lock prevents a Bot send', async t => {
   const env = await fixture(t);
   const { host, cwd, room_id, user } = env;
@@ -372,11 +358,10 @@ test('an intervening revocation at the write lock prevents a Bot send', async t 
     { code: 'WORK_AUTH' });
   assert.deepEqual((await user('snapshot')).messages, []);
 });
-
-test('an exact lookup cannot expose broadcasts, other deliveries or cancelled guidance', async t => {
+test('an exact lookup cannot expose private deliveries or cancelled guidance', async t => {
   const { store, user, send, agent_id, room_id } = await fixture(t);
   const lookup = async inbox_message_id => (await store.call(agent_id, { action: 'snapshot', inbox_message_id })).messages;
-  const { message_id } = await send({ mentions: [] });
+  const { message_id } = await user('send',{...await user('room',{name:'private'}),text:'private'});
   await send();
   assert.deepEqual(await lookup(message_id), []);
   const { task_id } = await user('task', { room_id, agent_id, title: 'assignment' });
@@ -385,7 +370,6 @@ test('an exact lookup cannot expose broadcasts, other deliveries or cancelled gu
   await user('clear', { task_id, message_id: guide.message_id });
   assert.deepEqual(await lookup(guide.message_id), []);
 });
-
 test('open selects one stored delivery beyond the first page and never falls back to history', async t => {
   const { open, send, peer, user, agent_id } = await fixture(t);
   for (let i = 0; i < 41; i++) await send();
@@ -396,12 +380,12 @@ test('open selects one stored delivery beyond the first page and never falls bac
   assert.equal(work_hint, 43);
   assert.deepEqual(work.messages.map(m => [m.id, m.text]), [[message_id, 'exact']]);
   assert.equal(work.rooms, undefined);
+  await user('edit_room',{room_id:work.delivery.room_id,members:[agent_id]});
   assert.deepEqual((await open({ ...request, work_token: peer.token })).work.messages, []);
   await assert.rejects(open({ ...request, inbox_after: 0 }), { code: 'INVALID_ARGUMENT' });
   await user('rotate', { agent_id });
   await assert.rejects(open(request), { code: 'WORK_AUTH' });
 });
-
 test('get respects per-recipient state, acknowledgement rollback and identical reply retries', async t => {
   const { host, agent_id, peer, open, send, room_id, get, user } = await fixture(t);
   const { message_id } = await send({ mentions: [agent_id, peer.agent_id] });
@@ -422,7 +406,6 @@ test('get respects per-recipient state, acknowledgement rollback and identical r
   assert.deepEqual(await get(other, message_id), []);
   await assert.rejects(get(context_id, 0), { code: 'INVALID_ARGUMENT' });
 });
-
 test('only successful inbox results record retrieval, independently of read state and replies', async t => {
   const { db, agent_id, host, open, get, send, room_id } = await fixture(t);
   issueEventTicket(db, agent_id);
@@ -453,7 +436,6 @@ test('only successful inbox results record retrieval, independently of read stat
   await open({ inbox_message_id: fourth });
   assert.ok(log(fourth).read_at);
 });
-
 test('a fresh operation cannot double-confirm, but ordinary replies and other recipients remain independent', async t => {
   const { host, user, open, send, agent_id, peer, room_id } = await fixture(t);
   const { message_id } = await send({ mentions: [agent_id, peer.agent_id] });
@@ -471,7 +453,6 @@ test('a fresh operation cannot double-confirm, but ordinary replies and other re
   const replies = (await user('snapshot')).messages.filter(m => m.reply_to === message_id);
   assert.equal(replies.length, 4);
 });
-
 test('an exact wake code that resembles a JSON exponent survives an acknowledged reply', async t => {
   const { user, open, host, agent_id } = await fixture(t);
   const { room_id } = await user('room', { peer_id: agent_id });
@@ -482,7 +463,6 @@ test('an exact wake code that resembles a JSON exponent survives an acknowledged
     text, ack_reply: true, operation_id: randomUUID() });
   assert.equal((await user('snapshot', { room_id })).messages.at(-1).text, text);
 });
-
 test('a mentioned recipient gets one matching notification per room and message', async t => {
   const { db, user, send, agent_id, peer, room_id } = await fixture(t);
   const { room_id: second } = await user('room', { name: 'second', members: [agent_id] });
@@ -496,7 +476,7 @@ test('a mentioned recipient gets one matching notification per room and message'
     .all(actor, id).map(row => row.kind);
   const first = await send();
   assert.deepEqual(kinds(first.message_id), [mentioned]);
-  assert.deepEqual(kinds(first.message_id, peer.agent_id), [created]);
+  assert.deepEqual(kinds(first.message_id, peer.agent_id), [mentioned]);
   assert.deepEqual(kinds((await send({ room_id: second })).message_id), [created]);
   db.prepare('UPDATE work_event_links SET expires=0 WHERE kind=?').run(mentioned);
   assert.deepEqual(kinds((await send()).message_id), [created]);

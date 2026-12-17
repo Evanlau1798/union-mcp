@@ -23,6 +23,10 @@ import { workTools, type WorkRequest } from './work-mcp-contracts.js';
 
 export type { UnionHostOptions } from './host-state.js';
 
+// Private tools expose only fixed action names, even before schema validation.
+const workActions = new Set(['open','status','refresh','snapshot','read_attachment','task','delegate','report',
+  'get','wait','typing','read','ack','room','image','send','pair','rename','profile','wake_report','steer','stop','clear']);
+
 export class UnionHost implements ObservableHost {
   private readonly antigravity: AntigravityReader;
   private readonly state: HostState;
@@ -105,7 +109,8 @@ export class UnionHost implements ObservableHost {
   inspectJob(jobId: string): ReturnType<HostState['store']['getJob']> {
     for(const child of this.bots){
       const job=child.inspectJob(jobId);
-      if(job)return job;
+      // The shared observer records the parent's backend, never a previous child's instance.
+      if(job)return job.backend_instance === child.backendInstance ? {...job,backend_instance:this.backendInstance} : job;
     }
     return this.state.store.getJob(this.state.owner, jobId);
   }
@@ -129,6 +134,7 @@ export class UnionHost implements ObservableHost {
       const op = this.state.store.getOperation(this.state.owner, job.operation_id);
       return {
         job_id: job.job_id,
+        bot_id: this.bot?.actor ?? this.state.contexts.get(job.context_id)?.work?.actor,
         context_id: job.context_id,
         operation_id: job.operation_id,
         tool: op?.tool ?? 'run',
@@ -249,14 +255,15 @@ export class UnionHost implements ObservableHost {
   }
 
   async call(name: ToolName, args: unknown, requestOptions: McpRequestOptions = {}): Promise<Record<string, unknown>> {
-    const input = args as { context_id?: string; mode?: unknown; work_token?: unknown; token?: unknown } | undefined;
+    const input = args as { action?: string; context_id?: string; mode?: unknown; work_token?: unknown; token?: unknown } | undefined;
     let binding = input?.context_id ? this.state.contexts.get(input.context_id)?.work : undefined;
     const privateCall = Object.hasOwn(workTools, name) || (name === 'context' &&
-      Boolean(binding || input?.mode !== undefined || input?.work_token !== undefined || input?.token !== undefined));
-    const preview = privateCall ? {} : args;
-    this.observer?.assertAllowed(name, preview);
+      Boolean(this.bot || binding || input?.mode !== undefined || input?.work_token !== undefined || input?.token !== undefined));
+    const preview = privateCall ? (input?.action && workActions.has(input.action) ? {action:input.action} : {}) : args;
+    const actor = this.bot?.actor ?? binding?.actor;
+    this.observer?.assertAllowed(name, preview, actor);
     const lease = maintenanceLease(this.maintenanceRoot??this.state.store.stateDirectory);
-    const callToken = this.observer?.beginCall(name, preview);
+    const callToken = this.observer?.beginCall(name, preview, actor);
     const report = !privateCall && name !== 'task_close' && Object.hasOwn(toolDefinitions, name);
     try {
       const definition = toolDefinitions[name];
@@ -275,8 +282,13 @@ export class UnionHost implements ObservableHost {
           decision = await this.work.authorize(context, name, parsed, requestOptions.signal);
         }
       }
-      const data = decision ?? await this.dispatch(name, parsed, requestOptions);
-      if (callToken) this.observer?.endCall(callToken, { ok: true, data: privateCall || decision ? {} : data });
+      const data: Record<string, unknown> = decision ?? await this.dispatch(name, parsed, requestOptions);
+      if (callToken) {
+        // Token-based opens acquire their identity only after authentication.
+        const opened = name === 'context' && parsed.action === 'open' && typeof data.context_id === 'string'
+          ? this.state.contexts.get(data.context_id)?.work : undefined;
+        this.observer?.endCall(callToken, { ok: true, data: privateCall || decision ? {} : data }, opened?.actor ?? binding?.actor);
+      }
       if (binding) return await this.work.finish(binding, report ? name : undefined, data, decision ? undefined : parsed) ?? data;
       return data;
     } catch (error) {

@@ -42,6 +42,8 @@ In the Work preview, open **Channels → Bots → Pair**, choose the platform an
 
 [ChatGPT Dots](docs/connect.md#chatgpt-dots) replied automatically in all five tests after we left the page. Latency varied. [Muse Web](docs/connect.md#muse) used its own schedule to check messages. In testing the shortest accepted interval was one minute. For general tools see [Gemini custom apps](docs/connect.md#gemini).
 
+Ordinary group posts reach every active bot in the group except the sender and task-specific bots. **Group messages** keeps `work.mentioned` for existing receivers. [Check who should reply](docs/dashboard.md#work-event-subscriptions) before answering. Notifications do not guarantee 24/7 replies.
+
 Grok Bot and Claude Duet are experimental and untested. Automatic wake is unverified.
 
 ## Quick start (local stdio)

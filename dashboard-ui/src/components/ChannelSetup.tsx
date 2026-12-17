@@ -1,8 +1,8 @@
-import { useRef } from 'react';
+import { CopyButton } from './CopyButton';
 import { languageState, t } from '@/i18n';
 import type { ChannelKind, ChannelView } from '@/types';
-import { GlassButton, GlassInput } from './liquid-glass';
-import { toast } from './liquid-glass/glass-toast';
+import { GlassInput } from './liquid-glass';
+import { EgoStatus, type Clients } from './ChannelClients';
 import { channelText as c } from './channelCopy';
 
 export function usesExternalTunnel(channel: ChannelView) {
@@ -10,46 +10,61 @@ export function usesExternalTunnel(channel: ChannelView) {
     !channel.service_names.some(name => name === 'cloudflare' || name.startsWith('cloudflare-tunnel'));
 }
 
-export function clientPath(value: string) {
-  return value.trim().replace(/^"([^"]+)"$/, '$1').trim();
+const cf = 'https://one.dash.cloudflare.com/?to=/:account/';
+const links: Record<string, [() => string, string]> = {
+  public_url: [() => 'Cloudflare Tunnels', 'https://dash.cloudflare.com/?to=/:account/tunnels'],
+  issuer: [() => c('teamSettings'), cf + 'settings'],
+  audience: [() => c('applications'), cf + 'access/apps'],
+  otp: [() => c('identityProviders'), cf + 'one/integrations/identity-providers'],
+  tunnel_id: [() => 'OpenAI Tunnels', 'https://platform.openai.com/settings/organization/tunnels'],
+  openai_api_key: [() => c('keys'), 'https://platform.openai.com/api-keys'],
+};
+links.allowed_email = links.audience;
+links.cloudflare_tunnel_token = links.public_url;
+
+export function FieldLink({ field }: { field?: string }) {
+  const link = field && links[field];
+  return link ? <a href={link[1]} className="inline-flex min-h-6 items-center text-xs underline underline-offset-2"
+    target="_blank" rel="noopener noreferrer">
+    {link[0]()} <span aria-hidden="true">↗</span><span className="sr-only">{c('newTab')}</span>
+  </a> : null;
 }
 
-export function SetupHelp({ kind, external, muse }: { kind: ChannelKind; external: boolean; muse: boolean }) {
-  const preview = useRef<HTMLTextAreaElement>(null);
+export function SetupHelp({ kind, external, muse, clients, editing }: {
+  kind: ChannelKind; external: boolean; muse: boolean; clients: Clients; editing?: boolean;
+}) {
   const lang = languageState().resolved;
   const docs = 'https://github.com/Evanlau1798/union-mcp/blob/main/docs/';
   const guide = docs + 'connect' + (lang === 'en' ? '' : '.' + lang) + '.md';
   const http = kind === 'http_cloudflare';
   const prompt = [
-    c('prompt'), guide,
+    c(editing ? 'edit' : 'prompt'), c('auto'), guide,
     http ? 'Cloudflare Tunnel + Access' : kind === 'stdio_local' ? t('本機 Stdio') : 'OpenAI Tunnel',
     http && docs + 'web-mcp-setup.md',
     http && c('routePrompt'),
+    http && links.public_url[1], http && links.audience[1], http && links.issuer[1],
+    kind === 'stdio_openai_tunnel' && c('openai'),
+    kind === 'stdio_openai_tunnel' && links.tunnel_id[1],
     http && external && c('reuse'),
     http && muse && docs + 'muse.md',
     http && muse && c('musePrompt'),
     c('secrets'),
   ].filter(Boolean).join('\n');
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(prompt);
-      toast.success(c('copied'));
-    } catch {
-      preview.current?.focus();
-      preview.current?.select();
-      toast.error(t('無法存取剪貼簿，請手動選取複製'));
-    }
-  };
   return (
-    <details className="text-xs">
-      <summary className="text-[var(--accent)]">{c('agent')}</summary>
-      <textarea readOnly ref={preview} rows={5} value={prompt} aria-label={c('agent')}
-        className="my-2 w-full resize-y rounded-lg border border-current/25 p-2 leading-relaxed select-text" />
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <a href={guide} target="_blank" rel="noreferrer" className="underline">{c('guide')}</a>
-        <GlassButton type="button" size="sm" material="tinted" onClick={copy}>{c('copy')}</GlassButton>
+    <section className="min-w-0 space-y-2 rounded-xl border border-current/15 p-3 text-xs [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <CopyButton compact label={c('copy')} success={c('copied')} value={prompt} />
+        <EgoStatus clients={clients} />
       </div>
-    </details>
+      <details>
+        <summary className="cursor-pointer">{c('agent')}</summary>
+        <textarea readOnly rows={5} value={prompt} aria-label={c('agent')}
+          className="my-2 w-full resize-y rounded-lg border border-current/25 p-2 leading-relaxed select-text" />
+        <a href={guide} target="_blank" rel="noopener noreferrer" className="underline">
+          {c('guide')}<span className="sr-only">{c('newTab')}</span>
+        </a>
+      </details>
+    </section>
   );
 }
 
@@ -59,7 +74,7 @@ export function HttpHint({ field, port }: { field: string; port?: string }) {
     <div id={'hint-' + field} className="muted text-xs leading-relaxed [overflow-wrap:anywhere]">
       {c(field)}
       {field === 'port' && port && <code className="block select-text">http://127.0.0.1:{port}</code>}
-      {field === 'allowed_email' && <p>{c('otp')}</p>}
+      {field === 'allowed_email' && <p>{c('otp')} <FieldLink field="otp" /></p>}
     </div>
   );
 }
@@ -89,12 +104,14 @@ export function WakeFields({ value, onChange, editing }: { value: Wake; onChange
         <code className="block select-text">/event → http://127.0.0.1:{value.port}</code>
       </p>
       {editing && <p className="muted text-xs">{c('changeWake')}</p>}
-      <label htmlFor="ch-wake-origin" className="block space-y-1 text-xs">
-        <span>{c('wakeHost')}</span>
+      <div className="space-y-1 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <label htmlFor="ch-wake-origin">{c('wakeHost')}</label><FieldLink field="public_url" />
+        </div>
         <GlassInput material="tinted" type="url" id="ch-wake-origin" aria-describedby="ch-wake-help"
           className="w-full" placeholder="https://notify.example.com" clearLabel={t('清除')}
           value={value.origin} onValueChange={origin => onChange({ ...value, origin })} />
-      </label>
+      </div>
       <label htmlFor="ch-wake-port" className="block space-y-1 text-xs">
         <span>{c('wakePort')}</span>
         <GlassInput material="tinted" type="number" id="ch-wake-port" aria-describedby="ch-wake-help"

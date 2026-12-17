@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
-import {homedir,tmpdir} from 'node:os';
-import {existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
@@ -97,12 +96,14 @@ async function freePort(){
 test('fresh HTTP with an existing external tunnel shares private Work storage without provisioning a tunnel or wake host',async t=>{
   const f=await fixture(t);
   assert.equal((await f.api(connections)).origin,undefined);
+  const ego=join(dirname(f.managedServicesPath),'ego-browser.exe');
+  await writeFile(ego,'inert fixture');
+  process.env.UNION_EGO_BROWSER_EXECUTABLE=ego;
+  assert.equal((await f.api('/api/tunnel-clients')).ego,process.platform==='win32'?ego:null);
   await f.create({start_immediately:true});
   assert.deepEqual(f.started,['union-http-external']);
   assert.equal(JSON.parse(await readFile(f.managedServicesPath,'utf8')).services.length,1);
   const {env}=await f.profile();
-  const ego=join(homedir(),'.local','share','ego','active_version_dir','ego-browser.exe');
-  assert.equal((await f.api('/api/tunnel-clients')).ego,existsSync(ego)?ego:null);
   assert.equal(env.UNION_EGO_BROWSER_EXECUTABLE,undefined);
   assert.equal(env.UNION_MCP_WORK_DB,f.dbPath);
   assert.equal(env.UNION_MCP_WORK_ORIGIN,http.public_url);

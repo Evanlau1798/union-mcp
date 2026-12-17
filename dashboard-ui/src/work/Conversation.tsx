@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n';
 import { Avatar, UserAvatar } from '../work-admin/Avatar';
 import type { Agent, Msg, Room, Task } from './data';
+import { receiptState } from './Delivery';
 import { routineStatus, type HistoryRow } from './ToolStack';
 import { sessionLinks } from './quote';
 import { w } from './words';
@@ -58,21 +59,22 @@ export function Receipts({ receipts, group, names }: {
   const [, refresh] = useState(0);
   const now = Date.now();
   let next = Infinity;
+  let delivered = 0;
   let read = 0;
   let replies = 0;
   let typing = 0;
-  const states = receipts.map(({actor, read: seen, read_at, replying_until, replied_at, status}) => {
-    const replied = replied_at != null || status === 'replied';
-    if (replied) replies++;
-    const opened = seen || read_at != null || replied || status === 'retrieved' || status === 'acknowledged';
-    if (opened) read++;
-    const writing = !replied && replying_until != null && replying_until > now;
+  const states = receipts.map(receipt => {
+    const {actor,replying_until} = receipt;
+    const state = receiptState(receipt);
+    if (state.delivered) delivered++;
+    if (state.replied) replies++;
+    if (state.read) read++;
+    const writing = !state.replied && replying_until != null && replying_until > now;
     if (writing) {
       next = Math.min(next, replying_until);
       typing++;
     }
-    return { actor, label: replied ? w('已回覆') : writing ? w('撰寫中') :
-      opened ? w('已查收')+' · '+w('尚未回覆') : w('未讀') };
+    return { actor, label: writing ? w('撰寫中') : state.label };
   });
   useEffect(() => {
     if (!Number.isFinite(next)) return;
@@ -80,9 +82,11 @@ export function Receipts({ receipts, group, names }: {
     return () => clearTimeout(timer);
   });
   if (!group && states.length === 1)
-    return <span className="wk-receipts" role="status">{states[0].label}</span>;
+    return <span className="wk-receipts" role="status">
+      <bdi>{names.get(states[0].actor) || states[0].actor}</bdi> · {states[0].label}
+    </span>;
   return <details className="wk-receipts">
-    <summary><span aria-live="polite">{w('已查收')} {read}/{states.length} · {w('已回覆')} {replies}
+    <summary><span aria-live="polite">{w('已送達')} {delivered} · {w('已讀')} {read} · {w('已回覆')} {replies}
       {typing > 0 && ` · ${w('撰寫中')} ${typing}`}</span></summary>
     <ul>{states.map(({actor,label}) => <li key={actor}>
       <bdi>{names.get(actor) || actor}</bdi><span>{label}</span>

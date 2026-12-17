@@ -96,7 +96,7 @@
 }
 .wk-count { grid-column:3; grid-row:1/3; font-size:12px; padding:2px 7px; background:#0967df; color:white; border-radius:99px; }
 .wk-row .wk-avatar { grid-row:1/3; grid-column:1; }
-.wk-user-avatar { background:light-dark(#000,#fff); mask:url('/union.svg') center/contain no-repeat; }
+.wk-user-avatar { background:light-dark(#000,#fff); mask:url('../../public/union.svg?inline') center/contain no-repeat; }
 .wk-pin { color:var(--accent); font-size:10px; }
 .wk-attention, .wk-card { display:grid; gap:6px; padding:12px; border-radius:16px; background:var(--wash); }
 .wk-attention small, .wk-member small, .wk-member p, .wk-card small { color:var(--muted); }
@@ -126,13 +126,13 @@
 }
 .wk-timeline .wk-content { width:100%; border-radius:8px; }
 .wk-content:has(.wk-card) { width:62ch; }
-.wk-content .wk-more { position:absolute; top:0; left:100%; width:44px; height:44px; }
-.wk [data-own=true] .wk-content .wk-more { left:auto; right:100%; }
+.wk-message-actions { position:absolute; inset-block:0; left:100%; width:44px; }
+[data-own=true] .wk-message-actions { left:auto; right:100%; }
+.wk-message-actions .wk-more { position:sticky; top:4px; width:44px; height:44px; }
 .wk-log article:focus { outline:none; }
 .wk-log article:focus-visible .wk-content { outline:2px solid var(--accent); outline-offset:2px; }
 .wk-quote { text-align:start; overflow-wrap:anywhere; }
 .wk-mentions .wk-avatar { width:26px; height:26px; }
-.wk-mentions .wk-avatar + span { flex:1; }
 .wk-markdown ul, .wk-markdown ol { padding-left:1.5em; }
 .wk-markdown ul { list-style:disc; }
 .wk-markdown ol { list-style:decimal; }

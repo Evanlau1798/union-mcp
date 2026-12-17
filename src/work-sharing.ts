@@ -1,8 +1,11 @@
 import {messageAttachments} from './work-attachments.js';
+import {EventEmitter} from 'node:events';
 import {activeEvents} from './work-events-monitor.js';
 import type {DatabaseSync} from 'node:sqlite';
 import {check,num,str,type Row} from './work-data.js';
 
+// Same-process sends can dispatch immediately. Other processes still see durable mail on the next poll.
+export const mail = new EventEmitter();
 export function initSharing(db:DatabaseSync){
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_shares(source TEXT,target TEXT,PRIMARY KEY(source,target));
@@ -27,6 +30,16 @@ export function initSharing(db:DatabaseSync){
 
 export function preferences(db:DatabaseSync){
   return db.prepare('SELECT default_access,max_chain FROM work_preferences WHERE id=1').get()!;
+}
+
+export function allowsDepth(db:DatabaseSync,depth:number){
+  const limit=Number(preferences(db).max_chain);
+  return limit===0||depth<=limit;
+}
+
+export function groupBots(db:DatabaseSync,room:string){
+  return db.prepare(`SELECT a.id,a.name,a.platform FROM members m JOIN agents a ON a.id=m.actor
+    WHERE m.room=? AND a.id NOT IN ('user','codex') AND NOT a.archived AND a.scope IS NULL`).all(room);
 }
 
 export function findRoom(db:DatabaseSync,key:string){
@@ -109,7 +122,7 @@ function readPage(db:DatabaseSync,actor:string,i:Row,localRoom?:string){
 
 export function enqueue(db:DatabaseSync,id:number,targets:string[]){
   const m=db.prepare('SELECT * FROM messages WHERE id=?').get(id)!;
-  if(m.kind==='message'&&Number(m.depth)>Number(preferences(db).max_chain))return;
+  if(m.kind==='message'&&!allowsDepth(db,Number(m.depth)))return;
   const room=String(m.room_id),dm=db.prepare('SELECT kind FROM rooms WHERE id=?').get(room)?.kind==='dm';
   const send=db.prepare('INSERT OR IGNORE INTO work_notifications(actor,msg,kind,room,created) VALUES(?,?,?,?,?)');
   const insert=(actor:string,kind:string)=>send.run(actor,id,'work.'+kind,room,Date.now());
@@ -118,9 +131,9 @@ export function enqueue(db:DatabaseSync,id:number,targets:string[]){
     const peer=String(actor);
     const addressed=targets.includes(peer);
     if(m.kind==='message'&&!dm){
-      if(m.sender_id!=='user'&&!addressed)continue;
-      const active=addressed?activeEvents(db,peer,room):[];
-      const mention=addressed&&(active.includes('work.mentioned')||!active.includes('work.message_created'));
+      if(!addressed)continue;
+      const active=activeEvents(db,peer,room);
+      const mention=active.includes('work.mentioned')||!active.includes('work.message_created');
       insert(peer,mention?'mentioned':'message_created');
     }else if(addressed)insert(peer,m.kind==='plan'?'task_assigned':m.kind==='steer'?'steer':dm?'direct_message':'mentioned');
     if(completed)insert(peer,'task_completed');

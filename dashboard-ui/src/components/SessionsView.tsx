@@ -1,19 +1,19 @@
 import { activityDuration } from '@/request-display';
 import { t } from '@/i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { buildConnectionView, mergeActivities, timelineGroups } from '../../../src/dashboard-connections';
+import { botNames, buildConnectionView, mergeActivities, timelineGroups } from '../../../src/dashboard-connections';
 import { useNavigation, useVisitState } from '@/navigation';
 import { api } from '@/api';
 import type { Activity, OverviewSnapshot, ChannelView } from '@/types';
 import { channelColor, failed, formatTime, isSlow, requestStatus, toolLabel } from '@/request-display';
-import { ActivityTable } from './ActivityTable';
-import { BotMessages } from './BotMessages';
+import { ActivityTable, botLabel } from './ActivityTable';
 import { ChannelPicker } from './ChannelPicker';
 import { GlassButton, GlassSelect } from './liquid-glass';
 import { readPreferences } from '@/preferences';
 
 function Lane({
   events,
+  sources,
   ch,
   from,
   to,
@@ -22,6 +22,7 @@ function Lane({
   queued,
 }: {
   events: Activity[];
+  sources: Map<string,string>;
   queued: Set<string>;
   ch?: ChannelView;
   from: number;
@@ -43,7 +44,7 @@ function Lane({
           multi = events.length > 1;
         const label = multi
           ? events.length + t(' 筆活動')
-          : toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
+          : (item.bot_id ? botLabel(item.bot_id,sources) + ' · ' : '') + toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
             (queued.has(item.request_id) ? t('排隊中') : item.duration_ms === null ? requestStatus[item.status].label : activityDuration(item.duration_ms));
         return (
           <button
@@ -78,7 +79,8 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
   const [polls, expand] = useVisitState('polls', defaults.polls);
   const [slow, setSlow] = useVisitState('slow', false);
   const [errors, setErrors] = useVisitState('errors', false);
-  const [bots, showBots] = useState(false);
+  const [bots, showBots] = useVisitState('bots', false);
+  const [sources, setSources] = useState(new Map<string,string>());
   const [loading, loadState] = useState(true);
   const [history, save] = useState<Activity[]>([]),
     [total, count] = useState(0),
@@ -108,10 +110,11 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
     const controller = new AbortController();
     async function load() {
       try {
-        const result = await api.timeline(minutes, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
+        const result = await api.timeline(minutes, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), bots);
         if (!closed) {
           syncTime(result.timestamp ?? 0);
           save(result.requests);
+          setSources(botNames(result.bots ?? []));
           count(result.total);
           report('');
         }
@@ -127,9 +130,9 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
       controller.abort();
       clearTimeout(timer);
     };
-  }, [minutes, frozen]);
+  }, [minutes, frozen, bots]);
   const rows = mergeActivities(history, live.recent_requests ?? [], view.tasks);
-  const relevant = (r: Activity) => !channel || r.channel_id === channel;
+  const relevant = (r: Activity) => (!channel || r.channel_id === channel) && (!bots || !!r.bot_id);
   const events = rows
     .filter(
       (r) =>
@@ -144,7 +147,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
   const channels = [
     ...new Set([
       ...live.channels
-        .filter((ch) => view.channels.some((item) => item.id === ch.channel_id) || visible.some((r) => r.channel_id === ch.channel_id))
+        .filter((ch) => (!bots && view.channels.some((item) => item.id === ch.channel_id)) || visible.some((r) => r.channel_id === ch.channel_id))
         .map((ch) => ch.channel_id),
       ...visible.map((r) => r.channel_id),
     ]),
@@ -180,8 +183,6 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
           </GlassButton>
         </div>
         <section className="glass-tools flex flex-wrap items-center gap-2">
-          <GlassButton size="md" pull={false} material="tinted" className="chip" aria-expanded={bots}
-            onClick={() => showBots(!bots)}>{t('Bot 訊息')}</GlassButton>
           <ChannelPicker
             label={t('連線通道')}
             channels={live.channels}
@@ -204,6 +205,8 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
           >
             {t('只看異常')}
           </GlassButton>
+          <GlassButton size="md" pull={false} material="tinted" className="chip" aria-pressed={bots}
+            onClick={() => { group(null); showBots(!bots); }}>Bots</GlassButton>
           <GlassButton
             size="md"
             pull={false}
@@ -235,11 +238,10 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
             {formatTime(now)}
           </span>
         </section>
-        {bots && <BotMessages frozen={!!frozen} />}
         <section className="panel space-y-3 p-4 sm:p-5" aria-label={t('即時連線與指令')}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
-              [t('連線通道'), view.channels.filter((c) => !channel || channel === c.id).length],
+              [t('連線通道'), view.channels.filter((c) => channels.includes(c.id)).length],
               [t('MCP 處理中'), tasks.filter((t) => t.stage === 'processing').length],
               [t('下游執行中'), tasks.filter((t) => t.stage === 'downstream').length],
               [t('區間異常'), events.filter(failed).length],
@@ -276,6 +278,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
                   </div>
                 </div>
                 <Lane
+                  sources={sources}
                   queued={queued}
                   events={visible.filter((r) => r.channel_id === id)}
                   ch={ch}
@@ -311,7 +314,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
           </div>
           <div className="relative min-h-72 flex-1 max-md:min-h-[44dvh]">
             <div className="absolute inset-0 flex flex-col">
-              <ActivityTable rows={displayed} tasks={tasks} channels={names} timestamp={now}
+              <ActivityTable rows={displayed} tasks={tasks} channels={names} timestamp={now} sources={sources}
                 ticking={connected && !frozen} threshold={live.monitoring?.slow_ms}
                 recent={live.recent_requests ?? []} loading={loading}
                 empty={hidden && !polls ? t('此區間只有輪詢紀錄') : t('此區間沒有符合的指令')} />

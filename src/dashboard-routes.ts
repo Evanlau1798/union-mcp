@@ -16,6 +16,7 @@ import {sendJson,readJsonBody,baseSecurityHeaders} from './dashboard-http.js';
 import type {DashboardUpdates} from './dashboard-updates.js';
 import {UnionError} from './errors.js';
 import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
+import { requestBots } from './dashboard-requests.js';
 const loginSchema = z.object({
   username: z.string().min(1).max(128),
   password: z.string().min(1).max(256),
@@ -265,6 +266,7 @@ export function createDashboardRoutes(deps:Dependencies){
       const timeline=Number(url.searchParams.get('timeline'));
       const minutes=Number(url.searchParams.get('minutes'));
       const filter={
+        bots:url.searchParams.get('bots')==='1',
         slow:url.searchParams.get('slow')==='1',images:url.searchParams.get('images')==='1',
         timeline:[1,5,15,60].includes(timeline),
         activity:url.searchParams.get('activity')==='1' && !timeline,
@@ -280,7 +282,8 @@ export function createDashboardRoutes(deps:Dependencies){
       };
       const items=store.listRequests(filter);
       const requests=filter.timeline?store.timelineRows(items):items.map(sanitizeRequestPreviews);
-      sendJson(res,200,{requests,...(filter.timeline ? {timestamp: Date.now()} : {}),total:store.countRequests({...filter,beforeSeq:undefined,afterSeq:undefined})});
+      const bots = requestBots(deps.work.db, items);
+      sendJson(res,200,{requests,bots,...(filter.timeline ? {timestamp: Date.now()} : {}),total:store.countRequests({...filter,beforeSeq:undefined,afterSeq:undefined})});
       return;
     }
 

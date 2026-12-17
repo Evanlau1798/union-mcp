@@ -1,7 +1,8 @@
+import {installRoomAvatars,attachRoomAvatars} from './work-room-avatar.js';
 import {installReceipts,attachReceipts} from './work-receipts.js';
 import {discussion,installDiscussion} from './work-discussion.js';
 import {ignoredReason,inboxPageMax} from './work-mcp-contracts.js';
-import {preferences} from './work-sharing.js';
+import {allowsDepth,groupBots} from './work-sharing.js';
 import {messageAttachments} from './work-attachments.js';
 import {DatabaseSync, type SQLInputValue} from 'node:sqlite';
 import {createHash} from 'node:crypto';
@@ -57,6 +58,7 @@ export class WorkData {
       CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT,room_id TEXT,sender_id TEXT,text TEXT,kind TEXT,
         task_id TEXT,reply_to INTEGER,mentions TEXT,created_at INTEGER,state TEXT,image_id TEXT UNIQUE,depth INTEGER);
       CREATE INDEX IF NOT EXISTS chat ON messages(room_id,id);
+      CREATE INDEX IF NOT EXISTS chat_replies ON messages(reply_to,sender_id) WHERE reply_to IS NOT NULL;
       CREATE TABLE IF NOT EXISTS delivery(msg INTEGER,actor TEXT,state TEXT,PRIMARY KEY(msg,actor));
       CREATE INDEX IF NOT EXISTS unread ON delivery(actor,state,msg);
       CREATE TABLE IF NOT EXISTS work_reply_acks(msg INTEGER,actor TEXT,PRIMARY KEY(msg,actor),
@@ -71,6 +73,7 @@ export class WorkData {
     `);
     installReceipts(this.db);
     installDiscussion(this.db);
+    installRoomAvatars(this.db);
   }
   close(){this.db.close()}
   protected run(sql:string,...p:SQLInputValue[]){return this.db.prepare(sql).run(...p)}
@@ -157,11 +160,11 @@ export class WorkData {
   }
   private canReply(actor:string,room:Row,message:Row){
     if(message.kind!=='message')return false;
-    if(room.kind!=='dm'||String(room.dm).split(':').includes('user'))return true;
+    if(room.kind==='dm'&&String(room.dm).split(':').includes('user'))return true;
     const id=String(room.id);
     return !!this.get(`SELECT 1 FROM members m JOIN agents a ON a.id=m.actor
       WHERE m.room=? AND m.actor!=? AND NOT a.archived`,id,actor)
-      &&this.nextDepth(id,message)<=Number(preferences(this.db).max_chain);
+      &&allowsDepth(this.db,this.nextDepth(id,message));
   }
   protected deliveryView(actor:string,input:Row,get:boolean){
     const id=get?input.message_id:input.inbox_message_id,after=get?input.after:input.inbox_after;
@@ -180,8 +183,14 @@ export class WorkData {
     if(!message)return {me:actor,tasks,messages,inbox_summary};
     const room=this.room(actor,String(message.room_id));
     const turn=discussion(this.db,String(room.id),Number(message.id),actor);
-    const delivery={message_id:message.id,room_id:room.id,room_name:room.name,kind:room.kind,
-      reply_allowed:turn!==null&&this.canReply(actor,room,message),...(turn?{discussion:turn.view}:{})};
+    const mentions=message.mentions as string[];
+    const quoted=message.reply_to?this.get('SELECT sender_id FROM messages WHERE id=? AND room_id=?',Number(message.reply_to),String(room.id))?.sender_id:null;
+    const group=room.kind==='group'&&!turn?{
+      members:groupBots(this.db,String(room.id)),
+      addressed:mentions.length?mentions.includes(actor):quoted===actor||(!quoted&&message.sender_id==='user')
+    }:{};
+    const delivery={...group,message_id:message.id,room_id:room.id,room_name:room.name,kind:room.kind,
+      reply_allowed:turn!==null&&(!!turn||this.canReply(actor,room,message)),...(turn?{discussion:turn.view}:{})};
     return {me:actor,tasks,messages,inbox_summary,delivery};
   }
   protected snapshot(actor:string,input:Row){
@@ -189,6 +198,7 @@ export class WorkData {
     const rooms=this.all(`SELECT r.*,EXISTS(SELECT 1 FROM work_pins WHERE room=r.id) pinned,(SELECT count(*) FROM messages m WHERE m.room_id=r.id AND m.sender_id<>a.actor AND m.id>a.seen) unread
       FROM rooms r JOIN members a ON r.id=a.room WHERE a.actor=? ORDER BY r.rowid DESC`,actor)
       .map(r=>({...r,pinned:!!r.pinned,archived:!!r.archived,members:this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor)}));
+    if(actor==='user')attachRoomAvatars(this.db,rooms);
     const tasks=this.all('SELECT * FROM tasks WHERE '+this.visible(actor)+' ORDER BY created_at DESC',...params);
     const details=actor==='user'?',(SELECT detail FROM tool_details WHERE msg=messages.id) AS detail,(SELECT phase FROM runtime_items WHERE msg=messages.id) AS phase':'';
     let sql='SELECT *'+details+' FROM messages WHERE '+this.visible(actor);

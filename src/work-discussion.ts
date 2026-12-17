@@ -1,6 +1,6 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {check, type Row} from './work-data.js';
-import {preferences} from './work-sharing.js';
+import {allowsDepth} from './work-sharing.js';
 
 const total=6;
 export function installDiscussion(db:DatabaseSync){
@@ -28,7 +28,7 @@ export function discussion(db:DatabaseSync,room:string,msg:number,actor:string){
   if(!row)return;
   const turn=Number(row.turn);
   if(turn>total||row.actor!==actor||Number(row.expires)<=Date.now()||
-    Number(preferences(db).max_chain)<total-1||
+    !allowsDepth(db,total-1)||
     db.prepare("SELECT 1 FROM messages WHERE room_id=? AND kind='message' AND id>? LIMIT 1").get(room,msg)||
     !eligible(db,room,actor,String(row.peer)))return null;
   return {view:{root_id:row.root,turn,total,topic:row.text},peer:String(row.peer),expires:Number(row.expires)};
@@ -41,16 +41,16 @@ function eligible(db:DatabaseSync,room:string,a:string,b:string){
 }
 
 export function routeDiscussion(db:DatabaseSync,actor:string,room:Row,input:Row,to:string[],image:string|null,
-  post:(targets:string[])=>{message_id:number}){
+  post:(targets:string[],broadcast?:boolean)=>{message_id:number}){
   const group=String(room.id);
   const prev=input.reply_to&&actor!=='user'?discussion(db,group,Number(input.reply_to),actor):undefined;
-  if(input.discussion===undefined&&(prev===undefined||(prev===null&&!input.ack_reply)))return post(to);
+  if(input.discussion===undefined&&(prev===undefined||(prev===null&&!input.ack_reply)))return post(to,room.kind==='group');
   check(room.kind==='group'&&!input.task_id&&!image&&(input.attachments===undefined||Array.isArray(input.attachments)&&!input.attachments.length)&&
     typeof input.text==='string'&&input.text.length<=2000&&!/union:\/\/session\//i.test(input.text));
   let next:string,peer:string,turn:number,expires:number;
   if(input.discussion!==undefined){
     check(actor==='user'&&input.discussion===true&&!input.reply_to&&to.length===2&&
-      eligible(db,group,to[0]!,to[1]!)&&Number(preferences(db).max_chain)>=total-1);
+      eligible(db,group,to[0]!,to[1]!)&&allowsDepth(db,total-1));
     [next,peer]=[to[0]!,to[1]!];
     turn=1;
     expires=Date.now()+15*60000;

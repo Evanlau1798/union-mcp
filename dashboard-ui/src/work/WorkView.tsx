@@ -7,6 +7,7 @@ import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/react/dialog';
 import { GlassButton } from '../components/liquid-glass';
 import { useLanguage } from '../i18n';
+import { Avatar } from '../work-admin/Avatar';
 import type { WorkLocation } from '../navigation';
 import { Composer, chip } from './Composer';
 import { ConversationInfo } from './Conversation';
@@ -227,6 +228,7 @@ export const WorkView = memo(function WorkView({ revision, onUnauthorized, sessi
       <section className="wk-chat" aria-label={roomName(room,names)}>
         <div className="wk-header">
           <DrawerButton open={showDrawer}/>
+          {room.kind === 'group' && room.avatar && <Avatar agent={{name:'#', avatar:room.avatar}}/>}
           <h2 title={roomName(room,names)}>{roomName(room,names)}</h2>
           <GlassButton {...chip} onClick={() => setEdit(room)}>{w('編輯')}</GlassButton>
           <GlassButton {...chip} aria-expanded={details} aria-label={w(details ? '收合' : '對話資訊')}

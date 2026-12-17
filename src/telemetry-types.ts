@@ -100,6 +100,7 @@ export type ActiveContextRow = {
 };
 
 export type ActiveJobRow = {
+  bot_id?: string;
   job_id: string;
   backend_instance: string;
   channel_id: string;
@@ -130,6 +131,7 @@ export type DownstreamConnectionRow = {
 };
 
 export type RequestRecord = {
+  bot_id?: string;
   seq: number;
   request_id: string;
   backend_instance: string;
@@ -155,6 +157,7 @@ export type RequestRecord = {
 };
 
 export type RequestStartInput = {
+  bot_id?: string;
   request_id: string;
   backend_instance: string;
   channel_id: string;
@@ -177,6 +180,7 @@ export type RequestStartInput = {
 };
 
 export type RequestFinishInput = {
+  bot_id?: string;
   pendingJobId?: string;
   request_id: string;
   status: RequestStatus;
@@ -189,6 +193,7 @@ export type RequestFinishInput = {
 };
 
 export type RequestFilter = {
+  bots?: boolean;
   slow?:boolean;
   images?:boolean;
   since?:number;
@@ -231,6 +236,7 @@ export type RuntimeSnapshot = {
     expires_at: number;
   }>;
   jobs: Array<{
+    bot_id?: string;
     job_id: string;
     context_id: string;
     operation_id: string;

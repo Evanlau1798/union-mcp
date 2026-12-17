@@ -1,7 +1,7 @@
 import { removeChat } from './work-delete.js';
 import {routeDiscussion} from './work-discussion.js';
 import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './work-attachments.js';
-import {canReadFile,initSharing,readChat,linkMessage,preferences,findRoom,share,listShares,enqueue} from './work-sharing.js';
+import {canReadFile,initSharing,readChat,linkMessage,allowsDepth,groupBots,findRoom,share,listShares,enqueue,mail} from './work-sharing.js';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {check,clean,hash,ids,num,str,terminal,type Row} from './work-data.js';
@@ -9,9 +9,10 @@ import {inboxWaitMax,wakeInstruction} from './work-mcp-contracts.js';
 import {grantHome} from './work-projects.js';
 import {WorkDevelopment} from './work-development.js';
 import {WorkDelegation} from './work-delegation.js';
-import {DashboardMedia,validImage} from './dashboard-media.js';
+import {checkRoomAvatar,setRoomAvatar,validatedAvatar} from './work-room-avatar.js';
+import {DashboardMedia} from './dashboard-media.js';
 const tokens=()=> 'uw_'+randomBytes(32).toString('hex');
-const control=['authorize','pair','task','delegate','steer','stop','codex_start','clear'];
+const control=['room_avatar','authorize','pair','task','delegate','steer','stop','codex_start','clear'];
 const kinds=['message','tool','plan','file','search','mcp','image','commentary','status','result'];
 export class WorkStore extends WorkDevelopment {
   readonly media:DashboardMedia;
@@ -24,7 +25,8 @@ export class WorkStore extends WorkDevelopment {
   }
   sendWakeTest(actor:string,room_id:string,text:string){
     this.tx(()=>{
-      const {message_id}=this.change('user',{action:'send',room_id,text,mentions:[actor]},null);
+      this.room('user',room_id);
+      const {message_id}=this.post('user',room_id,text,'message',null,[actor]);
       check(this.run(`INSERT OR REPLACE INTO work_event_tests(actor,msg,created,expires)
         SELECT ?,id,created_at,created_at+120000 FROM messages WHERE id=? AND sender_id='user' AND text=?`,
         actor,num(message_id),text).changes);
@@ -109,7 +111,7 @@ export class WorkStore extends WorkDevelopment {
         const id=randomUUID();
         check(!block && JSON.stringify(input).length<64000);
         this.run('INSERT INTO approvals VALUES(?,?,?,?,?,?)',id,actor,action,
-          clean(input.summary||input.title||input.text||input.name||input.task_id||action).slice(0,512),Date.now(),JSON.stringify(input));
+          clean(action==='room_avatar'?checkRoomAvatar(this.db,actor,input):input.summary||input.title||input.text||input.name||input.task_id||action).slice(0,512),Date.now(),JSON.stringify(input));
         result={pending:true,id};
       }else result=this.change(actor,input,block?randomUUID():null);
       if(block&&action==='develop'){
@@ -139,6 +141,7 @@ export class WorkStore extends WorkDevelopment {
       }
       check(this.media.list(id).length,'Attachment unavailable.');
     }
+    if(action==='send'||action==='ack')mail.emit(this.db.location?.()??'');
     return out;
   }
   async image(actor:string,id:string){
@@ -157,19 +160,20 @@ export class WorkStore extends WorkDevelopment {
       AND (? IS NULL OR agent_id=?) AND (? IS NULL OR room_id=?)`,agent,agent,room,room),
       'Stop or transfer active work first.');
   }
-  private post(actor:string,room:string,text:string,kind:string,task:string|null,to:string[],reply:number|null=null,image:string|null=null){
+  private post(actor:string,room:string,text:string,kind:string,task:string|null,to:string[],reply:number|null=null,image:string|null=null,broadcast=false){
     const members=this.members(room);
     const targets=[...new Set(to)].filter(a=>a!==actor);
     for(const a of targets){check(members.includes(a));this.active(a)}
     const parent=reply?this.get('SELECT * FROM messages WHERE room_id=? AND id=?',room,reply):null;
     if(reply)check(parent);
+    const recipients=broadcast?groupBots(this.db,room).map(a=>String(a.id)).filter(id=>id!==actor):targets;
     const depth=actor==='user'?0:this.nextDepth(room,parent);
-    if(kind==='message'&&targets.some(a=>a!=='user'))check(depth<=Number(preferences(this.db).max_chain),'Waiting for human input.');
+    if(kind==='message'&&(broadcast||targets.some(a=>a!=='user')))check(allowsDepth(this.db,depth),'Waiting for human input.');
     const id=Number(this.run('INSERT INTO messages(room_id,sender_id,text,kind,task_id,reply_to,mentions,created_at,state,image_id,depth) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       room,actor,clean(text),kind,task,reply,JSON.stringify(targets),Date.now(),'stored',image,depth).lastInsertRowid);
-    for(const a of targets)this.run('INSERT INTO delivery VALUES(?,?,?)',id,a,'stored');
+    for(const a of recipients)this.run('INSERT INTO delivery VALUES(?,?,?)',id,a,'stored');
     if(actor==='user'&&['message','plan','steer'].includes(kind))linkMessage(this.db,id);
-    enqueue(this.db,id,targets);
+    enqueue(this.db,id,recipients);
     return {message_id:id,image_id:image};
   }
   public advance(){this.nextTurn(request=>this.change('user',request,null))}
@@ -179,6 +183,7 @@ export class WorkStore extends WorkDevelopment {
     const user=actor==='user';
     const action=str(i.action);
     const now=Date.now();
+    if(action==='room_avatar')return setRoomAvatar(this.db,actor,i);
     if(action==='approve'){
       check(user&&typeof i.allow==='boolean');
       const id=str(i.id),row=this.get('SELECT * FROM approvals WHERE id=?',id);
@@ -238,18 +243,7 @@ export class WorkStore extends WorkDevelopment {
         if(i.bio!==undefined||i.avatar!==undefined){
           this.run("INSERT OR IGNORE INTO profiles VALUES(?,'','')",id);
           if(i.bio!==undefined)this.run('UPDATE profiles SET bio=? WHERE id=?',i.bio===''?'':clean(i.bio,500),id);
-          if(i.avatar!==undefined){
-            const avatar=i.avatar;
-            check(typeof avatar==='string'&&avatar.length<=32768);
-            if(avatar){
-              const match=/^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/]+={0,2})$/.exec(avatar);
-              check(match);
-              const bytes=Buffer.from(match[2],'base64');
-              check(bytes.toString('base64')===match[2]&&validImage(bytes,match[1],96));
-              check(match[1]==='image/png'?bytes.subarray(-8).toString('hex')==='49454e44ae426082':bytes.readUInt16BE(bytes.length-2)===0xffd9);
-            }
-            this.run('UPDATE profiles SET avatar=? WHERE id=?',avatar,id);
-          }
+          if(i.avatar!==undefined)this.run('UPDATE profiles SET avatar=? WHERE id=?',validatedAvatar(i.avatar),id);
         }
       }
       if(action==='rename')this.run('UPDATE agents SET name=? WHERE id=?',clean(i.name,80),id);
@@ -287,7 +281,7 @@ export class WorkStore extends WorkDevelopment {
       const peer=i.peer_id?str(i.peer_id):null;
       const dm=peer?[actor,peer].sort().join(':'):null;
       if(peer){
-        check(peer!==actor);
+        check(peer!==actor&&i.avatar===undefined);
         this.active(peer);
         const existing=this.get('SELECT id FROM rooms WHERE dm=?',dm);
         if(existing)return {room_id:existing.id};
@@ -298,16 +292,19 @@ export class WorkStore extends WorkDevelopment {
         this.active(id);
         this.run('INSERT INTO members(room,actor) VALUES(?,?)',room,id);
       }
+      if(i.avatar!==undefined)setRoomAvatar(this.db,actor,{room_id:room,avatar:i.avatar});
       return {room_id:room};
     }
     if(action==='share_chat'||action==='revoke_share'){
       check(user);
       const key=str(i.session_id),source=findRoom(this.db,key),target=findRoom(this.db,str(i.target_id));
       if(action==='revoke_share'){this.run('DELETE FROM work_shares WHERE source=? AND target=?',source,target);return {}}
-      check(!this.room(actor,target).archived);
+      const room=this.room(actor,target);
+      check(!room.archived);
       share(this.db,source,target);
       const task=this.get('SELECT task_id FROM dev_sessions WHERE room_id=?',target)?.task_id;
-      return this.post(actor,target,'union://session/'+key,'message',task?String(task):null,[]);
+      return this.post(actor,target,'union://session/'+key,'message',task?String(task):null,
+        room.kind==='dm'?this.members(target):[],null,null,room.kind==='group');
     }
     if(action==='clear_history'||action==='delete_chat'){
       check(user);
@@ -322,6 +319,7 @@ export class WorkStore extends WorkDevelopment {
       const id=str(i.room_id),room=this.room(actor,id,false);
       if(i.archived===true)this.requireIdle(null,id);
       if(typeof i.pinned==='boolean')this.run(i.pinned?'INSERT OR IGNORE INTO work_pins VALUES(?)':'DELETE FROM work_pins WHERE room=?',id);
+      if(i.avatar!==undefined)setRoomAvatar(this.db,actor,i);
       if(i.name)this.run('UPDATE rooms SET name=? WHERE id=?',clean(i.name,100),id);
       if(typeof i.archived==='boolean')this.run('UPDATE rooms SET archived=? WHERE id=?',Number(i.archived),id);
       if(i.members){
@@ -358,7 +356,7 @@ export class WorkStore extends WorkDevelopment {
       }
       const to=room.kind==='dm'?this.members(id).filter(a=>a!=='user'||room.dm?.toString().split(':').includes('user')):ids(i.mentions??[]);
       const text=clean(i.text||(image?'📷':Array.isArray(i.attachments)&&i.attachments.length?'📎':''));
-      return routeDiscussion(this.db,actor,room,i,to,image,targets=>this.post(actor,id,text,'message',task,targets,i.reply_to?num(i.reply_to):null,image));
+      return routeDiscussion(this.db,actor,room,i,to,image,(targets,broadcast)=>this.post(actor,id,text,'message',task,targets,i.reply_to?num(i.reply_to):null,image,broadcast));
     }
     if(action==='typing')return this.typing(actor,num(i.message_id),i.active);
     if(action==='ack')return this.acknowledge(actor,num(i.message_id),str(i.state),false,i.reason);

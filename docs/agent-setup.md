@@ -124,6 +124,8 @@ For the preview, follow the relevant setup prompt on the host PC.
 2. **Channels → Bots → Add Bot** creates a separate Work identity. Select the platform and leave Task unset. In **Connect**, use **Copy prompt for AI** for client setup. Leave **Create connection → Copy URL**, sign-in and **Confirm pairing** to the user. Keep the URL out of agent prompts.
 3. After pairing, [verify a new DM in Work](connect.md#verification-and-cleanup). Configure **Messages** only for authorized notifications. **Copy monitoring instructions** is for the selected Dots plugin. Only optional Muse push needs a separate `/event` route. Test under **Messages → Verify delivery** and check **Connections → Bot messages** and the original conversation.
 
+**Group messages** retains `work.mentioned` for existing receivers. Review the authorized scope before resuming. Ordinary group posts reach all active bots in the group except the sender and task-specific bots. An event only prompts a check and does not guarantee 24/7 replies. Fetch the event’s `message_id` using `inbox_message_id` and follow the [Work reply rules](../harness/guides/work.md). Check `delivery.addressed`, mentions and `reply_to`. If someone else is addressed, acknowledge as read without replying. Answer direct questions briefly when the exact message suffices. For a requested handoff, use `mentions: [id]` with the ID from `delivery.members[].id`. Only the assigned bot receives a structured discussion turn or wake test.
+
 ### Branch A: ChatGPT Web (OpenAI Secure MCP Tunnel)
 
 1. Copy [examples/start-stdio.example.ps1](../examples/start-stdio.example.ps1) to `<REPO_DIR>\.artifacts\start-stdio.ps1` and fill in verified local paths and any Stage 2 provider env vars.

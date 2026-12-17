@@ -83,7 +83,7 @@ test('WebSocket wake is local opt-in, single-recipient, durable through a gap, a
   await start();
   const key=await arm();
   assert.ok(!JSON.stringify(await settings()).includes(key));
-  const {room_id:other}=await user('room',{name:'Other',members:[agent_id]});
+  const {room_id:other}=await user('room',{name:'Other',members:[]});
   await send(other,[]);
   const {message_id}=await send();
   pruneNotifications(db);
@@ -93,6 +93,7 @@ test('WebSocket wake is local opt-in, single-recipient, durable through a gap, a
   assert.equal(db.prepare('SELECT state FROM delivery WHERE msg=? AND actor=?').get(message_id,agent_id).state,'stored');
   assert.equal(db.prepare('SELECT read_at FROM work_reads WHERE msg=? AND actor=?').get(message_id,agent_id),undefined);
   await call(agent_id,'send',{room_id,text:'received',reply_to:message_id,ack_reply:true});
+  await user('edit_room',{room_id:other,members:[agent_id]});
   const {message_id:next}=await send(other,[agent_id]);
   const [retry]=await once(dial(key),'message');
   assert.deepEqual(JSON.parse(retry),{message_id:next});

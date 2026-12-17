@@ -1,3 +1,4 @@
+import { CopyButton } from './CopyButton';
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
 import { WorkAdmin } from '@/work-admin/WorkAdmin';
@@ -100,15 +101,6 @@ function ChannelList({
     }
   };
 
-  const copySnippet = async (ch: ChannelView) => {
-    if (!ch.client_snippet) return;
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(ch.client_snippet, null, 2));
-      toast.success(t('已複製客戶端 MCP 設定 JSON'));
-    } catch {
-      toast.error(t('無法存取剪貼簿'));
-    }
-  };
 
   return (
     <>
@@ -282,16 +274,8 @@ function ChannelList({
                                 </div>
                               ))}
                             {ch.client_snippet && (
-                              <GlassButton
-                                size="sm"
-                                pull={false}
-                                material="tinted"
-                                type="button"
-                                className="chip link col-span-2 justify-self-start"
-                                onClick={() => copySnippet(ch)}
-                              >
-                                {t('複製客戶端設定')}
-                              </GlassButton>
+                              <CopyButton compact className="col-span-2 justify-self-start" value={JSON.stringify(ch.client_snippet, null, 2)}
+                                label={t('複製客戶端設定')} success={t('已複製客戶端 MCP 設定 JSON')} />
                             )}
                           </dl>
                         }

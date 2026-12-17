@@ -150,7 +150,7 @@ export const api = {
   monitoring:(policy?:Policy|'clear',password?:string)=>request<Policy&{used:number}>('/api/monitoring'+(policy==='clear'?'/clear':''),policy?{method:policy==='clear'?'POST':'PATCH',body:JSON.stringify({password,...(policy==='clear'?{}:policy)})}:{}),
   images:(id:string)=>request<{images:{ordinal:number;direction:string;mime:string;bytes:number}[]}>('/api/requests/'+encodeURIComponent(id)+'/images'),
   detail:(id:string)=>request<RequestView>('/api/requests/'+encodeURIComponent(id)),
-  timeline:(minutes:number,signal:AbortSignal)=>request<{requests:Activity[];total:number;timestamp?:number}>('/api/requests?timeline='+minutes+'&limit=2000',{signal}),
+  timeline:(minutes:number,signal:AbortSignal,bots=false)=>request<{requests:Activity[];total:number;timestamp?:number;bots?:{id:string;name:string}[]}>('/api/requests?timeline='+minutes+'&limit=2000'+(bots?'&bots=1':''),{signal}),
   version:(notesFor?:string)=>request<DashboardVersion>('/api/version'+(notesFor?'?notes_for='+encodeURIComponent(notesFor):''),{signal:AbortSignal.timeout(10000)}),
   checkVersion:()=>request<DashboardVersion>('/api/version/check',{method:'POST',body:'{}'}),
   installVersion:(password:string,expected_commit:string,request_id:string)=>request<DashboardInstallation>('/api/version/install',{
@@ -181,8 +181,9 @@ export const api = {
     return request<OverviewSnapshot>('/api/overview');
   },
 
-  requests(params: { slow?:boolean;images?:boolean;minutes?:number;before?:number;channelId?: string; status?: string; tool?: string; search?: string; limit?: number }, signal?: AbortSignal): Promise<{ requests: RequestView[]; total: number }> {
+  requests(params: { bots?:boolean;slow?:boolean;images?:boolean;minutes?:number;before?:number;channelId?: string; status?: string; tool?: string; search?: string; limit?: number }, signal?: AbortSignal): Promise<{ requests: RequestView[]; total: number; bots?:{id:string;name:string}[] }> {
     const qs = new URLSearchParams();
+    if(params.bots)qs.set('bots','1');
     if (params.status === 'running' || params.slow) qs.set('activity','1');
     if(params.slow)qs.set('slow','1');
     if(params.images)qs.set('images','1');

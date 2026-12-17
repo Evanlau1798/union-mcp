@@ -15,8 +15,9 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
     if(req.method==='PUT'){
       const input=await readJsonBody(req) as Row;
       if(!confirm(input))return true;
-      const mode=input.default_access,n=num(input.max_chain,100);
-      check((mode==='project'||mode==='full')&&n>0);
+      const mode=input.default_access,n=num(input.max_chain);
+      check(mode==='project'||mode==='full');
+      check(n===0 ? input.confirm_unlimited===true : [1,3,5,10,20,50].includes(n));
       db.prepare('UPDATE work_preferences SET default_access=?,max_chain=? WHERE id=1').run(mode,n);
       db.exec('UPDATE config SET rev=rev+1');
     }

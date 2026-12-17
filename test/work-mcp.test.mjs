@@ -267,7 +267,6 @@ test(action+' during a Work poll prevents subsequent delivery', {timeout:5000}, 
   assert.doesNotMatch(JSON.stringify(result),/private after close/);
 });
 }
-
 test('real MCP transport pairs through the isolated SQLite store and protects previews even when paused', async t => {
   const { host, client, call, user, telemetry, channelId, agent_id, room_id, work_token, cwd } = await connected(t);
   const { task_id } = await user('task', { room_id, agent_id, title: 'private-assignment' });
@@ -314,7 +313,6 @@ test('real MCP transport pairs through the isolated SQLite store and protects pr
   assert(logs.some(r => r.tool === 'message' && r.status === 'blocked_paused'));
   assert.doesNotMatch(JSON.stringify([logs, telemetry.listActiveContexts(channelId)]), /private-|uw_[a-f0-9]{64}|work_hint/);
 });
-
 test('native Work approval binds full input, context and operation before dispatch, with no execution until authorized', async t => {
   const { host, open, calls, decisions } = fixture(t);
   const { context_id, cwd } = await open(work);
@@ -350,14 +348,12 @@ test('native Work approval binds full input, context and operation before dispat
   await host.call('write', { ...args, context_id: second.context_id });
   assert.notEqual(calls.filter(c => c.input.action === 'authorize').at(-1).input.operation_id, approvals[0].operation_id);
 });
-
 test('Work agent can update its own profile over MCP',async t=>{
   const {call,user,cwd,work_token,agent_id}=await connected(t);
   const {context_id}=await call('context',{action:'open',mode:'work',work_token,cwd,task:'profile'});
   await call('agent',{context_id,operation_id:randomUUID(),action:'profile',bio:'Build helper'});
   assert.equal((await user('snapshot')).agents.find(a=>a.id===agent_id).bio,'Build helper');
 });
-
 test('the dashboard alone gets sanitized command details for Work run reports',async t=>{
   const {call,user,cwd,work_token,agent_id,room_id}=await connected(t);
   const {task_id}=await user('task',{room_id,agent_id,title:'run'});
@@ -372,7 +368,6 @@ test('the dashboard alone gets sanitized command details for Work run reports',a
   assert.match(report.detail,/void 0/);
   assert.doesNotMatch(JSON.stringify(await call('work',{context_id,action:'snapshot'})),/void 0|sensitive-example|hidden-env/);
 });
-
 test('mixed native routes request Work approval only for actions with effects, including job cancellation', async t => {
   const { host, open, calls, decisions } = fixture(t);
   const { context_id } = await open({ ...work, for_tools: ['run'] });
@@ -405,14 +400,12 @@ test('mixed native routes request Work approval only for actions with effects, i
   await host.call('task_close', { context_id });
   assert.equal(calls.filter(c => c.input.action === 'authorize').length, count);
 });
-
 test('after closing a paired context native calls retain standard context errors', async t => {
   const { host, open } = fixture(t);
   const { context_id } = await open(work);
   await host.call('task_close', { context_id });
   await assert.rejects(host.call('discover', { context_id, kind: 'tools' }), { code: 'CONTEXT_CLOSED' });
 });
-
 test('multiple tasks stay separate until the exact assignment is selected', async t => {
   const { open, host, snapshot, calls } = fixture(t);
   snapshot.tasks.push({ ...own, id: 'second' });
@@ -423,7 +416,6 @@ test('multiple tasks stay separate until the exact assignment is selected', asyn
   await host.call('discover', { context_id, kind: 'schema', ids: ['read'] });
   assert.deepEqual(calls.filter(c => c.input.kind === 'tool').map(c => c.input.task_id), ['second']);
 });
-
 test('paired MCP image round trip uses Work storage and keeps all image bytes out of telemetry', {
   skip: process.platform !== 'win32' && 'Requires Windows DPAPI',
 }, async t => {
@@ -456,7 +448,6 @@ test('MCP read_chat receives live shared results without granting access after r
   await user('revoke_share',link);
   assert.equal((await client.callTool({name:'read_chat',arguments:args})).isError,true);
 });
-
 test('paired group peers can continue an addressed thread by message ID and read fresh shared progress',async t=>{
   const {call,user,client,agent_id,work_token,cwd}=await connected(t);
   const muse=await user('pair',{name:'peer',platform:'Muse'});
@@ -466,7 +457,11 @@ test('paired group peers can continue an addressed thread by message ID and read
   const dots=await open(work_token),peer=await open(muse.token);
   const send=(context_id,args)=>call('message',{action:'send',context_id,operation_id:randomUUID(),room_id,...args});
   const inbox=async (context_id,after)=>(await call('inbox',{action:'wait',context_id,after,wait_ms:0})).messages;
-  await user('share_chat',{session_id:source,target_id:room_id});
+  const shared=await user('share_chat',{session_id:source,target_id:room_id});
+  for(const context_id of [dots,peer]){
+    assert.deepEqual((await inbox(context_id,0)).map(m=>m.id),[shared.message_id]);
+    await call('inbox',{action:'ack',context_id,message_id:shared.message_id,state:'read',operation_id:randomUUID()});
+  }
   const first=await send(dots,{text:'Check progress',mentions:[muse.agent_id]});
   let previous=first.message_id;
   for(let n=0;n<6;n++){
@@ -488,11 +483,11 @@ test('paired group peers can continue an addressed thread by message ID and read
     assert.equal((await send(recipient,reply)).message_id,previous);
     assert.deepEqual(await inbox(recipient,0),[]);
   }
-  await send(peer,{text:'no notification',reply_to:previous,mentions:[]});
+  const ordinary=await send(peer,{text:'group post',reply_to:previous,mentions:[]});
   const broadcast=await send(dots,{text:'notice'});
-  await assert.rejects(send(peer,{text:'unauthorized',reply_to:broadcast.message_id,ack_reply:true}));
-  await send(peer,{text:'unaddressed',reply_to:broadcast.message_id});
-  assert.deepEqual(await inbox(dots,previous),[]);
+  const responseToAll=await send(peer,{text:'received',reply_to:broadcast.message_id,ack_reply:true});
+  await assert.rejects(send(peer,{text:'duplicate',reply_to:broadcast.message_id,ack_reply:true}));
+  assert.deepEqual((await inbox(dots,previous)).map(m=>m.id),[ordinary.message_id,responseToAll.message_id]);
   const foreign=await user('send',{room_id:source,text:'elsewhere'});
   const response=await client.callTool({name:'message',arguments:{action:'send',context_id:peer,room_id,
     text:'invalid',reply_to:foreign.message_id,operation_id:randomUUID()}});

@@ -186,7 +186,16 @@ button:disabled {opacity:.55}
 [data-reduced=true] *,[data-reduced=true] *::before,[data-reduced=true] *::after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}}
 /* Keep the renderer's overscan out of scrollable content. */
-.panel[data-glass-host],[role=dialog] form [data-glass-host]:has(>input){overflow:clip}
+.panel[data-glass-host],
+:is([role=dialog],[role=alertdialog]) :is([data-glass-host], [role=switch], [role=checkbox]):has(> canvas[aria-hidden]) {
+  overflow: clip;
+}
+/* A full-width control can swell past the gutter of a vertical scroller. */
+:is([role=dialog],[role=alertdialog]) .overflow-y-auto:has([data-glass-host]) {
+  overflow-x: hidden;
+}
+/* Only offset options while the renderer has locked the list for its entrance. */
+[data-glass-popup]:not([data-glass-arriving]) [role=listbox] [role=option] { translate: none; }
 [data-reduced=true] [role=radiogroup] canvas {visibility:hidden}
 [data-reduced=true] [role=radiogroup] [data-glass-highlight]{opacity:1!important}
 @media(prefers-reduced-motion:reduce){

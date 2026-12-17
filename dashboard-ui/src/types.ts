@@ -84,6 +84,7 @@ export type ActiveContextView = {
 };
 
 export type ActiveJobView = {
+  bot_id?: string;
   job_id: string;
   backend_instance: string;
   channel_id: string;
@@ -114,6 +115,7 @@ export type DownstreamConnectionView = {
 };
 
 export type RequestView = {
+  bot_id?: string;
   seq: number;
   request_id: string;
   backend_instance: string;

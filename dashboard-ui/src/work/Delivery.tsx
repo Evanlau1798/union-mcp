@@ -12,6 +12,19 @@ const labels = {
 } as const satisfies Record<DeliveryStatus, Parameters<typeof w>[0]>;
 const issues = new Set<DeliveryStatus>(['delayed','failed','blocked','ignored']);
 const remindable = new Set<DeliveryStatus>(['notified','retrieved','delayed','failed']);
+type Receipt = NonNullable<Msg['receipts']>[number];
+
+export function receiptState(receipt:Receipt) {
+  const {status} = receipt;
+  const replied = receipt.replied_at != null || status === 'replied';
+  const read = replied || receipt.read || receipt.read_at != null ||
+    status === 'retrieved' || status === 'acknowledged' || status === 'processing';
+  const issue = !replied && status && (issues.has(status) || status === 'cancelled') ? status : undefined;
+  const delivered = read || !issue;
+  const stage = w(replied ? '已回覆' : read ? '已讀' : '已送達');
+  const label = issue ? (read ? stage+' · ' : '')+w(labels[issue]) : stage;
+  return {delivered,read,replied,label,issue};
+}
 type Log = {
   can_remind:boolean;
   event:string; message_id:number; room_id:string; status:DeliveryStatus; reminders:number;
@@ -54,9 +67,10 @@ export function DeliveryDetails({message,room,names,close}:{
   const [error,setError] = useState<string>();
   const receipts = new Map(message.receipts?.map(r => [r.actor,r]));
   const members = new Set(room.members);
+  const isBot = (id:string) => id !== 'user' && id !== 'codex';
   const actors = [...new Set([...members,...message.mentions,...receipts.keys()])]
-    .filter(id => id !== 'user' && id !== 'codex' && id !== message.sender_id);
-  const needed = actors.length > 0;
+    .filter(id => id !== message.sender_id && (receipts.has(id) || isBot(id)));
+  const needed = actors.some(isBot);
   useEffect(() => {
     if (!needed) return;
     const controller = new AbortController();
@@ -85,16 +99,16 @@ export function DeliveryDetails({message,room,names,close}:{
     <GlassDialogContent>
       <GlassDialogTitle>{w('交付詳情')} · #{message.id}</GlassDialogTitle>
       <div className="grid min-w-0 gap-2 overflow-auto overscroll-contain text-sm wrap-anywhere" data-glass-skip="">
-        {!needed ? <p>{w('無其他機器人')}</p> : failed ? <div role="alert">
+        {!actors.length ? <p>{w('無收件紀錄')}</p> : !needed ? null : failed ? <div role="alert">
           {w('無法載入通知紀錄')}
           <button type="button" className="wk-link" onClick={() => {fail(false);reload(n=>n+1);}}>{w('重新載入')}</button>
         </div> : !events ? <p role="status">{w('載入中')}</p> :
           !events.local && <p>{t('請在主機上進行此操作。')}</p>}
-        {needed && <p className="text-xs text-(--muted)">{w('查收說明')}</p>}
+        {!!actors.length && <p className="text-xs text-(--muted)">{w('查收說明')}</p>}
         {actors.map(actor => {
           const name = names.get(actor) || actor;
           const receipt = receipts.get(actor);
-          const sub = events?.subscriptions.find(s => s.agent_id === actor);
+          const sub = isBot(actor) ? events?.subscriptions.find(s => s.agent_id === actor) : undefined;
           const log = sub?.logs.find(l => l.room_id === room.id && l.message_id === message.id &&
             l.event !== 'work.task_completed');
           const muted = sub?.rooms?.find(r => r.id === room.id)?.muted;
@@ -103,18 +117,19 @@ export function DeliveryDetails({message,room,names,close}:{
           const read = receipt?.read_at ?? log?.read_at;
           const reply = receipt?.replied_at ?? log?.reply_at;
           const status = reply != null ? 'replied' : deliveryStatus(receipt?.status,log?.status);
+          const stage = receipt || read != null || reply != null
+            ? receiptState({actor,read:receipt?.read,read_at:read ?? undefined,status}) : undefined;
+          const notification = status && !stage?.issue && !stage?.replied
+            ? w(Object.hasOwn(labels,status) ? labels[status] : 'unknown') : undefined;
           const reminders = Math.max(receipt?.reminders ?? 0,log?.reminders ?? 0);
-          const times = [[w('通知時間'),log?.sent_at],[w('已查收'),read],[w('已回覆'),reply]] as const;
+          const times = [[w('通知時間'),log?.sent_at],[w('已讀'),read],[w('已回覆'),reply]] as const;
           const canRemind = log?.can_remind && events?.local && sub && !sub.paused && !muted && !room.archived && member &&
             receipt && message.state !== 'cancelled' && status && remindable.has(status);
           return <section key={actor} className="grid min-w-0 gap-1 rounded-2xl bg-(--wash) p-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
               <strong><bdi>{name}</bdi></strong>
               <span className={status && issues.has(status) ? 'text-amber-800 dark:text-amber-300' : undefined}>
-                {status ? w(Object.hasOwn(labels,status) ? labels[status] : 'unknown') : read != null || receipt?.read ? w('已查收') :
-                  receipt ? w('未讀') : w('無收件紀錄')}
-                {status !== 'replied' && (read != null || receipt?.read || status === 'retrieved' || status === 'acknowledged') &&
-                  ' · '+w('尚未回覆')}
+                {[stage?.label,notification].filter(Boolean).join(' · ') || w('無收件紀錄')}
               </span>
             </div>
             <p className="text-xs text-(--muted)">
@@ -125,7 +140,7 @@ export function DeliveryDetails({message,room,names,close}:{
             {times.map(([label,time]) => time != null && <p key={label} className="text-xs">
               {label} · <time dateTime={new Date(time).toISOString()}>{date.format(time)}</time>
             </p>)}
-            {(receipt || log) && <div className="flex flex-wrap items-center justify-between gap-x-2">
+            {isBot(actor) && (receipt || log) && <div className="flex flex-wrap items-center justify-between gap-x-2">
               <span>{w('提醒次數')} · {reminders}</span>
               {sent.includes(actor) ? <span role="status">{w('已要求提醒')}</span> :
                 canRemind && <button type="button" className="wk-link" aria-label={w('提醒')+' · '+name}

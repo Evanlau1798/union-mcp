@@ -272,14 +272,14 @@ export class TelemetryStore extends TelemetryDatabase {
       const insertJob = this.db.prepare(`
         INSERT OR REPLACE INTO active_jobs (
           job_id, backend_instance, channel_id, context_id, operation_id, tool, executable, cwd,
-          lifetime, status, pid, stdout_bytes, stderr_bytes, started_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          lifetime, status, pid, stdout_bytes, stderr_bytes, started_at, updated_at, bot_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const job of details.jobs) {
         insertJob.run(
           job.job_id, job.backend_instance, job.channel_id, job.context_id, job.operation_id,
           job.tool, job.executable, job.cwd, job.lifetime, job.status, job.pid,
-          job.stdout_bytes, job.stderr_bytes, job.started_at, job.updated_at,
+          job.stdout_bytes, job.stderr_bytes, job.started_at, job.updated_at, job.bot_id ?? null,
         );
       }
 
@@ -352,6 +352,7 @@ export class TelemetryStore extends TelemetryDatabase {
     ) as Record<string, unknown>[];
     return rows.map(row => ({
       job_id: String(row.job_id),
+      ...(typeof row.bot_id === 'string' && {bot_id: row.bot_id}),
       backend_instance: String(row.backend_instance),
       channel_id: String(row.channel_id),
       context_id: String(row.context_id),

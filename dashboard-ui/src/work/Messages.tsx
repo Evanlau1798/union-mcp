@@ -1,6 +1,9 @@
+import { CopyButton } from '@/components/CopyButton';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t, useLanguage } from '../i18n';
 import { MenuItem } from '@ui-sdk/react/menu';
+import { Copy01Icon } from '@hugeicons/core-free-icons';
+import { HugeiconsIcon } from '@hugeicons/react';
 import { RowMenu } from './Navigation';
 import { toast } from '../components/liquid-glass/glass-toast';
 import { conversationRows, Receipts, TaskCard, type ConversationRow } from './Conversation';
@@ -117,7 +120,7 @@ const Markdown = memo(function Markdown(inputProps: Prose) {
     const key = blocks.length;
     if (code) {
       const source = <div key={key} className="wk-snippet">
-        <div><span>{language}</span><button className="wk-link" onClick={() => void copy(value)}>{w('複製程式碼')}</button></div>
+        <div><span>{language}</span><CopyButton compact value={value} label={w('複製程式碼')}/></div>
         <pre><code>{snippet(value,language)}</code></pre>
       </div>;
       const type = closed ? language.trim().toLowerCase() : '';
@@ -378,13 +381,16 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
               <img loading="lazy" src={image} alt={w('圖片')}/>
             </button>}
             {m.attachments?.map(file=><TimelineAttachment key={file.id} file={file} preview={setPicture}/>)}
-            {(canCopy || onReply || chat) && <RowMenu name={(names.get(m.sender_id) ?? m.sender_id)+' · #'+m.id}>
-              {canCopy && <MenuItem onSelect={() => void copy(row.tools ? row.tools.map(tool=>tool.text).join('\n') : visibleText(m.text))}>{w('複製訊息')}</MenuItem>}
+            {(canCopy || onReply || chat) && <div className="wk-message-actions">
+            <RowMenu name={(names.get(m.sender_id) ?? m.sender_id)+' · #'+m.id}>
+              {canCopy && <MenuItem onSelect={() => void copy(row.tools ? row.tools.map(tool=>tool.text).join('\n') : visibleText(m.text))}>
+                <HugeiconsIcon icon={Copy01Icon} aria-hidden="true" className="mr-2 inline size-4"/>{w('複製訊息')}
+              </MenuItem>}
               {onReply && <MenuItem onSelect={() => onReply(m)}>{w('回覆')}</MenuItem>}
               {chat && <MenuItem onSelect={() => showDelivery(m.id)}>{w('交付詳情')}</MenuItem>}
-            </RowMenu>}
+            </RowMenu></div>}
             </div>
-            {develop && !!m.receipts?.length && <div className="flex max-w-full items-start">
+            {(develop || chat) && !!m.receipts?.length && <div className="flex max-w-full items-start">
               {chat && <DeliveryIssue message={m} open={() => showDelivery(m.id)}/>}
               <Receipts receipts={m.receipts} group={room?.kind === 'group'} names={names}/>
             </div>}

@@ -40,6 +40,7 @@
 .settings-pane > section:not([hidden]) ~ :is(section, details):not([hidden]) { margin-top: 20px; }
 .settings-pane > section > h2:first-child { margin-top: 0; }
 .settings-pane > details[open] > summary { margin-bottom: 12px; }
+.settings-prefs .settings-group > div:has([role=switch]) label > span + span { color: var(--muted); }
 
 .settings-group.work-settings > label { border-top: 1px solid var(--edge); }
 .settings-group.work-settings > div:has(> [role=combobox]) { padding-block: 10px; }

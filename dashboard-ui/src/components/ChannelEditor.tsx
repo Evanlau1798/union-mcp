@@ -1,6 +1,7 @@
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
-import { clientPath, emptyWake, HttpHint, usesExternalTunnel, WakeFields, wakeFields } from './ChannelSetup';
+import { clientPath, EgoProvider, TunnelClient, useClients } from './ChannelClients';
+import { FieldLink, SetupHelp, emptyWake, HttpHint, usesExternalTunnel, WakeFields, wakeFields } from './ChannelSetup';
 import { useNavigation } from '@/navigation';
 import { channelColor } from '@/request-display';
 import { useEffect, useState } from 'react';
@@ -23,14 +24,8 @@ const httpFields = () => [
   ['issuer', 'Cloudflare Access Issuer'],
   ['audience', 'Access Audience'],
   ['allowed_email', t('允許登入信箱')],
-  ['cloudflared_executable', t('cloudflared 執行檔')],
-];
-const openaiFields = () => [
-  ['tunnel_id', 'Tunnel ID'],
-  ['openai_tunnel_executable', t('OpenAI Tunnel 執行檔')],
 ];
 const providerFields = () => [
-  ['ego_browser_executable', t('Ego Browser 執行檔')],
   ['codex_caller_thread_id', 'Codex Caller Thread ID'],
   ['codex_daemon_home', 'Codex Daemon Home'],
   ['codex_daemon_executable', t('Codex Daemon 執行檔')],
@@ -59,6 +54,10 @@ export function ChannelEditor({
     [providers, setProviders] = useState<Record<string, string>>({});
   const http = channel.kind === 'http_cloudflare';
   const external = usesExternalTunnel(channel);
+  const serviceFields = http ? httpFields() : channel.kind === 'stdio_openai_tunnel' ? [['tunnel_id', 'Tunnel ID']] : [];
+  const clients = useClients(channel.managed);
+  const client = http && !external ? 'cloudflared' : channel.kind === 'stdio_openai_tunnel' ? 'openai' : null;
+  const executable = http ? 'cloudflared_executable' : 'openai_tunnel_executable';
   const [wake, setWake] = useState(emptyWake);
   const [initial, setInitial] = useState<Record<string, unknown> | null>(null),
     [secret, setSecret] = useState(''),
@@ -113,7 +112,7 @@ export function ChannelEditor({
     };
   }, [channel.channel_id]);
   const save = async () => {
-    if (saving || !initial) return;
+    if (saving || clients.installing || !initial) return;
     const patch: Record<string, unknown> = { monitoring: monitor };
     if (http && channel.managed) {
       const settings = wakeFields(wake, fields.public_url, fields.port);
@@ -126,19 +125,29 @@ export function ChannelEditor({
         patch.wake_port = settings.wake_port ?? null;
       }
     }
-    setSaving(true);
-    setError('');
     if (name !== channel.name) patch.name = name;
     if (channel.managed) {
       if (channel.service_names.length && autostart !== channel.autostart) patch.autostart = autostart;
-      for (const [key] of channel.kind === 'http_cloudflare' ? httpFields() : channel.kind === 'stdio_openai_tunnel' ? openaiFields() : [])
-        if ((key !== 'cloudflared_executable' || !external) && fields[key] !== String(initial[key] ?? '')) {
-          patch[key] = key === 'port' ? Number(fields[key]) : key.endsWith('_executable') ? clientPath(fields[key]) : fields[key];
+      for (const [key] of serviceFields)
+        if ((fields[key] ?? '') !== String(initial[key] ?? '')) {
+          patch[key] = key === 'port' ? Number(fields[key]) : fields[key];
         }
-      if (canEditProviders && JSON.stringify(providers) !== JSON.stringify(initial.providers ?? {}))
-        patch.providers = Object.fromEntries(Object.entries(providers).filter(([, v]) => v.trim()));
+      if (client && (fields[executable] ?? '') !== (initial[executable] ?? '')) {
+        const path = clientPath(fields[executable]) || clients.found?.[client];
+        if (!path) {
+          setError(c('choose'));
+          return;
+        }
+        if (path !== initial[executable]) patch[executable] = path;
+      }
+      if (canEditProviders && JSON.stringify(providers) !== JSON.stringify(initial.providers ?? {})) {
+        const updated = { ...providers, ego_browser_executable: clientPath(providers.ego_browser_executable ?? '') };
+        patch.providers = Object.fromEntries(Object.entries(updated).filter(([, v]) => v.trim()));
+      }
       if (secret && !external) patch[channel.kind === 'http_cloudflare' ? 'cloudflare_tunnel_token' : 'openai_api_key'] = secret;
     }
+    setSaving(true);
+    setError('');
     try {
       await onSave(channel.channel_id, patch);
       setSecret('');
@@ -150,9 +159,13 @@ export function ChannelEditor({
     }
   };
   const input = (key: string, label: string, value: string, set: (value: string) => void, type = 'text') => (
-    <label key={key} className="block min-w-0 space-y-1.5 text-xs">
-      <span className="text-[#86868B]">{label}</span>
+    <div key={key} className="min-w-0 space-y-1.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <label htmlFor={'edit-' + key}>{label}</label>
+        <FieldLink field={key} />
+      </div>
       <GlassInput
+        id={'edit-' + key}
         aria-label={label}
         aria-describedby={http && ['port', 'public_url', 'issuer', 'audience', 'allowed_email'].includes(key) ? 'hint-' + key : undefined}
         type={type}
@@ -164,7 +177,7 @@ export function ChannelEditor({
         className="w-full min-w-0 max-w-full"
       />
       {http && <HttpHint field={key} port={fields.port} />}
-    </label>
+    </div>
   );
   return (
     <>
@@ -186,6 +199,8 @@ export function ChannelEditor({
             }}
           >
             <div className="max-h-[55dvh] min-w-0 space-y-4 overflow-x-hidden overflow-y-auto px-1 pb-2">
+              {channel.managed && <SetupHelp kind={channel.kind} external={external}
+                muse={!!wake.origin.trim()} clients={clients} editing />}
               {input('name', t('通道名稱'), name, setName)}
               <div className="settings-group">
                 <label>
@@ -232,41 +247,46 @@ export function ChannelEditor({
                 <summary>{t('連線資訊')}</summary>
                 {info}
               </details>
-              {channel.managed && (
+              {channel.managed && initial && (
                 <details className="space-y-3">
                   <summary>{t('服務設定')}</summary>
-                  {channel.managed &&
-                    (channel.kind === 'http_cloudflare' ? httpFields() : channel.kind === 'stdio_openai_tunnel' ? openaiFields() : [])
-                      .filter(([key]) => key !== 'cloudflared_executable' || !external)
-                      .map(([key, label]) =>
-                        input(
-                          key,
-                          label,
-                          fields[key] ?? '',
-                          (value) => setFields((prev) => ({ ...prev, [key]: value })),
-                          key === 'port' ? 'number' : 'text',
-                        ),
-                      )}
+                  {client && <TunnelClient client={client} clients={clients} disabled={saving}
+                    value={fields[executable] ?? ''}
+                    onChange={value => {
+                      mark(true);
+                      setError('');
+                      setFields(prev => ({ ...prev, [executable]: value }));
+                    }} />}
+                  {serviceFields.map(([key, label]) =>
+                    input(key, label, fields[key] ?? '', value => setFields(prev => ({ ...prev, [key]: value })),
+                      key === 'port' ? 'number' : 'text'),
+                  )}
                   {external && <p className="muted text-xs">{c('external')}</p>}
-                  {http && initial && !initial.imported_from_autostart && (
+                  {http && !initial.imported_from_autostart && (
                     <WakeFields value={wake} editing={!!initial.wake_origin}
                       onChange={value => { mark(true); setWake(value); setError(''); }} />
                   )}
                   {canEditProviders ? (
-                    <details>
-                      <summary className="cursor-pointer text-xs">{t('工具提供者設定')}</summary>
-                      <div className="mt-3 space-y-3">
-                        {providerFields().map(([key, label]) =>
-                          input(key, label, providers[key] ?? '', (value) => setProviders((prev) => ({ ...prev, [key]: value }))),
-                        )}
-                      </div>
-                    </details>
+                    <>
+                      <EgoProvider clients={clients} disabled={saving} value={providers.ego_browser_executable ?? ''}
+                        onChange={value => {
+                          mark(true);
+                          setProviders(prev => ({ ...prev, ego_browser_executable: value }));
+                        }} />
+                      <details>
+                        <summary className="cursor-pointer text-xs">{t('工具提供者設定')} · {c('advanced')}</summary>
+                        <div className="mt-3 space-y-3">
+                          {providerFields().map(([key, label]) =>
+                            input(key, label, providers[key] ?? '', (value) => setProviders((prev) => ({ ...prev, [key]: value }))),
+                          )}
+                        </div>
+                      </details>
+                    </>
                   ) : (
-                    channel.managed && <p className="text-xs text-[#86868B]">{t('工具提供者設定由原啟動檔管理。')}</p>
+                    <p className="text-xs text-[#86868B]">{t('工具提供者設定由原啟動檔管理。')}</p>
                   )}
-                  {channel.managed &&
-                    channel.kind !== 'stdio_local' && !external &&
-                    input('secret', t('新憑證（留白表示保留，僅寫入加密檔案）'), secret, setSecret, 'password')}
+                  {client &&
+                    input(http ? 'cloudflare_tunnel_token' : 'openai_api_key', t('新憑證（留白表示保留，僅寫入加密檔案）'), secret, setSecret, 'password')}
                   {channel.service_names.length > 0 && (
                     <Switch
                       label={t('開機自動啟動')}
@@ -292,7 +312,7 @@ export function ChannelEditor({
             </div>
             <GlassDialogFooter className="mx-0!">
               <GlassDialogClose disabled={saving}>{t('取消')}</GlassDialogClose>
-              <GlassDialogClose variant="solid" type="submit" disabled={saving || !initial}>
+              <GlassDialogClose variant="solid" type="submit" disabled={saving || clients.installing || !initial}>
                 {saving ? t('儲存中…') : t('確認儲存')}
               </GlassDialogClose>
             </GlassDialogFooter>

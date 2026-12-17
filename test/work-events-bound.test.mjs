@@ -396,7 +396,7 @@ test('manual reminders use original id and never revive a completed or muted del
   assert.equal((await view()).logs[0].status,'replied');
 });
 
-test('accepted room broadcasts without inbox delivery do not time out',async t=>{
+test('accepted group events without retrieval time out even with an HTTP 200',async t=>{
   const {db,actor,run,user,service,fake,view}=await fixture(t);
   const kind='work.message_created';
   db.prepare('INSERT INTO work_event_preferences VALUES(?,?)').run(actor,JSON.stringify([kind]));
@@ -407,8 +407,8 @@ test('accepted room broadcasts without inbox delivery do not time out',async t=>
   fake.now+=1800001;
   const {logs,delayed}=await view();
   assert.equal(logs[0].http_status,200);
-  assert.equal(logs[0].status,'notified');
-  assert.equal(delayed,0);
+  assert.equal(logs[0].status,'failed');
+  assert.equal(delayed,1);
 });
 
 test('resuming a paused subscription does not offer to remind discarded messages',async t=>{
@@ -420,4 +420,14 @@ test('resuming a paused subscription does not offer to remind discarded messages
   await settings({action:'pause',paused:true});
   await settings({action:'pause',paused:false});
   assert.equal((await view()).logs[0].can_remind,false);
+});
+test('committed messages wake the local dispatcher without waiting for the fallback poll',async t=>{
+  const {room,user}=await fixture(t);
+  const dispatch=t.mock.method(WorkEvents.prototype,'deliver',async()=>{});
+  const events=openWorkEvents('access');
+  try{
+    await user('send',{room_id:room,text:'hello'});
+    await new Promise(r=>setTimeout(r,20));
+    assert.equal(dispatch.mock.callCount(),1);
+  }finally{events.close()}
 });

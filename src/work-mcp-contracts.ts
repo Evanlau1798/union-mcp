@@ -78,9 +78,11 @@ export const workTools = {
   },
   message: {
     ...effects,
-    description: 'Open a Work DM, retrieve an image by image_id or send authorized messages and images to room participants. Use explicit mentions with member IDs in groups. For an authorized delivery.discussion turn send only text with reply_to and ack_reply=true, without mentions. Union selects the next speaker. Check recipients before sharing.',
+    description: 'Open a Work DM, retrieve an image by image_id, send authorized messages and images or set a group avatar (room_avatar) when explicitly requested. Group posts notify other members. To address a specific Bot, including a requested handoff, pass its ID from delivery.members in mentions. For an authorized delivery.discussion turn send only text with reply_to and ack_reply=true, without mentions. Union selects the next speaker. Check recipients before sharing.',
     schema: z.union([
       z.strictObject({ ...change, action: z.literal('room'), peer_id: id }),
+      z.strictObject({ ...change, action: z.literal('room_avatar'), room_id: z.uuid(),
+        avatar: z.string().min(1).max(32768).describe('PNG or JPEG data URL up to 96x96 for your active group. Only unrestricted members can update it.') }),
       z.strictObject({ context_id, action: z.literal('image'), image_id: id }),
       z.strictObject({ ...change, action: z.literal('send'), room_id: id, text, mentions: members.optional(),
         reply_to: sequence.optional(), ack_reply: z.boolean().optional().describe('Mark reply_to read atomically with one reply per delivery to you. Retry with the same operation_id. Omit for follow-ups.'),

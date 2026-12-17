@@ -13,6 +13,7 @@ type Preferences = { local: boolean; default_access: 'project' | 'full'; max_cha
 type Policy = { days: number; capacity_mb: number; used_bytes: number };
 const preferencesUrl = '/api/work/preferences';
 const policyUrl = '/api/work/attachment-policy';
+const replyLimits = [1, 3, 5, 10, 20, 50, 0];
 
 function Limit({ label, value, set, min, max, disabled }: {
   label: string; value: string; set: (v: string) => void; min: number; max: number; disabled: boolean;
@@ -23,15 +24,17 @@ function Limit({ label, value, set, min, max, disabled }: {
   </label>;
 }
 
-function Save({ title, warning, valid, save }: {
-  title: string; warning: string; valid: boolean; save: (password: string) => Promise<void>;
+function Save({ title, warning, valid, unlimited, save }: {
+  title: string; warning: string; valid: boolean; unlimited?: boolean; save: (password: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const canSubmit = valid && password && !busy && (!unlimited || confirmed);
   async function submit() {
-    if (!valid || !password || busy) return;
+    if (!canSubmit) return;
     setBusy(true);
     setPassword('');
     setError('');
@@ -48,7 +51,7 @@ function Save({ title, warning, valid, save }: {
   }
   return <>
     <GlassButton disabled={!valid} size="sm" material="tinted" className="chip primary self-end"
-      onClick={() => setOpen(true)}>{t('確認儲存')}</GlassButton>
+      onClick={() => { setConfirmed(false); setOpen(true); }}>{t('確認儲存')}</GlassButton>
     <GlassDialog open={open} onOpenChange={next => {
       if (!busy) { setOpen(next); setPassword(''); setError(''); }
     }}>
@@ -56,6 +59,11 @@ function Save({ title, warning, valid, save }: {
         <GlassDialogTitle>{title}</GlassDialogTitle>
         <GlassDialogDescription>{warning}</GlassDialogDescription>
         <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void submit(); }}>
+          {unlimited && <label className="flex items-start gap-2 py-2 text-sm">
+            <input type="checkbox" required disabled={busy} checked={confirmed} className="size-5 shrink-0"
+              onChange={e => setConfirmed(e.target.checked)} />
+            {w('我了解額度風險，仍要允許無限制回覆。')}
+          </label>}
           <label className="grid gap-2">{t('再次輸入控制台密碼')}
             <GlassInput type="password" autoComplete="current-password" className="w-full" material="tinted"
               disabled={busy} clearable={false} value={password} onValueChange={setPassword} required maxLength={256} />
@@ -63,7 +71,7 @@ function Save({ title, warning, valid, save }: {
           {error && <p role="alert">{error}</p>}
           <GlassDialogFooter>
             <GlassDialogClose disabled={busy}>{t('取消')}</GlassDialogClose>
-            <GlassDialogClose type="submit" variant="solid" disabled={busy || !password}>{t('確認儲存')}</GlassDialogClose>
+            <GlassDialogClose type="submit" variant="solid" disabled={!canSubmit}>{t('確認儲存')}</GlassDialogClose>
           </GlassDialogFooter>
         </form>
       </GlassDialogContent>
@@ -76,7 +84,11 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
   const [saved, setSaved] = useState(initial);
   const [storage, setStorage] = useState(policy);
   const [access, setAccess] = useState(initial.default_access);
-  const [chain, setChain] = useState(String(initial.max_chain));
+  const [chain, setChain] = useState(initial.max_chain);
+  const validLimit = replyLimits.includes(chain);
+  const unlimited = chain === 0;
+  const limitNote = unlimited ? w('Bot 可能持續互相回覆，耗盡使用額度。')
+    : !validLimit && initial.local ? w('目前沿用舊上限。儲存前請選擇新的上限。') : w('達到上限後，Bot 需等你發言才能繼續互相回覆。');
   const [days, setDays] = useState(policy.days);
   const [capacity, setCapacity] = useState(String(policy.capacity_mb));
   const local = initial.local;
@@ -91,14 +103,18 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
         onValueChange={value => { if (value === 'project' || value === 'full') setAccess(value); }}
         options={[{ value: 'project', label: d('專案內可寫') }, { value: 'full', label: d('完整存取') }]} />
       <p role="status" className={full ? 'text-sm text-red-700 dark:text-red-300' : 'muted text-xs'}>{accessNote}</p>
-      <Limit label={w('Bot 連續回覆上限')} disabled={!local} min={1} max={100} value={chain} set={setChain} />
-      <p className="muted text-xs">{w('達到上限後，Bot 需等你發言才能繼續互相回覆。')}</p>
+      <GlassSelect label={w('Bot 連續回覆上限')} tempo="quick" disabled={!local}
+        value={validLimit ? String(chain) : null} placeholder={String(chain)}
+        onValueChange={value => { if (value) setChain(Number(value)); }}
+        options={replyLimits.map(n => ({ value: String(n), label: n ? String(n) : w('無限制') }))} />
+      <p role="status" className={unlimited ? 'text-sm text-red-700 dark:text-red-300' : 'muted text-xs'}>{limitNote}</p>
     </div>
-    {local && (access !== saved.default_access || +chain !== saved.max_chain) &&
-      <Save title={w('Work 權限與限制')} warning={accessNote} valid={Number.isInteger(+chain) && +chain >= 1 && +chain <= 100}
+    {local && (access !== saved.default_access || chain !== saved.max_chain) &&
+      <Save title={w('Work 權限與限制')} warning={unlimited ? limitNote + ' ' + accessNote : accessNote}
+        valid={validLimit} unlimited={unlimited}
         save={async password => {
           setSaved(await request<Preferences>(preferencesUrl, {
-            method: 'PUT', body: JSON.stringify({ default_access: access, max_chain: +chain, password }), signal: AbortSignal.timeout(15000),
+            method: 'PUT', body: JSON.stringify({ default_access: access, max_chain: chain, confirm_unlimited: unlimited, password }), signal: AbortSignal.timeout(15000),
           }));
         }} />}
     <h2 className="mt-3 px-1">{w('Work 附件')}</h2>

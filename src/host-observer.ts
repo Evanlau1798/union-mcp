@@ -175,7 +175,7 @@ export class HostObserver {
     this.syncSnapshot();
   }
 
-  assertAllowed(tool: string, args: unknown): void {
+  assertAllowed(tool: string, args: unknown, bot_id?: string): void {
     let globalFreeze = this.lastGlobalFreeze;
     let channelPaused = this.lastChannelPaused;
     let freezeReason: string | null = null;
@@ -205,10 +205,8 @@ export class HostObserver {
         this.store.recordRequestStart({
           request_id: `req_${randomBytes(12).toString('hex')}`,
           backend_instance: snap.backendInstance,
-          channel_id: this.channelId,
-          channel_name: this.channelName,
-          transport: this.transport,
-          tool,
+          channel_id: this.channelId, channel_name: this.channelName,
+          transport: this.transport, tool, bot_id,
           action: summary.action,
           context_id: summary.contextId,
           operation_id: summary.operationId,
@@ -231,7 +229,7 @@ export class HostObserver {
     });
   }
 
-  beginCall(tool: string, args: unknown): CallToken {
+  beginCall(tool: string, args: unknown, bot_id?: string): CallToken {
     const requestId = `req_${randomBytes(12).toString('hex')}`;
     const startedAt = this.now();
     this.inFlight.set(requestId, { tool, startedAt });
@@ -244,10 +242,8 @@ export class HostObserver {
         this.store.recordRequestStart({
           request_id: requestId,
           backend_instance: snap.backendInstance,
-          channel_id: this.channelId,
-          channel_name: this.channelName,
-          transport: this.transport,
-          tool,
+          channel_id: this.channelId, channel_name: this.channelName,
+          transport: this.transport, tool, bot_id,
           action: summary.action,
           context_id: summary.contextId,
           operation_id: summary.operationId,
@@ -264,7 +260,7 @@ export class HostObserver {
     return { requestId, startedAt, tool };
   }
 
-  endCall(token: CallToken, outcome: { ok: true; data: Record<string, unknown> } | { ok: false; error: unknown; aborted?: boolean }): void {
+  endCall(token: CallToken, outcome: { ok: true; data: Record<string, unknown> } | { ok: false; error: unknown; aborted?: boolean }, bot_id?: string): void {
     this.inFlight.delete(token.requestId);
     const finishedAt = this.now();
     const durationMs = Math.max(0, finishedAt - token.startedAt);
@@ -315,6 +311,7 @@ export class HostObserver {
       this.store.recordRequestFinish({
         pendingJobId: tracksJobs && status === 'completed' && outcome.ok ? dispatchedJob(outcome.data) : undefined,
         request_id: token.requestId,
+        bot_id,
         status,
         error_code: errorCode,
         finished_at: finishedAt,

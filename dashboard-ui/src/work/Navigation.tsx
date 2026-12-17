@@ -1,3 +1,5 @@
+import { HugeiconsIcon as CopyIcon } from '@hugeicons/react';
+import { Copy01Icon } from '@hugeicons/core-free-icons';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
@@ -65,7 +67,7 @@ export function ChatActions({id,name,session,pinned,archived,locked}:Chat) {
     <RowMenu name={name}>
       <MenuItem onSelect={()=>{setValue(name);show('重新命名');}}>{nav('重新命名')}</MenuItem>
       <MenuItem disabled={busy} onSelect={()=>void save({...edit,pinned:!pinned})}>{w(pinned?'取消置頂':'置頂對話')}</MenuItem>
-      <MenuItem onSelect={()=>void copy()}>{nav('複製連結')}</MenuItem>
+      <MenuItem onSelect={()=>void copy()}><CopyIcon icon={Copy01Icon} className="mr-2 inline size-4" aria-hidden="true"/>{nav('複製連結')}</MenuItem>
       <MenuItem onSelect={()=>{setValue('');show('分享至');}}>{nav('分享至')}</MenuItem>
       <MenuItem disabled={busy} onSelect={()=>{
         setShares(undefined);

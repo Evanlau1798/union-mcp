@@ -146,7 +146,8 @@ export function Preferences({ initial, images, saveNote }: { initial?: Policy; i
             <input type="range" min="0" max="100" value={prefs.glass} onChange={(e) => local({ glass: +e.target.value })} />
           </label>
           <Switch label={t('減少動態效果')} size="sm" labelSide="left" checked={prefs.reduced} onChange={(checked) => local({ reduced: checked })} />
-          <Switch label={t('精簡列表')} size="sm" labelSide="left" checked={prefs.compact} onChange={(checked) => local({ compact: checked })} />
+          <Switch label={t('精簡列表')} description={t('縮小「流量」和「連線」頁面中活動列表的行距。')}
+            size="sm" labelSide="left" checked={prefs.compact} onChange={(checked) => local({ compact: checked })} />
         </div>
         <h2 className="mt-3 px-1">{t('流量與監控')}</h2>
         <div className="panel settings-group">

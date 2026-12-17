@@ -9,6 +9,7 @@ import { install, membership, selected } from './work-events-monitor.js';
 import { enabled, wakeAllowed } from './work-recovery.js';
 import { deviceSocket } from './work-wake-device.js';
 import { deliveryInstruction, deviceInstruction } from './work-wake-instruction.js';
+import {mail} from './work-sharing.js';
 
 const installed=new WeakSet<DatabaseSync>();
 const direct='work.direct_message';
@@ -335,7 +336,16 @@ export async function startWake(db:DatabaseSync) {
       .run(config.port,config.origin,instance);
   }catch(error){server.close();hub.close();throw error}
   const timer=setInterval(drain,500).unref();
+  const key=db.location?.()??'';
+  // Let pending socket closes run before leasing a message to a disconnected receiver.
+  let flush:NodeJS.Timeout|undefined;
+  function wake(){
+    if(!flush)flush=setTimeout(()=>{flush=undefined;drain()},25).unref();
+  }
+  mail.on(key,wake);
   return async()=>{
+    mail.off(key,wake);
+    clearTimeout(flush);
     closing=true;
     clearInterval(timer);
     const done=new Promise<void>(ok=>server.close(()=>ok()));

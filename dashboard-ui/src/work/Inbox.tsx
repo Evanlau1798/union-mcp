@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { d } from '../develop/labels';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import type { WorkLocation } from '../navigation';
 import { WorkAdmin } from '../work-admin/WorkAdmin';
-import { Avatar } from '../work-admin/Avatar';
+import { Avatar, makeAvatar } from '../work-admin/Avatar';
+import { w as avatarLabel } from '../work-admin/labels';
 import { chip, primary } from './Composer';
 import { botNames, roomName, type Agent, type Change, type Feed, type Room, type Session } from './data';
 import { Earlier } from './Messages';
@@ -18,6 +19,10 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
 }) {
   const existing = typeof edit === 'string' ? null : edit;
   const [name, setName] = useState(existing?.name ?? '');
+  const [avatar, setAvatar] = useState(existing?.avatar ?? '');
+  const [processing, setProcessing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
   const [members, setMembers] = useState(existing?.members.filter(id => id !== 'user') ?? []);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -25,7 +30,7 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
   const options = agents.filter(a => !a.archived || existing?.members.includes(a.id));
   const names = botNames(agents);
   async function save(input: Record<string,unknown>) {
-    if (busy) return;
+    if (busy || processing) return;
     setBusy(true);
     const result = await change(input);
     setBusy(false);
@@ -41,8 +46,31 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
         const changed = existing && (members.length !== existing.members.filter(id => id !== 'user').length ||
           members.some(id => !existing.members.includes(id)));
         void save({ action:existing ? 'edit_room' : 'room', room_id:existing?.id, name:name.trim(),
+          ...(group && avatar !== (existing?.avatar ?? '') && { avatar }),
           members:group && (!existing || changed) ? members : undefined });
       }}>
+        {group && !existing?.archived && <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Avatar agent={{ name:'#', avatar }}/>
+            <input hidden type="file" ref={file} accept="image/jpeg,image/png" aria-label={avatarLabel('選擇頭像')}
+              disabled={busy || processing} onChange={async e => {
+                const image = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (!image) return;
+                setProcessing(true);
+                setFailed(false);
+                try { setAvatar(await makeAvatar(image)); }
+                catch { setFailed(true); }
+                finally { setProcessing(false); }
+              }}/>
+            <GlassButton {...chip} type="button" disabled={busy || processing}
+              onClick={() => file.current?.click()}>{avatarLabel('選擇頭像')}</GlassButton>
+            {avatar && <GlassButton {...chip} type="button" disabled={busy || processing}
+              onClick={() => { setAvatar(''); setFailed(false); }}>{avatarLabel('清除頭像')}</GlassButton>}
+          </div>
+          {processing && <p role="status">{avatarLabel('正在處理頭像…')}</p>}
+          {failed && <p role="alert">{avatarLabel('無法處理頭像，請選擇其他 JPEG 或 PNG 圖片。')}</p>}
+        </>}
         {edit !== 'dm' && <label>{w('名稱')}
           <input required maxLength={100} value={name} onChange={e => setName(e.target.value)}/>
         </label>}
@@ -65,7 +93,7 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
           </GlassButton>}
         <GlassDialogFooter>
           <GlassDialogClose disabled={busy}>{w('取消')}</GlassDialogClose>
-          {edit !== 'dm' && <GlassDialogClose type="submit" variant="solid" disabled={busy || !name.trim()}>{w('儲存')}</GlassDialogClose>}
+          {edit !== 'dm' && <GlassDialogClose type="submit" variant="solid" disabled={busy || processing || !name.trim()}>{w('儲存')}</GlassDialogClose>}
         </GlassDialogFooter>
       </form>
     </GlassDialogContent>
@@ -120,7 +148,8 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
       return <div key={r.id} className="wk-nav-row">
         <button className="wk-row" data-unread={r.unread>0 || undefined} aria-current={location?.room === r.id}
         onClick={() => open({ room:r.id })}>
-        {peer ? <Avatar agent={peer}/> : <span className="wk-initial" aria-hidden="true">{r.kind === 'dm' ? '@' : '#'}</span>}
+        {peer ? <Avatar agent={peer}/> : r.kind === 'group' && r.avatar ? <Avatar agent={{name:'#', avatar:r.avatar}}/> :
+          <span className="wk-initial" aria-hidden="true">{r.kind === 'dm' ? '@' : '#'}</span>}
         <strong>{r.pinned && <span className="wk-pin" aria-label={w('已置頂')} title={w('已置頂')}>◆ </span>}{roomName(r,names)}</strong>
         <small>{session.has('draft:' + r.id) ? w('草稿') : preview ? w(preview.status)+' · '+preview.title :
           m?.text || r.members.map(id => names.get(id)).join(', ')}</small>

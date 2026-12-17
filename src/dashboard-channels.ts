@@ -1,8 +1,7 @@
 import {tunnelCommand} from './tunnel-command.js';
-import { findTunnel, installTunnel } from './dashboard-tunnels.js';
+import { findEgo, findTunnel, installTunnel } from './dashboard-tunnels.js';
 import {existsSync,mkdirSync,readFileSync} from 'node:fs';
 import path from 'node:path';
-import {homedir} from 'node:os';
 import * as z from 'zod/v4';
 import {UnionError} from './errors.js';
 import {getSecretStatus} from './dashboard-secrets.js';
@@ -16,8 +15,7 @@ export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type Upd
 export class DashboardChannelManager extends DashboardChannelFiles {
   tunnelClients() {
     const known = [this.autostartPath,this.managedServicesPath].flatMap(file=>readAutostartFile(file).services.map(entry=>entry.executable));
-    const ego=path.join(homedir(),'.local','share','ego','active_version_dir','ego-browser.exe');
-    return {ego:existsSync(ego)?ego:null,cloudflared:findTunnel(this.artifactsRoot,'cloudflared',known),openai:findTunnel(this.artifactsRoot,'openai',known)};
+    return {ego:findEgo(),cloudflared:findTunnel(this.artifactsRoot,'cloudflared',known),openai:findTunnel(this.artifactsRoot,'openai',known)};
   }
 
   installTunnel(client:'cloudflared'|'openai') {

@@ -8,6 +8,27 @@ import type {
 } from './telemetry-store.js';
 import { describeRequest } from './dashboard-request-summary.js';
 import { redactStoredPreview } from './telemetry-display-redact.js';
+
+// Number duplicates across the whole roster so filtering a room never changes the labels.
+export function botNames(agents: { id: string; name: string }[]) {
+  const names = new Map(agents.map(a => [a.id,a.name]));
+  const groups = new Map<string,string[]>();
+  for (const [id,name] of names) {
+    const ids = groups.get(name);
+    if (ids) ids.push(id);
+    else groups.set(name,[id]);
+  }
+  for (const [name,ids] of groups) {
+    if (ids.length < 2) continue;
+    let n = 1;
+    for (const id of ids.sort()) {
+      while (groups.has(name+' #'+n)) n++;
+      names.set(id,name+' #'+n++);
+    }
+  }
+  return names;
+}
+
 export type ConnectionSnapshot = {
   channels: ChannelRecord[];
   instances: InstanceRecord[];
@@ -40,11 +61,16 @@ export type ConnectionChannel = {
   queued: number;
   background: number;
 };
-export function taskKey(backend: string, operation: string | null, id: string): string {
-  return JSON.stringify([backend, operation ? 'operation' : 'request', operation || id]);
-}
-type Identity = Pick<RequestRecord, 'backend_instance' | 'operation_id' | 'tool' | 'action' | 'request_id'>;
+type Identity = Pick<RequestRecord, 'backend_instance' | 'bot_id' | 'operation_id' | 'tool' | 'action' | 'request_id'>;
 const toolName = (r: Identity) => r.action ? r.tool + '.' + r.action : r.tool;
+export function taskKey(r: Identity): string {
+  return JSON.stringify([r.backend_instance, r.bot_id, toolName(r), r.operation_id || null, r.operation_id ? null : r.request_id]);
+}
+
+function matchesJob(r: Identity, job: ActiveJobRow) {
+  return r.backend_instance === job.backend_instance && r.bot_id === job.bot_id &&
+    r.operation_id === job.operation_id && toolName(r) === job.tool;
+}
 
 // The request can finish while its job is still queued or running. History-only
 // timeline rows omit previews, so they can confirm only that the request returned.
@@ -72,7 +98,7 @@ export function jobOutcome(r: Pick<RequestRecord, 'tool' | 'action' | 'status' |
 }
 
 export function sameActivity(a: Identity, b: Identity) {
-  return a.backend_instance === b.backend_instance && (a.request_id === b.request_id ||
+  return a.backend_instance === b.backend_instance && a.bot_id === b.bot_id && (a.request_id === b.request_id ||
     (!!a.operation_id && a.operation_id === b.operation_id && toolName(a) === toolName(b)));
 }
 
@@ -122,14 +148,14 @@ export function buildConnectionView(
   const tasksByKey = new Map<string, ConnectionTask>();
   for (const request of running) {
     const job = request.operation_id
-      ? jobs.find((j) => j.backend_instance === request.backend_instance && j.operation_id === request.operation_id)
+      ? jobs.find((j) => matchesJob(request, j))
       : undefined;
     const downstream = job
       ? job.status !== 'queued'
       : ['mcp', 'browser_use', 'computer_use'].includes(request.tool) || request.tool.startsWith('codex_');
     const stage = job?.status === 'queued' ? 'queued' : downstream ? 'downstream' : 'processing';
     const name = toolName(request);
-    const key = taskKey(request.backend_instance, request.operation_id, request.request_id);
+    const key = taskKey(request);
     if (!tasksByKey.has(key))
       tasksByKey.set(key, {
         key,
@@ -145,16 +171,15 @@ export function buildConnectionView(
       });
   }
   for (const job of jobs) {
-    if (job.operation_id && running.some((r) => r.backend_instance === job.backend_instance && r.operation_id === job.operation_id)) continue;
+    if (job.operation_id && running.some((r) => matchesJob(r, job))) continue;
     const instance = backends.get(job.backend_instance)!;
     const prior = job.operation_id
-      ? snapshot.recent_requests?.find(
-          (r) => r.backend_instance === job.backend_instance && r.operation_id === job.operation_id && toolName(r) === job.tool,
-        )
+      ? snapshot.recent_requests?.find((r) => matchesJob(r, job))
       : undefined;
     const request: RequestRecord = {
       seq: 0,
       request_id: job.job_id,
+      bot_id: job.bot_id,
       backend_instance: job.backend_instance,
       channel_id: job.channel_id,
       channel_name: channelNames.get(job.channel_id) ?? instance.channel_name,
@@ -174,7 +199,7 @@ export function buildConnectionView(
       response_bytes: 0,
       has_images: false,
     };
-    const key = taskKey(job.backend_instance, job.operation_id, job.job_id);
+    const key = taskKey(request);
     tasksByKey.set(key, {
       key,
       source: request.channel_name,
@@ -255,7 +280,7 @@ export function mergeActivities(history: Activity[], recent: RequestRecord[], ta
   const operations = new Map(tasks.filter(t => t.request.operation_id).map(t => [t.key, t]));
   for (const [id, r] of rows) {
     if (!r.operation_id || !operations.size) continue;
-    const task = operations.get(taskKey(r.backend_instance, r.operation_id, id));
+    const task = operations.get(taskKey(r));
     if (task && sameActivity(task.request, r)) rows.delete(id);
   }
   for (const task of tasks) rows.set(task.request.request_id, task.request);

@@ -4,7 +4,7 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Search01Icon, FilterIcon } from '@hugeicons/core-free-icons';
 import { api, ApiError } from '@/api';
 import { useNavigation, useVisitState } from '@/navigation';
-import { buildConnectionView } from '../../../src/dashboard-connections';
+import { botNames, buildConnectionView } from '../../../src/dashboard-connections';
 import { ActivityTable } from './ActivityTable';
 import type { OverviewSnapshot, RequestView } from '@/types';
 import { ChannelPicker } from './ChannelPicker';
@@ -26,6 +26,8 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
   const [channelId, channel] = useVisitState('channel', visit.channel ?? '');
   const [search, query] = useVisitState('search', visit.tool ?? '');
   const [status, setStatus] = useVisitState('status', '');
+  const [bots, setBots] = useVisitState('bots', false);
+  const [sources, setSources] = useState(new Map<string,string>());
   const [images, setImages] = useVisitState('images', false);
   const [slow, setSlow] = useVisitState('slow', false);
   const [minutes, setMinutes] = useVisitState('minutes', 0);
@@ -39,10 +41,10 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
   const [error, report] = useState(''), [loading, load] = useState(true);
   const live = paused ?? snapshot;
   const {channels, recent_requests: liveRequests = []} = live;
-  const unfiltered = !channelId && !search && !status && !images && !slow && !minutes && !tool && !pages.length;
+  const unfiltered = !channelId && !search && !status && !bots && !images && !slow && !minutes && !tool && !pages.length;
   const items = loaded ?? (unfiltered ? liveRequests : []);
   const tasks = buildConnectionView(live, live.timestamp).tasks;
-  const criteria = JSON.stringify({ channelId, status, search: search.trim(), tool, slow, images, minutes });
+  const criteria = JSON.stringify({ channelId, status, bots, search: search.trim(), tool, slow, images, minutes });
   const before = pages.at(-1);
   const names = new Map(channels.map((ch) => [ch.channel_id, ch]));
   const tools = [
@@ -67,6 +69,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
         if (stopped) return;
         report('');
         setItems(data.requests);
+        setSources(botNames(data.bots ?? []));
         count(data.total);
       } catch (e) {
         if (stopped) return;
@@ -177,6 +180,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
                     query('');
                     channel('');
                     setStatus('');
+                    setBots(false);
                     setMinutes(0);
                     setTool('');
                     setSlow(false);
@@ -196,11 +200,12 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
                 material="tinted"
                 key={value}
                 className="chip"
-                aria-pressed={status === value && (value !== '' || (!slow && !images))}
+                aria-pressed={status === value && (value !== '' || (!bots && !slow && !images))}
                 onClick={() =>
                   change(() => {
                     setStatus(value);
                     if (!value) {
+                      setBots(false);
                       setSlow(false);
                       setImages(false);
                     }
@@ -210,6 +215,8 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
                 {label}
               </GlassButton>
             ))}
+            <GlassButton size="md" pull={false} material="tinted" className="chip" aria-pressed={bots}
+              onClick={() => change(() => setBots(!bots))}>Bots</GlassButton>
             <GlassButton
               size="md"
               pull={false}
@@ -235,7 +242,7 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
         <section className="panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {error && <p role="alert" className="p-3 text-sm text-red-500">{error}</p>}
             <Activity mode={hidden ? 'hidden' : 'visible'}>
-              <ActivityTable rows={items} tasks={tasks} recent={liveRequests} channels={names}
+              <ActivityTable rows={items} tasks={tasks} recent={liveRequests} channels={names} sources={sources}
                 threshold={live.monitoring?.slow_ms} timestamp={live.timestamp} ticking={connected && !paused && !before}
                 loading={loading} empty={t('沒有符合條件的請求')}
                 onReadHistory={() => { if (!before && !paused) pause(snapshot); }} />

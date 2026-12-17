@@ -41,7 +41,13 @@ export class TelemetryDatabase {
     mkdirSync(path.dirname(this.dbPath), { recursive: true });
     this.db = new DatabaseSync(this.dbPath);
     this.initialize();
-    this.withTransaction(() => migrateJobTiming(this.db));
+    this.withTransaction(() => {
+      migrateJobTiming(this.db);
+      for (const table of ['requests','active_jobs']) {
+        if (!this.db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === 'bot_id'))
+          this.db.exec(`ALTER TABLE ${table} ADD COLUMN bot_id TEXT`);
+      }
+    });
     this.db.function('display_redacted',value=>redactStoredPreview(String(value))??'');
     this.media=new DashboardMedia(this.db,this.now);
   }
@@ -204,16 +210,17 @@ export class TelemetryDatabase {
   recordRequestStart(input: RequestStartInput): void {
     this.db.prepare(`
       INSERT INTO requests (
-        request_id, backend_instance, channel_id, channel_name, transport,
+        request_id, backend_instance, channel_id, channel_name, transport, bot_id,
         tool, action, context_id, operation_id, target_summary, status, error_code,
         started_at, finished_at, duration_ms, args_preview, result_preview, response_bytes, has_images
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       input.request_id,
       input.backend_instance,
       input.channel_id,
       input.channel_name,
       input.transport,
+      input.bot_id ?? null,
       input.tool,
       input.action,
       input.context_id,
@@ -234,6 +241,7 @@ export class TelemetryDatabase {
   recordRequestFinish(input: RequestFinishInput): void {
     this.db.prepare(`
       UPDATE requests SET
+        bot_id = coalesce(bot_id, ?),
         job_id = ?,
         first_response_ms = ?,
         status = ?,
@@ -245,6 +253,7 @@ export class TelemetryDatabase {
         has_images = max(has_images,?)
       WHERE request_id = ?
     `).run(
+      input.bot_id ?? null,
       input.pendingJobId ?? null,
       input.pendingJobId ? input.duration_ms : null,
       input.pendingJobId ? 'running' : input.status,
@@ -266,8 +275,10 @@ export class TelemetryDatabase {
     const background = `(requests.status='completed' AND requests.operation_id <> '' AND EXISTS (
       SELECT 1 FROM active_jobs j JOIN instances i ON i.backend_instance=j.backend_instance
       WHERE j.backend_instance=requests.backend_instance AND j.operation_id=requests.operation_id
+      AND j.bot_id IS requests.bot_id
       AND j.tool=requests.tool||coalesce('.'||requests.action,'')
       AND j.status IN ('running','queued') AND i.status <> 'offline'))`;
+    if (filter.bots) clauses.push('bot_id IS NOT NULL');
     if (filter.channelId) {
       clauses.push('channel_id = ?');
       params.push(filter.channelId);
@@ -317,7 +328,7 @@ export class TelemetryDatabase {
     const {where,params}=this.requestWhere(filter);
     const limit = Math.max(1, Math.min(filter.timeline?2000:500,Math.floor(filter.limit ?? 100)));
     const order = filter.afterSeq !== undefined ? 'ORDER BY seq ASC' : 'ORDER BY seq DESC';
-    const rows = this.db.prepare(`SELECT ${filter.timeline?'seq,request_id,channel_id,channel_name,backend_instance,transport,operation_id,tool,action,started_at,finished_at,duration_ms,status,job_status,error_code,has_images':'*'} FROM requests ${where} ${order} LIMIT ?`).all(...params, limit) as Record<string, unknown>[];
+    const rows = this.db.prepare(`SELECT ${filter.timeline?'seq,request_id,channel_id,channel_name,backend_instance,transport,bot_id,operation_id,tool,action,started_at,finished_at,duration_ms,status,job_status,error_code,has_images':'*'} FROM requests ${where} ${order} LIMIT ?`).all(...params, limit) as Record<string, unknown>[];
     return rows.map(row => this.mapRequest(row));
   }
 
@@ -358,6 +369,7 @@ export class TelemetryDatabase {
   private mapRequest(row: Record<string, unknown>): RequestRecord {
     return {
       seq: Number(row.seq),
+      ...(typeof row.bot_id === 'string' && {bot_id: row.bot_id}),
       request_id: String(row.request_id),
       backend_instance: String(row.backend_instance),
       channel_id: String(row.channel_id),

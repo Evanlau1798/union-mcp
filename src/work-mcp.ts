@@ -10,7 +10,10 @@ import type { WorkStore } from './work-store.js';
 import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
 
-export type WorkBinding = { actor: string; token: string; taskId?: string; connection?: string };
+export type WorkBinding = {
+  actor: string; token: string; taskId?: string; connection?: string;
+  deliveryRoom?: string; avatarTaskId?: string;
+};
 type Row = Record<string, unknown>;
 const active = new Set(['queued', 'running', 'waiting']);
 const authError = () => new UnionError('WORK_AUTH', 'Open a new Work context with a valid pairing.');
@@ -158,7 +161,8 @@ export class WorkMcp {
     }
     const work = await this.store.call(actor, { action: 'snapshot', inbox_after, inbox_message_id }, signal);
     const taskId = assignment(work, actor, request.work_task_id);
-    const binding = { actor, token, taskId, connection };
+    const binding: WorkBinding = { actor, token, taskId, connection, avatarTaskId: taskId };
+    if (inbox_message_id !== undefined) binding.deliveryRoom = String((work.delivery as Row | undefined)?.room_id ?? '');
     signal?.throwIfAborted();
     if (bot) this.authenticate(binding);
     const work_hint = this.store.hint(actor);
@@ -200,7 +204,11 @@ export class WorkMcp {
       if (input.parent_id && input.parent_id !== actor) throw new UnionError('INVALID_ARGUMENT', 'Use your own agent ID.');
       input.parent_id = actor;
     }
-    const result = await this.boundCall(binding, input, signal);
+    if (input.action === 'room_avatar' && binding.deliveryRoom !== undefined && input.room_id !== binding.deliveryRoom) {
+      throw new UnionError('INVALID_ARGUMENT', 'Use the group of the requested delivery.');
+    }
+    const result = await this.boundCall(binding, input.action === 'room_avatar' && binding.avatarTaskId
+      ? { ...input, task_id: binding.avatarTaskId } : input, signal);
     if (binding.connection !== undefined) this.authenticate(binding);
     if (input.action === 'get' || input.action === 'read_chat' || input.action === 'snapshot') {
       signal?.throwIfAborted();
@@ -219,6 +227,8 @@ export class WorkMcp {
       } else binding.taskId ??= input.task_id;
     }
     if (input.action === 'pair' && result.agent_id && input.task_id === binding.taskId) binding.taskId = undefined;
+    // Finishing or transferring a task must never broaden avatar permissions in this context.
+    binding.avatarTaskId ??= binding.taskId;
     return result;
   }
 

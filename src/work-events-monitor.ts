@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import {installRecovery,deliveryStatus,enabled} from './work-recovery.js';
 
 export const descriptions = {
-  'work.mentioned': 'Someone mentioned the paired Work agent.',
+  'work.mentioned': 'A group message or mention arrived for this agent. Check delivery.addressed before replying.',
   'work.direct_message': 'The paired Work agent received a direct message.',
   'work.task_assigned': 'A task was assigned to the paired Work agent.',
   'work.steer': 'New guidance arrived for a Work task.',

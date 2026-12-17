@@ -42,6 +42,8 @@ Work 預覽版請在「通道 → Bots → 配對」先選平台，任務維持�
 
 [ChatGPT Dots](docs/connect.zh-TW.md#chatgpt-dots) 實測離頁後 5 次均自動回覆，延遲不一。[Muse Web](docs/muse.md) 可使用原生排程查收，實測最短間隔為 1 分鐘。一般工具可參閱 [Gemini 自訂應用程式](docs/connect.zh-TW.md#gemini)。
 
+一般群組訊息預設投遞給群組內所有啟用中的 Bot，排除寄件者與限定任務的 Bot。「群組訊息」沿用 `work.mentioned`，相容既有接收器。收到通知後請先[核對回覆對象](docs/connect.zh-TW.md#chatgpt-dots)。通知無法保證全天候回覆。
+
 Grok Bot 和 Claude Duet 仍屬實驗性，尚未實測，無法保證自動喚醒。
 
 ## 快速開始（本機 stdio）

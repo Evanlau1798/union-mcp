@@ -1,6 +1,5 @@
 // Traditional Chinese source key → English, Simplified Chinese, Japanese.
 export default {
-  "Bot 訊息": ["Bot messages","Bot 消息","Bot メッセージ"],
   "常用工具": ["Top tools","常用工具","よく使うツール"],
   "最近": ["Last","最近","直近"],
   "次": [" calls","次","回"],
@@ -15,6 +14,7 @@ export default {
   "玻璃透明度": ["Glass opacity","玻璃透明度","ガラスの透明度"],
   "減少動態效果": ["Reduce motion","减少动态效果","動きを減らす"],
   "精簡列表": ["Compact rows","精简列表","コンパクト表示"],
+  "縮小「流量」和「連線」頁面中活動列表的行距。": ["Reduce the spacing between activity rows in Traffic and Connections.","缩小“流量”和“连接”页面中活动列表的行距。","「通信」と「接続」のアクティビティ一覧の行間を狭くします。"],
   "流量與監控": ["Traffic and monitoring","流量与监控","通信と監視"],
   "預設時間軸": ["Default timeline","默认时间轴","標準の表示範囲"],
   " 分鐘": [" min"," 分钟"," 分"],

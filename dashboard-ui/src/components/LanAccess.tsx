@@ -1,3 +1,4 @@
+import { CopyButton } from './CopyButton';
 import { t, languageState } from '@/i18n';
 import { useEffect, useState } from 'react';
 import { api, type LanStatus } from '@/api';
@@ -107,22 +108,7 @@ export function LanAccess() {
           />
           {status?.url ? (
             <>
-              <div>
-                <code className="break-all">{status.url}</code>
-                <GlassButton
-                  size="sm"
-                  material="tinted"
-                  className="chip link"
-                  onClick={() =>
-                    void navigator.clipboard.writeText(status.url!).then(
-                      () => toast.success(t('已複製網址')),
-                      () => toast.warning(t('請手動複製網址')),
-                    )
-                  }
-                >
-                  {t('複製')}
-                </GlassButton>
-              </div>
+              <CopyButton value={status.url} label={t('複製')} success={t('已複製網址')} />
               <section className="space-y-2 px-4 py-4 text-xs">
                 <p>{t('請在手機開啟完整的 https:// 網址，核對憑證 SHA-256 指紋後再輸入帳密。')}</p>
                 <code className="block break-all muted">{status.fingerprint}</code>

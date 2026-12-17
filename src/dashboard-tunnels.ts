@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, readlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { mkdir, mkdtemp, writeFile, link, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -31,11 +32,35 @@ function local(file:string) {
   }
 }
 
+function onPath(names:string[]) {
+  return (process.env.PATH ?? '').split(';')
+    .map(dir=>dir.trim().replace(/^"(.+)"$/, '$1'))
+    .filter(dir=>/^[a-z]:[\\/]/i.test(dir))
+    .flatMap(dir=>names.map(name=>path.join(dir,name)));
+}
+
+export function findEgo() {
+  const name='ego-browser.exe';
+  const active=path.join(homedir(),'.local','share','ego','active_version_dir');
+  const standard=path.join(active,name);
+  for(const file of new Set([process.env.UNION_EGO_BROWSER_EXECUTABLE,standard,...onPath([name])])){
+    if(!file || path.basename(file).toLowerCase()!==name)continue;
+    try {
+      // Ego updates its CLI by switching the active_version_dir junction.
+      if(file===standard && local(path.dirname(active)) && lstatSync(active).isSymbolicLink()){
+        if(!local(path.join(readlinkSync(active),name)))continue;
+      } else if(!local(file))continue;
+      if(lstatSync(file).isFile())return file;
+    } catch { /* Missing or inaccessible candidate. */ }
+  }
+  return null;
+}
+
 export function findTunnel(root:string, client:Client, known:string[]) {
   const file=installed(root,client);
   const names=client==='openai' ? [releases.openai.file,'tunnel-client.exe'] : [releases.cloudflared.file];
   const defaults=['C:/Program Files','C:/Program Files (x86)'].map(dir=>path.join(dir,'cloudflared',names[0]));
-  for (const candidate of [file,...known,...(client==='cloudflared'?defaults:[]),...(process.env.PATH??'').split(';').flatMap(dir=>names.map(name=>path.join(dir,name)))]) {
+  for (const candidate of [file,...known,...(client==='cloudflared'?defaults:[]),...onPath(names)]) {
     try {
       if(!names.includes(path.basename(candidate).toLowerCase()) || !local(candidate) || !lstatSync(candidate).isFile())continue;
       if (candidate === file || (!known.includes(candidate) && !defaults.includes(candidate))) {

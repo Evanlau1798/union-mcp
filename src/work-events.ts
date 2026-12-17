@@ -2,6 +2,7 @@ import { ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { DatabaseSync } from 'node:sqlite';
 import {advanceRecovery,enabled,recoveryNext,unwatch} from './work-recovery.js';
+import {mail} from './work-sharing.js';
 import { WorkStore } from './work-store.js';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { check, hash } from './work-data.js';
@@ -308,13 +309,24 @@ export function openWorkEvents(owner: string) {
   const store = new WorkStore(path);
   const service = new WorkEvents(store.db, owner);
   const stop = new AbortController();
+  const key=store.db.location?.()??'';
+  let running=false,queued=false;
+  function wake(){
+    if(running){queued=true;return}
+    clearTimeout(timer);
+    timer=setTimeout(poll,0).unref();
+  }
   const poll = async () => {
     if (path !== process.env.UNION_MCP_WORK_DB) { stop.abort(); return; }
+    running=true;
     try { await service.deliver(stop.signal); }
     catch { if (!stop.signal.aborted) console.error('union-mcp: Work event dispatch unavailable.'); }
-    if (!stop.signal.aborted) timer = setTimeout(poll, 1000).unref();
+    running=false;
+    if (!stop.signal.aborted) timer = setTimeout(poll, queued?0:1000).unref();
+    queued=false;
   };
   let timer = setTimeout(poll, 1000).unref();
+  mail.on(key,wake);
   return {
     db: store.db,
     register(mcp: McpServer, signal: AbortSignal, actor?: string, guard?: () => boolean) {
@@ -325,6 +337,6 @@ export function openWorkEvents(owner: string) {
         mcp.server.setRequestHandler(name, { params: z.unknown() }, params => service.request(name, params, signal, actor, guard, epoch));
       }
     },
-    close() { clearTimeout(timer); stop.abort(); store.close(); },
+    close() { mail.off(key,wake); clearTimeout(timer); stop.abort(); store.close(); },
   };
 }

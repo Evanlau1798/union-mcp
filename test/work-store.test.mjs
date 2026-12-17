@@ -31,7 +31,7 @@ test('work private messages, mentions, stable identity, rotation, idempotency an
  await assert.rejects(call(y,'send',{room_id:dm.room_id,text:'spoof'}));
  await user('send',{room_id,text:'chat'});
  await user('send',{room_id,text:'target',mentions:[y]});
- assert.deepEqual((await call(y,'wait',{after:0,wait_ms:0})).messages.map(m=>m.text),['target']);
+ assert.deepEqual((await call(y,'wait',{after:0,wait_ms:0})).messages.map(m=>m.text),['chat','target']);
  await user('edit_room',{room_id,members:[x]});
  assert.equal((await call(y,'snapshot')).messages.length,0);
  await user('rotate',{agent_id:x});
@@ -79,38 +79,80 @@ test('DM delivery reply permission respects archived peers and chain limits',asy
  assert.equal(await allowed(),false);
  await assert.rejects(call(x,'send',{room_id,text:'too far',reply_to:message_id}));
 });
-test('Bot group replies wake only explicit recipients and DM replies still reach the peer',async t=>{
+test('ordinary group mail reaches every other active Bot but preserves explicit addressees',async t=>{
+ const {db,user,call,x,y,room_id}=await layout(t);
+ const send=(text,extra={})=>user('send',{room_id,text,...extra});
+ const root=await send('please tell the other Bot',{mentions:[x]});
+ const seen=await call(y,'get',{message_id:root.message_id});
+ assert.equal(seen.messages.length,1);
+ assert.deepEqual(seen.messages[0].mentions,[x]);
+ assert.equal(seen.delivery.addressed,false);
+ assert.deepEqual(seen.delivery.members.map(m=>m.id).sort(),[x,y].sort());
+ const answer=await call(x,'send',{room_id,text:'hello',reply_to:root.message_id,ack_reply:true});
+ assert.deepEqual(db.db.prepare('SELECT actor FROM delivery WHERE msg=?').all(answer.message_id).map(r=>r.actor),[y]);
+ const quote=await send('did you see it?',{reply_to:answer.message_id});
+ assert.equal((await call(x,'get',{message_id:quote.message_id})).delivery.addressed,true);
+ assert.equal((await call(y,'get',{message_id:quote.message_id})).delivery.addressed,false);
+ await user('archive_agent',{agent_id:y,archived:true});
+ const last=await send('new topic');
+ assert.deepEqual(db.db.prepare('SELECT actor FROM delivery WHERE msg=?').all(last.message_id).map(r=>r.actor),[x]);
+});
+test('the human receipt on a group reply follows visible reading and quoting',async t=>{
+ const {call,user,x,room_id}=await layout(t);
+ const {message_id}=await call(x,'send',{room_id,text:'hello'});
+ const receipt=async()=>(await user('snapshot')).messages[0].receipts.find(r=>r.actor==='user');
+ assert.deepEqual(await receipt(),{actor:'user'});
+ await user('read',{room_id,through:message_id});
+ assert.equal((await receipt()).read,true);
+ await user('send',{room_id,reply_to:message_id,text:'hi'});
+ assert.ok((await receipt()).replied_at);
+ assert.equal((await call(x,'snapshot')).messages[0].receipts,undefined);
+});
+test('group broadcast stops replies at the limit and zero is unlimited',async t=>{
+ const {db,user,call,x,y,room_id}=await layout(t);
+ db.db.exec('UPDATE work_preferences SET max_chain=1');
+ const root=await user('send',{room_id,text:'topic'});
+ const {message_id}=await call(x,'send',{room_id,text:'first',reply_to:root.message_id});
+ const view=async()=>(await call(y,'get',{message_id})).delivery.reply_allowed;
+ assert.equal(await view(),false);
+ const reply=()=>call(y,'send',{room_id,text:'next',reply_to:message_id,ack_reply:true});
+ await assert.rejects(reply());
+ db.db.exec('UPDATE work_preferences SET max_chain=0');
+ assert.equal(await view(),true);
+ await reply();
+});
+test('Bot group replies notify other members and DM replies still reach the peer',async t=>{
  const {db,call,x,y,room_id}=await layout(t);
  const {message_id}=await call(x,'send',{room_id,text:'check',mentions:[y]});
  const reply={room_id,reply_to:message_id,text:'answer'};
- const silent=await call(y,'send',{...reply,ack_reply:true});
+ const groupReply=await call(y,'send',{...reply,ack_reply:true});
  const notices=id=>db.db.prepare('SELECT actor,kind FROM work_notifications WHERE msg=?').all(id).map(r=>[r.actor,r.kind]);
- assert.equal(db.hint(x),0);
- assert.deepEqual(notices(silent.message_id),[]);
+ assert.equal(db.hint(x),1);
+ assert.deepEqual(notices(groupReply.message_id),[[x,'work.mentioned']]);
  const visible=(await call(x,'snapshot')).messages.at(-1);
  assert.equal(visible.reply_to,message_id);
  assert.deepEqual(visible.mentions,[]);
- assert.deepEqual(notices((await call(y,'send',{...reply,mentions:[]})).message_id),[]);
+ assert.deepEqual(notices((await call(y,'send',{...reply,mentions:[]})).message_id),[[x,'work.mentioned']]);
  const mentioned=await call(y,'send',{...reply,mentions:[x]});
  assert.deepEqual(notices(mentioned.message_id),[[x,'work.mentioned']]);
- assert.equal(db.hint(x),1);
+ assert.equal(db.hint(x),3);
  const dm=await call(x,'room',{peer_id:y});
  const direct=await call(x,'send',{...dm,text:'hi'});
  const answer=await call(y,'send',{...dm,reply_to:direct.message_id,text:'hello',ack_reply:true});
  assert.deepEqual(notices(answer.message_id),[[x,'work.direct_message']]);
- assert.equal(db.hint(x),2);
+ assert.equal(db.hint(x),4);
 });
 test('store rejects ambiguous pages and invalid ignore requests outside the tool schema',async t=>{
  const {call,user,x,y,room_id,db}=await layout(t);
  const {message_id}=await user('send',{room_id,text:'one',mentions:[x]});
- await user('send',{room_id,text:'unrelated',mentions:[y]});
+ await user('send',{...await user('room',{peer_id:y}),text:'unrelated'});
  const exact=await call(x,' get ',{message_id});
  assert.deepEqual(exact.messages.map(m=>m.id),[message_id]);
  assert.equal(exact.rooms,undefined);
  for(const fields of [{message_id,after:0},{message_id,limit:1},{after:0,limit:0},{after:0,limit:41},{}])
    await assert.rejects(call(x,'get',fields));
  const ignored={message_id,state:'ignored',reason:'out_of_scope'};
- await assert.rejects(call(y,'ack',ignored));
+ await assert.rejects(call(y,'ack',{...ignored,message_id:9999}));
  await assert.rejects(call(x,'ack',{...ignored,reason:'arbitrary'}));
  await assert.rejects(call(x,'ack',{...ignored,state:'read'}));
  assert.equal(db.hint(x),1);
@@ -231,7 +273,7 @@ test('a single bounded inbox wait survives a slow peer and leaves delivery unack
  const pending=other.call(x,request,t.signal);
  const tick=Promise.withResolvers(),revision=other.revision.bind(other);
  t.mock.method(other,'revision',()=>{tick.resolve();return revision()});
- await user('send',{room_id,mentions:[y],text:'unrelated'});
+ await user('send',{...await user('room',{peer_id:y}),text:'unrelated'});
  now+=211000;elapsed+=211000;
  await tick.promise;
  const {message_id}=await user('send',{room_id,mentions:[x],text:'reply'});

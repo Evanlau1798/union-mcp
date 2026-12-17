@@ -16,6 +16,7 @@ import './activity.css';
 type Props = {
   rows: Activity[];
   channels: Map<string, ChannelView>;
+  sources: Map<string,string>;
   tasks: ConnectionTask[];
   recent: RequestView[];
   timestamp: number;
@@ -117,7 +118,9 @@ const ActivityRow = memo(function ActivityRow({ row, name, color, threshold, sta
         </span>
         <span className="activity-channel muted block truncate text-xs" title={name}>{name}</span>
       </span>
-      <span className="activity-command truncate font-mono" title={text}>{text}</span>
+      <span className="activity-command truncate font-mono" title={text}>
+        {row.bot_id && <span aria-hidden className="min-[720px]:hidden">{name} · </span>}{text}
+      </span>
       <span className="activity-cwd muted flex min-w-0 text-xs" title={dir} aria-label={t('工作目錄 ') + (dir || '—')}>
         {split > 0 && <span className="truncate">{dir.slice(0, split)}</span>}
         <span className="shrink-0 truncate">{dir.slice(Math.max(0, split)) || '—'}</span>
@@ -138,7 +141,17 @@ const ActivityRow = memo(function ActivityRow({ row, name, color, threshold, sta
   return fields.length === Object.keys(b.row).length && fields.every(key => a.row[key] === b.row[key]);
 });
 
-function Inspection({ rows, recent, tasks, channels, timestamp }: Props) {
+export function botLabel(id: string, sources: Map<string,string>) {
+  return 'Bot · ' + (sources.get(id) || id.slice(0,8));
+}
+
+function sourceName(row: Activity, {channels, sources}: Props) {
+  const name = channels.get(row.channel_id)?.name ?? row.channel_name;
+  return row.bot_id ? botLabel(row.bot_id, sources) + ' · ' + name : name;
+}
+
+function Inspection(props: Props) {
+  const { rows, recent, tasks, timestamp } = props;
   const { entry: { selected }, close } = useNavigation();
   const [loaded, setLoaded] = useState<RequestView>();
   const [error, report] = useState('');
@@ -170,7 +183,7 @@ function Inspection({ rows, recent, tasks, channels, timestamp }: Props) {
   const record = data ?? (!selected || last.current?.request_id === id ? last.current : undefined);
   if (!selected && !record) return null;
   return <RequestDetailDialog open={!!selected} onClose={close} timestamp={timestamp}
-    request={record && { ...record, channel_name: channels.get(record.channel_id)?.name ?? record.channel_name }}
+    request={record && { ...record, channel_name: sourceName(record, props) }}
     liveTask={task} observedOnly={record?.status === 'running' && !task && !latest && !current}
     error={error} />;
 }
@@ -216,11 +229,11 @@ export function ActivityTable(props: Props) {
           {rows.slice(windowed.start, windowed.end).map(row => {
             const channel = channels.get(row.channel_id);
             const job = row.operation_id && background.size
-              ? background.get(taskKey(row.backend_instance, row.operation_id, row.request_id)) : undefined;
+              ? background.get(taskKey(row)) : undefined;
             const task = job && sameActivity(job.request, row) ? job :
               row.status === 'running' ? active.get(row.request_id) : undefined;
             return <ActivityRow key={row.request_id} row={row} inspect={inspect}
-              name={channel?.name ?? row.channel_name} color={channelColor(channel)}
+              name={sourceName(row, props)} color={channelColor(channel)}
               threshold={channel?.config.monitoring?.slow_ms ?? threshold ?? 2000}
               stage={task?.stage ?? (row.status === 'running' ? 'processing' : undefined)}
               start={task ? Math.min(task.startedAt, row.started_at) : row.started_at}

@@ -9,7 +9,7 @@ import { Preferences } from './Preferences';
 import { WorkSettings } from '@/work-admin/WorkSettings';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Alert02Icon, Copy01Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
+import { Alert02Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
 import { useRef, useState } from 'react';
 import { GlassButton, GlassTabs } from '@/components/liquid-glass';
 import { VersionPanel } from './VersionPanel';
@@ -17,7 +17,7 @@ import {
   createConfirm, GlassDialog, GlassDialogClose, GlassDialogContent,
   GlassDialogDescription, GlassDialogFooter, GlassDialogIcon, GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
-import { toast } from '@/components/liquid-glass/glass-toast';
+import { CopyButton } from './CopyButton';
 import type { Preference } from '@/theme';
 import type { AuthState, ChannelView, OverviewSnapshot } from '@/types';
 
@@ -107,14 +107,6 @@ export function SettingsView({
 
   const initCommand = auth.init_command || 'node dist/dashboard.js init-auth';
 
-  const copyInitCommand = async () => {
-    try {
-      await navigator.clipboard.writeText(initCommand);
-      toast.success(t('已複製重設指令'));
-    } catch {
-      toast.error(t('無法存取剪貼簿'));
-    }
-  };
 
   const isChannelOnline = (ch: ChannelView): boolean =>
     onlineInstanceChannels.has(ch.channel_id) || ch.service_statuses.some(s => s.running);
@@ -220,20 +212,7 @@ export function SettingsView({
 
             <div className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
               <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">{t('重設指令')}</span>
-              <div className="flex min-w-0 items-center gap-1.5">
-                <code className="break-all font-mono text-xs text-[#6E6E73] dark:text-[#98989D]" title={initCommand}>
-                  {initCommand}
-                </code>
-                <GlassButton size="sm" pull={false} material="tinted"
-                  type="button"
-                  aria-label={t('複製重設指令')}
-                  title={t('複製重設指令')}
-                  onClick={() => void copyInitCommand()}
-                  className="chip icon-control"
-                >
-                  <HugeiconsIcon icon={Copy01Icon} className="size-3.5" />
-                </GlassButton>
-              </div>
+              <CopyButton value={initCommand} label={t('複製重設指令')} success={t('已複製重設指令')} />
             </div>
           </div>
 
