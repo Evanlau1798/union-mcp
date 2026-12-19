@@ -2,6 +2,7 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {existsSync,mkdirSync,readdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import * as z from 'zod/v4';
 import {readJsonBody,sendJson} from './dashboard-http.js';
 import {dpapi} from './dashboard-media.js';
@@ -10,9 +11,9 @@ import {clientConfig,gmail,googleSchema,GoogleLogin,revoke} from './mail-google.
 
 export type MailResult='sent'|'failed'|'unknown'|'cancelled';
 export type MailAccount={id:string,kind:'gmail'|'smtp',email:string};
-export type MailState={local:boolean,accounts:MailAccount[],login?:GoogleLogin['status'],url?:string,revoked?:boolean};
+export type MailState={local:boolean,accounts:MailAccount[],google_client?:'bundled'|'saved',login?:GoogleLogin['status'],url?:string,revoked?:boolean};
 export type MailAction={password:string}&(
-  {action:'gmail',client_json:string}|
+  {action:'gmail',client_json?:string}|
   {action:'smtp',host:string,port:465|587,email:string,username:string,smtp_password:string}|
   {action:'remove',id:string}|{action:'cancel'}
 );
@@ -25,7 +26,14 @@ export class MailAccounts{
   private login?:GoogleLogin;
   private closed=false;
 
-  constructor(directory:string){this.directory=directory}
+  private readonly bundled?:ReturnType<typeof clientConfig>;
+  private readonly clients=new Map<string,string>();
+  constructor(directory:string,appPath=fileURLToPath(new URL('../google-desktop.json',import.meta.url))){
+    this.directory=directory;
+    if(existsSync(appPath)){
+      try{this.bundled=clientConfig(readFileSync(appPath,'utf8'))}catch{/* Custom OAuth and SMTP remain available. */}
+    }
+  }
   private file(id:string){return join(this.directory,id+'.mail')}
   has(id:string){return !this.closed&&validId(id)&&existsSync(this.file(id))}
   async sender(id:string){return (await this.read(id)).email}
@@ -46,6 +54,7 @@ export class MailAccounts{
         throw error;
       }
       this.metadata.set(id,{id,kind:secret.kind,email:secret.email});
+      if(secret.kind==='gmail')this.clients.set(id,secret.client_id);
     }finally{bytes.fill(0)}
   }
   private async read(id:string):Promise<Secret>{
@@ -66,13 +75,27 @@ export class MailAccounts{
       const id=name.slice(0,-5);
       if(!name.endsWith('.mail')||!validId(id))continue;
       if(!this.metadata.has(id)){
-        const {kind,email}=await this.read(id);
+        const account=await this.read(id);
         if(!this.has(id))continue;
-        this.metadata.set(id,{id,kind,email});
+        this.metadata.set(id,{id,kind:account.kind,email:account.email});
+        if(account.kind==='gmail')this.clients.set(id,account.client_id);
       }
       accounts.push(this.metadata.get(id)!);
     }
     return accounts;
+  }
+  private savedClient(accounts:MailAccount[]){
+    const ids=accounts.filter(a=>a.kind==='gmail').map(a=>a.id);
+    return new Set(ids.map(id=>this.clients.get(id))).size===1?ids[0]:undefined;
+  }
+  private async googleClient(json:unknown){
+    if(json!==undefined)return clientConfig(json);
+    if(this.bundled)return this.bundled;
+    const id=this.savedClient(await this.list());
+    if(!id)throw Error('No default client');
+    const account=await this.read(id);
+    if(account.kind!=='gmail'||!this.has(id))throw Error('Missing client');
+    return {client_id:account.client_id,client_secret:account.client_secret};
   }
   readonly send=async(id:string,to:string,guard:()=>boolean,notice:MailNotice):Promise<MailResult>=>{
     const allowed=()=>{
@@ -102,7 +125,8 @@ export class MailAccounts{
         if(!confirm(input))return true;
         if(this.closed)return fail('MAIL_STORAGE');
         if(input.action==='gmail'){
-          const config=clientConfig(input.client_json);
+          const config=await this.googleClient(input.client_json);
+          if(this.closed)return fail('MAIL_STORAGE');
           error='MAIL_LOGIN';
           this.login?.cancel();
           const login=this.login=new GoogleLogin();
@@ -127,6 +151,7 @@ export class MailAccounts{
           const account=this.read(id).catch(()=>undefined);
           unlinkSync(this.file(id));
           this.metadata.delete(id);
+          this.clients.delete(id);
           onRemove(id);
           const secret=await account;
           if(!secret)extra.revoked=false;
@@ -134,7 +159,9 @@ export class MailAccounts{
         }else return fail(error);
       }
       error='MAIL_STORAGE';
-      sendJson(res,200,{local,accounts:local?await this.list():[],login:local?this.login?.status:undefined,...extra});
+      const accounts=local?await this.list():[];
+      const google_client=local&&this.bundled?'bundled':this.savedClient(accounts)?'saved':undefined;
+      sendJson(res,200,{local,accounts,google_client,login:local?this.login?.status:undefined,...extra});
       return true;
     }catch{return fail(error)}
   }

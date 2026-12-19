@@ -13,7 +13,7 @@ const windows={skip:process.platform!=='win32'};
 const path='/api/work/mail-accounts';
 function setup(t) {
   const dir=mkdtempSync(join(tmpdir(),'mail-accounts-'));
-  const mail=new MailAccounts(dir);
+  const mail=new MailAccounts(dir,join(dir,'absent.json'));
   t.after(()=>{mail.close();rmSync(dir,{recursive:true,force:true})});
   async function api(data,local=true,service=mail){
     const req=Readable.from(data?[JSON.stringify({password:'dashboard-pass',...data})]:[]);
@@ -80,6 +80,39 @@ async function login(api){
   callback.searchParams.set('code','test-google-code');
   return {callback,q};
 }
+test('a packaged desktop client starts sign-in without JSON and never exposes credentials',async t=>{
+  const {api,dir}=setup(t);
+  const path=join(dir,'google-desktop.json');
+  fs.writeFileSync(path,gmail.client_json);
+  const service=new MailAccounts(dir,path);
+  t.after(()=>service.close());
+  assert.equal((await api(null,true,service)).body.google_client,'bundled');
+  assert.deepEqual((await api(null,false,service)).body,{local:false,accounts:[]});
+  const result=await api({action:'gmail'},true,service);
+  assert.equal(result.status,200);
+  assert.equal(new URL(result.body.url).searchParams.get('client_id'),'123-desktop.apps.googleusercontent.com');
+  assert(!JSON.stringify(result).includes('google-secret'));
+  const custom={...gmail,client_json:gmail.client_json.replace('123-desktop','456-custom')};
+  const override=await api(custom,true,service);
+  assert.equal(new URL(override.body.url).searchParams.get('client_id'),'456-custom.apps.googleusercontent.com');
+  assert.equal((await api({action:'gmail',client_json:''},true,service)).status,400);
+});
+test('self builds can reuse a single saved desktop identity after restart until removal',windows,async t=>{
+  const {api,dir}=setup(t);
+  google(t);
+  assert.equal((await api({action:'gmail'})).status,400);
+  assert.equal((await loopback((await login(api)).callback)).status,200);
+  const service=new MailAccounts(dir,join(dir,'absent.json'));
+  t.after(()=>service.close());
+  const {body}=await api(null,true,service);
+  assert.equal(body.google_client,'saved');
+  const next=await api({action:'gmail'},true,service);
+  assert.equal(next.body.login,'pending');
+  assert(!JSON.stringify(next).includes('refresh'));
+  await api({action:'cancel'},true,service);
+  await api({action:'remove',id:body.accounts[0].id},true,service);
+  assert.equal((await api({action:'gmail'},true,service)).status,400);
+});
 test('desktop login uses one-shot loopback and PKCE, accepts only verified Google identities with send scope',async t=>{
   const {api,dir}=setup(t),state=google(t);
   const {callback,q}=await login(api);
@@ -150,7 +183,7 @@ test('Gmail refresh checks eligibility before send, fixed test template, ambiguo
   assert.equal((await loopback(callback)).status,200);
   const {body}=await api();
   const [{id}]=body.accounts;
-  assert.deepEqual(body,{local:true,accounts:[{kind:'gmail',email:smtp.email,id}],login:'success'});
+  assert.deepEqual(body,{local:true,accounts:[{kind:'gmail',email:smtp.email,id}],login:'success',google_client:'saved'});
   const data=readFileSync(join(dir,readdirSync(dir)[0]));
   for(const key of ['google-secret','access','refresh',smtp.email])assert(!data.includes(key));
   const send=guard=>mail.send(id,to,guard,{...notice,kind:'test',code:'a1b2c3'});

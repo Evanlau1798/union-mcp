@@ -5,6 +5,8 @@ import path from 'node:path';
 import { archive,sha256,verifyBundle } from './windows-bundle.mjs';
 
 const privateKey=process.env.UNION_SIGNING_KEY;
+const desktop=process.env.UNION_GOOGLE_DESKTOP_JSON;
+delete process.env.UNION_GOOGLE_DESKTOP_JSON;
 delete process.env.UNION_SIGNING_KEY;
 delete process.env.GH_TOKEN;
 const version='node-v22.24.0-win-x64';
@@ -12,6 +14,12 @@ const stamp=JSON.parse(readFileSync('dist/build-info.json'));
 const pkg=JSON.parse(readFileSync('package.json'));
 const preview=process.argv[2]==='--preview';
 if(!preview && (!privateKey || stamp.dirty!==false || stamp.commit!==process.env.RELEASE_SHA || 'v'+pkg.version!==process.env.RELEASE_TAG))throw Error('Expected a clean release build');
+// Installed app credentials are visible to recipients. Never package the source JSON.
+let installed;
+if(desktop){
+  const {clientConfig}=await import('../dist/mail-google.js');
+  try{installed=clientConfig(desktop)}catch{throw Error('Invalid Google Desktop OAuth configuration')}
+}else if(!preview)throw Error('Configure UNION_GOOGLE_DESKTOP_JSON for the Windows release');
 const base=path.resolve('.artifacts',preview?'preview-'+process.pid:'windows-release');
 const root=path.join(base,'portable'), runtime=path.join(root,'runtime');
 if(existsSync(base))throw Error('Package destination already exists');
@@ -34,6 +42,7 @@ for(const item of ['dist','harness','scripts','package.json','package-lock.json'
 }
 const npm=path.join(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli.js');
 run(process.execPath,[npm,'ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],runtime);
+if(installed)writeFileSync(path.join(runtime,'google-desktop.json'),JSON.stringify({installed}),{flag:'wx'});
 const icon=path.join(base,'union.ico');
 run('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',['-NoProfile','-NonInteractive','-File','scripts/build-tray-icon.ps1','-Source',path.resolve('dashboard-ui/public/union.svg'),'-Output',icon]);
 run('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/target:winexe','/codepage:65001','/optimize+','/r:System.Windows.Forms.dll','/win32icon:'+icon,'/out:'+path.join(root,'Union MCP.exe'),path.resolve('scripts/UnionLauncher.cs')]);

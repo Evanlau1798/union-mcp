@@ -7,6 +7,7 @@ import { w } from './labels';
 
 type Account = { id: string; kind: 'gmail' | 'smtp'; email: string };
 type Senders = {
+  google_client?: 'bundled' | 'saved';
   local: boolean; accounts: Account[]; login?: 'pending' | 'failed' | 'success' | 'expired' | 'duplicate'; url?: string; revoked?: boolean;
 };
 type Route = {
@@ -29,15 +30,21 @@ export const routesUrl = '/api/work/mail';
 const input = { size: 'sm', material: 'tinted', clearable: false, autoComplete: 'off', className: 'w-full min-w-0' } as const;
 const validAddress = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
 
-function AddAccount({ Confirm, post }: Controls) {
+function AddAccount({ Confirm, post, client }: Controls & { client?: Senders['google_client'] }) {
   const [file, select] = useState<File>();
   const [host, setHost] = useState('');
   const [email, setEmail] = useState('');
   const [secret, setSecret] = useState('');
   const [port, setPort] = useState('465');
   return <>
+    {client ? <div className="flex flex-wrap items-center justify-between gap-2">
+      <span>{client === 'saved' ? w('沿用本機的 Google 登入設定') : w('新增 Gmail')}</span>
+      <Confirm title={w('新增 Gmail')} action={w('以 Google 登入')} valid
+        warning={w('僅授權寄件，不讀取信箱。請在本機完成 Google 登入。')}
+        save={password => post({ action: 'gmail', password }, true)} />
+    </div> : <p className="muted">{w('此版本未設定 Google 登入。請在進階設定中提供桌面 OAuth 用戶端或使用 SMTP。')}</p>}
     <details className="rounded-2xl bg-(--wash) p-3">
-      <summary>{w('新增 Gmail')}</summary>
+      <summary>{w('進階設定')} · {w('自訂')} Gmail OAuth</summary>
       <div className="mt-3 grid min-w-0 gap-2">
         <p>{w('僅授權寄件，不讀取信箱。請在本機完成 Google 登入。')}</p>
         <label className="grid gap-2">{w('Google 桌面應用程式 OAuth 用戶端 JSON')}
@@ -45,7 +52,7 @@ function AddAccount({ Confirm, post }: Controls) {
             onChange={e => select(e.target.files?.[0])} />
         </label>
         {file && file.size > 16384 && <p role="alert">{w('請檢查信箱設定後再試。')} (16 KB)</p>}
-        <Confirm title={w('新增 Gmail')} action={w('以 Google 登入')} valid={!!file?.size && file.size <= 16384}
+        <Confirm title={w('新增 Gmail')} action={w('使用自訂設定登入')} valid={!!file?.size && file.size <= 16384}
           warning={w('僅授權寄件，不讀取信箱。請在本機完成 Google 登入。')}
           save={async password => {
             if (!file) return;
@@ -223,7 +230,7 @@ export function MailSettings({ Confirm }: Pick<Controls, 'Confirm'>) {
             {w('以 Google 登入')} ↗
           </GlassButton>}
         </div>
-      </> : <AddAccount Confirm={Confirm} post={post} />}
+      </> : <AddAccount Confirm={Confirm} post={post} client={senders.google_client} />}
       {!!senders.accounts.length && <>
         {!bots.some(b => b.paired) && <p>{w('請先在「通道 → Bots」完成配對。')}</p>}
         {bots.map(bot => {
