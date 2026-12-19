@@ -124,9 +124,25 @@ test('loopback cannot outlive the short sign-in window',async t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const {callback}=await login(api);
   t.mock.timers.tick(180001);
-  assert.equal((await api()).body.login,'failed');
+  assert.equal((await api()).body.login,'pending');
+  t.mock.timers.tick(420000);
+  assert.equal((await api()).body.login,'expired');
   t.mock.timers.reset();
   await assert.rejects(loopback(callback));
+});
+test('duplicate Gmail authorization identifies the existing account without overwriting it',windows,async t=>{
+  const {api,dir}=setup(t);
+  google(t);
+  const first=await login(api);
+  assert.equal((await loopback(first.callback)).status,200);
+  const [name]=readdirSync(dir),prior=readFileSync(join(dir,name));
+  const again=await login(api);
+  const response=await loopback(again.callback);
+  assert.equal(response.status,409);
+  assert.match(await response.text(),/already connected/i);
+  assert.equal((await api()).body.login,'duplicate');
+  assert.deepEqual(readdirSync(dir),[name]);
+  assert.deepEqual(readFileSync(join(dir,name)),prior);
 });
 test('Gmail refresh checks eligibility before send, fixed test template, ambiguous result and revocation',windows,async t=>{
   const {api,mail,dir,removed}=setup(t),state=google(t);

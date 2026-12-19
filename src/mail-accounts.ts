@@ -10,7 +10,7 @@ import {clientConfig,gmail,googleSchema,GoogleLogin,revoke} from './mail-google.
 
 export type MailResult='sent'|'failed'|'unknown'|'cancelled';
 export type MailAccount={id:string,kind:'gmail'|'smtp',email:string};
-export type MailState={local:boolean,accounts:MailAccount[],login?:'pending'|'failed'|'success',url?:string,revoked?:boolean};
+export type MailState={local:boolean,accounts:MailAccount[],login?:GoogleLogin['status'],url?:string,revoked?:boolean};
 export type MailAction={password:string}&(
   {action:'gmail',client_json:string}|
   {action:'smtp',host:string,port:465|587,email:string,username:string,smtp_password:string}|
@@ -107,7 +107,7 @@ export class MailAccounts{
           this.login?.cancel();
           const login=this.login=new GoogleLogin();
           extra.url=await login.start(config,async account=>{
-            if((await this.list()).some(a=>a.kind==='gmail'&&a.email===account.email))throw Error('Already connected');
+            if((await this.list()).some(a=>a.kind==='gmail'&&a.email===account.email))return 'duplicate';
             await this.save({kind:'gmail',...account},()=>login.status==='pending'&&this.login===login);
           });
         }else if(input.action==='cancel'){

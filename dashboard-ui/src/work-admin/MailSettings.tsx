@@ -7,7 +7,7 @@ import { w } from './labels';
 
 type Account = { id: string; kind: 'gmail' | 'smtp'; email: string };
 type Senders = {
-  local: boolean; accounts: Account[]; login?: 'pending' | 'failed' | 'success'; url?: string; revoked?: boolean;
+  local: boolean; accounts: Account[]; login?: 'pending' | 'failed' | 'success' | 'expired' | 'duplicate'; url?: string; revoked?: boolean;
 };
 type Route = {
   agent_id: string; account_id: string; to: string; delay_seconds: number; enabled: boolean;
@@ -183,6 +183,8 @@ export function MailSettings({ Confirm }: Pick<Controls, 'Confirm'>) {
         if (body.action === 'gmail') {
           if (!result.url?.startsWith('https://accounts.google.com/o/oauth2/v2/auth?')) throw new ApiError(400, 'MAIL_LOGIN', '');
           setLogin(result.url);
+          // Browsers may block a popup after the async confirmation. Keep the manual link below.
+          window.open(result.url, '_blank', 'noopener,noreferrer');
         } else if (result.login !== 'pending') setLogin(undefined);
         if (body.action === 'remove') warn(result.revoked === false);
         const { url, ...senders } = result;
@@ -210,8 +212,10 @@ export function MailSettings({ Confirm }: Pick<Controls, 'Confirm'>) {
       </div>)}
       {warning && <p role="alert">{w('請在 Google 帳戶檢查並撤銷授權。')}</p>}
       {senders.login === 'failed' && <p role="alert">{w('Google 授權未完成，請重新登入。')}</p>}
+      {senders.login === 'duplicate' && <p role="alert">{w('這個 Gmail 已經連結。請選擇另一個帳戶。')}</p>}
+      {senders.login === 'expired' && <p role="alert">{w('Google 登入已逾時，請重新新增 Gmail。')}</p>}
       {senders.login === 'pending' ? <>
-        <p role="status">{w('正在等待 Google 授權')}</p>
+        <p role="status">{w('請在 10 分鐘內完成 Google 授權。若未開啟新分頁，請按下方按鈕。')}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Confirm valid title={w('取消登入')} action={w('取消登入')} warning={w('正在等待 Google 授權')}
             save={password => post({ action: 'cancel', password }, true)} />

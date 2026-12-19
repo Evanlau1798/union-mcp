@@ -56,14 +56,14 @@ export async function gmail(account:GoogleAccount,raw:string,allowed:()=>boolean
 }
 
 export class GoogleLogin{
-  status:'pending'|'failed'|'success'='pending';
+  status:'pending'|'failed'|'success'|'expired'|'duplicate'='pending';
   private stop?:()=>void;
   cancel(){
     if(this.status==='pending')this.status='failed';
     this.stop?.();
     this.stop=undefined;
   }
-  async start(client:Client,save:(account:GoogleAccount)=>Promise<void>){
+  async start(client:Client,save:(account:GoogleAccount)=>Promise<'duplicate'|void>){
     const state=randomBytes(32).toString('base64url');
     const code_verifier=randomBytes(48).toString('base64url');
     const code_challenge=createHash('sha256').update(code_verifier).digest('base64url');
@@ -81,6 +81,7 @@ export class GoogleLogin{
         query.origin!==origin||query.pathname!=='/'||q.getAll('state').length!==1||q.get('state')!==state)
         return reply(400,'Invalid callback.');
       used=true;
+      clearTimeout(timer);
       server.close();
       try{
         if(q.has('error')||q.getAll('code').length!==1)throw Error('Denied');
@@ -92,7 +93,11 @@ export class GoogleLogin{
         if(!response.ok)throw Error('Identity unavailable');
         const user=await response.json();
         if(user.email_verified!==true||this.status!=='pending')throw Error('Unverified');
-        await save(googleSchema.parse({...client,email:user.email,refresh_token:refresh}));
+        const result=await save(googleSchema.parse({...client,email:user.email,refresh_token:refresh}));
+        if(result==='duplicate'){
+          this.status='duplicate';
+          return reply(409,'Union MCP: This Gmail account is already connected. Choose another account in the dashboard.');
+        }
         this.status='success';
         reply(200,'Union MCP: Google sign-in complete. You can close this window.');
       }catch{
@@ -100,7 +105,10 @@ export class GoogleLogin{
         reply(400,'Union MCP: Sign-in failed. Return to your dashboard to try again.');
       }finally{clearTimeout(timer);this.stop=undefined}
     });
-    const timer=setTimeout(()=>this.cancel(),180000).unref();
+    const timer=setTimeout(()=>{
+      this.status='expired';
+      this.cancel();
+    },600000).unref();
     this.stop=()=>{
       clearTimeout(timer);
       server.close();
