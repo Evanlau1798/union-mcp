@@ -2,10 +2,11 @@ import type { Inspection } from './develop/Develop';
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { TabKey } from './components/TopBar';
 import type { Activity } from './types';
+import { workEnabled } from './features';
 
-export const tabs: TabKey[] = ['overview', 'work', 'sessions', 'channels', 'traffic', 'settings'];
+export const tabs: TabKey[] = ['overview', ...(workEnabled ? ['work' as const] : []), 'sessions', 'channels', 'traffic', 'settings'];
 function readTab() {
-  if (['#work/develop','#work/messages'].includes(location.hash)) return 'work';
+  if (workEnabled && ['#work/develop','#work/messages'].includes(location.hash)) return 'work';
   const tab = location.hash.replace(/^#\/?/, '') as TabKey;
   return tabs.includes(tab) ? tab : 'overview';
 }
@@ -109,7 +110,7 @@ export function useDashboardNavigation(ready: boolean) {
     if (active.current.selected) history.back();
   }, []);
   const navigate = useCallback((tab: TabKey, target?: {channel?: string; tool?: string; request?: Activity}) => {
-    if (active.current.visit.tab === tab) return;
+    if (!tabs.includes(tab) || active.current.visit.tab === tab) return;
     const visit = target ? createVisit(tab, target.channel, target.tool) : defaultVisit(tab, homes);
     write({ visit, index: active.current.index + 1 });
     if (target?.request) inspect(target.request);
@@ -121,6 +122,7 @@ export function useDashboardNavigation(ready: boolean) {
     write({ visit: defaultVisit(readTab(), fresh), index: active.current.index }, true);
   }, [write]);
   const openWork = useCallback((work?: WorkLocation) => {
+    if (!workEnabled) return;
     const { visit, index, work: current } = active.current;
     if (current?.develop && work?.develop && current.task === work.task && (current.inspection || work.inspection)) {
       if (!work.inspection) return history.back();

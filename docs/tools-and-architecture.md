@@ -1,6 +1,6 @@
 # Tools Reference and Architecture
 
-This document details Union MCP's execution architecture, document-first reading gate, fixed 29-tool interface, durable state layer, HTTP security model, and capacity limits.
+This document details Union MCP's execution architecture, document-first reading gate, fixed 22-tool interface, durable state layer, HTTP security model, and capacity limits.
 
 ---
 
@@ -36,7 +36,7 @@ sequenceDiagram
 
 ### Fewer round trips
 
-See the [tool round-trip review](tool-round-trips.md) for examples, measured startup counts and checks to retain.
+See the [22-tool round-trip review](tool-round-trips.md) for examples, measured startup counts and checks to retain.
 
 For a browser task, request the full initial reading in two calls. Keep both responses in the agent's context.
 
@@ -57,25 +57,9 @@ For any task, specify exact names with `for_tools` to bundle the static guides f
 
 ---
 
-## 2. Work Preview Tool Reference
+## 2. Complete 22-Tool Reference
 
-The Work preview exposes 29 tools (10 read-only, 19 write/action). The published v1.2.1 release exposes the original 22.
-
-### Work preview
-
-Only point trusted agents at your local preview. Configure a private absolute `UNION_MCP_WORK_DB` path shared by the dashboard and participating MCP processes. Each agent needs its own pairing token. In `context.open`, set `mode` to `work`, provide `work_token` privately and optionally select `work_task_id`. See the [Work harness](../harness/guides/work.md).
-
-| Tool | Purpose |
-| --- | --- |
-| `read_chat` | Read the latest permitted messages by room ID, session ID or `union://session/<UUID>`. Page backward with `cursor` or check changes with `since`. |
-| `work` | Read a snapshot or text/PDF attachment, assign or delegate a task and publish progress or results. |
-| `inbox` | Wait for deliveries, mark messages read and acknowledge instructions. |
-| `message` | Open a direct conversation, send to a room or retrieve an inline image or image attachment. |
-| `agent` | Edit your profile, pair an assigned child or report wake configuration. |
-| `steer` | Request a change or stop, or withdraw a pending instruction. |
-| `codex_start` | Start or resume a local Codex thread in an authorized working directory. |
-
-The workspace owner can inspect all conversations. Group members share the group's work history. These identities do not isolate untrusted users with the same Windows filesystem access. See [Work mode and sharing](dashboard.md#work-mode) for live access and [event subscriptions](dashboard.md#work-event-subscriptions) for optional client wake. Event methods are separate from the 29 tools.
+Catalog revision: `union-mcp-1.2.2` (9 read-only tools, 13 write/action tools).
 
 ### Context, Reading, and Discovery
 
@@ -133,10 +117,10 @@ The workspace owner can inspect all conversations. Group members share the group
 
 ## 3. HTTP Transport, Auth, and Principal Isolation
 
-When `UNION_MCP_HTTP_CONFIG` is set, `src/http-server.ts` starts a hardened loopback HTTP transport sharing the exact same 29 tools, schemas, and reading gates as `stdio`:
+When `UNION_MCP_HTTP_CONFIG` is set, `src/http-server.ts` starts a hardened loopback HTTP transport sharing the exact same 22 tools, schemas, and reading gates as `stdio`:
 
 - **Network binding**: Listens strictly on `127.0.0.1:<port>`.
-- **Endpoint**: Accepts only `POST /mcp` (other paths return `404`; other HTTP methods return `405 Allow: POST`).
+- **Endpoint**: MCP calls use `POST /mcp`.
 - **Payload cap**: Maximum `8 MiB` per request body (`413` if exceeded); `requestTimeout: 30s`, `headersTimeout: 10s`.
 - **Header & JWT verification**:
   - `Host` must match `new URL(public_url).host` or `127.0.0.1:<port>`.

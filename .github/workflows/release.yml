@@ -45,7 +45,6 @@ jobs:
       - name: Package and sign Windows x64
         env:
           UNION_SIGNING_KEY: ${{ secrets.UNION_SIGNING_KEY }}
-          UNION_GOOGLE_DESKTOP_JSON: ${{ secrets.UNION_GOOGLE_DESKTOP_JSON }}
         run: node scripts/package-windows.mjs
       - name: Publish from a protected exact tag, resuming safely after interruption
         env:

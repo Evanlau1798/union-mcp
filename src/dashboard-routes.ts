@@ -48,7 +48,7 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={work:WorkStore;mail:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+type Dependencies={work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
@@ -167,9 +167,9 @@ export function createDashboardRoutes(deps:Dependencies){
       if(!result.ok){sendJson(res,result.status,{code:result.code,message:result.status===429?'密碼驗證失敗過多，請稍後重試。':'密碼不正確，未套用修改。'});return false;}
       return true;
     };
-    if (pathname.startsWith('/api/work/mail') && await deps.mail.serve(pathname,req,res,!remote,confirmPassword,
+    if (pathname.startsWith('/api/work/mail') && await deps.mail?.serve(pathname,req,res,!remote,confirmPassword,
       session,()=>auth.isActive(session))) return;
-    if (pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword)) return;
+    if (deps.work && pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword)) return;
     if (pathname === '/api/lan') {
       if (remote) {
         if (method === 'GET') sendJson(res, 200, {remote:true});
@@ -241,15 +241,15 @@ export function createDashboardRoutes(deps:Dependencies){
         if(method==='PATCH'){
           const {password:_,...policy}=body as Record<string,unknown>;
           store.media.update(policySchema.parse(policy));
-          deps.work.media.update(store.media.policy());
+          deps.work?.media.update(store.media.policy());
         }else{
-          const workClean=deps.work.media.clear();
+          const workClean=deps.work?.media.clear()??true;
           if(!store.media.clear()||!workClean){
             sendJson(res,503,{code:'CHECKPOINT_BUSY',message:'已移除圖片，資料庫仍在使用中，稍後將自動重試清理。'});return;
           }
         }
       }
-      sendJson(res,200,{...store.media.policy(),used:store.media.usage()+deps.work.media.usage()});return;
+      sendJson(res,200,{...store.media.policy(),used:store.media.usage()+(deps.work?.media.usage()??0)});return;
     }
     const media=/^\/api\/requests\/([^/]+)\/images(?:\/(\d+))?$/.exec(pathname);
     if(media&&method==='GET'){
@@ -285,7 +285,7 @@ export function createDashboardRoutes(deps:Dependencies){
       };
       const items=store.listRequests(filter);
       const requests=filter.timeline?store.timelineRows(items):items.map(sanitizeRequestPreviews);
-      const bots = requestBots(deps.work.db, items);
+      const bots = deps.work && requestBots(deps.work.db, items);
       sendJson(res,200,{requests,bots,...(filter.timeline ? {timestamp: Date.now()} : {}),total:store.countRequests({...filter,beforeSeq:undefined,afterSeq:undefined})});
       return;
     }

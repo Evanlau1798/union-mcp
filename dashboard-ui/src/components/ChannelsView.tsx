@@ -2,6 +2,7 @@ import { CopyButton } from './CopyButton';
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
 import { WorkAdmin } from '@/work-admin/WorkAdmin';
+import { workEnabled } from '@/features';
 import { usesExternalTunnel } from './ChannelSetup';
 import { ChannelEditor } from './ChannelEditor';
 import { channelColor } from '@/request-display';
@@ -45,9 +46,11 @@ function badgeFor(ch: ChannelView): string {
 export function ChannelsView(props: Props) {
   return (
     <div className="page-scroll h-full overflow-y-auto px-4 pb-10 sm:px-6">
-      <div className="mx-auto grid max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]">
+      <div className={workEnabled
+        ? 'mx-auto grid max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
+        : 'mx-auto max-w-6xl'}>
         <ChannelList {...props} />
-        <WorkAdmin inline />
+        {workEnabled && <WorkAdmin inline />}
       </div>
     </div>
   );

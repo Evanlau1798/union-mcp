@@ -5,10 +5,12 @@ import { desktopTool } from './desktop-contracts.js';
 import { codexControlTools, codexQueryTools } from './codex-contracts.js';
 import { antigravityTools } from './antigravity-contracts.js';
 import { workTools } from './work-mcp-contracts.js';
+import { workEnabled } from './work-enabled.js';
 
 const id = z.string().min(1).max(512);
 const nativePath = z.string().min(1).max(32767);
-const catalogSize = 22 + Object.keys(workTools).length;
+export const workCatalog = workEnabled();
+const catalogSize = 22 + (workCatalog ? Object.keys(workTools).length : 0);
 const openContext = z.strictObject({
   action: z.literal('open'), task: z.string().min(1).max(8192), cwd: nativePath, targets: z.array(nativePath).max(32).optional(),
   for_tools: z.array(id).min(1).max(catalogSize).optional().describe('Exact tools planned for this task. Bundle their static guides and required rules.'),
@@ -191,15 +193,17 @@ const mcpSchema = z.union([
 export const packageVersion: string = createRequire(import.meta.url)('../package.json').version;
 
 export const toolDefinitions = {
-  ...workTools,
+  ...(workCatalog ? workTools : {}),
   ...antigravityTools,
   ...codexQueryTools,
   ...codexControlTools,
   browser_use: browserTool,
   computer_use: desktopTool,
   context: {
-    description: 'Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone. For optional Work collaboration use mode="work" and work_token to receive guide:work and a private snapshot. To check new messages in one call add inbox_after:0. Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
-    schema: contextSchema,
+    description: 'Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone.' +
+      (workCatalog ? ' For optional Work collaboration use mode="work" and work_token to receive guide:work and a private snapshot. To check new messages in one call add inbox_after:0.' : '') +
+      ' Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
+    schema: workCatalog ? contextSchema : z.union([openContext, contextSchema.options[2], contextSchema.options[3]]),
     readOnly: false,
     destructive: false,
   },

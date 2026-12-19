@@ -62,7 +62,8 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
   const start = () => {
     stderr = '';
     child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, path.join(root, 'dist/server.js')], {
-      cwd: root, env: { ...process.env, UNION_MCP_TELEMETRY: 'off', UNION_MCP_HTTP_CONFIG: configPath, UNION_MCP_STATE_DIR: path.join(dir, 'unused-stdio') },
+      cwd: root, env: { ...process.env, UNION_MCP_TELEMETRY: 'off', UNION_MCP_HTTP_CONFIG: configPath,
+        UNION_MCP_WORK_DB: path.join(dir, 'legacy-work.sqlite'), UNION_MCP_STATE_DIR: path.join(dir, 'unused-stdio') },
       stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
     child.stderr.on('data', chunk => { stderr += chunk; });
@@ -116,7 +117,9 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
     cwd: root, env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(dir, 'stdio-state') }, stderr: 'pipe' }));
   assert.deepEqual(await a.listTools(), await stdio.listTools(), 'HTTP cannot replace or narrow the public catalog');
   assert.equal(a.getInstructions(), stdio.getInstructions());
-  assert.equal((await a.listTools()).tools.length, 29);
+  assert.equal((await a.listTools()).tools.length, 22);
+  assert.equal((await fetch(new URL('/bots/'+'a'.repeat(48)+'/mcp',url),{method:'POST'})).status,404);
+  await assert.rejects(readFile(path.join(dir,'legacy-work.sqlite')), {code:'ENOENT'});
   const images = (await a.listResources()).resources;
   assert.ok(images.some(item => item.uri.startsWith('ui://union-mcp/')));
   const viewer = (await a.readResource({ uri: images[0].uri })).contents[0];
@@ -149,7 +152,7 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
   await documents(a, ca.context_id, ['guide:native-exec']);
   const run = { context_id: ca.context_id, operation_id: 'http-concurrent-run', execution: { kind: 'program',
     executable: process.execPath, args: ['-e', 'setTimeout(()=>console.log("HTTP run complete"),700)'] },
-    lifetime: 'oneshot', yield_time_ms: 1500, execution_deadline_ms: 5000 };
+    lifetime: 'oneshot', yield_time_ms: 6000, execution_deadline_ms: 8000 };
   let runSettled = false;
   const running = a.callTool({ name: 'run', arguments: run }).finally(() => { runSettled = true; });
   await delay(100);

@@ -21,6 +21,8 @@ const copy = {
   route: ['1 · 指定 Tunnel 路由', '1 · Tunnel route', '1 · 指定 Tunnel 路由', '1 · Tunnel のルート'],
   access: ['2 · 設定 Cloudflare Access', '2 · Cloudflare Access', '2 · 设置 Cloudflare Access', '2 · Cloudflare Access の設定'],
   tunnel: ['3 · 啟動與通知', '3 · Startup and notifications', '3 · 启动与通知', '3 · 起動と通知'],
+  startup: ['3 · 啟動設定', '3 · Startup settings', '3 · 启动设置', '3 · 起動設定'],
+  example: ['例如：個人通道', 'Personal channel', '例如：个人通道', '例：個人用チャンネル'],
   public_url: [
     '填入 Access 保護的公開主機網址，只填 https:// 與主機名稱，省略 /mcp。',
     'Use the public hostname protected by Access. Include https:// and omit /mcp.',

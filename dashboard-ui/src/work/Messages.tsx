@@ -103,7 +103,7 @@ function tableAt(input: string[], i: number) {
 }
 
 // Only HTTP(S) becomes an external link. Session references open an in-app preview.
-const Markdown = memo(function Markdown(inputProps: Prose) {
+const Markdown = /* @__PURE__ */ memo(function Markdown(inputProps: Prose) {
   useLanguage();
   // Share the per-message limit across tables, inline math, and display blocks.
   let remaining = 32;

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { archive,sha256,verifyBundle } from './windows-bundle.mjs';
 
 const privateKey=process.env.UNION_SIGNING_KEY;
-const desktop=process.env.UNION_GOOGLE_DESKTOP_JSON;
+const desktop=process.env.UNION_MCP_ENABLE_WORK==='1' ? process.env.UNION_GOOGLE_DESKTOP_JSON : undefined;
 delete process.env.UNION_GOOGLE_DESKTOP_JSON;
 delete process.env.UNION_SIGNING_KEY;
 delete process.env.GH_TOKEN;
@@ -19,7 +19,7 @@ let installed;
 if(desktop){
   const {clientConfig}=await import('../dist/mail-google.js');
   try{installed=clientConfig(desktop)}catch{throw Error('Invalid Google Desktop OAuth configuration')}
-}else if(!preview)throw Error('Configure UNION_GOOGLE_DESKTOP_JSON for the Windows release');
+}else if(!preview && process.env.UNION_MCP_ENABLE_WORK==='1')throw Error('Configure UNION_GOOGLE_DESKTOP_JSON for a Work release');
 const base=path.resolve('.artifacts',preview?'preview-'+process.pid:'windows-release');
 const root=path.join(base,'portable'), runtime=path.join(root,'runtime');
 if(existsSync(base))throw Error('Package destination already exists');

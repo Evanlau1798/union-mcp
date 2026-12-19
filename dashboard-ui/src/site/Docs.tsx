@@ -7,8 +7,9 @@ import { locale, link, t, useMedia } from './preferences';
 
 const groups:Record<string,string>={
   introduction:t('Getting started','開始使用','开始使用','はじめに'),
-  cloudflare:t('Cloud connections','雲端連線','云端连接','クラウド接続'),
-  stdio:t('Alternatives','其他連線方式','其他连接方式','その他の接続方法'),
+  stdio:t('Desktop and OpenAI Tunnel','桌面程式與 OpenAI Tunnel','桌面客户端与 OpenAI Tunnel','デスクトップと OpenAI Tunnel'),
+  cloudflare:t('Remote HTTP','HTTP 遠端','HTTP 远端','リモート HTTP'),
+  verification:t('Check the connection','檢查連線','检查连接','接続チェック'),
   overview:t('Dashboard','控制台','控制台','ダッシュボード'),
   updates:t('Support','更新與疑難排解','更新与故障排查','更新とトラブル対処'),
 };

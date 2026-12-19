@@ -23,6 +23,7 @@ import { authSweepColors, useSlide } from './motion';
 import { pendingRestart, restartResult } from './useRestart';
 import { useTheme } from './theme';
 import { WorkView } from './work/WorkView';
+import { workEnabled } from './features';
 import type { AuthState, OverviewSnapshot } from './types';
 
 export function App() {
@@ -124,7 +125,7 @@ export function App() {
         if (closed || source !== stream) return;
         try { applyLanguage(JSON.parse(event.data)); } catch { /* Ignore malformed frame. */ }
       });
-      stream.addEventListener('work', event => {
+      if (workEnabled) stream.addEventListener('work', event => {
         if (closed || source !== stream) return;
         try {
           const { revision } = JSON.parse(event.data);
@@ -441,7 +442,7 @@ export function App() {
                   />
                 </div>
               )}
-              {tab === 'work' && <WorkView revision={workRevision} onUnauthorized={markUnauthorized}
+              {workEnabled && tab === 'work' && <WorkView revision={workRevision} onUnauthorized={markUnauthorized}
                 location={navigation.entry.work} open={navigation.openWork} session={navigation.homes.work.filters} />}
               <SettingsPage active={tab === 'settings'}>
                 <SettingsView

@@ -1,3 +1,4 @@
+import './enable-work.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkStore } from '../dist/work-store.js';

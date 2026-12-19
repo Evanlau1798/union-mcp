@@ -1,6 +1,7 @@
 import {pruneNotifications} from './work-events.js';
 import {cleanupAttachments} from './work-attachments.js';
 import {WorkStore} from './work-store.js';
+import {workEnabled} from './work-enabled.js';
 import {managedWorkSource,invalidateWorkSource} from './work-wake.js';
 import {WorkDispatch} from './work-dispatch.js';
 import {DashboardMail} from './dashboard-mail.js';
@@ -94,7 +95,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     managedServicesPath: options.managedServicesPath,
     dbPath: options.dbPath,
     dashboardPort:()=>boundPort,
-    invalidateWork:(origin,wakeOnly)=>invalidateWorkSource(work.db,origin,wakeOnly),
+    invalidateWork:(origin,wakeOnly)=>{if(work)invalidateWorkSource(work.db,origin,wakeOnly)},
     nodeExecutable: options.nodeExecutable,
     store,
     services,
@@ -308,9 +309,9 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     return (req, res) => { void serve(req, res, remote); };
   }, options.lanInterfaces);
   const lanHandoff = path.join(options.artifactsRoot, 'dashboard', 'lan-update.json');
-  const work=new WorkStore(channels.workDbPath);
-  channels.flagLegacyWorkProfiles();
-  managedWorkSource.set(work.db,(origin)=>{
+  const work=workEnabled()?new WorkStore(channels.workDbPath):undefined;
+  if(work)channels.flagLegacyWorkProfiles();
+  if(work)managedWorkSource.set(work.db,(origin)=>{
     const list=store.listChannels().filter(c=>c.managed&&c.kind==='http_cloudflare'&&
       typeof c.config.public_url==='string'&&(!origin||origin===c.config.public_url));
     if(list.length!==1)return;
@@ -319,7 +320,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       return {public_url,wake_origin,wake_port,restart_required:list[0].config.work_restart_required===true};
   });
   let workRevision=-1;
-  const mail=new DashboardMail(work.db,path.join(path.dirname(auth.authPath),'mail'));
+  const mail=work && new DashboardMail(work.db,path.join(path.dirname(auth.authPath),'mail'));
   const handleApi=createDashboardRoutes({work,mail,lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
     onSystemShutdown: options.onSystemShutdown && (() => { lan.close(lanHandoff); options.onSystemShutdown!(); }),
   }),repoRoot:options.repoRoot,port:()=>boundPort,
@@ -394,14 +395,15 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     server.once('error', reject);
     server.listen(options.port, '127.0.0.1', resolve);
   });
-  const dispatch=new WorkDispatch(work);
-  mail.start();
+  const dispatch=work && new WorkDispatch(work);
+  mail?.start();
   boundPort = (server.address() as AddressInfo).port;
   if (existsSync(lanHandoff)) void lan.resume(lanHandoff);
 
   // Initial prune, tray status export, and background timers
   const prune=()=>{
     store.prune();
+    if(!work)return;
     cleanupAttachments(work.db);
     pruneNotifications(work.db);
     work.media.prune();
@@ -409,15 +411,15 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   try { prune(); } catch { /* Best-effort startup prune. */ }
   writeTrayStatus(true);
   const pruneTimer = setInterval(() => {
-    try { prune(); work.media.checkpoint(); } catch { /* Best-effort prune. */ }
+    try { prune(); work?.media.checkpoint(); } catch { /* Best-effort prune. */ }
   }, options.pruneIntervalMs ?? 5 * 60 * 1000);
   pruneTimer.unref?.();
 
   const streamTimer = setInterval(() => {
     try {
-      dispatch.poll();
-      const revision=work.revision();
-      if(revision!==workRevision){
+      dispatch?.poll();
+      const revision=work?.revision();
+      if(revision!==undefined&&revision!==workRevision){
         workRevision=revision;
         for(const client of sseClients)if(!client.writableEnded&&!client.destroyed)
           client.write('event: work\ndata: '+JSON.stringify({revision})+'\n\n');
@@ -451,9 +453,9 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
         server.close(err => err ? reject(err) : resolve());
         server.closeAllConnections();
       });
-      await mail.close();
-      await dispatch.close();
-      work.close();
+      await mail?.close();
+      await dispatch?.close();
+      work?.close();
       store.close();
     })();
     return closing;

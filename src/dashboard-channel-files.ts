@@ -7,6 +7,7 @@ import {UnionError} from './errors.js';
 import {hashFileStreaming} from './spool.js';
 import {writeDpapiSecret} from './dashboard-secrets.js';
 import {wakeEndpoint} from './work-wake.js';
+import {workEnabled} from './work-enabled.js';
 import type {ServiceController} from './dashboard-services.js';
 import type {ChannelRecord,TelemetryStore} from './telemetry-store.js';
 import {optionalProvidersSchema,SLUG_PATTERN,type AutostartConfigFile,type AutostartServiceEntry,type ChannelManagerOptions,type UpdateChannelInput} from './dashboard-channel-contracts.js';
@@ -110,6 +111,7 @@ export class DashboardChannelFiles {
   }
 
   protected workEnv(config:Record<string,unknown>){
+    if(!workEnabled())return [];
     const lines=[
       '$env:UNION_MCP_WORK_DB = '+psSingleQuote(this.workDbPath),
       '$env:UNION_MCP_WORK_ORIGIN = '+psSingleQuote(String(config.public_url)),
@@ -266,7 +268,7 @@ export class DashboardChannelFiles {
     if(existing.managed&&typeof config.launcher_path==='string'){
       const file=this.ownedFile(config.launcher_path,existing.channel_id);
       let content=readFileSync(file,'utf8');
-      if(existing.kind==='http_cloudflare'&&config.http_config_path){
+      if(workEnabled()&&existing.kind==='http_cloudflare'&&config.http_config_path){
         if(!this.hasWorkEnv(content,existing.config))config.work_restart_required=config.requires_restart=true;
         content=this.withWorkEnv(content,config);
       }

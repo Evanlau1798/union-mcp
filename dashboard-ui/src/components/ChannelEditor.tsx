@@ -1,4 +1,5 @@
 import { t } from '@/i18n';
+import { workEnabled } from '@/features';
 import { channelText as c } from './channelCopy';
 import { clientPath, EgoProvider, TunnelClient, useClients } from './ChannelClients';
 import { FieldLink, SetupHelp, emptyWake, HttpHint, usesExternalTunnel, WakeFields, wakeFields } from './ChannelSetup';
@@ -92,7 +93,7 @@ export function ChannelEditor({
       .then(({ configuration }) => {
         if (!active) return;
         setInitial(configuration);
-        if (typeof configuration.wake_origin === 'string') {
+        if (workEnabled && typeof configuration.wake_origin === 'string') {
           setWake({ origin: configuration.wake_origin.replace(/^wss:/, 'https:'), port: String(configuration.wake_port) });
         }
         setFields(
@@ -114,7 +115,7 @@ export function ChannelEditor({
   const save = async () => {
     if (saving || clients.installing || !initial) return;
     const patch: Record<string, unknown> = { monitoring: monitor };
-    if (http && channel.managed) {
+    if (workEnabled && http && channel.managed) {
       const settings = wakeFields(wake, fields.public_url, fields.port);
       if (!settings) {
         setError(c('invalidWake'));
@@ -262,7 +263,7 @@ export function ChannelEditor({
                       key === 'port' ? 'number' : 'text'),
                   )}
                   {external && <p className="muted text-xs">{c('external')}</p>}
-                  {http && !initial.imported_from_autostart && (
+                  {workEnabled && http && !initial.imported_from_autostart && (
                     <WakeFields value={wake} editing={!!initial.wake_origin}
                       onChange={value => { mark(true); setWake(value); setError(''); }} />
                   )}

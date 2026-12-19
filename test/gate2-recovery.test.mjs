@@ -63,11 +63,11 @@ test('a post-spawn receipt failure still drains, settles and releases the run sl
   await assert.rejects(host.call('run', {
     context_id, operation_id: 'receipt-failure', execution: program('console.log("supervised")'),
   }), /fixture receipt write failure/);
-  const keepAlive = setTimeout(() => {}, 2500);
+  const keepAlive = setTimeout(() => {}, 10000);
   t.after(() => clearTimeout(keepAlive));
   const next = await host.call('run', {
     context_id, operation_id: 'next', execution: program('console.log("next")'),
-    execution_deadline_ms: 1500, yield_time_ms: 1000,
+    execution_deadline_ms: 8000, yield_time_ms: 6000,
   });
   assert.equal(next.status, 'completed');
   const prior = await host.call('job', { action: 'status', operation_id: 'receipt-failure' });

@@ -51,7 +51,8 @@ const tabs = () => [
     <path d="M2 7h3m6 0h11M2 17h11m6 0h3" />
     <circle cx="8" cy="7" r="3" /><circle cx="16" cy="17" r="3" />
   </> },
-].sort((a,b) => tabOrder.indexOf(a.value as TabKey) - tabOrder.indexOf(b.value as TabKey)).map(({ glyph, ...option }) => ({
+].filter(item => tabOrder.includes(item.value as TabKey))
+  .sort((a,b) => tabOrder.indexOf(a.value as TabKey) - tabOrder.indexOf(b.value as TabKey)).map(({ glyph, ...option }) => ({
   ...option,
   icon: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="2.15" strokeLinecap="round" strokeLinejoin="round">{glyph}</svg>,

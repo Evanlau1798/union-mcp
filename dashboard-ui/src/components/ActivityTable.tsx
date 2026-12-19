@@ -7,6 +7,7 @@ import { activityCwd, sameActivity, taskKey, type ConnectionTask } from '../../.
 import { describeRequest } from '../../../src/dashboard-request-summary';
 import { api } from '@/api';
 import { useNavigation } from '@/navigation';
+import { workEnabled } from '@/features';
 import { channelColor, failed, formatTime, requestStatus, toolLabel } from '@/request-display';
 import type { Activity, ChannelView, RequestView } from '@/types';
 import { ActivityClock, Elapsed } from './ActivityClock';
@@ -119,7 +120,7 @@ const ActivityRow = memo(function ActivityRow({ row, name, color, threshold, sta
         <span className="activity-channel muted block truncate text-xs" title={name}>{name}</span>
       </span>
       <span className="activity-command truncate font-mono" title={text}>
-        {row.bot_id && <span aria-hidden className="min-[720px]:hidden">{name} · </span>}{text}
+        {workEnabled && row.bot_id && <span aria-hidden className="min-[720px]:hidden">{name} · </span>}{text}
       </span>
       <span className="activity-cwd muted flex min-w-0 text-xs" title={dir} aria-label={t('工作目錄 ') + (dir || '—')}>
         {split > 0 && <span className="truncate">{dir.slice(0, split)}</span>}
@@ -147,7 +148,7 @@ export function botLabel(id: string, sources: Map<string,string>) {
 
 function sourceName(row: Activity, {channels, sources}: Props) {
   const name = channels.get(row.channel_id)?.name ?? row.channel_name;
-  return row.bot_id ? botLabel(row.bot_id, sources) + ' · ' + name : name;
+  return workEnabled && row.bot_id ? botLabel(row.bot_id, sources) + ' · ' + name : name;
 }
 
 function Inspection(props: Props) {

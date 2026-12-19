@@ -11,6 +11,7 @@ import { ChannelPicker } from './ChannelPicker';
 import { GlassButton, GlassSelect } from './liquid-glass';
 import { readPreferences } from '@/preferences';
 import { BotDiagnostics } from '@/work-admin/BotDiagnostics';
+import { workEnabled } from '@/features';
 
 function Lane({
   events,
@@ -45,7 +46,7 @@ function Lane({
           multi = events.length > 1;
         const label = multi
           ? events.length + t(' 筆活動')
-          : (item.bot_id ? botLabel(item.bot_id,sources) + ' · ' : '') + toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
+          : (workEnabled && item.bot_id ? botLabel(item.bot_id,sources) + ' · ' : '') + toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
             (queued.has(item.request_id) ? t('排隊中') : item.duration_ms === null ? requestStatus[item.status].label : activityDuration(item.duration_ms));
         return (
           <button
@@ -206,9 +207,9 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
           >
             {t('只看異常')}
           </GlassButton>
-          <GlassButton size="md" pull={false} material="tinted" className="chip" aria-pressed={bots}
-            onClick={() => { group(null); showBots(!bots); }}>Bots</GlassButton>
-          {bots && <BotDiagnostics rows={displayed} names={sources} />}
+          {workEnabled && <GlassButton size="md" pull={false} material="tinted" className="chip" aria-pressed={bots}
+            onClick={() => { group(null); showBots(!bots); }}>Bots</GlassButton>}
+          {workEnabled && bots && <BotDiagnostics rows={displayed} names={sources} />}
           <GlassButton
             size="md"
             pull={false}

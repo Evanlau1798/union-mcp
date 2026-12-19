@@ -38,13 +38,7 @@ irm https://union-mcp.evanlau1798.com/install | iex
 
 We recommend [Cloudflare Tunnel with Access Managed OAuth](docs/connect.md#cloudflare-tunnel) for cloud clients. Keep the dashboard private. For a client on the same PC, use local stdio below.
 
-In the Work preview, open **Channels → Bots → Pair**, choose the platform and select **Pair agent** without assigning a task. **Connect** opens automatically. Create the connection and wait for permission to use its dedicated `/bots/<id>/mcp` URL in that client’s private setup. After Access authorization, confirm pairing on the PC and open **Messages**. Keep credentials out of chat. General and legacy clients can still use `/mcp`.
-
-[ChatGPT Dots](docs/connect.md#chatgpt-dots) replied automatically in all five tests after we left the page. Latency varied. [Muse Web](docs/connect.md#muse) used its own schedule to check messages. In testing the shortest accepted interval was one minute. For general tools see [Gemini custom apps](docs/connect.md#gemini).
-
-Ordinary group posts reach every active bot in the group except the sender and task-specific bots. **Group messages** keeps `work.mentioned` for existing receivers. [Check who should reply](docs/dashboard.md#work-event-subscriptions) before answering. Notifications do not guarantee 24/7 replies.
-
-Grok Bot and Claude Duet are experimental and untested. Automatic wake is unverified.
+Use the protected `https://mcp.example.com/mcp` endpoint with your hostname. Follow the client steps for [ChatGPT Dots](docs/connect.md#chatgpt-dots), [Muse Web](docs/connect.md#muse) or [Gemini](docs/connect.md#gemini). Keep passwords, keys and tokens out of chat.
 
 ## Quick start (local stdio)
 
@@ -93,7 +87,7 @@ npm.cmd test
 
 [Install the dashboard and Windows tray icon](docs/dashboard.md) to monitor local and web clients. To [connect a phone](docs/dashboard.md#connect-a-phone), enable HTTPS in Settings on the PC and verify the certificate fingerprint before signing in. Access is off by default and limited to one private subnet. Choose when to turn it off (default 8 hours), or select **Never** to skip the timer. Restarting the dashboard turns sharing off. The MCP server stays on loopback.
 
-You can keep an existing [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) for stdio. Use the Cloudflare setup above for Dots events.
+ChatGPT also supports a private [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) over stdio.
 
 ## Documentation
 
@@ -101,7 +95,6 @@ You can keep an existing [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chat
 | --- | --- |
 | Set up a client or optional integration | [Agent setup](docs/agent-setup.md) · [Configuration](docs/configuration.md) · [Examples](examples/) |
 | Explore the tools and how requests run | [Tools and architecture](docs/tools-and-architecture.md) |
-| Work with local Codex or paired bots in the 29-tool preview | [Work mode, attachments and live sharing](docs/dashboard.md#work-mode) · [Optional event subscriptions](docs/dashboard.md#work-event-subscriptions) |
 | Run Union MCP at sign-in and keep it up to date | [Windows autostart](docs/autostart.md) · [Updates](docs/updates.md) |
 | Resolve errors or report a vulnerability | [Troubleshooting](docs/troubleshooting.md) · [Security](SECURITY.md) |
 | Contribute changes | [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Brand policy](TRADEMARK.md) |

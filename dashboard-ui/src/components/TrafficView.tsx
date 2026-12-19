@@ -9,6 +9,7 @@ import { ActivityTable } from './ActivityTable';
 import type { OverviewSnapshot, RequestView } from '@/types';
 import { ChannelPicker } from './ChannelPicker';
 import { BotDiagnostics } from '@/work-admin/BotDiagnostics';
+import { workEnabled } from '@/features';
 import { GlassButton, GlassSelect, GlassInput } from './liquid-glass';
 
 const searchOptics = { shadow: 0.25, cursorLight: false };
@@ -216,9 +217,9 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
                 {label}
               </GlassButton>
             ))}
-            <GlassButton size="md" pull={false} material="tinted" className="chip" aria-pressed={bots}
-              onClick={() => change(() => setBots(!bots))}>Bots</GlassButton>
-            {bots && <BotDiagnostics rows={items} names={sources} />}
+            {workEnabled && <GlassButton size="md" pull={false} material="tinted" className="chip" aria-pressed={bots}
+              onClick={() => change(() => setBots(!bots))}>Bots</GlassButton>}
+            {workEnabled && bots && <BotDiagnostics rows={items} names={sources} />}
             <GlassButton
               size="md"
               pull={false}

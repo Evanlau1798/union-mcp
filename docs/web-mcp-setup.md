@@ -2,48 +2,20 @@
 
 ## 1. Choose a connection
 
-For cloud apps we recommend [Cloudflare Tunnel with Access Managed OAuth](connect.md#cloudflare-tunnel). For a desktop client on this PC use [local stdio](connect.md#local-stdio). Section 2 covers an alternative private OpenAI stdio tunnel. Section 3 covers manual HTTP configuration.
+For a desktop client on this PC use [local stdio](connect.md#local-stdio). For cloud clients use [Cloudflare Tunnel with Access Managed OAuth](connect.md#cloudflare-tunnel) and the endpoint `https://mcp.example.com/mcp` with your own hostname. Section 2 covers a private OpenAI stdio tunnel. Section 3 covers manual HTTP configuration.
 
 ```text
 Cloud client → Access login + OAuth → Tunnel → HTTP on 127.0.0.1
-                                              ├─ /mcp             General and legacy clients
-                                              └─ /bots/<id>/mcp   Dedicated Work connection
 Local client → stdio                           Dashboard stays private
 ```
 
 | Client | What to do after Cloudflare setup |
 |---|---|
-| [ChatGPT Dots](connect.md#chatgpt-dots) | Register this plugin’s redirect URI, switch back to DCR, pair, then [test a direct message](dashboard.md#work-event-subscriptions). |
-| [Muse](connect.md#muse) | Register Muse’s own callback and test a scheduled check. [Group walkthrough in Traditional Chinese](muse.md). |
+| [ChatGPT Dots](connect.md#chatgpt-dots) | Register this plugin’s redirect URI, switch back to DCR and authorize the plugin. |
+| [Muse](connect.md#muse) | Register Muse’s own callback and authorize its private connector. [繁體中文教學](muse.md). |
 | [Gemini](connect.md#gemini) | Add a custom app and check the tools in a new Auto chat. |
-| Grok Bot · Experimental | Untested. Check remote MCP and OAuth support before pairing. |
-| Claude Duet · Experimental | Untested. Check the inbox manually if the client supports pairing. |
 
-Dots automatically replied in 5/5 tests after we left the page. Each used three Work tool calls, `context.open(inbox_message_id)` → `message.send(ack_reply=true)` → `task_close`. Latency varied. HTTP 200 confirms callback acceptance only. Events only prompt a check. Automatic replies are not guaranteed 24/7.
-
-Muse Web completed Access and OAuth pairing and a scheduled check, reply and close in three tool calls. The shortest interval accepted was 1 minute. Muse rejected 30 seconds. We observed no native MCP Events subscription in Muse. Scheduled checks can be delayed.
-
-### Work preview
-
-These steps cover the unreleased 29-tool preview. With the original v1.2.1 release (22 tools), use the general `/mcp` endpoint, skip Bot setup and run the [read-only check](#4-verify-your-setup-read-only-prompts).
-
-On the host PC choose **Channels → Add channel → Remote HTTP**. Enter the HTTPS origin without a path and the tunnel’s local destination port, then the allowed email, issuer and AUD. Keep the existing Access policy. If the route already runs elsewhere choose **Use an existing external tunnel**. Otherwise enter the official executable path and tunnel token locally. For guided help use **Get help from an agent → Copy agent prompt**.
-
-New managed HTTP launchers receive the dashboard’s private `UNION_MCP_WORK_DB` path and the channel’s public `UNION_MCP_WORK_ORIGIN` automatically, including when the tunnel runs externally. The dashboard selects a single managed HTTP channel automatically. With multiple channels, set `UNION_MCP_WORK_ORIGIN=https://mcp.example.com` on the dashboard to select the intended origin. An explicit value takes precedence.
-
-For manual HTTP startup use the same Windows user and absolute private `UNION_MCP_WORK_DB` path as the dashboard. Set the dashboard origin explicitly. Check older launchers for missing settings and restart affected processes after changes. For optional [Muse push](connect.md#websocket-notifications-experimental), route only `/event` on a separate host to the dedicated port. Dots and scheduled checks do not need this route.
-
-1. Open **Channels → Bots → Add Bot**, choose the platform first and leave Task unset. **Add Bot** opens **Connect**. **Copy prompt for AI** provides platform setup instructions. For an existing bot select its name. Choose **Create connection → Copy URL**. Wait for explicit authorization to provide the public HTTPS endpoint in that bot’s private setup. Muse Web used a private connector setup conversation with no separate URL field. Keep the URL out of public posts, groups and other agents’ chats. It contains no secrets. Never provide credentials in chat.
-2. For Dots, keep the same custom MCP server form open. In advanced OAuth switch temporarily to a custom client and copy the complete redirect URI. In the matching Access application open Advanced settings → [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/) → Allowed redirect URIs. Add that exact URI without wildcards and keep existing entries. Return to the original form and switch back to DCR before creating and authorizing the plugin. See [OpenAI authentication](https://developers.openai.com/plugins/build/auth).
-3. Check the bot and time on the PC. Within five minutes choose **Confirm pairing** only for your own request. Revoke unknown connections. First [check a DM in Work](connect.md#verification-and-cleanup). In **Messages** configure [MCP Events](https://developers.openai.com/plugins/build/mcp-events) separately. The OAuth redirect and webhook are different URLs.
-
-4. For Dots, save the allowed events, then choose **Copy monitoring instructions** and use the paired plugin. Once active, open **Messages → Verify delivery**. In **Connections → Bot messages** compare the message ID, retrieval and reply times with the original conversation.
-
-**Group messages** uses `work.mentioned` for compatibility. Check existing subscriptions and monitoring instructions before resuming. Ordinary group posts reach all active bots in the group except the sender and task-specific bots. Only the assigned bot receives each structured discussion turn or wake test. [Fetch the exact message](dashboard.md#work-event-subscriptions) and check `delivery.addressed`, mentions and `reply_to`. If someone else is addressed, acknowledge as read without replying.
-
-### When Cloudflare rotates the JWT
-
-After validating the Access JWT, Union MCP uses the signed `oauth.client_id` to identify the client, with `client_id` and `azp` as alternatives. If none is usable, the binding depends on the whole verified JWT. In that case, after renewal recreate the connection and update the authorized private configuration, then confirm the new pairing on the host PC.
+Run the [read-only check](#4-verify-your-setup-read-only-prompts) and confirm the requests in Traffic.
 
 > [!WARNING]
 > **Security rules**:
@@ -115,7 +87,7 @@ Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP
 4. Under **Connection**, select **Tunnel**, then pick your Tunnel (or provide its `tunnel_id` if prompted).
 5. Configure authentication according to your Tunnel profile. A private stdio Tunnel profile may show **None** in the ChatGPT UI because access is governed by the private Tunnel; this never disables OAuth on a separate public HTTPS endpoint.
 6. Review the capability disclosure and click **Create as a plugin**.
-7. Verify that ChatGPT discovers **22 tools for v1.2.1, or 29 for the Work preview**, including `context`, `read`, `run`, `browser_use`, `computer_use`, and `task_close`.
+7. Verify that ChatGPT discovers **22 tools**, including `context`, `read`, `run`, `browser_use`, `computer_use`, and `task_close`.
 
 ### 2.5 Using and Updating Tools in ChatGPT
 
@@ -179,19 +151,19 @@ Before publishing any route, configure the Access protection in section 3.3.
 5. Confirm that your team domain matches `issuer` (`https://<your-team>.cloudflareaccess.com`).
 
 > [!NOTE]
-> Union MCP verifies `Cf-Access-Jwt-Assertion` locally by fetching JWKS from `<issuer>/cdn-cgi/access/certs`, checking `alg === "RS256"`, exact `iss`, `aud`, `exp`/`nbf`, and `email`, plus strict `Host` and `Origin` checks. Check the full endpoint with an unauthenticated POST. Expect a 401 challenge with `resource_metadata` for OAuth discovery. Check that its `resource` matches the exact URL, including the bot path when present. Disable the route if anonymous MCP calls succeed.
+> Union MCP verifies `Cf-Access-Jwt-Assertion` locally by fetching JWKS from `<issuer>/cdn-cgi/access/certs`, checking `alg === "RS256"`, exact `iss`, `aud`, `exp`/`nbf`, and `email`, plus strict `Host` and `Origin` checks. Check the full endpoint with an unauthenticated POST. Expect a 401 challenge with `resource_metadata` for OAuth discovery. Check that its `resource` matches the exact URL. Disable the route if anonymous MCP calls succeed.
 
 ### 3.4 Connect in Gemini Web
 
 1. Sign in to [Gemini](https://gemini.google.com/) and open [Connectors / Custom Apps](https://gemini.google.com/customize/connectors).
 2. Click **Create custom app** (or search if you already linked an instance to avoid creating duplicates).
-3. For Work use the complete generated Gemini bot URL. For general access use the following example.
+3. Enter the full MCP endpoint URL including `/mcp` as shown below.
    ```text
    https://mcp.example.com/mcp
    ```
 4. Click **Next** and complete the Cloudflare Access / OAuth sign-in flow in your browser using the authorized account.
-5. If prompted for OAuth client credentials by a non-auto-registering setup, supply the OAuth client ID/secret created for that Access integration. **Never enter an OpenAI API key or Cloudflare Tunnel token here.**
-6. Save the app (for example `Union MCP`), open its details page, wait for actions to finish loading, and confirm **22 actions for v1.2.1, or 29 for the Work preview** are listed, including `run`, `browser_use`, and `computer_use`.
+5. If OAuth registration fails, verify the exact callback and DCR settings in Access. Keep credentials out of chat.
+6. Save the app (for example `Union MCP`), open its details page, wait for actions to finish loading, and confirm **22 actions** are listed, including `run`, `browser_use`, and `computer_use`.
 
 ### 3.5 Using and Syncing Schemas in Gemini
 

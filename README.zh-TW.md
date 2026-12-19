@@ -38,13 +38,7 @@ irm https://union-mcp.evanlau1798.com/install | iex
 
 雲端服務建議使用 [Cloudflare Tunnel 搭配 Access Managed OAuth](docs/connect.zh-TW.md#cloudflare-tunnel)。控制台留在本機。只在同一台電腦上連線時，可改用下方的 stdio。
 
-Work 預覽版請在「通道 → Bots → 配對」先選平台，任務維持「無」。按「配對代理」後會直接開啟「連線配對」。建立連線後，先取得使用者授權，再將專屬的 `/bots/<id>/mcp` 完整網址用於該用戶端的私人設定。完成 Access 授權後，回主機確認配對，再開啟「訊息接收」。勿在對話中提供憑證。一般與相容連線沿用 `/mcp`。
-
-[ChatGPT Dots](docs/connect.zh-TW.md#chatgpt-dots) 實測離頁後 5 次均自動回覆，延遲不一。[Muse Web](docs/muse.md) 可使用原生排程查收，實測最短間隔為 1 分鐘。一般工具可參閱 [Gemini 自訂應用程式](docs/connect.zh-TW.md#gemini)。
-
-一般群組訊息預設投遞給群組內所有啟用中的 Bot，排除寄件者與限定任務的 Bot。「群組訊息」沿用 `work.mentioned`，相容既有接收器。收到通知後請先[核對回覆對象](docs/connect.zh-TW.md#chatgpt-dots)。通知無法保證全天候回覆。
-
-Grok Bot 和 Claude Duet 仍屬實驗性，尚未實測，無法保證自動喚醒。
+將 `https://mcp.example.com/mcp` 換成自己受保護的網址，再依 [ChatGPT Dots](docs/connect.zh-TW.md#chatgpt-dots)、[Muse Web](docs/muse.md) 或 [Gemini](docs/connect.zh-TW.md#gemini) 的步驟連線。請勿在對話中提供密碼、金鑰或權杖。
 
 ## 快速開始（本機 stdio）
 
@@ -94,7 +88,7 @@ npm.cmd test
 
 要[用手機查看控制台](docs/dashboard.md#connect-a-phone)，請在電腦開啟「設定 → 區域網路 → 允許區網連入」。手機須與電腦位於同一私人子網路，登入前請核對 HTTPS 憑證指紋。此功能預設關閉。開啟時可選擇自動關閉時間（預設 8 小時），或選「永不」取消計時。重啟控制台仍會關閉區網連入。MCP 服務仍只接受本機連線。
 
-若工作區已使用 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel)，可保留這條 stdio 通道。Dots 事件請使用上方的雲端連線。
+ChatGPT 也可以透過 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) 使用私有的 stdio 通道。
 
 ## 文件導覽
 
@@ -102,7 +96,6 @@ npm.cmd test
 | --- | --- |
 | 設定客戶端或選用整合 | [Agent 安裝指南](docs/agent-setup.md) · [設定參考](docs/configuration.md) · [範例](examples/) |
 | 認識工具與請求處理流程 | [工具與架構](docs/tools-and-architecture.md) |
-| 使用 Work 預覽版的 29 項工具 | [工作模式、附件、分享最新進度與訂閱喚醒](docs/connect.zh-TW.md#設定) |
 | 登入時自動啟動並保持版本更新 | [Windows 自動啟動](docs/autostart.md) · [更新](docs/updates.md) |
 | 排除錯誤或回報漏洞 | [疑難排解](docs/troubleshooting.md) · [安全指南](SECURITY.md) |
 | 參與開發 | [貢獻指南](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [品牌政策](TRADEMARK.md) |

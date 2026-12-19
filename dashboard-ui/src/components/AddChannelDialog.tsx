@@ -1,4 +1,5 @@
 import { t } from '@/i18n';
+import { workEnabled } from '@/features';
 import { channelText as c } from './channelCopy';
 import { clientPath, EgoProvider, TunnelClient, useClients } from './ChannelClients';
 import { FieldLink, emptyWake, HttpHint, SetupHelp, WakeFields, wakeFields } from './ChannelSetup';
@@ -134,7 +135,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
       return;
     }
     if (missing) return;
-    const settings = http ? wakeFields(wake, publicUrl, port) : {};
+    const settings = workEnabled && http ? wakeFields(wake, publicUrl, port) : {};
     if (!settings) {
       setError(c('invalidWake'));
       return;
@@ -252,12 +253,12 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
             <div key={kind + step} className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-1 py-1">
               <SetupHelp kind={kind} external={external} muse={!!wake.origin.trim()} clients={clients} />
               {http && <h3 ref={heading} tabIndex={-1} className="text-sm font-semibold">
-                {[c('route'), c('access'), c('tunnel')][step]}
+                {[c('route'), c('access'), c(workEnabled ? 'tunnel' : 'startup')][step]}
               </h3>}
               {step === 0 && (
                 <>
                   <Field id="ch-name" label={t('通道名稱')} required maxLength={80} pattern=".*\S.*"
-                    placeholder={t('例如：個人雲端工作區')} value={name} onValueChange={setName} />
+                    placeholder={workEnabled ? t('例如：個人雲端工作區') : c('example')} value={name} onValueChange={setName} />
                   <details>
                     <summary>{t('通道識別碼')} · {t('留空則自動產生')}</summary>
                     <Field id="ch-slug" label={t('通道識別碼')} hint={t('小寫英數與 -，可留空')}
@@ -308,7 +309,7 @@ export function AddChannelDialog({ open, onOpenChange, onCreated }: Props) {
                 </>
               )}
               {!next && kind !== 'stdio_local' && <>
-                {http && <WakeFields value={wake} onChange={value => { setWake(value); setError(null); }} />}
+                {workEnabled && http && <WakeFields value={wake} onChange={value => { setWake(value); setError(null); }} />}
                 <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#F2F2F7] px-3.5 py-2.5 dark:bg-[#2C2C2E]">
                   <Switch size="sm" label={t('開機自動啟動')} color="#007AFF" checked={autostart} onChange={setAutostart} />
                   <Switch size="sm" label={t('建立後立即啟動')} color="#34C759" checked={startNow} onChange={setStartNow} />

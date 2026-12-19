@@ -13,7 +13,7 @@ All paths must be **native absolute paths** (for example `C:\path\to\file` or `\
 
 | Variable | Mode / Feature | Paired With | Description |
 |---|---|---|---|
-| `UNION_MCP_HTTP_CONFIG` | HTTP mode | None | Absolute path to the JSON config file for authenticated loopback HTTP mode (`POST /mcp` and paired `/bots/<id>/mcp` routes). Unset = `stdio` mode. |
+| `UNION_MCP_HTTP_CONFIG` | HTTP mode | None | Absolute path to the JSON config file for authenticated loopback HTTP mode (`POST /mcp`). Unset = `stdio` mode. |
 | `UNION_MCP_STATE_DIR` | Durable state (`stdio`) | None | Custom directory for durable operation receipts, SQLite lock, and output spools. Defaults to `<os.tmpdir()>/union-mcp-state/<hash>`. Overridden by `state_directory` in HTTP config when HTTP mode is active. |
 | `UNION_MCP_SKILL_SOURCES` | Skills | None | JSON array defining additional skill root directories beyond automatic `<cwd>/.agents/skills`. |
 | `UNION_ANTIGRAVITY_ROOT` | Antigravity | None | Custom root directory containing `antigravity`, `antigravity-ide`, and `antigravity-cli` subdirectories. Defaults to `<homedir>/.gemini`. |
@@ -29,17 +29,9 @@ All paths must be **native absolute paths** (for example `C:\path\to\file` or `\
 | `UNION_MCP_CHANNEL_NAME` | Dashboard telemetry | None | Optional human-readable channel label displayed in the local dashboard. |
 | `UNION_MCP_CHANNEL_KIND` | Dashboard telemetry | None | Optional channel kind (`http_cloudflare`, `stdio_openai_tunnel`, or `stdio_local`). |
 | `UNION_MCP_DASHBOARD_DB` | Dashboard telemetry | None | Custom absolute path to the shared SQLite WAL `telemetry.sqlite` database. Defaults to `<repo>/.artifacts/dashboard/telemetry.sqlite`. |
-| `UNION_MCP_WORK_ORIGIN` | Work dashboard | Unset | For [bot pairing](connect.md#cloudflare-tunnel), set the exact public HTTPS origin of the protected HTTP channel, e.g. `https://mcp.example.com`, without a path or trailing slash. |
-| `UNION_MCP_WORK_WAKE_ORIGIN` | Dashboard and HTTP host | Unset | Manual [Muse push](connect.md#websocket-notifications-experimental) only. Set a separate `wss://notify.example.com` origin on both processes and forward only `/event`. Keep Access on MCP. |
-| `UNION_MCP_WORK_WAKE_PORT` | Dashboard and HTTP host | Unset | Set the same free notification port on both processes when specifying the wake origin, e.g. `59273`. |
-| `UNION_MCP_WORK_DB` | Work preview | Dashboard and participating MCP hosts | Set the same private absolute path to `work.sqlite` in each process before startup. The dashboard defaults to a file beside its telemetry database. MCP hosts require this variable for paired Work contexts. Only authenticated HTTP hosts offer [Work events](dashboard.md#work-event-subscriptions). |
 | `UNION_MCP_TELEMETRY` | Dashboard telemetry | None | Set to `off` to disable telemetry reporting for a host process (used automatically by updater smoke checks). |
 | `UNION_MCP_DASHBOARD_CONFIG` | Dashboard server | None | Custom absolute path to `.artifacts/dashboard/config.json` (see [examples/dashboard-config.example.json](../examples/dashboard-config.example.json)). |
 | `UNION_MCP_DASHBOARD_PORT` | Dashboard server | None | Dashboard port (default `28330`). The optional [private LAN HTTPS listener](dashboard.md#connect-a-phone) uses the same port on one selected address. |
-
-Configure [email fallback](dashboard.md#email-fallback) locally under **Settings → Work**. Keep the dashboard service running. Choose **Sign in with Google** on this PC for identity and `gmail.send`. SMTP uses the provider’s host, sender address as login and a separate SMTP password over TLS (465) or mandatory STARTTLS (587). Keep secrets out of environment variables, MCP configuration and chat. Windows DPAPI protects saved credentials under the dashboard’s Windows account. Removing a sender removes its bot routes. Check Google access separately if revocation fails.
-
-For Windows releases, set the packaging secret `UNION_GOOGLE_DESKTOP_JSON` to a dedicated Google **Desktop app** client configuration. The ZIP includes its public-client ID and desktop secret, which anyone with the ZIP can extract. Never use a web client, user tokens or a service account. Keep the original JSON out of Git. Complete Google’s [sensitive scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) before a public launch. Preview builds can omit the setting and use Advanced settings instead.
 
 ---
 

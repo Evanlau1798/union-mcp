@@ -7,6 +7,7 @@ import { RestartControl } from './RestartControl';
 import { LanAccess } from './LanAccess';
 import { Preferences } from './Preferences';
 import { WorkSettings } from '@/work-admin/WorkSettings';
+import { workEnabled } from '@/features';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
@@ -156,9 +157,9 @@ export function SettingsView({
         <section className="settings-prefs" hidden={group !== 'features' && group !== 'images'}>
           <Preferences initial={snapshot.monitoring} images={group==='images'} saveNote={saveNote} />
         </section>
-        <section hidden={group !== 'work'}>
+        {workEnabled && <section hidden={group !== 'work'}>
           <WorkSettings active={group === 'work'} />
-        </section>
+        </section>}
         <section hidden={group !== 'features'}>
           <LanAccess />
           <h2 className="mt-3 px-1">{t('帳號與安全')}</h2>

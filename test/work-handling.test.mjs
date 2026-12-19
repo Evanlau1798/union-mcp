@@ -1,3 +1,4 @@
+import './enable-work.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,7 +10,6 @@ import { UnionHost } from '../dist/host.js';
 import { WorkStore } from '../dist/work-store.js';
 import { botRequest, changeConnection, connections } from '../dist/work-connections.js';
 import { mute, wakeAllowed } from '../dist/work-recovery.js';
-
 async function fixture(t) {
   const cwd=mkdtempSync(join(tmpdir(),'work-handling-'));
   const previous=process.env.UNION_MCP_WORK_DB;

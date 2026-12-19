@@ -1,3 +1,4 @@
+import './enable-work.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHmac, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';

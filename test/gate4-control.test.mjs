@@ -110,7 +110,7 @@ test('Desktop control checks guide, exact identity and baseline before delivery 
   const context_id = await open(host);
   const catalog = await host.call('discover', { context_id, kind: 'tools', query: 'codex_' });
   assert.deepEqual(catalog.tools.map(tool => tool.name).sort(), [
-    'codex_list', 'codex_read', 'codex_resume', 'codex_send', 'codex_start', 'codex_status', 'codex_stop', 'codex_watch',
+    'codex_list', 'codex_read', 'codex_resume', 'codex_send', 'codex_status', 'codex_stop', 'codex_watch',
   ]);
   const request = { ...await target(host, context_id), operation_id: 'desktop-send' };
   const unread = await open(host, false);

@@ -24,10 +24,12 @@ const channel='/api/channels/external';
 const connections='/api/work/connections';
 const events='/api/work/events';
 
-async function fixture(t){
+async function fixture(t,work=true){
   const dir=await mkdtemp(join(tmpdir(),"union channel's work-"));
   const previous=process.env;
   process.env={...previous};
+  if(work)process.env.UNION_MCP_ENABLE_WORK='1';
+  else delete process.env.UNION_MCP_ENABLE_WORK;
   for(const key of ['DB','ORIGIN','WAKE_ORIGIN','WAKE_PORT','PREVIEW'])delete process.env['UNION_MCP_WORK_'+key];
   const authPath=join(dir,'auth.json'),managedServicesPath=join(dir,'services.json');
   const credentials={username:'operator',password:'SyntheticPassword#2026'};
@@ -86,6 +88,15 @@ async function fixture(t){
   };
   return {reopen,api,create,patch,profile,started,dbPath,launch,pair,managedServicesPath,dashboard};
 }
+
+test('stable dashboard does not open Work data, expose APIs or configure bot launchers',async t=>{
+  const f=await fixture(t,false);
+  for(const path of ['/api/work','/api/work/mail','/api/work/connections'])await f.api(path,undefined,404);
+  await f.api('/api/work',{action:'pair',name:'Bot',operation_id:crypto.randomUUID()},404);
+  await f.create();
+  assert.equal((await f.profile()).env.UNION_MCP_WORK_DB,undefined);
+  await assert.rejects(readFile(f.dbPath),{code:'ENOENT'});
+});
 
 async function freePort(){
   const socket=createServer().listen(0,'127.0.0.1');

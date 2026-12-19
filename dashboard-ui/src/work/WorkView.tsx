@@ -28,7 +28,7 @@ type Props = {
   revision: number | null; onUnauthorized: () => void; session: Session;
   location?: Location; open: (next?: Location) => void;
 };
-export const WorkView = memo(function WorkView({ revision, onUnauthorized, session, location:historyEntry, open }: Props) {
+export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUnauthorized, session, location:historyEntry, open }: Props) {
   const location=historyEntry && !session.has('deleted:'+(historyEntry.develop?historyEntry.task:historyEntry.room)) ? historyEntry : undefined;
   const language=useLanguage();
   const { change, refresh, reload, error } = useWork(session, onUnauthorized);

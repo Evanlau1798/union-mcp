@@ -1,3 +1,4 @@
+import './enable-work.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -461,7 +462,6 @@ test('an active update prevents shutdown before the controlled dashboard handoff
  running=true;
  assert.equal((await f.req('/api/system/shutdown','POST',{})).status,409);
 });
-
 test('Work dashboard requires session and CSRF, and shares encrypted images only in scope',async t=>{
  const {handle,headers,req}=await fixture(t);
  assert.equal((await fetch(handle.url+'/api/work')).status,401);

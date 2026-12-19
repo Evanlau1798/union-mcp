@@ -10,6 +10,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { accessKeys, accessOwner, authorized, connectorProof, type HttpConfig } from './http-access.js';
 import { openWorkEvents } from './work-events.js';
 import { startWake } from './work-wake.js';
+import { workEnabled } from './work-enabled.js';
 import { type UnionHost } from './host.js';
 import { type HostObserver } from './host-observer.js';
 import { createHost, createServer } from './server-runtime.js';
@@ -17,7 +18,7 @@ import { createHost, createServer } from './server-runtime.js';
 const rpc=channel('union-mcp.bot-rpc');
 export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: HostObserver) {
   const loadKeys = accessKeys(config);
-  const events = openWorkEvents(accessOwner(config));
+  const events = workEnabled() ? openWorkEvents(accessOwner(config)) : undefined;
   if(events){
     connections(events.db);
     const legacy=events.db.prepare(`SELECT id FROM work_connections LEFT JOIN work_identity USING(id)
