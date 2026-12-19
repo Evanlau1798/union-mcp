@@ -47,6 +47,14 @@ export function initMail(db:DatabaseSync){
       msg INTEGER REFERENCES messages(id) ON DELETE CASCADE,room TEXT,created INTEGER,
       kind TEXT NOT NULL,batch INTEGER,PRIMARY KEY(actor,msg));
     CREATE INDEX IF NOT EXISTS work_mail_age ON work_mail_pending(created);
+    -- One-shot sockets close after dispatch. Keep that fact until the mail item itself is gone.
+    CREATE TABLE IF NOT EXISTS work_mail_notified(
+      actor TEXT, msg INTEGER, PRIMARY KEY(actor,msg),
+      FOREIGN KEY(actor,msg) REFERENCES work_mail_pending(actor,msg) ON DELETE CASCADE);
+    CREATE TRIGGER IF NOT EXISTS mail_wake BEFORE INSERT ON work_event_logs WHEN new.sent_at IS NOT NULL BEGIN
+      INSERT OR IGNORE INTO work_mail_notified SELECT actor,msg FROM work_mail_pending
+        WHERE actor=new.actor AND msg=new.msg;
+    END;
     CREATE TRIGGER IF NOT EXISTS mail_capture AFTER INSERT ON delivery WHEN new.state='stored' BEGIN
       INSERT OR IGNORE INTO work_mail_pending(actor,msg,room,created,kind)
         SELECT new.actor,new.msg,m.room_id,m.created_at,'unread' FROM work_mail_routes s

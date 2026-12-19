@@ -152,7 +152,12 @@ export async function changeMail(db:DatabaseSync,input:Row,send:SendMail,state:M
   return mailSettings(db);
 }
 
-const immediate=(s:ReturnType<MailStatus>)=>s.auth==='valid'&&s.offline&&!s.waiting;
+function unreadDue(db:DatabaseSync,actor:string,row:Row,s:ReturnType<MailStatus>,now:number){
+  if(Number(row.created)+Number(row.delay_seconds)*1000<=now)return true;
+  // A one-shot receiver closes on dispatch. Its disconnect is not evidence that this wake failed.
+  return s.auth==='valid'&&s.offline&&!s.waiting&&!db.prepare(
+    'SELECT 1 FROM work_mail_notified WHERE actor=? AND msg=?').get(actor,Number(row.msg));
+}
 
 function nativePath(db:DatabaseSync,actor:string,row:Row){
   const event=row.kind==='plan'?'work.task_assigned':row.kind==='steer'?'work.steer':
@@ -178,7 +183,7 @@ function batch(db:DatabaseSync,actor:string,state:MailStatus){
   const first=pending[0];
   if(first&&Number(first.next_at)>now)return;
   const resume=rows.filter(r=>r.type==='read'&&handling(db,actor,Number(r.msg),now).resume&&!nativePath(db,actor,r));
-  const due=first&&(immediate(status)||Number(first.created)+Number(first.delay_seconds)*1000<=now);
+  const due=first&&unreadDue(db,actor,first,status,now);
   if(!due&&!resume.length)return;
   const notice:MailNotice={kind:resume.length?'resume':'unread',message_id:Number((resume[0]??first).msg)};
   const level=first?.level==null?0:Math.min(3,Number(first.level)+1);
@@ -190,10 +195,10 @@ function batch(db:DatabaseSync,actor:string,state:MailStatus){
     const current=state(actor);
     if(current.auth==='invalid')return false;
     const time=Date.now();
-    const matched=db.prepare(`SELECT q.room,m.kind,r.kind room_kind,q.kind type,q.created,s.delay_seconds
+    const matched=db.prepare(`SELECT q.msg,q.room,m.kind,r.kind room_kind,q.kind type,q.created,s.delay_seconds
       ${eligible} AND q.batch=$id AND s.account_id=$account
       AND (q.kind='unread' OR h.reminded_at=last.created)`).all({actor,now:time,id,account});
-    return matched.some(r=>r.type==='unread'?immediate(current)||Number(r.created)+Number(r.delay_seconds)*1000<=time:
+    return matched.some(r=>r.type==='unread'?unreadDue(db,actor,r,current,time):
       !nativePath(db,actor,r));
   };
   // Only a definite cancellation can return an unused reservation to another transport.

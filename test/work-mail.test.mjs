@@ -176,6 +176,34 @@ test('disabling the route during a read reminder returns the claim to the remain
   assert.equal(markReminder(db,agent_id,msg),true);
 });
 
+test('a one-shot wake closing after dispatch still gives the bot its configured pickup window',async t=>{
+  const {db,agent_id,room_id,enable,post,advance,tick,state,sent}=await setup(t);
+  await enable();
+  const {wakeState}=await import('../dist/work-wake.js');
+  changeConnection(db,'https://union.example.invalid',{action:'create',agent_id});
+  wakeState(db,agent_id);
+  db.prepare(`INSERT INTO work_wake(actor,expires,kinds) VALUES(?,?,'["work.direct_message"]')`)
+    .run(agent_id,Date.now()+600000);
+  const msg=await post();
+  assert.equal(db.prepare('UPDATE work_wake_pending SET attempts=1 WHERE actor=? AND msg=?').run(agent_id,msg).changes,1);
+  const log=db.prepare(`INSERT INTO work_event_logs(actor,msg,kind,room,subscription,created,sent_at,attempts)
+    VALUES(?,?,'work.direct_message',?,?,?,?,1)`);
+  log.run(agent_id,msg,room_id,'one-shot',Date.now(),Date.now());
+  for(let i=0;i<101;i++)log.run(agent_id,msg,room_id,'queued-'+i,Date.now()+1,null);
+  assert.equal(db.prepare('SELECT 1 FROM work_event_logs WHERE sent_at IS NOT NULL').get(),undefined);
+  db.prepare('DELETE FROM work_wake WHERE actor=?').run(agent_id);
+  db.prepare(`INSERT INTO work_wake(actor,expires,kinds) VALUES(?,?,'["work.direct_message"]')`)
+    .run(agent_id,Date.now()+600000);
+  state.offline=true;
+  advance(900);
+  await tick();
+  assert.equal(sent.length,0);
+  advance(59100);
+  await tick();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].message_id,msg);
+});
+
 test('a live Muse receiver blocks only read recovery and its loss allows one fallback',async t=>{
   const {db,post,agent_id,enable,advance,tick,sent}=await setup(t);
   const origin='https://union.example.invalid',receiver='wss://wake.example.invalid';
