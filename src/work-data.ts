@@ -230,17 +230,20 @@ export class WorkData {
     const exact=id!==undefined,bound=num(exact?id:after);
     const limit=get&&input.limit!==undefined?num(input.limit,inboxPageMax):inboxPageMax;
     check(actor!=='user'&&limit>0&&(!exact||bound>0&&after===undefined&&input.limit===undefined));
-    const task=receiver?.task??null;
+    const {cursor,...page}=this.pending(actor,bound,exact,limit,receiver);
+    const linked=!get&&exact&&receiver?.exact&&receiver.catchUp?page.messages[0]?.task_id:null;
+    const task=receiver?.task??(typeof linked==='string'?linked:null);
     const tasks=this.all(`SELECT id,agent_id,status FROM tasks WHERE agent_id=? AND status IN ('queued','running','waiting')
       AND ${this.visible(actor)} AND (? IS NULL OR id=?) ORDER BY created_at DESC`,actor,actor,task,task);
-    const {cursor,...page}=this.pending(actor,bound,exact,limit,receiver);
-    const active=receiver&&!receiver.task?standby(this.db,actor):{};
+    const active=receiver&&!task?standby(this.db,actor):{};
     if(!exact)return {me:actor,tasks,...page,cursor,...active};
     const {unread_count,pending_rooms,oldest}=this.get(`SELECT count(*) unread_count,
       count(DISTINCT r.id) pending_rooms,min(m.created_at) oldest ${pendingMail}
-      AND (? IS NULL OR m.task_id=?)`,actor,receiver?.task??null,receiver?.task??null)!;
+      AND (? IS NULL OR m.task_id=?)`,actor,task,task)!;
     const inbox_summary={unread_count,pending_rooms,oldest_unread_seconds:oldest==null?0:Math.max(0,Math.floor((Date.now()-Number(oldest))/1000))};
-    return {me:actor,tasks,...page,inbox_summary,...active};
+    // An exact delivery says nothing about older unread messages. Start catch-up at zero.
+    const start=receiver?.catchUp&&!task&&page.messages.length?{cursor:0}:{};
+    return {me:actor,tasks,...page,inbox_summary,...active,...start};
   }
   private routing(actor:string,message:Row){
     const room=this.room(actor,String(message.room_id));

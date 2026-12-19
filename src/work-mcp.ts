@@ -9,7 +9,7 @@ import type { WorkRequest } from './work-mcp-contracts.js';
 import type { WorkStore } from './work-store.js';
 import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
-import { take, toolStarted, toolFinished, type Receiver } from './work-handling.js';
+import { standby, take, toolStarted, toolFinished, type Receiver } from './work-handling.js';
 
 export type WorkBinding = {
   actor: string; token: string; taskId?: string; connection?: string; generation?: number;
@@ -153,6 +153,9 @@ export class WorkMcp {
       const actor=this.authenticate(binding);
       const page=store.deliveryView(actor,input,!ready,receiver);
       if(receiver.task && !page.tasks.some(t=>t.id===receiver.task)) throw authError();
+      // An exact task notification narrows subsequent waits even without an explicit work_task_id.
+      const linked=page.messages[0]?.task_id;
+      if(ready && receiver.exact && receiver.catchUp && typeof linked==='string')receiver.task??=linked;
       ready?.(page);
       const ids=page.messages.map(m=>Number(m.id));
       take(db,actor,receiver.owner,ids);
@@ -281,6 +284,11 @@ export class WorkMcp {
     if (input.action === 'pair' && result.agent_id && input.task_id === binding.taskId) binding.taskId = undefined;
     // Finishing or transferring a task must never broaden avatar permissions in this context.
     binding.avatarTaskId ??= binding.taskId;
+    if (input.action === 'send' && input.ack_reply && result.message_id &&
+        binding.receiver?.catchUp && !binding.receiver.task && !binding.taskId) {
+      const window = standby(this.store.db, actor);
+      if (window.wait_ms > 0) return { ...result, standby: { action: 'wait', after: 0, ...window } };
+    }
     return result;
   }
 

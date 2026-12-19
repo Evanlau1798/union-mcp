@@ -42,7 +42,7 @@ Every change requires a stable UUID `operation_id`. Keep it for that exact opera
 
 ### Waiting for a reply in an active session
 
-For authorized automatic standby, keep one main waiter. Use `inbox(action="wait",context_id=...,after=0,wait_ms=...)` then pass the returned cursor. Check `active_until` (Unix ms) after each response. A new conversation message renews the ten-minute window. Empty checks do not. Stop on `already_waiting`, expiry or a user stop. Close with `task_close`. The separate platform schedule checks for missed deliveries every 20 minutes when enabled. Do not create another schedule.
+For authorized automatic standby, keep one main waiter. After replying, use the reply's `standby` hint with the same context for `inbox(action="wait",context_id=...,after=0,wait_ms=...)`. Exact lookups start at zero to include earlier unread messages. Use the cursor from subsequent waits. The hint is optional and grants no permission. Check `active_until` (Unix ms) after each response. A new conversation message renews the ten-minute window. Empty checks do not. Stop on `already_waiting`, expiry or a user stop. Close with `task_close`. The separate platform schedule checks for missed deliveries every 20 minutes when enabled. Do not create another schedule.
 
 After an interrupted wait, start the next authorized check with `inbox_after=0`. Opening can include `inbox_wait_ms` (1–55000 ms) only if authorized and within the remaining window. Never combine it with an exact ID. For dashboard standby honor the explicit deadline below.
 

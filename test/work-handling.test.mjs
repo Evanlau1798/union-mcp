@@ -14,8 +14,7 @@ async function fixture(t) {
   const cwd=mkdtempSync(join(tmpdir(),'work-handling-'));
   const previous=process.env.UNION_MCP_WORK_DB;
   const store=new WorkStore(process.env.UNION_MCP_WORK_DB=join(cwd,'store.sqlite')),db=store.db;
-  const hosts=[];
-  const create=()=>{
+  const hosts=[],create=()=>{
     const host=new UnionHost({stateDirectory:join(cwd,'state'+hosts.length),harnessDirectory:fileURLToPath(new URL('../harness/',import.meta.url))});
     hosts.push(host);
     return host;
@@ -27,8 +26,7 @@ async function fixture(t) {
     else process.env.UNION_MCP_WORK_DB=previous;
     rmSync(cwd,{recursive:true,force:true,maxRetries:5});
   });
-  const host=create();
-  const user=(action,fields)=>store.call('user',{action,operation_id:randomUUID(),...fields});
+  const host=create(),user=(action,fields)=>store.call('user',{action,operation_id:randomUUID(),...fields});
   const {agent_id:actor}=await user('pair',{name:'bot'});
   const other=await user('pair',{name:'other'});
   const {room_id}=await user('room',{peer_id:actor});
@@ -59,10 +57,11 @@ test('four simultaneous wake paths share one owner per recipient, including plai
   await assert.rejects(reply(results[j].context_id,id,{...group,ack_reply:false},hosts[j]));
   const op={...group,operation_id:randomUUID()};
   const sent=await reply(results[winner].context_id,id,op,hosts[winner]);
+  assert.deepEqual(sent.standby,{action:'wait',after:0,wait_ms:20000,active_until:Date.now()+600000});
   assert.deepEqual(await reply(results[winner].context_id,id,op,hosts[winner]),sent);
   await assert.rejects(reply(results[winner].context_id,id,{...group,ack_reply:false},hosts[winner]));
   const peer=await open({work_token:other.token,inbox_message_id:id},host,null);
-  await reply(peer.context_id,id,group);
+  assert.equal((await reply(peer.context_id,id,group)).standby,undefined);
   assert.equal(db.prepare('SELECT count(*) n FROM messages WHERE reply_to=?').get(id).n,2);
 });
 
@@ -70,6 +69,7 @@ test('first read, real progress and just one takeover survive restart and fence 
   const {db,host,send,open,reply,create,advance,actor}=await fixture(t);
   const id=await send(),request={inbox_message_id:id};
   const first=await open(request);
+  assert.equal(first.work.cursor,0,'start main standby without skipping older deliveries');
   advance(119999);
   await host.work.call({action:'typing',context_id:first.context_id,message_id:id,active:true,operation_id:randomUUID()});
   assert.deepEqual((await open(request)).work.messages,[]);
@@ -387,8 +387,8 @@ test('a stopped wait does not leave an active row after the owning store closes'
   assert.equal(db.prepare('SELECT count(*) n FROM work_waiting WHERE actor=?').get(actor).n,0);
 });
 
-test('paired independent work remains available before and after checking an empty inbox',async t=>{
-  const {host,open,send,reply}=await fixture(t);
+test('paired main contexts retain standby after both empty and task-specific checks',async t=>{
+  const {host,open,send,reply,group,actor,user}=await fixture(t);
   const run=async context_id=>{
     const context=host.state.getContext(context_id);
     const input={operation_id:randomUUID(),context_id,path:'example',content:'x'};
@@ -405,6 +405,9 @@ test('paired independent work remains available before and after checking an emp
   await host.work.call({context_id:main.context_id,action:'get',message_id:id});
   await reply(main.context_id,id);
   await run(main.context_id);
+  const {message_id}=await user('task',{...group,agent_id:actor,title:'linked'});
+  const exact=await host.work.call({context_id:main.context_id,action:'get',message_id});
+  assert.deepEqual([exact.cursor,exact.wait_ms],[0,20000]);
 });
 
 test('crashed tool owners become uncertain, never auto-resume or permanently report working',async t=>{
@@ -442,24 +445,29 @@ test('a process that exits without running cleanup leaves an uncertain tool, not
   assert.deepEqual((await open({inbox_after:0})).work.messages,[]);
 });
 
-test('a background child receiver does not see another active task or its hint',async t=>{
-  const {open,group,user,actor}=await fixture(t);
+for(const exact of [true,false])test(`task receiver stays isolated (exact=${exact})`,async t=>{
+  const {open,group,user,actor,host,reply}=await fixture(t);
   const first=await user('task',{...group,agent_id:actor,title:'one'});
   await user('task',{...group,agent_id:actor,title:'two'});
-  const {work,work_hint}=await open({work_task_id:first.task_id,inbox_after:0});
+  const {context_id,work,work_hint}=await open(exact?{inbox_message_id:first.message_id}:{work_task_id:first.task_id,inbox_after:0});
   assert.deepEqual(work.tasks.map(t=>t.id),[first.task_id]);
   assert.equal(work_hint,1);
+  if(exact)assert.equal(work.cursor,undefined);
+  assert.equal((await reply(context_id,first.message_id,group)).standby,undefined);
+  const next=await host.work.call({action:'wait',context_id,after:0,wait_ms:0});
+  assert.deepEqual(next.messages,[]);
 });
 
 test('system wake challenges and their replies do not extend the active window',async t=>{
   const {open,send,advance,actor,room_id,db,host,reply}=await fixture(t);
-  const id=await send();
+  const earlier=await send(),id=await send();
   const {context_id}=await open({inbox_message_id:id});
-  await reply(context_id,id);
+  const {standby}=await reply(context_id,id);
+  const next=await host.work.call({context_id,action:'wait',after:standby.after,wait_ms:0});
+  assert.deepEqual(next.messages.map(m=>m.id),[earlier]);
   const until=Date.now()+600000;
   advance(400000);
-  const {install}=await import('../dist/work-events-monitor.js');
-  install(db);
+  (await import('../dist/work-events-monitor.js')).install(db);
   host.work.store.sendWakeTest(actor,room_id,'system probe');
   const probe=Number(db.prepare('SELECT msg FROM work_event_tests').get().msg);
   const test=await open({inbox_message_id:probe});
