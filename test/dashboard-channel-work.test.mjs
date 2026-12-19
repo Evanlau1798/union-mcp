@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {once} from 'node:events';
@@ -393,7 +393,7 @@ for(const managed of [false,true])test(`HTTP slug containing cloudflare cannot r
     assert.equal(server.dpapi_token_file,undefined);
     if(managed){
       const tunnel=services.find(s=>s.name==='cloudflare-tunnel-'+slug);
-      assert.equal(tunnel.executable,replacement);
+      assert.equal(tunnel.executable,await realpath(replacement));
       assert.match(tunnel.executable_sha256,/^[a-f0-9]{64}$/);
       assert.equal(tunnel.dpapi_env_var,'TUNNEL_TOKEN');
       assert.equal(tunnel.dpapi_token_file,join(root,'fixture.dpapi'));

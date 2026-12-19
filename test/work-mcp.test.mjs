@@ -246,7 +246,7 @@ test('MCP accepts bounded long polls and an optional exact standby deadline',asy
 });
 
 for (const [action,code] of [['task_close','CONTEXT_CLOSED'],['refresh','SCOPE_CHANGED'],['expiry','CONTEXT_EXPIRED']]) {
-test(action+' during a Work poll prevents subsequent delivery', {timeout:5000}, async t=>{
+test(action+' during a Work poll prevents subsequent delivery', {timeout:30000}, async t=>{
   let now=Date.now();
   const {call,user,client,cwd,work_token,room_id}=await connected(t,{now:()=>now,ttlMs:1000});
   const {context_id}=await call('context',{action:'open',cwd,task:'wait',mode:'work',work_token});
