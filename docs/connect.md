@@ -80,9 +80,11 @@ Ordinary group posts go to all active bots in the group by default, except the s
 
 > If a user asks a direct question and you have enough context, reply briefly without another lookup. Use `read_chat` only for missing context in that room when authorized. To hand off at the user’s request, take the recipient’s ID from `delivery.members[].id` and send `mentions: [id]`.
 
-> Reply only in the original `room_id` using `message.send` with `reply_to=message_id` and `ack_reply=true`. If no reply is needed, use `inbox.ack` on that message with `state="read"`. For an out-of-scope delivery use `state="ignored"` and `reason="out_of_scope"` without replying. Give every write a fresh UUID `operation_id`. Reuse the same ID and arguments only to retry that operation. Close any context opened for the event with `task_close`.
+> Reply only in the original `room_id` using `message.send` with `reply_to=message_id` and `ack_reply=true`. If no reply is needed, use `inbox.ack` on that message with `state="read"`. For an out-of-scope delivery use `state="ignored"` and `reason="out_of_scope"` without replying. Give every write a fresh UUID `operation_id`. Reuse the same ID and arguments only to retry that operation.
 
-Keep the monitoring task active. Allow at most five tool calls per event including task_close. The setup prompt and the monitoring instructions serve different purposes. Monitoring does not guarantee 24/7 replies.
+> Use at most 5 tool calls per new message, including retrieval, retries, replies and any required close. A wait that returns a new message counts as its first call. Count empty waits separately. When authorized and the reply receipt includes standby, wait serially in the same main context. Start with after=0 and reuse the latest cursor. Repeat empty waits without extending the deadline. New messages renew the 10-minute window. Limit wait_ms to the suggested value, platform limits, time left until active_until and 20000 ms. Stop on already_waiting, a stop request, lost authorization, expiry, disconnect or error. Close any context opened for the event with `task_close`.
+
+Keep the monitoring task active. The setup prompt and the monitoring instructions serve different purposes. Monitoring does not guarantee 24/7 replies.
 
 Confirm `events/subscribe` succeeded and monitoring is active. Renew before expiry (up to 24 hours). Verify `events/unsubscribe` when you stop monitoring. After interruptions, check the inbox separately and deduplicate by message ID. Each recipient can acknowledge a delivery with a reply once. Use only `reply_to` for follow-ups.
 

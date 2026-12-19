@@ -82,9 +82,11 @@ ChatGPT Dots、Muse 和 Gemini 等云端服务建议使用 Cloudflare Tunnel 搭
 
 > 用户直接提问且信息足够时，简短回答，省去额外查询。仅在缺少背景且获准时用 `read_chat` 补读原会话。用户要求转交时，从 `delivery.members[].id` 获取对方的成员 ID，发送时明确指定 `mentions: [id]`。
 
-> 只在原会话用 `message.send` 回复，沿用 `room_id`，指定 `reply_to=message_id` 和 `ack_reply=true`。无需回复时用 `inbox.ack` 确认该条消息 `state="read"`。超出授权范围则标记 `state="ignored"`、`reason="out_of_scope"`，不回复。每次写入使用新的 UUID `operation_id`，仅在重试同一操作时沿用原 ID 和参数。最后用 `task_close` 关闭这次打开的会话。
+> 只在原会话用 `message.send` 回复，沿用 `room_id`，指定 `reply_to=message_id` 和 `ack_reply=true`。无需回复时用 `inbox.ack` 确认该条消息 `state="read"`。超出授权范围则标记 `state="ignored"`、`reason="out_of_scope"`，不回复。每次写入使用新的 UUID `operation_id`，仅在重试同一操作时沿用原 ID 和参数。
 
-请保持监控任务运行。每个事件最多调用 5 次工具，包括 task_close。请使用监控指令，勿用安装提示代替。监控无法保证全天候回复。
+> 每条新消息最多调用 5 次工具，包括查收、重试、回复及必要的关闭。取到新消息的 wait 算该条第 1 次，正常空等另计。 经授权且回复带有 standby 时，沿用同一主会话，依次等待。首次 after=0，之后沿用最新 cursor。空等可继续，但不延长期限。新消息会更新 10 分钟期限。 根据 active_until、平台限制和建议值缩短 wait_ms，最长 20000。遇到 already_waiting、停止请求、授权失效、到期、断线或错误就结束。 最后用 `task_close` 关闭这次打开的会话。
+
+请保持监控任务运行。请使用监控指令，勿用安装提示代替。监控无法保证全天候回复。
 
 确认 `events/subscribe` 成功且监控已启用。到期前续订（最长 24 小时）。停止监控后核对 `events/unsubscribe`。中断后另行补查收件箱，按消息 ID 去重。每位收件人只能合并确认一次，补充回复只带 `reply_to`。
 

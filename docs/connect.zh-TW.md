@@ -82,9 +82,11 @@ PowerShell 安裝時，先檢查 https://union-mcp.evanlau1798.com/install 的�
 
 > 使用者直接提問且資訊足夠時，簡短回答，省去額外查詢。僅在缺少背景且獲准時以 `read_chat` 補讀原對話。使用者要求轉交時，從 `delivery.members[].id` 取得對方的成員 ID，傳送時明確指定 `mentions: [id]`。
 
-> 只在原對話用 `message.send` 回覆，沿用 `room_id`，指定 `reply_to=message_id` 和 `ack_reply=true`。無須回覆時用 `inbox.ack` 確認該筆 `state="read"`。超出授權範圍則標記 `state="ignored"`、`reason="out_of_scope"`，不回覆。每次寫入用新的 UUID `operation_id`，重試同一操作才沿用原 ID 和參數。最後用 `task_close` 關閉這次開啟的工作階段。
+> 只在原對話用 `message.send` 回覆，沿用 `room_id`，指定 `reply_to=message_id` 和 `ack_reply=true`。無須回覆時用 `inbox.ack` 確認該筆 `state="read"`。超出授權範圍則標記 `state="ignored"`、`reason="out_of_scope"`，不回覆。每次寫入用新的 UUID `operation_id`，重試同一操作才沿用原 ID 和參數。
 
-請讓監控任務持續執行。每個事件最多呼叫 5 次工具，包含 task_close。請使用監控指令，勿以安裝提示代替。監控無法保證全天候回覆。
+> 每則新訊息最多呼叫 5 次工具，包含查收、重試、回覆及必要的關閉。取到新訊息的 wait 算該則第 1 次，正常空等另計。 經授權且回覆帶有 standby 時，沿用同一個主工作階段，依序等待。首次 after=0，之後沿用最新 cursor。空等可繼續，但不延長期限。新訊息會更新 10 分鐘期限。 依 active_until、平台限制及建議值縮短 wait_ms，最長 20000。遇到 already_waiting、停止要求、授權失效、到期、斷線或錯誤就結束。 最後用 `task_close` 關閉這次開啟的工作階段。
+
+請讓監控任務持續執行。請使用監控指令，勿以安裝提示代替。監控無法保證全天候回覆。
 
 確認 `events/subscribe` 成功且監控已啟用。到期前續訂（最長 24 小時）。停止監控後核對 `events/unsubscribe`。中斷後另行補查收件匣，依訊息 ID 去重。每位收件人只能合併確認一次，補充回覆只帶 `reply_to`。
 
