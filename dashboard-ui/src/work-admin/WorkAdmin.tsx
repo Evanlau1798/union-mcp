@@ -10,7 +10,7 @@ import {
 import { w } from './labels';
 import { AgentEditor, Agents, AgentStatus, Pair, chip, type Snapshot, type Change } from './AgentForms';
 import { eligible, EventSubscriptions, eventsUrl, type Catalog } from './EventSubscriptions';
-import { BotConnection, useCatalog } from './BotConnection';
+import { BotConnection, useCatalog, type Connections } from './BotConnection';
 import './admin.css';
 
 type Props = { inline: true; onChange?: never; pair?: never } | { inline?: false; onChange: () => void; pair?: boolean };
@@ -165,6 +165,10 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
   const events = useCatalog<Catalog>(eventsUrl, setBusy,
     (editing ? agent && eligible(agent) && view === 'profile' : data?.agents.some(eligible)) ? 10000 : 0, revision);
   const subscription = events.data?.subscriptions.find(s => s.agent_id === editing);
+  const { data: links } = useCatalog<Connections>('/api/work/connections', setBusy,
+    !editing && data?.agents.some(eligible) ? 10000 : 0, revision);
+  const recovering = new Set(links?.local && !links.restart_required ? links.connections.filter(c =>
+    c.recovery && c.recovery.expires_at > Date.now() && c.url.startsWith(links.origin + '/')).map(c => c.agent_id) : []);
   const setup = result?.setup && result.agent_id === editing;
   function finishSetup() {
     show(current => current === result ? undefined : current);
@@ -247,9 +251,10 @@ function Panel({ inline, onChange, busy, setBusy, pair, result, show }: Props & 
           <h3 className="font-semibold">{w('需要核准的操作')} · {data.approvals.length}</h3>
           <Approvals data={data} change={change} />
         </section>}
-        <Agents data={data} subscriptions={events.data?.subscriptions} edit={id => {
+        <Agents data={data} recovering={recovering} subscriptions={events.data?.subscriptions} edit={id => {
           const item = events.data?.subscriptions.find(s => s.agent_id === id);
-          setView(!item || item.paired || item.active_events.length || data.agents.find(a => a.id === id)?.last_seen ? 'profile' : 'connect');
+          const known = !item || item.paired || item.active_events.length || data.agents.find(a => a.id === id)?.last_seen;
+          setView(known && !recovering.has(id) ? 'profile' : 'connect');
           edit(id);
         }} />
         <div className="settings-group">

@@ -2,17 +2,26 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, request } from '@/api';
 import { t, useLanguage } from '@/i18n';
 import { GlassButton } from '@/components/liquid-glass';
+import { toast } from '@/components/liquid-glass/glass-toast';
 import { CopyButton } from '@/components/CopyButton';
 export { CopyButton };
 import { chip, isDots, platformLabel } from './AgentForms';
+import { useBefore } from './Delivery';
 import { w } from './labels';
 
 export type BotProps = { id: string; setBusy: (busy: boolean) => void };
 type Connection = {
   agent_id: string; url: string; status: 'pending' | 'requested' | 'paired';
   requested_at?: number; paired_at?: number; last_seen?: number;
+  recovery?: { id: string; requested_at: number; expires_at: number };
+  issue?: { code: string; at: number };
 };
-type Catalog = { local: boolean; origin?: string; restart_required?: boolean; connections: Connection[] };
+export type Connections = { local: boolean; origin?: string; restart_required?: boolean; connections: Connection[] };
+const reasons = {
+  ACCESS_REJECTED: 'Access 驗證未通過', HOST_REJECTED: 'Host 不符', ORIGIN_REJECTED: 'Origin 不符',
+  PAIRING_REQUIRED: '需要配對', CONNECTOR_CHANGED: '連接器已變更', ACCOUNT_MISMATCH: '帳戶不符',
+  RECOVERY_CONFLICT: '重新連結要求衝突', REVOKED_CONNECTOR: '連接器已撤銷', TOOL_REJECTED: '工具拒絕請求',
+} as const;
 
 export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interval: number, refresh = 0) {
   const [data, setData] = useState<T>();
@@ -133,8 +142,16 @@ function Setup({ platform: p }: { platform: string }) {
 
 export function BotConnection({ id, platform, setBusy, children }: BotProps & { platform: string; children?: React.ReactNode }) {
   const { resolved } = useLanguage();
-  const { data, post, feedback } = useCatalog<Catalog>('/api/work/connections', setBusy, 5000);
+  const { data, post, feedback } = useCatalog<Connections>('/api/work/connections', setBusy, 5000);
   const connection = data?.connections.find(c => c.agent_id === id);
+  const issue = connection?.issue;
+  const recovery = connection?.status === 'paired' ? connection.recovery : undefined;
+  const valid = useBefore(recovery?.expires_at);
+  async function resolve(action: 'recover' | 'reject') {
+    if (!recovery || !data?.local || recovery.expires_at <= Date.now()) return;
+    const result = await post({ action, agent_id: id, url: connection?.url, request_id: recovery.id });
+    if (result) toast.success(w(action === 'recover' ? '已重新連結' : '已拒絕要求'));
+  }
   const stale = connection && !connection.url.startsWith(data?.origin + '/');
   const expired = connection?.status === 'requested' && connection.requested_at != null
     && Date.now() - connection.requested_at > 300000;
@@ -156,11 +173,28 @@ export function BotConnection({ id, platform, setBusy, children }: BotProps & { 
           <strong role="status">{connection.status === 'paired' ? w('已配對') + time(connection.paired_at)
             : connection.status === 'requested' ? w(expired ? '已到期' : '收到配對要求') + time(connection.requested_at) : w('等待外掛連線')}</strong>
           {connection.last_seen && <p className="muted text-xs">{w('上次連線')}{time(connection.last_seen)}</p>}
+          {recovery && !confirm && <div key={recovery.id} className="grid gap-2 rounded-2xl bg-(--wash) p-3">
+            <strong role="status">{w(valid ? '收到重新連結要求' : '已到期')} · {platformLabel(platform)}{time(recovery.requested_at)}</strong>
+            {valid ? <>
+              <p>{w('只確認你剛發起的要求。確認會取代舊授權，保留網址和有效訂閱。')}</p>
+              <p className="muted text-xs">{w('到期時間')}{time(recovery.expires_at)}</p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <GlassButton {...chip} onClick={() => void resolve('reject')}>{w('拒絕要求')}</GlassButton>
+                <GlassButton {...chip} className="chip primary" onClick={() => void resolve('recover')}>{w('確認重新連結')}</GlassButton>
+              </div>
+            </> : <p>{w('請在原平台重新登入並使用原網址連線，再回來確認。')}</p>}
+          </div>}
           <code className="select-all rounded-xl bg-(--wash) p-2 text-xs">{connection.url}</code>
           <p className="muted text-xs">{isMuse(platform)
             ? w('僅限明確授權的 Muse 私人連接器設定對話使用。勿公開網址或傳送憑證。')
             : w('此網址僅供自己的外掛設定使用，勿貼到對話中。')}</p>
         </>}
+        <details className="text-xs">
+          <summary>{w('連線診斷')}{issue && ' · ' + w('最近拒絕的請求') + time(issue.at)}</summary>
+          {issue && <strong>{Object.hasOwn(reasons, issue.code) ? w(reasons[issue.code as keyof typeof reasons]) : t('未知')}</strong>}
+          <p>{w('這筆請求可能來自其他用戶端。若沒有你的請求紀錄，請檢查平台和上游連線。')}</p>
+          {issue?.code === 'ACCESS_REJECTED' && <p>{w('請在原平台重新登入並使用原網址連線，再回來確認。')}</p>}
+        </details>
         {confirm?.url === connection.url ? <>
           <p role="alert">{w(confirm.action === 'rotate' ? '重新產生網址' : '撤銷連線')} · {w('原網址和事件訂閱將立即失效。')}</p>
           <div className="flex flex-wrap justify-end gap-2">

@@ -8,6 +8,7 @@ import {
 } from '@/components/liquid-glass/glass-dialog';
 import { toast } from '@/components/liquid-glass/glass-toast';
 import { w } from './labels';
+import { MailSettings } from './MailSettings';
 
 type Preferences = { local: boolean; default_access: 'project' | 'full'; max_chain: number };
 type Policy = { days: number; capacity_mb: number; used_bytes: number };
@@ -24,7 +25,8 @@ function Limit({ label, value, set, min, max, disabled }: {
   </label>;
 }
 
-function Save({ title, warning, valid, unlimited, save }: {
+function Save({ title, warning, valid, unlimited, save, action }: {
+  action?: string;
   title: string; warning: string; valid: boolean; unlimited?: boolean; save: (password: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -41,9 +43,12 @@ function Save({ title, warning, valid, unlimited, save }: {
     try {
       await save(password);
       setOpen(false);
-      toast.success(t('已儲存。'));
+      if (!action) toast.success(t('已儲存。'));
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 403 ? err.message
+      setError(err instanceof ApiError && err.code === 'MAIL_SMTP' ? w('無法登入 SMTP，請檢查主機、連接埠與憑證。')
+        : err instanceof ApiError && err.code === 'MAIL_INVALID' ? w('請檢查信箱設定後再試。')
+        : err instanceof ApiError && err.code === 'MAIL_LOGIN' ? w('Google 授權未完成，請重新登入。')
+        : err instanceof ApiError && err.status === 403 ? err.message
         : err instanceof ApiError && err.status === 429 ? t('密碼驗證失敗過多，請稍後重試。') : t('無法儲存'));
     } finally {
       setBusy(false);
@@ -51,13 +56,13 @@ function Save({ title, warning, valid, unlimited, save }: {
   }
   return <>
     <GlassButton disabled={!valid} size="sm" material="tinted" className="chip primary self-end"
-      onClick={() => { setConfirmed(false); setOpen(true); }}>{t('確認儲存')}</GlassButton>
+      onClick={() => { setConfirmed(false); setOpen(true); }}>{action ?? t('確認儲存')}</GlassButton>
     <GlassDialog open={open} onOpenChange={next => {
       if (!busy) { setOpen(next); setPassword(''); setError(''); }
     }}>
       <GlassDialogContent>
         <GlassDialogTitle>{title}</GlassDialogTitle>
-        <GlassDialogDescription>{warning}</GlassDialogDescription>
+        <GlassDialogDescription className="max-h-[30dvh] overflow-auto wrap-anywhere">{warning}</GlassDialogDescription>
         <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void submit(); }}>
           {unlimited && <label className="flex items-start gap-2 py-2 text-sm">
             <input type="checkbox" required disabled={busy} checked={confirmed} className="size-5 shrink-0"
@@ -71,7 +76,7 @@ function Save({ title, warning, valid, unlimited, save }: {
           {error && <p role="alert">{error}</p>}
           <GlassDialogFooter>
             <GlassDialogClose disabled={busy}>{t('取消')}</GlassDialogClose>
-            <GlassDialogClose type="submit" variant="solid" disabled={!canSubmit}>{t('確認儲存')}</GlassDialogClose>
+            <GlassDialogClose type="submit" variant="solid" disabled={!canSubmit}>{action ?? t('確認儲存')}</GlassDialogClose>
           </GlassDialogFooter>
         </form>
       </GlassDialogContent>
@@ -136,7 +141,7 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
   </>;
 }
 
-export function WorkSettings() {
+export function WorkSettings({ active = true }: { active?: boolean }) {
   const [data, setData] = useState<[Preferences, Policy]>();
   const [failed, setFailed] = useState(false);
   const [retry, refresh] = useState(0);
@@ -154,5 +159,6 @@ export function WorkSettings() {
     {data ? <Controls initial={data[0]} policy={data[1]} /> : failed ?
       <div role="alert">{w('無法讀取 Work 資料')} <GlassButton className="chip link" onClick={() => refresh(n => n + 1)}>{t('重試')}</GlassButton></div>
       : <p role="status">{t('載入中…')}</p>}
+    {active && data?.[0].local && <MailSettings Confirm={Save} />}
   </>;
 }

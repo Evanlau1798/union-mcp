@@ -13,7 +13,6 @@ import { WorkStore } from '../dist/work-store.js';
 import { changeConnection, connections, botRequest } from '../dist/work-connections.js';
 import { serveWork } from '../dist/dashboard-work.js';
 import { pruneNotifications } from '../dist/work-events.js';
-
 async function fixture(t) {
   const store=new WorkStore(':memory:');
   const db=store.db;
@@ -221,7 +220,10 @@ test('lease belongs to the message, skips ahead, and only reminds once after ret
   await receive(id);
   assert.equal(lease().due-first.created,600000);
   db.prepare('INSERT INTO work_reads(msg,actor,read_at) VALUES(?,?,?)').run(id,agent_id,now+1000);
-  now+=600000;
+  db.prepare("INSERT INTO work_handling(msg,actor,owner) VALUES(?,?,'receiver')").run(id,agent_id);
+  db.prepare("UPDATE delivery SET state='read' WHERE msg=? AND actor=?").run(id,agent_id);
+  assert.ok(lease(),'explicit read still needs an interrupted-work reminder');
+  now+=120000;
   const other=await send();
   db.prepare('UPDATE delivery SET state=? WHERE msg NOT IN (?,?)').run('read',id,other.message_id);
   await receive(other.message_id);
@@ -231,7 +233,6 @@ test('lease belongs to the message, skips ahead, and only reminds once after ret
   db.prepare('UPDATE delivery SET state=? WHERE msg!=?').run('read',id);
   await receive((await send()).message_id);
 });
-
 test('one-time device proof, session renewal, offline backlog and revocation',{timeout:9000},async t=>{
   const {start,device,agent_id,send,db,stop,dial}=await fixture(t);
   let now=Date.now();
@@ -330,8 +331,6 @@ test('device expiry, exclusive pairing and immediate preference and identity inv
   assert.equal(wake.wakeState(db,agent_id).device,undefined);
   assert.equal((await once(final,'close'))[0],1008);
 });
-
-
 test('manual reminders require an eligible original and a free lease and grant just one send',{timeout:8000},async t=>{
   const {start,arm,dial,send,db,agent_id,settings}=await fixture(t);
   await start();
@@ -412,7 +411,7 @@ test('generated cloud module pairs once, reconnects, re-arms without code and re
   assert.equal(wake.wakeState(db,agent_id).device,undefined);
 });
 
-test('closed rooms, pause, mute, expired, typing and replied items cannot block the next delivery',{timeout:5000},async t=>{
+test('closed rooms, pause, mute, expired, running tools and replied items cannot block the next delivery',{timeout:5000},async t=>{
   const {start,settings,user,send,agent_id,db,dial,arm,call,room_id}=await fixture(t);
   await start();
   const key=await arm();
@@ -436,6 +435,7 @@ test('closed rooms, pause, mute, expired, typing and replied items cannot block 
   const typing=(await send()).message_id;
   db.prepare('INSERT INTO work_reads(msg,actor,read_at,replying_until) VALUES(?,?,?,?)')
     .run(typing,agent_id,Date.now()-650000,Date.now()+60000);
+  db.prepare('INSERT INTO work_handling(msg,actor,tools) VALUES(?,?,1)').run(typing,agent_id);
   const replied=(await send()).message_id;
   await call(agent_id,'send',{room_id,reply_to:replied,text:'received'});
   const fresh=(await send()).message_id;

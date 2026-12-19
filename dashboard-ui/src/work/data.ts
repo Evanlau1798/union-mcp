@@ -23,6 +23,7 @@ export type DeliveryStatus = 'pending' | 'notified' | 'retrieved' | 'processing'
   'ignored' | 'blocked' | 'cancelled' | 'delayed' | 'failed';
 export type Msg = {
   receipts?: { actor: string; read?: boolean; read_at?: number; replying_until?: number; replied_at?: number;
+    working?: boolean; attention?: boolean; progress_at?: number; resumed_at?: number; reminded_at?: number;
     status?: DeliveryStatus; reminders?: number }[];
   attachments?: Attachment[];
   phase?: 'started' | 'delta' | 'completed';

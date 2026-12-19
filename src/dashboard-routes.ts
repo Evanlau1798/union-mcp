@@ -1,5 +1,6 @@
 import type {WorkStore} from './work-store.js';
 import {serveWork} from './dashboard-work.js';
+import type {DashboardMail} from './dashboard-mail.js';
 import {psSingleQuote} from './dashboard-channel-files.js';
 import type { ReportRestart, RestartProgress } from './dashboard-restart.js';
 import {lanDurations, type DashboardLan} from './dashboard-lan.js';
@@ -47,7 +48,7 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={work:WorkStore;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+type Dependencies={work:WorkStore;mail:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
@@ -166,6 +167,7 @@ export function createDashboardRoutes(deps:Dependencies){
       if(!result.ok){sendJson(res,result.status,{code:result.code,message:result.status===429?'密碼驗證失敗過多，請稍後重試。':'密碼不正確，未套用修改。'});return false;}
       return true;
     };
+    if (pathname.startsWith('/api/work/mail') && await deps.mail.serve(pathname,req,res,!remote,confirmPassword)) return;
     if (pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword)) return;
     if (pathname === '/api/lan') {
       if (remote) {

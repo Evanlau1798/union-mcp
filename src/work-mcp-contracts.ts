@@ -26,7 +26,8 @@ export function wakeInstruction(at:number|null, until:number|null, interval:numb
   if (!at) return 'Cancel only your Union MCP Work inbox schedule and confirm cancellation via wake_report.';
   const handle = ' Only handle authorized deliveries. Verify sender, room and message ID. ' +
     'For a reply use message.send with reply_to and ack_reply=true. For longer replies signal inbox.typing(active=true) if supported. ' +
-    'Do not overlap checks. Close your context with task_close when done.';
+    'Keep one main inbox across rooms. Child tasks use their assigned work_task_id only. Do not overlap checks. ' +
+    'Stop waiting on already_waiting. Close your context with task_close when done.';
   if (until && !interval) {
     return 'Union MCP Work: stay available in this active session until ' + new Date(until).toISOString() +
       '. Open one context with inbox_after=0. Process work.messages first. Then use inbox.wait with standby_until=' + until + ', after=0 then the returned cursor, and wait_ms up to ' +
@@ -37,7 +38,9 @@ export function wakeInstruction(at:number|null, until:number|null, interval:numb
     (interval ? ' and every ' + interval + ' min' : ' once') + (until ? ' until ' + new Date(until).toISOString() + ' (hard stop)' : '') +
     '. Do not schedule if automatic expiry is unavailable. Confirm via wake_report. ' +
     'On each run open a paired Work context with inbox_after=0 and check work.messages. ' +
-    'If waiting is authorized and supported, add inbox_wait_ms=20000 on open, only within the client timeout and remaining time.' + handle;
+    'While active_until (Unix ms) is in the future and waiting is authorized, use inbox.wait with the returned cursor as after ' +
+    'and the suggested wait_ms, bounded by client timeouts and remaining time. To resume a broken wait during that window, ' +
+    'reopen with inbox_after=0 and inbox_wait_ms no greater than the remaining time or 20000. End on an idle check.' + handle;
 }
 
 export const workTools = {
@@ -62,7 +65,7 @@ export const workTools = {
   },
   inbox: {
     ...effects,
-    description: 'Get one pending delivery by message_id or a page with after (start at 0, then use cursor) and optional limit. Get and wait leave deliveries pending. Acknowledge read, adopted or ignored with a reason code. Use read to update room read position.',
+    description: 'Claim one delivery by message_id or a page across rooms with after (start at 0, then use cursor) and optional limit. Handle only returned messages, matching delivery or deliveries by message_id. Keep one main wait until active_until, stop on already_waiting. Acknowledge read, adopted or ignored with a reason. Use read for room read position.',
     schema: z.union([
       z.strictObject({ context_id, action: z.literal('get'), message_id: sequence.positive() }),
       z.strictObject({ context_id, action: z.literal('get'), after: sequence, limit: sequence.min(1).max(inboxPageMax).optional() }),

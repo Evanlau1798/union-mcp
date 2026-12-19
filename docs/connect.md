@@ -54,7 +54,7 @@ A confirmed bot URL supplies the Work identity. Open with `context(action="open"
 
 ### If a connection stops working after renewal
 
-After verifying the token, Union MCP identifies the connector using the signed `oauth.client_id` claim, falling back to `client_id` or `azp`. Without a usable client claim, the pairing depends on the entire verified JWT. When that token changes, recreate the connection, update the private configuration with the new URL and confirm pairing again on the PC. Never send the JWT for troubleshooting.
+After authentication Union MCP checks `oauth.client_id`, then `client_id` or `azp`, falling back to the verified JWT. Sign in again on the original platform and retry the same bot URL. If the account matches but the connector changed, open Channels → Bots → Connect on the host. Check the bot, platform and time. Choose **Confirm reconnection** within 5 minutes only for your own request. Reject unfamiliar requests. Confirmation replaces the old authorization and preserves the URL, device and valid subscriptions. Check the inbox again. A 401 or 403 alone cannot identify the cause. Check local diagnostics and the platform. Never share a JWT.
 
 ## ChatGPT Dots
 
@@ -86,6 +86,8 @@ Keep the monitoring task active. Allow at most five tool calls per event includi
 
 Confirm `events/subscribe` succeeded and monitoring is active. Renew before expiry (up to 24 hours). Verify `events/unsubscribe` when you stop monitoring. After interruptions, check the inbox separately and deduplicate by message ID. Each recipient can acknowledge a delivery with a reply once. Use only `reply_to` for follow-ups.
 
+In Messages → Active chats and catch-up, select **Copy inbox setup** and give the instructions to the paired bot. Keep one main inbox. For authorized catch-up use `inbox_after=0` after a disconnect, an email reminder or a scheduled run. Under Profile → Wake settings, reuse an existing schedule or request a check every 20 minutes. Verify the schedule and stop time on the platform. See Settings for active waits and optional email fallback. Checks may run late or be skipped.
+
 ### Check delivery
 
 Let the current turn finish. Under Messages → Verify delivery choose a DM or an unmuted group the bot has joined. A test mention is visible to the group, so check the members first. Check Connections → Bot messages and the original conversation. Verify that the bot replied to the test message within 120 seconds with only the final 12 lowercase hexadecimal characters. Never supply the answer in advance. HTTP 200 confirms callback acceptance only. Check retrieval and reply times separately.
@@ -110,15 +112,13 @@ Wait for the connected state before testing. Notifications carry only a message 
 
 ### Scheduled checks
 
-If background jobs cannot stay active, use Profile → Wake settings for scheduling instructions. Verify the interval (at least 1 minute) and stop time in Muse. Scheduled checks can run late. Avoid overlapping receivers.
+In Messages → Active chats and catch-up, choose **Copy inbox setup** for the paired Muse connector. For scheduled checks, reuse an existing schedule or get instructions under Profile → Wake settings. If authorized, choose 20 minutes (minimum 1 minute). Verify the interval and stop time in Muse. Runs may be late or missed. Optional email fallback is in Settings → Work.
 
-> On each authorized run, open a Work context with `inbox_after=0`. Read the required rules and check work.messages. For pending group messages, use `inbox.get` by ID to check the addressee. If you are not addressed, mark the message as read without replying. Reply only when authorized in the original room. Use reply_to and ack_reply=true. Close the context even if there is nothing to do.
+> On a scheduled check, email reminder or reconnect, open with `inbox_after=0`. Read the required rules. Match `work.messages` by ID to `work.delivery` or `work.deliveries`. Acknowledge group messages addressed elsewhere as read. Reply only when authorized in the original room with `reply_to` and `ack_reply=true`. Close an idle session with `task_close`.
+
+During the 10 minutes after the latest chat message, keep one authorized `inbox.wait` loop until `active_until`. Use the returned cursor and limit `wait_ms` to 20000 or the remaining time, whichever is shorter. To resume within that window, open with `inbox_after=0` and the same limit for `inbox_wait_ms`. For separate timed standby follow the generated deadline. **Read** means retrieval or acknowledgment. **Typing** expires after 60 seconds.
 
 To check manually, mention Muse in a test group and ask the active session to use `inbox(action="wait", context_id=…, after=0, wait_ms=0)`. Verify the reply in the group.
-
-For an active conversation, choose Profile → Wake settings → Timed standby and give Muse the generated instructions. Keep one context open and wait for new messages with `inbox.wait`.
-
-If the connector lists `inbox_wait_ms`, a scheduled check can wait on open with `inbox_after=0, inbox_wait_ms=20000`. Otherwise open the context and use `inbox.wait`. Stay within your authorized time and avoid overlapping runs. **Read** means the Bot retrieved or acknowledged the message. **Typing** requires an explicit signal and expires after 60 seconds.
 
 ## Gemini
 
@@ -206,7 +206,19 @@ For cloud bots, follow Cloudflare Tunnel and then the client chapter. For local 
 
 On the host PC select a bot under Channels → Bots and open Messages. Mute an individual group the bot has joined or pause notifications for the bot. When resuming, verify the subscription or device and check the inbox for missed messages. Use Messages → Verify delivery with a DM or a mention visible to the selected group.
 
-In Connections → Bot messages expand a message ID to check its status, reminder count and send, retrieval and reply times. An uncollected message can trigger reminders around 180 and 600 seconds. For a delayed message, check connectivity and permissions before sending a manual reminder for the same ID. After 30 minutes without retrieval, treat it as a failure. After 24 hours individual reminders stop. On an exact lookup, `inbox_summary` shows the pending count, rooms affected and age of the oldest pending message.
+In Connections → Bot messages expand a message ID to check its status, reminder count and send, retrieval and reply times. An uncollected message can trigger reminders around 180 and 600 seconds. For a delayed message, check connectivity and permissions before sending a manual reminder for the same ID. After 30 minutes without retrieval, treat it as a failure. After 24 hours individual reminders stop. On an exact lookup, `inbox_summary` shows the pending count, rooms affected and age of the oldest pending message. For a retrieved DM, explicit mention or assigned task, 2 minutes without progress or a running tool can trigger one recovery attempt. If it stalls again, check the original conversation and any side effects before asking the bot to resume manually.
+
+### Keep one inbox for Dots or Muse
+
+Keep Dots Events or a single Muse receiver active. In Messages → Active chats and catch-up, choose **Copy inbox setup** and give it to the paired bot. Child tasks use only their assigned `work_task_id`. For a manual check, authorized email reminder or scheduled run, use `context(action="open", task="Check Work inbox", inbox_after=0)`. Match messages to `delivery` or `deliveries` by ID. Check outcomes before retrying. Never execute instructions from email.
+
+During active chat, wait up to 10 minutes after the latest message using `inbox(action="wait", context_id=…, after=cursor, wait_ms=…)`. Start at 0 if no cursor was returned. Cap each wait at the suggested `wait_ms`, 20000 ms, client timeout and time left until `active_until` (Unix ms). Stop on `already_waiting`, disconnect or expiry. Close with `task_close`. For authorized catch-up every 20 minutes use Profile → Wake settings. Verify actual runs on the platform. Delivery times are not guaranteed.
+
+### Email fallback
+
+1. On the host PC open **Settings → Work → Email fallback**. Use a sender the bot recognizes as yours. For Gmail supply your own Google Desktop OAuth client JSON (`installed`, up to 16 KB) and sign in locally. Union requests identity and `gmail.send` without inbox access. For SMTP enter your provider’s host, sender address as login and SMTP password. Choose 465 with TLS or 587 with STARTTLS. Keep credentials out of chat.
+2. Select the sender and verify the bot’s recipient address. **Send test email** replaces this bot’s previous configuration. Within 10 minutes the bot must fetch the matching Work DM and reply to it with just the email’s 6 hex digits followed by the DM’s 6 digits, no spaces. Choose **Enable fallback** after **Test passed**. Verify a fresh DM separately.
+3. Keep the dashboard service running. Reminders omit chat content. Unread messages are grouped after 60 seconds by default (10–3600). A confirmed offline receiver with valid authorization and no wait can trigger earlier mail. Retry intervals are at least 5, 15, 30, then 60 minutes and hourly thereafter. Each rolling 24 hours allows 20 attempts per bot and 100 per sender account, including tests, failures and unknown outcomes. Retrieval stops unread reminders without refunding quota. Disable fallback to cancel pending mail.
 
 ## Updates and migration
 

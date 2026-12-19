@@ -157,7 +157,7 @@ export function SettingsView({
           <Preferences initial={snapshot.monitoring} images={group==='images'} saveNote={saveNote} />
         </section>
         <section hidden={group !== 'work'}>
-          <WorkSettings />
+          <WorkSettings active={group === 'work'} />
         </section>
         <section hidden={group !== 'features'}>
           <LanAccess />

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { t, useLanguage } from '@/i18n';
 import { GlassButton } from '@/components/liquid-glass';
 import { chip } from './AgentForms';
@@ -31,10 +31,26 @@ function Expiry({ at, ttl }: { at: number; ttl?: number }) {
     : null;
 }
 
+export function useBefore(until?: number | null) {
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    if (!until || until <= Date.now()) return;
+    const timer = setTimeout(() => refresh(n => n + 1), until - Date.now() + 1);
+    return () => clearTimeout(timer);
+  }, [until]);
+  return until != null && until > Date.now();
+}
+
 export function DeliverySummary({ item, compact }: { item: Subscription; compact?: boolean }) {
+  const { resolved } = useLanguage();
+  const waiting = useBefore(item.waiting_until);
+  const receiving = item.active_events.length || item.wake?.connected || item.device?.connected;
+  const last = item.last_read_at ?? Math.max(0, ...item.logs.map(l => l.read_at ?? 0));
   const latest = item.logs[0];
   return <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
     {item.paused && <strong>{w('通知已暫停')}</strong>}
+    {!item.paused && <strong>{w(waiting ? '等待收件中' : receiving ? '可接收事件' : '收件尚未確認')}</strong>}
+    {last > 0 && <span>{w('上次查收')} · {new Date(last).toLocaleString(resolved)}</span>}
     {item.device && <span>{w('裝置')} · {w(item.device.connected ? '連線中' : item.device.paired_at ? '離線' : '等待配對')}</span>}
     {!item.device && item.wake && <span>WSS · {w(item.wake.connected ? '連線中' : '等待 Muse 連線')}</span>}
     {!compact && !item.device && !item.wake && !item.active_events.length && <span>{w(item.events.length ? '等待訂閱' : '未啟用')}</span>}

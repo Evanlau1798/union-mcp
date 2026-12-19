@@ -3,14 +3,14 @@ import {routeDiscussion} from './work-discussion.js';
 import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './work-attachments.js';
 import {canReadFile,initSharing,readChat,linkMessage,allowsDepth,groupBots,findRoom,share,listShares,enqueue,mail} from './work-sharing.js';
 import {randomBytes, randomUUID} from 'node:crypto';
-import {setTimeout as delay} from 'node:timers/promises';
 import {check,clean,hash,ids,num,str,terminal,type Row} from './work-data.js';
-import {inboxWaitMax,wakeInstruction} from './work-mcp-contracts.js';
+import {wakeInstruction} from './work-mcp-contracts.js';
 import {grantHome} from './work-projects.js';
 import {WorkDevelopment} from './work-development.js';
 import {WorkDelegation} from './work-delegation.js';
 import {checkRoomAvatar,setRoomAvatar,validatedAvatar} from './work-room-avatar.js';
 import {DashboardMedia} from './dashboard-media.js';
+import {checkOwner,type Receiver} from './work-handling.js';
 const tokens=()=> 'uw_'+randomBytes(32).toString('hex');
 const control=['room_avatar','authorize','pair','task','delegate','steer','stop','codex_start','clear'];
 const kinds=['message','tool','plan','file','search','mcp','image','commentary','status','result'];
@@ -32,33 +32,12 @@ export class WorkStore extends WorkDevelopment {
         actor,num(message_id),text).changes);
     });
   }
-  async wait(actor:string,input:Row,signal?:AbortSignal,guard?:()=>void):Promise<Row>{
-    const deadline=performance.now()+num(input.wait_ms??0,actor==='user'?30000:inboxWaitMax);
-    const until=input.standby_until===undefined?undefined:num(input.standby_until,8640000000000000);
-    const after=num(input.after??0);
-    const key=this.get('SELECT secret FROM agents WHERE id=?',actor)?.secret;
-    let rev=-1;
-    for(;;){
-      signal?.throwIfAborted();
-      guard?.();
-      const remaining=Math.min(deadline-performance.now(),until===undefined?Infinity:until-Date.now());
-      const current=this.revision();
-      if(rev!==current||remaining<=0){
-        this.db.exec('BEGIN');
-        try{
-          const agent=this.get('SELECT secret,wake_at,until,interval_min FROM agents WHERE id=? AND NOT archived',actor);
-          check((actor==='user'||agent)&&agent?.secret===key);
-          if(until!==undefined&&(agent?.until!==until||agent.interval_min||!agent.wake_at||Number(agent.wake_at)>Date.now()||Date.now()>=until))
-            return {messages:[],cursor:after,standby_ended:true};
-          const out=this.pending(actor,after);
-          if(out.messages.length||remaining<=0)return out;
-          rev=current;
-        }finally{this.db.exec('COMMIT')}
-      }
-      await delay(Math.min(300,remaining),undefined,{signal});
-    }
+  override deliveryView(actor:string,input:Row,get:boolean,receiver?:Receiver){
+    const result=super.deliveryView(actor,input,get,receiver);
+    this.delegation.decorate(actor,result.tasks,result.messages);
+    return result;
   }
-  async call(actor:string,input:Row,signal?:AbortSignal,authorizeHome=false,guard?:()=>void):Promise<Row>{
+  async call(actor:string,input:Row,signal?:AbortSignal,authorizeHome=false,guard?:()=>void,owner?:string):Promise<Row>{
     this.active(actor);
     const action=str(input.action);
     if(action==='read_attachment')return readAttachment(this.db,actor,str(input.id),num(input.offset??0),num(input.limit??8000),(a,id)=>canReadFile(this.db,a,id));
@@ -68,7 +47,6 @@ export class WorkStore extends WorkDevelopment {
       this.db.exec('BEGIN');
       try{
         const result=this.deliveryView(actor,input,action==='get');
-        this.delegation.decorate(actor,result.tasks,result.messages);
         if(action!=='get')return result;
         const {me,tasks,...page}=result;
         return page;
@@ -101,6 +79,7 @@ export class WorkStore extends WorkDevelopment {
         if(value.room_id)this.room(actor,value.room_id,false);
         return value;
       }
+      if(owner!==undefined)checkOwner(this.db,actor,owner,input);
       if(authorizeHome){
         check(actor==='user'&&action==='develop'&&!input.session_id);
         grantHome(this.db,input.cwd);
@@ -165,7 +144,7 @@ export class WorkStore extends WorkDevelopment {
     const targets=[...new Set(to)].filter(a=>a!==actor);
     for(const a of targets){check(members.includes(a));this.active(a)}
     const parent=reply?this.get('SELECT * FROM messages WHERE room_id=? AND id=?',room,reply):null;
-    if(reply)check(parent);
+    if(reply)check(parent&&parent.state!=='cancelled');
     const recipients=broadcast?groupBots(this.db,room).map(a=>String(a.id)).filter(id=>id!==actor):targets;
     const depth=actor==='user'?0:this.nextDepth(room,parent);
     if(kind==='message'&&(broadcast||targets.some(a=>a!=='user')))check(allowsDepth(this.db,depth),'Waiting for human input.');
@@ -251,7 +230,7 @@ export class WorkStore extends WorkDevelopment {
       if(action==='wake'){
         const at=i.wake_at==null?null:num(i.wake_at,8640000000000000);
         const interval=num(i.interval_min??0,60),until=i.until==null?null:num(i.until,8640000000000000);
-        check([0,1,5,15,30,60].includes(interval)&&(!interval||at&&until&&until>at),'An interval needs an end time.');
+        check([0,1,5,15,20,30,60].includes(interval)&&(!interval||at&&until&&until>at),'An interval needs an end time.');
         check(!until||at&&until>at);
         this.run('UPDATE agents SET wake_at=?,interval_min=?,until=?,wake_status=? WHERE id=?',at,interval,until,'pending',id);
         return {instruction:wakeInstruction(at,until,interval)};

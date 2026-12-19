@@ -1,9 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {deliveryStatus,enabled} from './work-recovery.js';
 import type { Row } from './work-data.js';
+import {handling,installHandling} from './work-handling.js';
 
 // Retrieval is distinct from acknowledgement. A crashed client can still recover pending mail.
 export function installReceipts(db: DatabaseSync) {
+  installHandling(db);
   const upgrade = !db.prepare("SELECT 1 FROM sqlite_master WHERE name='work_reads'").get();
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_reads(
@@ -42,7 +44,7 @@ export function recordRetrieval(db: DatabaseSync, actor: string, ids: number[]) 
     SELECT d.msg,d.actor,? FROM delivery d JOIN messages m ON d.msg=m.id
     JOIN members a ON a.actor=d.actor AND a.room=m.room_id
     WHERE d.actor=? AND d.msg IN (SELECT value FROM json_each(?))
-      AND d.state!='cancelled' AND m.state!='cancelled' AND m.kind='message'`)
+      AND d.state!='cancelled' AND m.state!='cancelled' AND m.kind IN ('message','plan','steer','stop')`)
     .run(Date.now(),actor,JSON.stringify(ids));
 }
 
@@ -67,7 +69,11 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
     const list=(chat.get(msg)!.receipts ??= []) as Row[];
     const log=history.get(msg+':'+actor);
     const extra=log?{status:deliveryStatus({...log,state,read_at,replying_until,replied_at},now),reminders:log.reminders}:{};
-    list.push({actor,...extra,...(read_at!=null ? {read_at} : (state==='read'||state==='adopted') && {read:true}),...(replied_at!=null && {replied_at}),
+    const info=read_at!=null?handling(db,String(actor),Number(msg),now):undefined;
+    list.push({actor,...extra,...(info?.progress_at&&{progress_at:info.progress_at}),...(info?.resumed_at&&{resumed_at:info.resumed_at}),
+      ...(info?.reminded_at&&{reminded_at:info.reminded_at}),
+      ...(info?.working&&{working:true,status:'processing'}),...(info?.attention&&{attention:true,status:'failed'}),
+      ...(read_at!=null ? {read_at} : (state==='read'||state==='adopted') && {read:true}),...(replied_at!=null && {replied_at}),
       ...(Number(replying_until)>now && replied_at==null && {replying_until})});
   }
   const incoming=[...chat.values()].filter(m=>m.sender_id!=='user'&&m.sender_id!=='codex').map(m=>m.id);

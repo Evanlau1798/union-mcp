@@ -3,6 +3,7 @@ import {cleanupAttachments} from './work-attachments.js';
 import {WorkStore} from './work-store.js';
 import {managedWorkSource,invalidateWorkSource} from './work-wake.js';
 import {WorkDispatch} from './work-dispatch.js';
+import {DashboardMail} from './dashboard-mail.js';
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
 import { restartDashboardStack, type DashboardLauncher } from './dashboard-restart.js';
 import {createDashboardRoutes} from './dashboard-routes.js';
@@ -318,7 +319,8 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       return {public_url,wake_origin,wake_port,restart_required:list[0].config.work_restart_required===true};
   });
   let workRevision=-1;
-  const handleApi=createDashboardRoutes({work,lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
+  const mail=new DashboardMail(work.db,path.join(path.dirname(auth.authPath),'mail'));
+  const handleApi=createDashboardRoutes({work,mail,lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
     onSystemShutdown: options.onSystemShutdown && (() => { lan.close(lanHandoff); options.onSystemShutdown!(); }),
   }),repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
@@ -393,6 +395,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     server.listen(options.port, '127.0.0.1', resolve);
   });
   const dispatch=new WorkDispatch(work);
+  mail.start();
   boundPort = (server.address() as AddressInfo).port;
   if (existsSync(lanHandoff)) void lan.resume(lanHandoff);
 
@@ -448,6 +451,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
         server.close(err => err ? reject(err) : resolve());
         server.closeAllConnections();
       });
+      await mail.close();
       await dispatch.close();
       work.close();
       store.close();

@@ -93,6 +93,38 @@ async function freePort(){
   return port;
 }
 
+test('the dashboard keeps mail settings local, password protected and off in preview',async t=>{
+  const {api}=await fixture(t);
+  for(const [key,collection] of [['mail','routes'],['mail-accounts','accounts']]){
+    const path='/api/work/'+key;
+    assert.deepEqual((await api(path))[collection],[]);
+    assert.equal((await api(path,{action:'remove'},403)).code,'PASSWORD_REQUIRED');
+    process.env.UNION_MCP_WORK_PREVIEW='1';
+    assert.equal((await api(path,{action:'remove'},403)).code,'PREVIEW_ONLY');
+    delete process.env.UNION_MCP_WORK_PREVIEW;
+  }
+});
+
+test('Bot status reports actual waiting and retrieval even without an event notification',async t=>{
+  const f=await fixture(t);
+  await f.create();
+  const db=await f.launch();
+  const {agent_id}=await f.pair(db);
+  const until=Date.now()+30000;
+  db.prepare('INSERT INTO work_waiting(actor,owner,until) VALUES(?,?,?)').run(agent_id,'fixture',until);
+  const status=async()=>(await f.api(events)).subscriptions.find(x=>x.agent_id===agent_id);
+  assert.equal((await status()).waiting_until,until);
+  db.prepare('UPDATE work_waiting SET until=0 WHERE actor=?').run(agent_id);
+  const call=payload=>f.api('/api/work',{operation_id:crypto.randomUUID(),...payload});
+  const {room_id}=await call({action:'room',peer_id:agent_id});
+  const {message_id}=await call({action:'send',room_id,text:'read test'});
+  const now=Date.now();
+  db.prepare('INSERT INTO work_reads(msg,actor,read_at) VALUES(?,?,?)').run(message_id,agent_id,now);
+  const actual=await status();
+  assert.equal(actual.waiting_until,null);
+  assert.equal(actual.last_read_at,now);
+});
+
 test('fresh HTTP with an existing external tunnel shares private Work storage without provisioning a tunnel or wake host',async t=>{
   const f=await fixture(t);
   assert.equal((await f.api(connections)).origin,undefined);

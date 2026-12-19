@@ -110,7 +110,7 @@ const localTime = (ms: number) => new Date(ms).toLocaleString(languageState().re
 
 function Wake({ agent, change }: { agent: Agent; change: Change }) {
   const [mode, setMode] = useState('standby');
-  const [wait, setWait] = useState('15');
+  const [wait, setWait] = useState('10');
   const [custom, setCustom] = useState('');
   const [repeat, setRepeat] = useState('0');
   const [end, setEnd] = useState('');
@@ -144,11 +144,11 @@ function Wake({ agent, change }: { agent: Agent; change: Change }) {
           options={[{ value: 'standby', label: w('限時待命') }, { value: 'wake', label: w('單次／週期喚醒') }]} />
         <div className={standby ? 'grid' : 'grid gap-3 sm:grid-cols-2'}>
           <GlassSelect label={standby ? w('待命時間') : w('延遲喚醒')} tempo="quick" value={wait} onValueChange={v => v && setWait(v)}
-            options={[...[5, 15, 30, 60].map(duration), { value: 'custom', label: w('自訂') }]} />
+            options={[...[5, 10, 15, 20, 30, 60].map(duration), { value: 'custom', label: w('自訂') }]} />
           {!standby && <GlassSelect label={w('重複')} tempo="quick" value={repeat} onValueChange={v => {
             if (v) setRepeat(v);
             setConfirmed(false);
-          }} options={[{ value: '0', label: w('單次') }, ...[1, 5, 15, 30, 60].map(duration)]} />}
+          }} options={[{ value: '0', label: w('單次') }, ...[1, 5, 15, 20, 30, 60].map(duration)]} />}
         </div>
         {wait === 'custom' && <label className="grid gap-1">{w('分鐘')}
           <GlassInput {...input} required type="number" min={1} step={1} value={custom} onValueChange={setCustom} />
@@ -284,19 +284,17 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
 export function AgentStatus({ agent, item }: { agent: Agent; item?: Subscription }) {
   const status = agent.archived ? w('已封存') : agent.id === 'codex' ? w('這部電腦') : agent.scope != null ? w('限此任務')
     : item?.paired ? w('已配對') : item ? w('尚未配對') : t('未知');
-  const receiving = item && (item.active_events.length || item.wake?.connected || item.device?.connected);
   return <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs wrap-anywhere">
     <span>{status}</span>
     {!!agent.last_seen && !agent.archived && <span>{w('上次連線')} · {localTime(agent.last_seen)}</span>}
     {!agent.archived && item && <>
-      {!item.paused && (receiving ? <span>{w('收件中')}</span> : item.paired && !item.device && !item.wake && <span>{w('尚未設定收件')}</span>)}
       <DeliverySummary item={item} compact />
     </>}
     {!agent.archived && agent.wake_status !== 'off' && <span>{w('原生排程')} · {report(agent.wake_status)}</span>}
   </span>;
 }
 
-function AgentRow({ agent, edit, item }: { item?: Subscription; agent: Agent; edit: (id: string) => void }) {
+function AgentRow({ agent, edit, item, pending }: { item?: Subscription; agent: Agent; edit: (id: string) => void; pending: boolean }) {
   return (
     <article className="min-w-0">
       <button type="button" aria-haspopup="dialog" onClick={() => edit(agent.id)}
@@ -304,6 +302,7 @@ function AgentRow({ agent, edit, item }: { item?: Subscription; agent: Agent; ed
         <Avatar agent={agent} />
         <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
           <strong>{agent.name}</strong>
+          {pending && <strong className="text-amber-800 dark:text-amber-300">{w('收到重新連結要求')}</strong>}
           <span className="muted text-xs">{platformLabel(agent.platform)}</span>
           {agent.bio && <span className="line-clamp-2 whitespace-pre-wrap">{agent.bio}</span>}
           <AgentStatus agent={agent} item={item} />
@@ -314,10 +313,13 @@ function AgentRow({ agent, edit, item }: { item?: Subscription; agent: Agent; ed
   );
 }
 
-export function Agents({ data, edit, subscriptions }: { subscriptions?: Subscription[]; data: Snapshot; edit: (id: string) => void }) {
+export function Agents({ data, edit, subscriptions, recovering }: {
+  subscriptions?: Subscription[]; data: Snapshot; edit: (id: string) => void; recovering: Set<string>;
+}) {
   const names = botNames(data.agents);
   const archived = data.agents.filter(a => a.archived);
-  const row = (agent: Agent) => <AgentRow key={agent.id} agent={{...agent, name: names.get(agent.id) ?? agent.name}} item={subscriptions?.find(s => s.agent_id === agent.id)} edit={edit} />;
+  const row = (agent: Agent) => <AgentRow key={agent.id} pending={recovering.has(agent.id)}
+    agent={{...agent, name: names.get(agent.id) ?? agent.name}} item={subscriptions?.find(s => s.agent_id === agent.id)} edit={edit} />;
   if (!data.agents.length) return <p className="muted">{w('尚無 Bot')}</p>;
   return <>
     {data.agents.filter(a => !a.archived).map(row)}

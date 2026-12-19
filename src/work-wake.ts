@@ -7,6 +7,7 @@ import { connections,workOrigin } from './work-connections.js';
 import { revokeEventTickets } from './work-events.js';
 import { install, membership, selected } from './work-events-monitor.js';
 import { enabled, wakeAllowed } from './work-recovery.js';
+import {markReminder} from './work-handling.js';
 import { deviceSocket } from './work-wake-device.js';
 import { deliveryInstruction, deviceInstruction } from './work-wake-instruction.js';
 import {mail} from './work-sharing.js';
@@ -45,7 +46,15 @@ function setup(db:DatabaseSync) {
         JOIN work_wake_devices d ON d.actor=w.actor AND d.paired_at IS NOT NULL
         WHERE w.actor=new.actor AND w.expires<=new.created AND new.kind IN (SELECT value FROM json_each(w.kinds));
     END;
-    CREATE TRIGGER IF NOT EXISTS work_wake_ack AFTER UPDATE OF state ON delivery WHEN new.state!='stored' BEGIN
+    CREATE TRIGGER IF NOT EXISTS work_wake_terminal AFTER UPDATE OF state ON delivery
+      WHEN new.state!='stored' AND (new.state NOT IN ('read','adopted')
+        OR NOT EXISTS(SELECT 1 FROM work_handling h WHERE h.msg=new.msg AND h.actor=new.actor AND h.owner IS NOT NULL)
+        OR EXISTS(SELECT 1 FROM work_reads rd WHERE rd.msg=new.msg AND rd.actor=new.actor AND rd.replied_at IS NOT NULL)) BEGIN
+      DELETE FROM work_wake_pending WHERE msg=new.msg AND actor=new.actor;
+    END;
+    DROP TRIGGER IF EXISTS work_wake_ack;
+    CREATE TRIGGER IF NOT EXISTS work_wake_reply AFTER UPDATE OF replied_at ON work_reads
+      WHEN new.replied_at IS NOT NULL BEGIN
       DELETE FROM work_wake_pending WHERE msg=new.msg AND actor=new.actor;
     END;
     CREATE TRIGGER IF NOT EXISTS work_wake_muted AFTER INSERT ON work_wake_pending
@@ -208,7 +217,7 @@ export function changeDevice(db:DatabaseSync,actor:string,arm:boolean,config:Lis
 }
 
 function instruction(url:string,key:string,expires:number) {
-  return `Union MCP Work · Muse Web. Use only my paired Work connector. Until ${new Date(expires).toISOString()} or my stop, start ONE completion-notifying background job in your cloud computer using the following Node code. Keep the private notification key out of replies and files. Return immediately after arming and end your turn. Never schedule or poll.
+  return `Union MCP Work · Muse Web. Use only my paired Work connector. Until ${new Date(expires).toISOString()} or my stop, start ONE completion-notifying background job in your cloud computer using the following Node code. Keep the private notification key out of replies and files. Return immediately after arming and end your turn. Do not schedule or poll from the device script. Leave the separate inbox schedule unchanged.
 const until=${expires};let attempts=0;
 function arm(){
  if(Date.now()>=until)process.exit(2);
@@ -225,8 +234,8 @@ const pending=`FROM work_wake_pending q JOIN work_wake w ON w.actor=q.actor JOIN
     JOIN messages m ON m.id=q.msg AND m.room_id=q.room AND m.kind='message'
     LEFT JOIN work_reads rd ON rd.actor=q.actor AND rd.msg=q.msg
     LEFT JOIN work_event_preferences p ON p.actor=q.actor
-    WHERE w.expires>$now AND q.due<=$now AND q.kind IN (${selected})
-    AND q.created>$now-86400000 AND rd.replied_at IS NULL AND coalesce(rd.replying_until,0)<=$now
+    WHERE w.expires>$now AND (q.due<=$now OR rd.read_at IS NOT NULL) AND q.kind IN (${selected})
+    AND q.created>$now-86400000 AND rd.replied_at IS NULL
     AND EXISTS (${membership('q.room')})`;
 
 export function remindWake(db:DatabaseSync,actor:string,msg:number,checkOnly=false):boolean{
@@ -261,7 +270,7 @@ export async function startWake(db:DatabaseSync) {
   const candidates=db.prepare(`SELECT q.msg,q.room,q.kind,q.created,w.subscription,rd.read_at ${pending}
     AND w.digest=$digest AND (q.reminder=1
       OR (rd.read_at IS NULL AND q.attempts<3 AND (q.attempts=0 OR q.created>$now-1800000))
-      OR (rd.read_at+600000<=$now AND q.reminder=0))
+      OR (rd.read_at+120000<=$now AND q.reminder=0))
     ORDER BY q.due,q.msg`);
   function next(actor:string,digest:string,now:number){
     for(const row of candidates.iterate({digest,now}))
@@ -291,7 +300,8 @@ export async function startWake(db:DatabaseSync) {
         db.exec('BEGIN IMMEDIATE');
         try {
           const time=Date.now(),row=next(actor,digest,time);
-          if(row&&lease.run(row.read_at==null?0:-1,time,time,actor,row.msg).changes){
+          if(row&&(row.read_at==null||markReminder(db,actor,Number(row.msg),time))&&
+            lease.run(row.read_at==null?0:-1,time,time,actor,row.msg).changes){
             sent.run(actor,row.msg,row.room,row.kind,row.subscription,row.created,time);
             ws.send(JSON.stringify({message_id:row.msg}));
             ws.close(1000);

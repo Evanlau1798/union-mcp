@@ -53,7 +53,8 @@ export function conversationRows(rows: Msg[], tasks: Task[], target: number | un
   return visible;
 }
 
-export function Receipts({ receipts, group, names }: {
+export function Receipts({ receipts, group, names, open }: {
+  open?: () => void;
   receipts: NonNullable<Msg['receipts']>; group: boolean; names: Map<string,string>;
 }) {
   const [, refresh] = useState(0);
@@ -69,7 +70,7 @@ export function Receipts({ receipts, group, names }: {
     if (state.delivered) delivered++;
     if (state.replied) replies++;
     if (state.read) read++;
-    const writing = !state.replied && replying_until != null && replying_until > now;
+    const writing = !state.replied && !state.issue && !receipt.working && replying_until != null && replying_until > now;
     if (writing) {
       next = Math.min(next, replying_until);
       typing++;
@@ -81,16 +82,20 @@ export function Receipts({ receipts, group, names }: {
     const timer = setTimeout(() => refresh(n => n + 1), Math.min(next - Date.now(), 2147483647));
     return () => clearTimeout(timer);
   });
-  if (!group && states.length === 1)
-    return <span className="wk-receipts" role="status">
+  if (!group && states.length === 1) {
+    const summary = <span role="status">
       <bdi>{names.get(states[0].actor) || states[0].actor}</bdi> · {states[0].label}
     </span>;
+    return open ? <button type="button" className="wk-receipts min-h-8" aria-haspopup="dialog" title={w('交付詳情')} onClick={open}>{summary}</button>
+      : <span className="wk-receipts">{summary}</span>;
+  }
   return <details className="wk-receipts">
     <summary><span aria-live="polite">{w('已送達')} {delivered} · {w('已讀')} {read} · {w('已回覆')} {replies}
       {typing > 0 && ` · ${w('撰寫中')} ${typing}`}</span></summary>
     <ul>{states.map(({actor,label}) => <li key={actor}>
       <bdi>{names.get(actor) || actor}</bdi><span>{label}</span>
     </li>)}</ul>
+    {open && <button type="button" className="wk-link min-h-8" aria-haspopup="dialog" onClick={open}>{w('交付詳情')}</button>}
   </details>;
 }
 

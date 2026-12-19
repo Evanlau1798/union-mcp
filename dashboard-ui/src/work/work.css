@@ -156,7 +156,7 @@
 .wk-receipts ul { padding:4px 8px; max-height:35dvh; overflow:auto; background:var(--panel); border-radius:10px; }
 .wk-receipts li { display:flex; justify-content:space-between; gap:12px; line-height:1.8; }
 .wk-receipts bdi { color:var(--dashboard-control-text); overflow-wrap:anywhere; text-align:start; }
-.wk-receipts li span { flex:none; }
+.wk-receipts li span { min-width:0; overflow-wrap:anywhere; }
 .wk-tags { flex-wrap:wrap; color:var(--accent); font-size:12px; margin-top:6px; }
 .wk-bubble {
   background: var(--panel); border-radius: 6px 18px 18px; padding: 11px 15px;

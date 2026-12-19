@@ -1,7 +1,8 @@
 import {installRoomAvatars,attachRoomAvatars} from './work-room-avatar.js';
 import {installReceipts,attachReceipts} from './work-receipts.js';
 import {discussion,installDiscussion} from './work-discussion.js';
-import {ignoredReason,inboxPageMax} from './work-mcp-contracts.js';
+import {ignoredReason,inboxPageMax,inboxWaitMax} from './work-mcp-contracts.js';
+import {setTimeout as delay} from 'node:timers/promises';
 import {allowsDepth,groupBots} from './work-sharing.js';
 import {messageAttachments} from './work-attachments.js';
 import {DatabaseSync, type SQLInputValue} from 'node:sqlite';
@@ -10,6 +11,7 @@ import {mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {UnionError} from './errors.js';
 import {redactPreview} from './telemetry-redact.js';
+import {available,standby,type Receiver} from './work-handling.js';
 
 export type Row = Record<string,unknown>;
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -38,9 +40,11 @@ export function clean(value:unknown,max=16000){
 export const terminal=['completed','stopped','unknown','failed'];
 const pendingMail=`FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
   JOIN members a ON a.actor=d.actor AND a.room=r.id
-  WHERE d.actor=? AND d.state='stored' AND m.state!='cancelled' AND NOT r.archived`;
+  WHERE d.actor=? AND d.state='stored' AND m.state!='cancelled' AND NOT r.archived
+    AND NOT EXISTS(SELECT 1 FROM work_reads rd WHERE rd.msg=d.msg AND rd.actor=d.actor AND rd.replied_at IS NOT NULL)`;
 export class WorkData {
   readonly db:DatabaseSync;
+  private readonly waitOwners=new Set<string>();
   constructor(file:string){
     mkdirSync(dirname(file),{recursive:true});
     this.db=new DatabaseSync(file);
@@ -75,7 +79,11 @@ export class WorkData {
     installDiscussion(this.db);
     installRoomAvatars(this.db);
   }
-  close(){this.db.close()}
+  close(){
+    try{
+      for(const owner of this.waitOwners)this.run('DELETE FROM work_waiting WHERE owner=?',owner);
+    }finally{this.db.close()}
+  }
   protected run(sql:string,...p:SQLInputValue[]){return this.db.prepare(sql).run(...p)}
   protected get(sql:string,...p:SQLInputValue[]):Row|undefined{return this.db.prepare(sql).get(...p)}
   protected all(sql:string,...p:SQLInputValue[]):Row[]{return this.db.prepare(sql).all(...p)}
@@ -93,7 +101,7 @@ export class WorkData {
   authenticate(token:string){
     const a=this.get('SELECT id,last_seen FROM agents WHERE secret=? AND NOT archived',hash(str(token)));
     check(a,'Agent pairing required.');
-    if(Date.now()-Number(a.last_seen)>10000)this.tx(()=>this.run('UPDATE agents SET last_seen=? WHERE id=?',Date.now(),String(a.id)));
+    if(!this.db.isTransaction&&Date.now()-Number(a.last_seen)>10000)this.tx(()=>this.run('UPDATE agents SET last_seen=? WHERE id=?',Date.now(),String(a.id)));
     return String(a.id);
   }
   protected room(actor:string,id:string,write=true){
@@ -111,10 +119,12 @@ export class WorkData {
   protected visible(actor:string){
     return actor==='user'?'1':'room_id IN (SELECT room FROM members WHERE actor=?)';
   }
-  hint(actor:string){
+  hint(actor:string,task?:string){
     this.active(actor);
-    return Number(this.get('SELECT count(*) n '+pendingMail,actor)!.n);
+    const scope=this.taskScope(actor)??task;
+    return Number(this.get('SELECT count(*) n '+pendingMail+' AND (? IS NULL OR m.task_id=?)',actor,scope??null,scope??null)!.n);
   }
+  taskScope(actor:string){return this.get('SELECT scope FROM agents WHERE id=?',actor)?.scope as string|null|undefined}
   protected rows(rows:Row[]):Row[]{
     return rows.map(m=>({...m,attachments:messageAttachments(this.db,Number(m.id)),mentions:JSON.parse(String(m.mentions))}));
   }
@@ -150,10 +160,56 @@ export class WorkData {
     this.run("UPDATE messages SET state=? WHERE id=? AND state!='adopted'",state,id);
     return {message_id:id};
   }
-  protected pending(actor:string,bound:number,exact=false,limit=inboxPageMax){
-    const rows=this.all(`SELECT m.* ${pendingMail} AND d.msg${exact?'=':'>'}? ORDER BY d.msg LIMIT ?`,actor,bound,limit);
+  async wait(actor:string,input:Row,signal?:AbortSignal,guard?:()=>void,receiver?:Receiver):Promise<Row>{
+    const duration=num(input.wait_ms??0,actor==='user'?30000:inboxWaitMax);
+    const deadline=performance.now()+duration;
+    const until=input.standby_until===undefined?undefined:num(input.standby_until,8640000000000000);
+    const after=num(input.after??0);
+    const key=this.get('SELECT secret FROM agents WHERE id=?',actor)?.secret;
+    let rev=-1;
+    const now=Date.now(),end=Math.min(now+duration,until??Infinity);
+    const owner=receiver&&!receiver.task&&end>now?receiver.owner:undefined;
+    if(owner){
+      signal?.throwIfAborted();
+      guard?.();
+      if(!this.run(`INSERT INTO work_waiting VALUES(?,?,?) ON CONFLICT(actor) DO UPDATE
+        SET owner=excluded.owner,until=excluded.until WHERE work_waiting.until<=?`,actor,owner,end,now).changes)
+        return {messages:[],cursor:after,already_waiting:true};
+      this.waitOwners.add(owner);
+    }
+    try{
+      for(;;){
+        signal?.throwIfAborted();
+        guard?.();
+        const remaining=Math.min(deadline-performance.now(),until===undefined?Infinity:until-Date.now());
+        const current=this.revision();
+        if(receiver||rev!==current||remaining<=0){
+          this.db.exec('BEGIN');
+          try{
+            const agent=this.get('SELECT secret,wake_at,until,interval_min FROM agents WHERE id=? AND NOT archived',actor);
+            check((actor==='user'||agent)&&agent?.secret===key);
+            if(until!==undefined&&(agent?.until!==until||agent.interval_min||!agent.wake_at||Number(agent.wake_at)>Date.now()||Date.now()>=until))
+              return {messages:[],cursor:after,standby_ended:true};
+            const out=this.pending(actor,after,false,undefined,receiver);
+            if(out.messages.length||remaining<=0)return out;
+            rev=current;
+          }finally{this.db.exec('COMMIT')}
+        }
+        await delay(Math.min(300,remaining),undefined,{signal});
+      }
+    }finally{
+      if(owner&&this.db.isOpen){
+        this.run('DELETE FROM work_waiting WHERE actor=? AND owner=? AND until=?',actor,owner,end);
+        this.waitOwners.delete(owner);
+      }
+    }
+  }
+  protected pending(actor:string,bound:number,exact=false,limit=inboxPageMax,receiver?:Receiver){
+    const rows=receiver?available(this.db,actor,receiver,bound,exact,limit):
+      this.all(`SELECT m.* ${pendingMail} AND d.msg${exact?'=':'>'}? ORDER BY d.msg LIMIT ?`,actor,bound,limit);
     const messages=this.rows(rows);
-    return {messages,cursor:rows.at(-1)?.id??bound,
+    return {messages,cursor:Math.max(bound,Number(rows.at(-1)?.id??0)),
+      ...(receiver&&messages.length>1?{deliveries:messages.map(m=>this.routing(actor,m))}:{}),
       ...(actor!=='user'&&messages.length===1?{delivery:this.routing(actor,messages[0]!)}:{})};
   }
   protected nextDepth(room:string,parent?:Row|null){
@@ -168,20 +224,23 @@ export class WorkData {
       WHERE m.room=? AND m.actor!=? AND (NOT a.archived OR (m.actor='user' AND ?='group'))`,id,actor,String(room.kind))
       &&allowsDepth(this.db,this.nextDepth(id,message));
   }
-  protected deliveryView(actor:string,input:Row,get:boolean){
+  deliveryView(actor:string,input:Row,get:boolean,receiver?:Receiver){
     const id=get?input.message_id:input.inbox_message_id,after=get?input.after:input.inbox_after;
     if(!get&&id===undefined&&after===undefined)return this.snapshot(actor,input);
     const exact=id!==undefined,bound=num(exact?id:after);
     const limit=get&&input.limit!==undefined?num(input.limit,inboxPageMax):inboxPageMax;
     check(actor!=='user'&&limit>0&&(!exact||bound>0&&after===undefined&&input.limit===undefined));
+    const task=receiver?.task??null;
     const tasks=this.all(`SELECT id,agent_id,status FROM tasks WHERE agent_id=? AND status IN ('queued','running','waiting')
-      AND ${this.visible(actor)} ORDER BY created_at DESC`,actor,actor);
-    const {cursor,...page}=this.pending(actor,bound,exact,limit);
-    if(!exact)return {me:actor,tasks,...page,cursor};
+      AND ${this.visible(actor)} AND (? IS NULL OR id=?) ORDER BY created_at DESC`,actor,actor,task,task);
+    const {cursor,...page}=this.pending(actor,bound,exact,limit,receiver);
+    const active=receiver&&!receiver.task?standby(this.db,actor):{};
+    if(!exact)return {me:actor,tasks,...page,cursor,...active};
     const {unread_count,pending_rooms,oldest}=this.get(`SELECT count(*) unread_count,
-      count(DISTINCT r.id) pending_rooms,min(m.created_at) oldest ${pendingMail}`,actor)!;
+      count(DISTINCT r.id) pending_rooms,min(m.created_at) oldest ${pendingMail}
+      AND (? IS NULL OR m.task_id=?)`,actor,receiver?.task??null,receiver?.task??null)!;
     const inbox_summary={unread_count,pending_rooms,oldest_unread_seconds:oldest==null?0:Math.max(0,Math.floor((Date.now()-Number(oldest))/1000))};
-    return {me:actor,tasks,...page,inbox_summary};
+    return {me:actor,tasks,...page,inbox_summary,...active};
   }
   private routing(actor:string,message:Row){
     const room=this.room(actor,String(message.room_id));

@@ -10,6 +10,7 @@ import { ActivityTable, botLabel } from './ActivityTable';
 import { ChannelPicker } from './ChannelPicker';
 import { GlassButton, GlassSelect } from './liquid-glass';
 import { readPreferences } from '@/preferences';
+import { BotDiagnostics } from '@/work-admin/BotDiagnostics';
 
 function Lane({
   events,
@@ -207,6 +208,7 @@ export function SessionsView({ snapshot, connected }: { snapshot: OverviewSnapsh
           </GlassButton>
           <GlassButton size="md" pull={false} material="tinted" className="chip" aria-pressed={bots}
             onClick={() => { group(null); showBots(!bots); }}>Bots</GlassButton>
+          {bots && <BotDiagnostics rows={displayed} names={sources} />}
           <GlassButton
             size="md"
             pull={false}

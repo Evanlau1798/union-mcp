@@ -2,6 +2,10 @@
 
 Union MCP retains the following notices for the original project, UI components and dependencies. The permissions below apply to their respective portions. Preserve the license notices in the component sources, including adaptations of glimm by Noman Ijaz and Distortion Waves by Jakub Antalik. Packaged runtimes and dependencies have their own licenses.
 
+## Work mail delivery
+
+Union MCP uses [Nodemailer 10.6.7](https://github.com/nodemailer/nodemailer) for SMTP. Copyright (c) 2011-2023 Andris Reinman. The MIT-0 license is included in `node_modules/nodemailer/LICENSE`.
+
 ## Work PDF attachments
 
 Union MCP uses [unpdf 3.1.0](https://github.com/unjs/unpdf) to extract embedded text. Its MIT license is reproduced below and included in `node_modules/unpdf/LICENSE`. In the Windows ZIP, these paths are relative to `runtime/`.

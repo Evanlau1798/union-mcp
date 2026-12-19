@@ -392,7 +392,8 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
             </div>
             {(develop || chat) && !!m.receipts?.length && <div className="flex max-w-full items-start">
               {chat && <DeliveryIssue message={m} open={() => showDelivery(m.id)}/>}
-              <Receipts receipts={m.receipts} group={room?.kind === 'group'} names={names}/>
+              <Receipts receipts={m.receipts} group={room?.kind === 'group'} names={names}
+                open={chat ? () => showDelivery(m.id) : undefined}/>
             </div>}
           </article></div>;
       }}/>

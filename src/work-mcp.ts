@@ -9,10 +9,11 @@ import type { WorkRequest } from './work-mcp-contracts.js';
 import type { WorkStore } from './work-store.js';
 import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
+import { take, toolStarted, toolFinished, type Receiver } from './work-handling.js';
 
 export type WorkBinding = {
   actor: string; token: string; taskId?: string; connection?: string; generation?: number;
-  deliveryRoom?: string; avatarTaskId?: string;
+  deliveryRoom?: string; avatarTaskId?: string; receiver?: Receiver;
 };
 type Row = Record<string, unknown>;
 const active = new Set(['queued', 'running', 'waiting']);
@@ -70,8 +71,14 @@ export class WorkMcp {
   constructor(private readonly state: HostState) {}
 
   close() {
-    this.store?.close();
-    this.store = undefined;
+    if(!this.store)return;
+    try{
+      const abandon=this.store.db.prepare("UPDATE work_handling SET tools=0,uncertain=1 WHERE owner=? AND tools>0");
+      for(const {work} of this.state.contexts.values())if(work?.receiver)abandon.run(work.receiver.owner);
+    }finally{
+      this.store.close();
+      this.store=undefined;
+    }
   }
 
   context(tool: ToolName, args: Row) {
@@ -95,7 +102,11 @@ export class WorkMcp {
     this.state.getContext(context.id);
     const binding = context.work!;
     this.authenticate(binding);
-    if (!changesState(tool, args)) return;
+    if (!changesState(tool, args)) {
+      if (binding.receiver && !['context','discover','job'].includes(tool))
+        toolStarted(this.store!.db,binding.actor,binding.receiver,()=>this.authenticate(binding));
+      return;
+    }
     const id = args.operation_id ?? (tool === 'job' && args.action === 'cancel' ? args.job_id : undefined);
     if (!id) throw new UnionError('INVALID_ARGUMENT', 'Provide a stable operation_id in Work mode.');
     const scope = context.scopeRevision;
@@ -111,6 +122,7 @@ export class WorkMcp {
     const current = this.state.getContext(context.id);
     if (current.scopeRevision !== scope) throw new UnionError('SCOPE_CHANGED', 'Work scope changed during authorization.');
     this.authenticate(binding);
+    if (binding.receiver) toolStarted(this.store!.db,binding.actor,binding.receiver,()=>this.authenticate(binding));
   }
 
   private authenticate({ token, actor: expected, connection, generation }: { token: string; actor?: string; connection?: string; generation?: number }) {
@@ -132,10 +144,30 @@ export class WorkMcp {
     recordEventRead(this.store!.db, actor, ids);
   }
 
+  private collect(binding:WorkBinding, input:Row, signal?:AbortSignal, ready?:(page:Row)=>void) {
+    const store=this.store!,db=store.db;
+    const receiver=binding.receiver??={owner:randomUUID(),catchUp:!!binding.connection};
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      signal?.throwIfAborted();
+      const actor=this.authenticate(binding);
+      const page=store.deliveryView(actor,input,!ready,receiver);
+      if(receiver.task && !page.tasks.some(t=>t.id===receiver.task)) throw authError();
+      ready?.(page);
+      const ids=page.messages.map(m=>Number(m.id));
+      take(db,actor,receiver.owner,ids);
+      this.received(actor,page);
+      db.exec('COMMIT');
+      if(ready)return page;
+      const {me,tasks,...result}=page;
+      return result;
+    }finally{if(db.isTransaction)db.exec('ROLLBACK')}
+  }
+
   private boundCall(binding: WorkBinding, input: Row, signal?: AbortSignal) {
     // Revocation may commit while the caller is waiting for the SQLite write lock.
-    const guard = binding.connection === undefined ? undefined : () => this.authenticate(binding);
-    return this.store!.call(binding.actor, input, signal, false, guard);
+    const guard = () => this.authenticate(binding);
+    return this.store!.call(binding.actor, input, signal, false, guard,binding.receiver?.owner??'');
   }
 
   async open(request: Extract<ContextRequest, { mode: 'work' }>, signal?: AbortSignal, bot?: { actor: string; id: string; generation?: number }) {
@@ -152,18 +184,36 @@ export class WorkMcp {
     const connection = bot?.id;
     const generation = bot?.generation;
     const actor = this.authenticate({ token, actor: bot?.actor, connection, generation });
-    const { inbox_after, inbox_message_id, inbox_wait_ms } = request;
+    const scope=this.store.taskScope(actor);
+    if(scope&&request.work_task_id&&scope!==request.work_task_id)throw authError();
+    const { inbox_message_id, inbox_wait_ms } = request;
+    const inbox_after=request.inbox_after??(scope&&inbox_message_id===undefined?0:undefined);
+    const binding: WorkBinding = { actor, token, connection, generation };
+    if(inbox_after!==undefined||inbox_message_id!==undefined)
+      binding.receiver={owner:randomUUID(),task:scope??request.work_task_id,catchUp:!!bot,exact:inbox_message_id!==undefined};
+    let alreadyWaiting=false;
     if (inbox_wait_ms !== undefined) {
       if (inbox_after === undefined || inbox_message_id !== undefined)
         throw new UnionError('INVALID_ARGUMENT', 'Use inbox_wait_ms with inbox_after only.');
       const validate = () => this.authenticate({ token, actor, connection, generation });
-      await this.store.wait(actor, { after: inbox_after, wait_ms: inbox_wait_ms }, signal, bot ? validate : undefined);
+      const poll=await this.store.wait(actor, { after: inbox_after, wait_ms: inbox_wait_ms }, signal, bot ? validate : undefined,binding.receiver);
+      alreadyWaiting=!!poll.already_waiting;
       validate();
+    }
+    if(binding.receiver){
+      let opened!:Row;
+      const work=this.collect(binding,{inbox_after,inbox_message_id},signal,page=>{
+        const assigned=assignment(page,actor,request.work_task_id);
+        const relevant=!bot||request.work_task_id||(page.messages as Row[]).some(m=>m.task_id===assigned);
+        if(relevant)binding.taskId=binding.avatarTaskId=assigned;
+        if(inbox_message_id!==undefined)binding.deliveryRoom=String((page.delivery as Row|undefined)?.room_id??'');
+        opened=this.state.context(request,binding);
+      });
+      return {...opened,work:alreadyWaiting?{...work,already_waiting:true}:work,work_hint:this.store.hint(actor,binding.receiver.task)};
     }
     const work = await this.store.call(actor, { action: 'snapshot', inbox_after, inbox_message_id }, signal);
     const taskId = assignment(work, actor, request.work_task_id);
-    const binding: WorkBinding = { actor, token, taskId, connection, generation, avatarTaskId: taskId };
-    if (inbox_message_id !== undefined) binding.deliveryRoom = String((work.delivery as Row | undefined)?.room_id ?? '');
+    binding.taskId=binding.avatarTaskId=taskId;
     signal?.throwIfAborted();
     if (bot) this.authenticate(binding);
     const work_hint = this.store.hint(actor);
@@ -184,6 +234,7 @@ export class WorkMcp {
       input.cwd = target;
     }
     this.state.docs.assertReady(context, this.state.docs.synchronize(context, target));
+    if(input.action==='get')return this.collect(binding,input,signal);
     if (input.action === 'wait') {
       const guard = () => {
         if (signal?.aborted) throw new UnionError('WORK_CANCELLED', 'Inbox wait cancelled.');
@@ -193,10 +244,10 @@ export class WorkMcp {
         if (context.state !== 'active' || this.state.now() >= context.expiresAt) this.state.getContext(context_id);
         if (binding.connection !== undefined) this.authenticate(binding);
       };
-      const result = await this.store.wait(actor, input, signal, guard).finally(guard);
-      this.authenticate(binding);
-      this.received(actor, result);
-      return result;
+      binding.receiver??={owner:randomUUID(),catchUp:!!binding.connection};
+      const result = await this.store.wait(actor, input, signal, guard,binding.receiver).finally(guard);
+      if(result.standby_ended||result.already_waiting)return result;
+      return this.collect(binding,input,signal);
     }
     if (input.action === 'delegate' && input.task_id !== binding.taskId) {
       throw new UnionError('INVALID_ARGUMENT', 'Open the parent task context before delegating.');
@@ -211,14 +262,14 @@ export class WorkMcp {
     const result = await this.boundCall(binding, input.action === 'room_avatar' && binding.avatarTaskId
       ? { ...input, task_id: binding.avatarTaskId } : input, signal);
     if (binding.connection !== undefined) this.authenticate(binding);
-    if (input.action === 'get' || input.action === 'read_chat' || input.action === 'snapshot') {
+    if (input.action === 'read_chat' || input.action === 'snapshot') {
       signal?.throwIfAborted();
       this.received(actor, result);
     }
     if (input.action === 'image') {
       return { content: [{ type: 'image', data: result.data, mimeType: result.mimeType }] };
     }
-    if (input.action === 'snapshot' && !binding.taskId) binding.taskId = assignment(result, actor);
+    if (input.action === 'snapshot' && !binding.taskId&&!binding.receiver) binding.taskId = assignment(result, actor);
     if (input.action === 'task' && input.agent_id === actor && !binding.taskId && typeof result.task_id === 'string') {
       binding.taskId = result.task_id;
     }
@@ -239,7 +290,19 @@ export class WorkMcp {
     let receipt = data;
     try {
       const actor = verified ?? this.authenticate(binding);
-      if (data) receipt = { ...data, work_hint: this.store.hint(actor) };
+      if(tool&&binding.receiver&&!['context','discover'].includes(tool)&&!data?.pending&&!data?.denied){
+        const receiver=binding.receiver,job=typeof data?.job_id==='string'?data.job_id:undefined;
+        const status=publicStatus(data),running=active.has(status);
+        let release=tool!=='job'||!!args&&changesState(tool,args);
+        if(job&&running&&tool!=='job'){
+          const jobs=receiver.jobs??=new Set();
+          release=jobs.has(job);
+          jobs.add(job);
+        }
+        if(job&&!running&&receiver.jobs?.delete(job))release=true;
+        if(release)toolFinished(this.store.db,actor,receiver.owner,!data||status==='unknown'||status==='orphaned');
+      }
+      if (data) receipt = { ...data, work_hint: this.store.hint(actor,binding.receiver?.task) };
       if (tool && binding.taskId) {
         const execution = tool === 'run' ? args?.execution as Row | undefined : undefined;
         const detail = execution?.kind === 'program'

@@ -88,8 +88,11 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
     }
   }else if(req.method!=='GET')return false;
   const source=workSource(db);
-  const subscriptions=db.prepare(`SELECT a.id,a.name,p.events FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
-    WHERE ${activeAgent}`).all().map(r=>{
+  const subscriptions=db.prepare(`SELECT a.id,a.name,p.events,w.until waiting_until,
+    (SELECT max(rd.read_at) FROM work_reads rd WHERE rd.actor=a.id) last_read_at
+    FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
+    LEFT JOIN work_waiting w ON w.actor=a.id AND w.until>?
+    WHERE ${activeAgent}`).all(Date.now()).map(r=>{
     const agent_id=String(r.id),active_events=activeEvents(db,agent_id),room=direct(agent_id);
     const state=wakeState(db,agent_id,source);
     const can_test=!room?.archived&&active_events.includes(events[1])&&
@@ -106,7 +109,7 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
       return {...row,can_remind};
     });
     return {agent_id,name:r.name,...state,dm_archived:!!room?.archived,can_test:can_test||!!(listener&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
-      active:!!active_events.length,active_events,...history,logs};
+      waiting_until:r.waiting_until,last_read_at:r.last_read_at,active:!!active_events.length,active_events,...history,logs};
   });
   sendJson(res,200,{events,subscriptions,local,wake_url:listener?.url,...ticket});
   return true;

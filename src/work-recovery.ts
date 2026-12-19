@@ -1,8 +1,8 @@
 import type {DatabaseSync} from 'node:sqlite';
+import {enabled,handling,handlingJoins,markReminder,reminderDue} from './work-handling.js';
+export {enabled};
 
 type Row=Record<string,unknown>;
-export const enabled = (actor:string,room:string)=>`NOT EXISTS (SELECT 1 FROM work_silent z
-  WHERE z.actor=${actor} AND z.room IN ('',${room}))`;
 
 export function installRecovery(db:DatabaseSync){
   db.exec(`
@@ -14,6 +14,23 @@ export function installRecovery(db:DatabaseSync){
       source INTEGER,owner TEXT,due INTEGER,notified INTEGER DEFAULT 0,reminders INTEGER DEFAULT 0,
       manual INTEGER DEFAULT 0,read_reminded INTEGER DEFAULT 0,PRIMARY KEY(actor,msg));
     CREATE INDEX IF NOT EXISTS work_recovery_due ON work_recovery(actor,kind,due);
+    CREATE TRIGGER IF NOT EXISTS recovery_manual AFTER INSERT ON work_notifications BEGIN
+      INSERT OR IGNORE INTO work_recovery(actor,msg,room,kind,created,source,owner)
+        SELECT new.actor,new.msg,new.room,new.kind,new.created,new.id,s.id FROM work_event_links s
+        WHERE s.actor=new.actor AND s.kind=new.kind AND (s.room IS NULL OR s.room=new.room)
+          AND s.id IS NOT NULL AND s.ticket NOT LIKE 'auto:%' AND s.expires>new.created LIMIT 1;
+    END;
+    CREATE TRIGGER IF NOT EXISTS reminder_dispatch BEFORE UPDATE OF sent_at ON work_event_logs
+      WHEN new.sent_at IS NOT NULL AND EXISTS(SELECT 1 FROM work_event_links s
+        WHERE s.id=new.subscription AND s.pending=-new.msg AND s.actor=new.actor)
+        AND EXISTS(SELECT 1 FROM work_reads WHERE msg=new.msg AND actor=new.actor) BEGIN
+      INSERT INTO work_handling(msg,actor,reminded_at)
+        SELECT d.msg,d.actor,new.sent_at FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
+        JOIN members b ON b.room=r.id AND b.actor=d.actor ${handlingJoins}
+        WHERE d.actor=new.actor AND d.msg=new.msg AND ${reminderDue('new.sent_at')}
+        ON CONFLICT(msg,actor) DO UPDATE SET reminded_at=excluded.reminded_at;
+      SELECT CASE WHEN changes()=0 THEN RAISE(ABORT,'Reminder no longer due') END;
+    END;
     CREATE TRIGGER IF NOT EXISTS recovery_watch AFTER UPDATE OF verified ON work_event_links
       WHEN new.ticket LIKE 'auto:%' AND new.id IS NOT NULL BEGIN
       INSERT OR REPLACE INTO work_watch VALUES(new.ticket,new.actor,new.kind,new.room,new.owner);
@@ -26,6 +43,12 @@ export function installRecovery(db:DatabaseSync){
     END;
     CREATE TRIGGER IF NOT EXISTS recovery_capture AFTER INSERT ON work_notifications
       WHEN new.kind IN ('work.direct_message','work.mentioned') AND ${enabled('new.actor','new.room')} BEGIN
+      INSERT OR IGNORE INTO work_recovery(actor,msg,room,kind,created,source,owner,due)
+        SELECT new.actor,new.msg,new.room,new.kind,new.created,new.id,w.owner,new.created
+        FROM work_watch w WHERE w.actor=new.actor AND w.kind=new.kind AND (w.room IS NULL OR w.room=new.room) LIMIT 1;
+    END;
+    CREATE TRIGGER IF NOT EXISTS recovery_assignment AFTER INSERT ON work_notifications
+      WHEN new.kind IN ('work.task_assigned','work.steer','work.message_created') BEGIN
       INSERT OR IGNORE INTO work_recovery(actor,msg,room,kind,created,source,owner,due)
         SELECT new.actor,new.msg,new.room,new.kind,new.created,new.id,w.owner,new.created
         FROM work_watch w WHERE w.actor=new.actor AND w.kind=new.kind AND (w.room IS NULL OR w.room=new.room) LIMIT 1;
@@ -78,35 +101,39 @@ export function mute(db:DatabaseSync,actor:string,room:string,silent:boolean){
 }
 
 export function wakeAllowed(db:DatabaseSync,actor:string,msg:number,now:number){
-  return !!db.prepare(`SELECT 1 FROM delivery d JOIN messages m ON m.id=d.msg
+  const row=db.prepare(`SELECT rd.read_at,d.state FROM delivery d JOIN messages m ON m.id=d.msg
     JOIN rooms r ON r.id=m.room_id JOIN members b ON b.room=r.id AND b.actor=d.actor
+    JOIN agents a ON a.id=d.actor AND NOT a.archived
     LEFT JOIN work_reads rd ON rd.actor=d.actor AND rd.msg=d.msg
-    WHERE d.actor=? AND d.msg=? AND d.state='stored' AND NOT r.archived AND m.state!='cancelled'
-    AND m.created_at>? AND rd.replied_at IS NULL AND coalesce(rd.replying_until,0)<=?
-    AND ${enabled('d.actor','m.room_id')}`).get(actor,msg,now-86400000,now);
+    WHERE d.actor=? AND d.msg=? AND d.state IN ('stored','read','adopted') AND NOT r.archived AND m.state!='cancelled'
+    AND m.created_at>? AND rd.replied_at IS NULL
+    AND ${enabled('d.actor','m.room_id')}`).get(actor,msg,now-86400000);
+  return !!row&&(row.read_at==null?row.state==='stored':handling(db,actor,msg,now).resume);
 }
 
 // Negative keys distinguish recoveries from the monotonically increasing notification cursor.
 export const recoveryNext=`SELECT -q.msg FROM work_recovery q
-  JOIN delivery d ON d.actor=q.actor AND d.msg=q.msg AND d.state='stored'
+  JOIN delivery d ON d.actor=q.actor AND d.msg=q.msg
   JOIN messages m ON m.id=q.msg AND m.state!='cancelled'
   JOIN rooms r ON r.id=q.room AND NOT r.archived
   JOIN members b ON b.room=q.room AND b.actor=q.actor
-  LEFT JOIN work_reads rd ON rd.actor=q.actor AND rd.msg=q.msg
-  WHERE q.actor=s.actor AND q.kind=s.kind AND q.owner=s.owner AND s.ticket LIKE 'auto:%'
+  ${handlingJoins}
+  WHERE q.actor=s.actor AND q.kind=s.kind AND ((q.owner=s.owner AND s.ticket LIKE 'auto:%') OR q.owner=s.id)
     AND q.source<=s.position AND (s.room IS NULL OR s.room=q.room)
-    AND q.due<=$clock AND q.created>$clock-86400000 AND ${enabled('q.actor','q.room')}
-    AND rd.replied_at IS NULL AND coalesce(rd.replying_until,0)<=$clock
-    AND (q.manual=1 OR (rd.read_at IS NULL AND (q.notified=0 OR (q.reminders<2 AND q.created>$clock-1800000)))
-      OR (rd.read_at IS NOT NULL AND q.read_reminded=0 AND rd.read_at+600000<=$clock))
+    AND q.created>$clock-86400000 AND ${enabled('q.actor','q.room')}
+    AND rd.replied_at IS NULL
+    AND ((s.ticket LIKE 'auto:%' AND d.state='stored' AND q.due<=$clock AND rd.read_at IS NULL
+        AND (q.manual=1 OR q.notified=0 OR (q.reminders<2 AND q.created>$clock-1800000)))
+      OR (q.read_reminded=0 AND ${reminderDue('$clock')}))
     ORDER BY q.due,q.msg LIMIT 1`;
 
 export function advanceRecovery(db:DatabaseSync,actor:string,msg:number,now:number,ok:boolean){
+  markReminder(db,actor,msg,now);
   db.prepare(`UPDATE work_recovery SET notified=1,reminders=reminders+notified,manual=0,
-      read_reminded=EXISTS(SELECT 1 FROM work_reads WHERE actor=? AND msg=? AND read_at<=?),
+      read_reminded=EXISTS(SELECT 1 FROM work_handling WHERE actor=? AND msg=? AND reminded_at IS NOT NULL),
       due=CASE WHEN ?=0 THEN NULL WHEN notified=0 THEN ?+180000
         WHEN reminders=0 THEN max(created+600000,?+180000) ELSE ?+180000 END
-    WHERE actor=? AND msg=?`).run(actor,msg,now-600000,Number(ok),now,now,now,actor,msg);
+    WHERE actor=? AND msg=?`).run(actor,msg,Number(ok),now,now,now,actor,msg);
 }
 
 export function deliveryStatus(row:Row,now:number){
