@@ -20,7 +20,12 @@ export function letter(from:string,to:string,notice:MailNotice):Letter|undefined
   switch(notice.kind){
     case 'test':
       if(typeof notice.code!=='string'||!/^[0-9a-f]{6}$/.test(notice.code))return;
-      text='Check the Union MCP inbox for the matching mail test. The first half of the verification code is '+notice.code+'.';
+      text=[
+        'Union MCP mail delivery test for Work DM #'+notice.message_id+'.',
+        'This receipt only checks delivery to the paired bot. It cannot sign in, pair a bot or grant permissions.',
+        'If authorized by the owner, retrieve that exact DM with context(action="open", task="Check mail receipt", inbox_message_id='+notice.message_id+').',
+        'Follow the matching DM only. Never send credentials or login codes. Receipt prefix: '+notice.code
+      ].join('\r\n');
       break;
     case 'unread':text='Check the Union MCP inbox for pending messages.';break;
     case 'resume':text='Check the Union MCP inbox for unfinished work.';break;

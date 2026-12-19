@@ -167,7 +167,8 @@ export function createDashboardRoutes(deps:Dependencies){
       if(!result.ok){sendJson(res,result.status,{code:result.code,message:result.status===429?'密碼驗證失敗過多，請稍後重試。':'密碼不正確，未套用修改。'});return false;}
       return true;
     };
-    if (pathname.startsWith('/api/work/mail') && await deps.mail.serve(pathname,req,res,!remote,confirmPassword)) return;
+    if (pathname.startsWith('/api/work/mail') && await deps.mail.serve(pathname,req,res,!remote,confirmPassword,
+      session,()=>auth.isActive(session))) return;
     if (pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword)) return;
     if (pathname === '/api/lan') {
       if (remote) {
@@ -495,6 +496,4 @@ export function createDashboardRoutes(deps:Dependencies){
 
     sendJson(res, 404, { code: 'NOT_FOUND', message: 'API route not found.' });
   };
-
-
 }

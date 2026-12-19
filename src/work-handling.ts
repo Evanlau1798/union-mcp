@@ -7,6 +7,7 @@ export type Receiver={owner:string;task?:string;catchUp:boolean;exact?:boolean;j
 export function installHandling(db:DatabaseSync){
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_silent(actor TEXT,room TEXT,PRIMARY KEY(actor,room));
+    CREATE TABLE IF NOT EXISTS work_mail_tests(msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS work_waiting(actor TEXT PRIMARY KEY,owner TEXT NOT NULL,until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS work_handling(
       msg INTEGER,actor TEXT,owner TEXT,previous_owner TEXT,progress_at INTEGER,resumed_at INTEGER,reminded_at INTEGER,
@@ -86,10 +87,12 @@ export function markReminder(db:DatabaseSync,actor:string,msg:number,now=Date.no
 
 export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:number,exact:boolean,limit:number){
   const {owner,task,catchUp}=receiver;
+  // A scheduled poll cannot verify receipt of an email. Leave the test for its exact-ID reader.
   return db.prepare(`SELECT m.* FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
     JOIN members a ON a.actor=d.actor AND a.room=r.id ${handlingJoins}
     WHERE d.actor=$actor AND ${eligible} AND ($task IS NULL OR m.task_id=$task)
-    AND (CASE WHEN $exact THEN d.msg=$bound ELSE d.msg>$bound OR ($back AND h.owner IS NOT $owner) END)
+    AND (CASE WHEN $exact THEN d.msg=$bound ELSE (d.msg>$bound OR ($back AND h.owner IS NOT $owner))
+      AND NOT EXISTS (SELECT 1 FROM work_mail_tests WHERE msg=d.msg) END)
     AND ((d.state='stored' AND (h.owner=$owner OR (h.owner IS NULL AND ${idle}))) OR
       (h.resumed_at IS NULL AND ${idle} AND ${due('$now')}))
     ORDER BY d.msg LIMIT $limit`).all({actor,owner,task:task??null,back:Number(catchUp),bound,exact:Number(exact),now:Date.now(),limit});

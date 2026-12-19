@@ -10,6 +10,8 @@ import {serveDashboard} from '../dist/dashboard-server.js';
 import {DashboardChannelManager} from '../dist/dashboard-channels.js';
 import {readHttpConfig} from '../dist/http-access.js';
 import {WorkStore} from '../dist/work-store.js';
+import {MailAccounts} from '../dist/mail-accounts.js';
+import {recordRetrieval} from '../dist/work-receipts.js';
 import {botRequest,paired} from '../dist/work-connections.js';
 import {startWake} from '../dist/work-wake.js';
 import {parseProfile} from '../scripts/profile.mjs';
@@ -103,6 +105,92 @@ test('the dashboard keeps mail settings local, password protected and off in pre
     assert.equal((await api(path,{action:'remove'},403)).code,'PREVIEW_ONLY');
     delete process.env.UNION_MCP_WORK_PREVIEW;
   }
+});
+
+test('recent local login covers setup only and expires independently of dashboard activity',async t=>{
+  const f=await fixture(t);
+  const path='/api/work/mail';
+  const view=await f.api(path);
+  assert.ok(view.recent_until>Date.now());
+  const input={action:'setup',items:[]};
+  assert.equal((await f.api(path,input,400)).code,'MAIL_INVALID');
+  assert.equal((await f.api(path+'-accounts',{action:'gmail',client_json:'{}'},403)).code,'PASSWORD_REQUIRED');
+  t.mock.method(Date,'now',()=>view.recent_until+1);
+  assert.equal((await f.api(path,input,403)).code,'PASSWORD_REQUIRED');
+  assert.equal((await f.api(path,{...input,password:'SyntheticPassword#2026'},400)).code,'MAIL_INVALID');
+  assert.equal((await f.api(path,input,403)).code,'PASSWORD_REQUIRED');
+});
+
+test('one local decision binds each Bot to its revision, sender, test and activation choice',async t=>{
+  const f=await fixture(t);
+  await f.create();
+  const db=await f.launch();
+  const bot=await f.pair(db);
+  const path='/api/work/mail',account_id=crypto.randomUUID();
+  const sent=[];
+  let outcome='sent';
+  t.mock.method(MailAccounts.prototype,'has',function(id){
+    this.send=async(id,to,guard,notice)=>{
+      assert.ok(guard());sent.push({...notice,to});return outcome;
+    };
+    return id===account_id;
+  });
+  t.mock.method(MailAccounts.prototype,'sender',async()=> 'owner@example.org');
+  const other=await f.api('/api/work',{action:'pair',operation_id:crypto.randomUUID(),name:'Dots'});
+  const {url}=(await f.api(connections,{action:'create',agent_id:other.agent_id})).connections.find(c=>c.agent_id===other.agent_id);
+  botRequest(db,new URL(url).pathname.split('/')[2],http.public_url,'other');
+  await f.api(connections,{action:'confirm',agent_id:other.agent_id,url});
+  const batch=async()=>{
+    const {revisions}=await f.api(path);
+    return {action:'setup',items:[bot,other].map(({agent_id},i)=>({
+      agent_id,account_id,revision:revisions?.[agent_id],action:'test',auto_enable:!!i,to:'bot'+i+'@example.org',delay_seconds:60
+    }))};
+  };
+  const first=await batch();
+  const {routes}=await f.api(path,first);
+  assert.equal(sent.length,2);
+  assert.ok(routes.every(r=>!r.enabled));
+  assert.equal((await f.api(path,first,409)).code,'MAIL_CHANGED');
+  for(const [i,{code,message_id}] of sent.entries()){
+    const {agent_id}=first.items[i];
+    recordRetrieval(db,agent_id,[message_id]);
+    const {text,room_id}=db.prepare('SELECT text,room_id FROM messages WHERE id=?').get(message_id);
+    db.prepare("INSERT INTO messages(room_id,sender_id,text,kind,mentions,created_at,state,depth,reply_to) VALUES(?,?,?,'message','[]',?,'stored',1,?)")
+      .run(room_id,agent_id,code+text.slice(-6),Date.now(),message_id);
+  }
+  const verified=await f.api(path);
+  assert.ok(verified.routes.every(r=>r.verified_at));
+  assert.deepEqual(verified.routes.filter(r=>r.enabled).map(r=>r.agent_id),[other.agent_id]);
+  const enable={action:'enable',agent_id:bot.agent_id,account_id,revision:verified.revisions[bot.agent_id]};
+  const setup=item=>({action:'setup',items:[item]});
+  await f.api(path,setup({...enable,account_id:crypto.randomUUID()}),409);
+  assert.ok((await f.api(path,setup(enable))).routes.every(r=>r.enabled));
+  await f.api(path,setup(enable),409);
+  assert.equal(sent.length,2);
+  await f.api(path,{action:'disable',agent_id:bot.agent_id,password:'SyntheticPassword#2026'});
+  await f.api(path,setup(enable),409);
+  const retry=async()=>{
+    const {to,...item}=(await batch()).items[0];
+    return {...item,reuse_recipient:true,auto_enable:true};
+  };
+  const saved=await retry();
+  await f.api(path,setup({...saved,to:'elsewhere@example.org'}),400);
+  const pending=await f.api(path,setup(saved));
+  assert.equal(sent.at(-1).to,'bot0@example.org');
+  assert.ok(pending.routes.some(r=>r.auto_enable&&!r.enabled));
+  const cancel={action:'cancel_activation',agent_id:bot.agent_id,revision:pending.revisions[bot.agent_id]};
+  assert.ok((await f.api(path,cancel)).routes.every(r=>!r.auto_enable));
+  await f.api(path,cancel,409);
+  await f.api(path,{...cancel,agent_id:other.agent_id,revision:pending.revisions[other.agent_id]},409);
+  assert.ok((await f.api(path)).routes.find(r=>r.agent_id===other.agent_id).enabled);
+  outcome='failed';
+  const failed=(await f.api(path,setup(await retry()))).routes.find(r=>r.agent_id===bot.agent_id);
+  assert.equal(failed.last_result,'failed');
+  assert.ok(!failed.enabled&&!failed.auto_enable);
+  const stale=await retry();
+  await f.reopen();
+  await f.api(path,setup(stale),409);
+  assert.equal(sent.length,4);
 });
 
 test('Bot status reports actual waiting and retrieval even without an event notification',async t=>{

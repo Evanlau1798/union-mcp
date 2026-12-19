@@ -19,6 +19,29 @@ export function initMail(db:DatabaseSync){
       msg INTEGER, kind TEXT, created INTEGER NOT NULL, result TEXT NOT NULL, level INTEGER, next_at INTEGER);
     CREATE INDEX IF NOT EXISTS work_mail_actor ON work_mail_attempts(actor,created);
     CREATE INDEX IF NOT EXISTS work_mail_account ON work_mail_attempts(sender_key,created);
+    INSERT OR IGNORE INTO work_mail_tests SELECT msg FROM work_mail_attempts JOIN messages ON messages.id=msg WHERE work_mail_attempts.kind='test';
+    CREATE TRIGGER IF NOT EXISTS mail_test_marker AFTER INSERT ON work_mail_routes BEGIN
+      INSERT OR IGNORE INTO work_mail_tests VALUES(new.test_msg);
+    END;
+    CREATE TABLE IF NOT EXISTS work_mail_versions(
+      actor TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,version INTEGER NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS mail_new_version AFTER INSERT ON work_mail_routes BEGIN
+      INSERT INTO work_mail_versions VALUES(new.actor,1) ON CONFLICT(actor) DO UPDATE SET version=version+1;
+    END;
+    CREATE TRIGGER IF NOT EXISTS mail_activation_version AFTER UPDATE OF enabled ON work_mail_routes BEGIN
+      INSERT INTO work_mail_versions VALUES(new.actor,1) ON CONFLICT(actor) DO UPDATE SET version=version+1;
+    END;
+    CREATE TABLE IF NOT EXISTS work_mail_consent(
+      actor TEXT PRIMARY KEY REFERENCES work_mail_routes(actor) ON DELETE CASCADE, test_msg INTEGER NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS mail_end_consent AFTER UPDATE OF proof ON work_mail_routes
+      WHEN new.proof IS NULL BEGIN
+      DELETE FROM work_mail_consent WHERE actor=new.actor;
+    END;
+    CREATE TRIGGER IF NOT EXISTS mail_identity_changed AFTER UPDATE OF generation ON work_identity
+      WHEN new.generation!=old.generation BEGIN
+      UPDATE work_mail_routes SET proof=NULL,expires_at=NULL
+        WHERE actor=(SELECT actor FROM work_connections WHERE id=new.id) AND proof IS NOT NULL;
+    END;
     CREATE TABLE IF NOT EXISTS work_mail_pending(
       actor TEXT REFERENCES work_mail_routes(actor) ON DELETE CASCADE,
       msg INTEGER REFERENCES messages(id) ON DELETE CASCADE,room TEXT,created INTEGER,

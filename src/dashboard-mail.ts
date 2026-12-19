@@ -1,6 +1,9 @@
 import type {DatabaseSync} from 'node:sqlite';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {MailAccounts} from './mail-accounts.js';
+import type {DashboardSession} from './dashboard-auth.js';
+import {revisions,setupMail} from './mail-setup.js';
+import {transaction} from './work-mail-store.js';
 import {readJsonBody,sendJson} from './dashboard-http.js';
 import {activeEvents} from './work-events-monitor.js';
 import {wakeState} from './work-wake.js';
@@ -56,25 +59,54 @@ export class DashboardMail{
     await this.running;
   }
 
-  async serve(path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(body:unknown)=>boolean){
-    if(await this.accounts.serve(path,req,res,local,confirm,id=>removeMailAccount(this.db,id)))return true;
+  async serve(path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(body:unknown)=>boolean,
+    session:DashboardSession,active:()=>boolean){
+    const recent_until=session.createdAt+600000;
+    const recent=()=>local&&Date.now()>=session.createdAt&&Date.now()<recent_until&&active();
+    const accountConfirm=(body:unknown)=>{
+      const input=body as Record<string,unknown>;
+      return input.action==='gmail'&&input.client_json===undefined&&input.password===undefined&&recent()||confirm(body);
+    };
+    if(await this.accounts.serve(path,req,res,local,accountConfirm,id=>removeMailAccount(this.db,id)))return true;
     if(path!=='/api/work/mail'||!['GET','POST'].includes(req.method!))return false;
     if(!local){
       if(req.method==='GET')sendJson(res,200,{local:false,routes:[]});
       else sendJson(res,403,{code:'LOCAL_ONLY'});
       return true;
     }
+    const view=(state=mailSettings(this.db))=>({local,...state,recent_until,revisions:revisions(this.db,session.sessionId)});
     if(req.method==='POST'){
       const body=await readJsonBody(req);
-      if(!confirm(body))return true;
       const input=body as Record<string,unknown>;
+      if(input?.action==='cancel_activation'){
+        if(!(input.password===undefined&&recent())&&!confirm(body))return true;
+        const actor=input.agent_id;
+        const cancelled=transaction(this.db,()=>typeof actor==='string'&&typeof input.revision==='string'
+          &&revisions(this.db,session.sessionId)[actor]===input.revision
+          &&this.db.prepare(`UPDATE work_mail_routes SET proof=NULL,expires_at=NULL
+            WHERE actor=? AND NOT enabled AND proof IS NOT NULL AND expires_at>?
+            AND EXISTS(SELECT 1 FROM work_mail_consent c WHERE c.actor=work_mail_routes.actor AND c.test_msg=work_mail_routes.test_msg)`)
+            .run(actor,Date.now()).changes);
+        if(cancelled)sendJson(res,200,view());
+        else sendJson(res,409,{code:'MAIL_CHANGED'});
+        return true;
+      }
+      if(input?.action==='setup'){
+        const reuse=input.password===undefined&&recent();
+        if(!reuse&&!confirm(body))return true;
+        const code=await setupMail(this.db,this.accounts,input.items,session.sessionId,reuse?recent:active,this.send,this.status);
+        if(code)sendJson(res,code==='MAIL_CHANGED'?409:400,{code});
+        else sendJson(res,200,view());
+        return true;
+      }
+      if(!confirm(body))return true;
       if(input.action==='test'&&(typeof input.account_id!=='string'||!this.accounts.has(input.account_id))){
         sendJson(res,400,{code:'MAIL_INVALID'});return true;
       }
       const sender=input.action==='test'?await this.accounts.sender(String(input.account_id)):undefined;
       const state=await changeMail(this.db,input,this.send,this.status,sender);
-      sendJson(res,200,{local,...state});
-    }else sendJson(res,200,{local,...mailSettings(this.db)});
+      sendJson(res,200,view(state));
+    }else sendJson(res,200,view());
     return true;
   }
 }

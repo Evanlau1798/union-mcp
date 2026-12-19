@@ -38,7 +38,7 @@ async function setup(t,file=':memory:'){
   const tick=(deliver=send)=>tickMail(db,deliver,()=>state);
   const verify=async(notice=sent[0])=>{
     const {message_id,code}=notice;
-    const {messages}=await call(agent_id,'wait',{after:message_id-1});
+    const {messages}=await call(agent_id,'get',{message_id});
     const dm=messages.find(m=>m.id===message_id);
     assert.ok(dm);
     recordRetrieval(db,agent_id,[message_id]);
@@ -57,6 +57,17 @@ async function setup(t,file=':memory:'){
   return {db,store,advance,user,call,agent_id,post,room_id,state,sent,input,change,route,tick,verify,enable};
 }
 
+test('mail receipts do not leave phantom unread alerts, even after attempt retention',async t=>{
+  const {store,change,input,agent_id,call,advance,tick,post}=await setup(t);
+  await change('test',input);
+  assert.equal(store.hint(agent_id),0);
+  advance(31*86400000);
+  await tick();
+  const msg=await post();
+  assert.deepEqual((await call(agent_id,'wait')).messages.map(m=>m.id),[msg]);
+  assert.equal(store.hint(agent_id),1);
+});
+
 test('a sent test and a real Bot inbox read are insufficient without the mail-only code',async t=>{
   const {db,change,input,sent,route,agent_id,call,verify}=await setup(t);
   await change('test',input);
@@ -66,7 +77,7 @@ test('a sent test and a real Bot inbox read are insufficient without the mail-on
   assert.equal(notice.kind,'test');
   assert.match(notice.code,/^[0-9a-f]{6}$/);
   assert.equal(db.prepare('SELECT count(*) n FROM work_notifications').get().n,0);
-  await call(agent_id,'wait');
+  await call(agent_id,'get',{message_id:notice.message_id});
   recordRetrieval(db,agent_id,[notice.message_id]);
   assert.equal(route().verified_at,null);
   assert.equal(route().enabled,false);
@@ -111,7 +122,7 @@ test('verification rejects invalid recipients, tampering, expiry, replay and unc
   assert.equal(sent.length,0);
   await change('test',input);
   const [old]=sent;
-  const oldText=(await call(agent_id,'wait')).messages[0].text;
+  const oldText=(await call(agent_id,'get',{message_id:old.message_id})).messages[0].text;
   recordRetrieval(db,agent_id,[old.message_id]);
   await call(agent_id,'send',{room_id,reply_to:old.message_id,text:old.code+'xxxxxx'});
   assert.equal(route().verified_at,null);
@@ -439,6 +450,12 @@ test('a paired MCP host must read the real Union test and send both halves befor
   assert.ok(changeConnection(db,origin,{action:'confirm',agent_id,url}));
   await change('test',input);
   const [{message_id,code}]=sent;
+  const scheduled=await host.work.open({action:'open',task:'Scheduled inbox',mode:'work',cwd,inbox_after:0},undefined,bot);
+  assert.equal(scheduled.work.messages.length,0,'Scheduled inbox must leave the receipt for the matching email');
+  const {letter}=await import('../dist/mail-transport.js');
+  const mail=letter('from@example.org',input.to,sent[0]).raw;
+  assert.ok(mail.includes('inbox_message_id='+message_id));
+  assert.match(mail,/receipt/i);
   const {work,context_id}=await host.work.open({action:'open',task:'Verify mail',mode:'work',cwd,inbox_message_id:message_id},undefined,bot);
   assert.equal(work.messages.length,1);
   assert.equal(work.messages[0].id,message_id);

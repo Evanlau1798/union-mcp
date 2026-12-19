@@ -194,7 +194,7 @@ export function LoginView({ auth, theme, onToggleTheme, onAuthenticated, onReche
                   name="username"
                   autoComplete="username"
                   placeholder={t('請輸入帳號')}
-                  clearLabel={t('清除')}
+                  clearable={false}
                   value={username}
                   onValueChange={val => {
                     setUsername(val);

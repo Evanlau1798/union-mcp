@@ -12,7 +12,7 @@ export {initMail,removeMailAccount} from './work-mail-store.js';
 
 export type MailStatus=(actor:string)=>{waiting:boolean,offline:boolean,auth:'valid'|'invalid'|'unknown'};
 export type SendMail=(account_id:string,to:string,guard:()=>boolean,notice:MailNotice)=>Promise<MailResult>;
-export type MailRoute={agent_id:string,account_id:string,to:string,delay_seconds:number,enabled:boolean,
+export type MailRoute={agent_id:string,account_id:string,to:string,delay_seconds:number,enabled:boolean,auto_enable:boolean,
   verified_at:number|null,expires_at:number|null,last_at:number|null,last_result:MailResult|null,used:number,next_at:number|null};
 
 function usage(db:DatabaseSync,actor:string,account:string,now:number){
@@ -37,7 +37,9 @@ function confirmTests(db:DatabaseSync){
       AND ${enabled('s.actor','r.id')} ORDER BY p.id`).all();
   for(const row of rows){
     if(hash(String(row.text))===row.proof)
-      db.prepare('UPDATE work_mail_routes SET verified_at=?,proof=NULL,expires_at=NULL WHERE actor=? AND test_msg=? AND proof=?')
+      db.prepare(`UPDATE work_mail_routes SET verified_at=?,proof=NULL,expires_at=NULL,
+        enabled=EXISTS(SELECT 1 FROM work_mail_consent c WHERE c.actor=work_mail_routes.actor AND c.test_msg=work_mail_routes.test_msg)
+        WHERE actor=? AND test_msg=? AND proof=?`)
         .run(row.created_at,row.actor,row.test_msg,row.proof);
   }
 }
@@ -48,13 +50,14 @@ export function mailSettings(db:DatabaseSync):{routes:MailRoute[]}{
   const now=Date.now();
   const routes=db.prepare(`SELECT s.actor agent_id,s.account_id,s.sender_key,s.masked AS "to",s.delay_seconds,s.enabled,
     s.verified_at,s.expires_at,l.created last_at,l.result last_result,
+    EXISTS(SELECT 1 FROM work_mail_consent c WHERE c.actor=s.actor AND c.test_msg=s.test_msg) auto_enable,
     (SELECT max(q.created+s.delay_seconds*1000,coalesce(p.next_at,0)) FROM work_mail_pending q
       LEFT JOIN work_mail_attempts p ON p.id=q.batch WHERE q.actor=s.actor AND q.kind='unread'
       ORDER BY q.created LIMIT 1) next_at FROM work_mail_routes s
     LEFT JOIN work_mail_attempts l ON l.id=(SELECT max(id) FROM work_mail_attempts WHERE actor=s.actor)`).all();
   return {routes:routes.map(({sender_key,...row})=>{
     const {used,until}=usage(db,String(row.agent_id),String(sender_key),now);
-    return {...row,enabled:!!row.enabled,used,next_at:Math.max(Number(row.next_at),until)||null} as MailRoute;
+    return {...row,enabled:!!row.enabled,auto_enable:!!row.auto_enable,used,next_at:Math.max(Number(row.next_at),until)||null} as MailRoute;
   })};
 }
 
@@ -77,7 +80,7 @@ async function dispatch(db:DatabaseSync,id:number,account:string,to:string,guard
   });
 }
 
-function challenge(db:DatabaseSync,actor:string,account:string,to:string,recipient:Buffer,delay:number,state:MailStatus,key:string){
+export function challenge(db:DatabaseSync,actor:string,account:string,to:string,recipient:Buffer,delay:number,state:MailStatus,key:string){
   const now=Date.now();
   check(usage(db,actor,key,now).allowed,'Mail quota reached.');
   check(state(actor).auth!=='invalid');
@@ -92,7 +95,9 @@ function challenge(db:DatabaseSync,actor:string,account:string,to:string,recipie
   }
   check(db.prepare(`SELECT 1 FROM members b WHERE room=? AND actor=? AND ${enabled('b.actor','b.room')}`).get(room,actor));
   const code=randomBytes(3).toString('hex'),suffix=randomBytes(3).toString('hex');
-  const text='Union MCP mail test. Only after receiving the matching test email, reply here within 10 minutes with its 6 hex digits followed by these 6 digits, without spaces: '+suffix;
+  const text='Union MCP mail delivery test. This receipt proves delivery only. It cannot sign in, pair a bot or grant permissions. '+
+    'Only if the owner authorized this test and the matching owner email names this DM, reply once here within 10 minutes '+
+    'using reply_to=this message ID and ack_reply=true. Send only the 6 hex digits of the receipt prefix followed by these 6 digits: '+suffix;
   db.prepare('DELETE FROM work_mail_routes WHERE actor=?').run(actor);
   const message_id=Number(db.prepare(`INSERT INTO messages(room_id,sender_id,text,kind,mentions,created_at,state,depth)
     VALUES(?,'user',?,'message',?,?,'stored',0)`).run(room,text,JSON.stringify([actor]),now).lastInsertRowid);
@@ -105,7 +110,18 @@ function challenge(db:DatabaseSync,actor:string,account:string,to:string,recipie
   return {id,notice};
 }
 
-// Only called by the local, password-confirmed dashboard route.
+export function sendTest(db:DatabaseSync,actor:string,account:string,to:string,send:SendMail,state:MailStatus,
+  {id,notice}:ReturnType<typeof challenge>){
+  const guard=()=>state(actor).auth!=='invalid'&&!!db.prepare(`SELECT 1 FROM work_mail_routes s
+    JOIN messages m ON m.id=s.test_msg AND m.state!='cancelled'
+    JOIN delivery d ON d.msg=m.id AND d.actor=s.actor AND d.state NOT IN ('ignored','cancelled')
+    JOIN members b ON b.room=m.room_id AND b.actor=s.actor
+    WHERE s.actor=? AND s.test_msg=? AND s.proof IS NOT NULL AND s.expires_at>?
+      AND ${enabled('s.actor','m.room_id')}`).get(actor,notice.message_id,Date.now());
+  return dispatch(db,id,account,to,guard,notice,send);
+}
+
+// Legacy individual actions still require password confirmation.
 export async function changeMail(db:DatabaseSync,input:Row,send:SendMail,state:MailStatus,sender?:string){
   initMail(db);
   const actor=str(input.agent_id);
@@ -122,13 +138,7 @@ export async function changeMail(db:DatabaseSync,input:Row,send:SendMail,state:M
       // A credential ID changes on re-registration. The rolling quota belongs to the sender.
       return challenge(db,actor,account,to,recipient,delay,state,hash(address.parse(sender).toLowerCase()));
     });
-    const guard=()=>state(actor).auth!=='invalid'&&!!db.prepare(`SELECT 1 FROM work_mail_routes s
-      JOIN messages m ON m.id=s.test_msg AND m.state!='cancelled'
-      JOIN delivery d ON d.msg=m.id AND d.actor=s.actor AND d.state NOT IN ('ignored','cancelled')
-      JOIN members b ON b.room=m.room_id AND b.actor=s.actor
-      WHERE s.actor=? AND s.test_msg=? AND s.proof IS NOT NULL AND s.expires_at>?
-        AND ${enabled('s.actor','m.room_id')}`).get(actor,notice.message_id,Date.now());
-    await dispatch(db,id,account,to,guard,notice,send);
+    await sendTest(db,actor,account,to,send,state,{id,notice});
   }else transaction(db,()=>{
     if(input.action==='remove')db.prepare('DELETE FROM work_mail_routes WHERE actor=?').run(actor);
     else if(input.action==='disable'){

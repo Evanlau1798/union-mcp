@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError, request } from '@/api';
 import { t, useLanguage } from '@/i18n';
 import { d } from '@/develop/labels';
@@ -25,26 +25,48 @@ function Limit({ label, value, set, min, max, disabled }: {
   </label>;
 }
 
-function Save({ title, warning, valid, unlimited, save, action }: {
-  action?: string;
-  title: string; warning: string; valid: boolean; unlimited?: boolean; save: (password: string) => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false);
+export type Confirmation = {
+  action?: string; title: string; warning: string; valid: boolean; save: (password: string) => Promise<void>;
+  recentUntil?: number; review?: ReactNode;
+};
+
+function Save(props: Confirmation & { unlimited?: boolean }) {
+  const { valid, unlimited } = props;
+  // Keep the visible recipients and the submitted revisions together across background refreshes.
+  const [opened, setOpened] = useState<Confirmation>();
+  const { action, title, warning, review, save, recentUntil = 0 } = opened ?? props;
+  const [needsPassword, requirePassword] = useState(true);
+  const [blocked, block] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const canSubmit = valid && password && !busy && (!unlimited || confirmed);
+  useEffect(() => {
+    if (!opened || needsPassword) return;
+    const timer = setTimeout(() => requirePassword(true), Math.max(0, recentUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [opened, needsPassword, recentUntil]);
+  const canSubmit = !!opened && (!!review || valid) && (!needsPassword || password) && !busy && !blocked && (!unlimited || confirmed);
   async function submit() {
     if (!canSubmit) return;
+    if (!needsPassword && recentUntil <= Date.now()) return requirePassword(true);
     setBusy(true);
     setPassword('');
     setError('');
     try {
       await save(password);
-      setOpen(false);
+      setOpened(undefined);
       if (!action) toast.success(t('已儲存。'));
     } catch (err) {
+      if (err instanceof ApiError && err.status === 403 && err.code === 'PASSWORD_REQUIRED') {
+        requirePassword(true);
+      } else if (err instanceof ApiError && err.status === 409 && err.code === 'MAIL_CHANGED') {
+        block(true);
+        return setError(w('設定已變更。請關閉視窗，重新核對各 Bot 的設定。'));
+      } else if (review && (!(err instanceof ApiError) || err.status >= 500)) {
+        block(true);
+        return setError(w('送出結果不明。請先查看各 Bot 的狀態，避免重複寄送。'));
+      }
       setError(err instanceof ApiError && err.code === 'MAIL_SMTP' ? w('無法登入 SMTP，請檢查主機、連接埠與憑證。')
         : err instanceof ApiError && err.code === 'MAIL_INVALID' ? w('請檢查信箱設定後再試。')
         : err instanceof ApiError && err.code === 'MAIL_LOGIN' ? w('Google 授權未完成，請重新登入。')
@@ -56,27 +78,34 @@ function Save({ title, warning, valid, unlimited, save, action }: {
   }
   return <>
     <GlassButton disabled={!valid} size="sm" material="tinted" className="chip primary self-end"
-      onClick={() => { setConfirmed(false); setOpen(true); }}>{action ?? t('確認儲存')}</GlassButton>
-    <GlassDialog open={open} onOpenChange={next => {
-      if (!busy) { setOpen(next); setPassword(''); setError(''); }
+      onClick={() => {
+        setConfirmed(false); block(false); setError('');
+        requirePassword(!props.recentUntil || props.recentUntil <= Date.now());
+        setOpened(props);
+      }}>{action ?? t('確認儲存')}</GlassButton>
+    <GlassDialog open={!!opened} onOpenChange={next => {
+      if (!busy && !next) { setOpened(undefined); setPassword(''); setError(''); }
     }}>
       <GlassDialogContent>
         <GlassDialogTitle>{title}</GlassDialogTitle>
-        <GlassDialogDescription className="max-h-[30dvh] overflow-auto wrap-anywhere">{warning}</GlassDialogDescription>
-        <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void submit(); }}>
+        <div className="min-h-0 overflow-y-auto overscroll-contain wrap-anywhere" tabIndex={review ? 0 : undefined}>
+          <GlassDialogDescription className="mt-0!">{warning}</GlassDialogDescription>
+          {review}
+        </div>
+        <form className="grid max-h-[60dvh] shrink-0 grid-cols-1 gap-4 overflow-y-auto px-2 -mx-2" onSubmit={e => { e.preventDefault(); void submit(); }}>
           {unlimited && <label className="flex items-start gap-2 py-2 text-sm">
             <input type="checkbox" required disabled={busy} checked={confirmed} className="size-5 shrink-0"
               onChange={e => setConfirmed(e.target.checked)} />
             {w('我了解額度風險，仍要允許無限制回覆。')}
           </label>}
-          <label className="grid gap-2">{t('再次輸入控制台密碼')}
+          {needsPassword && !blocked && <label className="grid gap-2">{t('再次輸入控制台密碼')}
             <GlassInput type="password" autoComplete="current-password" className="w-full" material="tinted"
               disabled={busy} clearable={false} value={password} onValueChange={setPassword} required maxLength={256} />
-          </label>
+          </label>}
           {error && <p role="alert">{error}</p>}
           <GlassDialogFooter>
-            <GlassDialogClose disabled={busy}>{t('取消')}</GlassDialogClose>
-            <GlassDialogClose type="submit" variant="solid" disabled={!canSubmit}>{action ?? t('確認儲存')}</GlassDialogClose>
+            <GlassDialogClose disabled={busy}>{blocked ? t('關閉') : t('取消')}</GlassDialogClose>
+            {!blocked && <GlassDialogClose type="submit" variant="solid" disabled={!canSubmit}>{review ? w('確認送出') : action ?? t('確認儲存')}</GlassDialogClose>}
           </GlassDialogFooter>
         </form>
       </GlassDialogContent>
