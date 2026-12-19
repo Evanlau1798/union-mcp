@@ -11,7 +11,7 @@ import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
 
 export type WorkBinding = {
-  actor: string; token: string; taskId?: string; connection?: string;
+  actor: string; token: string; taskId?: string; connection?: string; generation?: number;
   deliveryRoom?: string; avatarTaskId?: string;
 };
 type Row = Record<string, unknown>;
@@ -113,11 +113,11 @@ export class WorkMcp {
     this.authenticate(binding);
   }
 
-  private authenticate({ token, actor: expected, connection }: { token: string; actor?: string; connection?: string }) {
+  private authenticate({ token, actor: expected, connection, generation }: { token: string; actor?: string; connection?: string; generation?: number }) {
     if (!this.store || this.path !== process.env.UNION_MCP_WORK_DB) throw disabled();
     try {
       if (connection !== undefined) {
-        if (!expected || expected === 'user' || !this.paired?.(this.store.db, expected, connection)) throw authError();
+        if (!expected || expected === 'user' || !this.paired?.(this.store.db, expected, connection, generation)) throw authError();
         return expected;
       }
       const actor = this.store.authenticate(token);
@@ -138,7 +138,7 @@ export class WorkMcp {
     return this.store!.call(binding.actor, input, signal, false, guard);
   }
 
-  async open(request: Extract<ContextRequest, { mode: 'work' }>, signal?: AbortSignal, bot?: { actor: string; id: string }) {
+  async open(request: Extract<ContextRequest, { mode: 'work' }>, signal?: AbortSignal, bot?: { actor: string; id: string; generation?: number }) {
     const path = process.env.UNION_MCP_WORK_DB;
     if (!path?.trim()) throw disabled();
     if (!this.store) {
@@ -150,18 +150,19 @@ export class WorkMcp {
     if (bot) this.paired ??= (await import('./work-connections.js')).paired;
     const token = bot ? '' : request.work_token ?? '';
     const connection = bot?.id;
-    const actor = this.authenticate({ token, actor: bot?.actor, connection });
+    const generation = bot?.generation;
+    const actor = this.authenticate({ token, actor: bot?.actor, connection, generation });
     const { inbox_after, inbox_message_id, inbox_wait_ms } = request;
     if (inbox_wait_ms !== undefined) {
       if (inbox_after === undefined || inbox_message_id !== undefined)
         throw new UnionError('INVALID_ARGUMENT', 'Use inbox_wait_ms with inbox_after only.');
-      const validate = () => this.authenticate({ token, actor, connection });
+      const validate = () => this.authenticate({ token, actor, connection, generation });
       await this.store.wait(actor, { after: inbox_after, wait_ms: inbox_wait_ms }, signal, bot ? validate : undefined);
       validate();
     }
     const work = await this.store.call(actor, { action: 'snapshot', inbox_after, inbox_message_id }, signal);
     const taskId = assignment(work, actor, request.work_task_id);
-    const binding: WorkBinding = { actor, token, taskId, connection, avatarTaskId: taskId };
+    const binding: WorkBinding = { actor, token, taskId, connection, generation, avatarTaskId: taskId };
     if (inbox_message_id !== undefined) binding.deliveryRoom = String((work.delivery as Row | undefined)?.room_id ?? '');
     signal?.throwIfAborted();
     if (bot) this.authenticate(binding);

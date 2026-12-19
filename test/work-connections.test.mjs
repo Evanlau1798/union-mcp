@@ -45,7 +45,9 @@ test('Bot pairing requires a local decision, pins the approved principal, invali
 import { generateKeyPairSync,sign } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { mkdtempSync,rmSync } from 'node:fs';
+import { mkdirSync,mkdtempSync,rmSync,writeFileSync } from 'node:fs';
+import { accessOwner } from '../dist/http-access.js';
+import { sha256 } from '../dist/documents.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serveHttp } from '../dist/http-server.js';
@@ -78,6 +80,22 @@ test('Access verifies the connector before discovery, isolates contexts, and che
     return body+'.'+sign('RSA-SHA256',Buffer.from(body),privateKey).toString('base64url');
   };
   const host=createHost({stateDirectory:config.state_directory});
+  const legacy=[];
+  for(const label of ['verified','changed','missing','malformed','empty']){
+    const {agent_id}=await store.call('user',{action:'pair',name:label,operation_id:crypto.randomUUID()});
+    const id=sha256(label).slice(0,48),key=sha256(id);
+    legacy.push({label,id,agent_id});
+    if(label==='missing')continue;
+    const dir=join(config.state_directory,'bots',key);
+    mkdirSync(dir,{recursive:true});
+    const owner=(label==='changed'?'somebody':accessOwner(config))+':'+key;
+    writeFileSync(join(dir,'state.json'),label==='malformed'?'{':JSON.stringify({
+      version:1,jobs:{},operations:label==='empty'?{}:{one:{owner}}}));
+  }
+  connections(store.db);
+  for(const {label,id,agent_id} of legacy)
+    store.db.prepare('INSERT INTO work_connections(actor,id,origin,proof,paired_at) VALUES(?,?,?,?,1)')
+      .run(agent_id,id,origin,label);
   const service=await serveHttp(host,config);
   t.after(async()=>{await service.close();await host.shutdown();store.close();process.env=prior;rmSync(root,{force:true,recursive:true,maxRetries:3})});
   const rpc=async(url,client,method,params={})=>{
@@ -88,6 +106,18 @@ test('Access verifies the connector before discovery, isolates contexts, and che
     return res.ok?(await res.json()).result:res.status;
   };
   const open={name:'context',arguments:{action:'open',task:'inbox',inbox_after:0}};
+  for(const {label,id,agent_id} of legacy){
+    const url=origin+'/bots/'+id+'/mcp';
+    assert.equal(await rpc(url,'new-'+label,'tools/call',open),403);
+    const row=()=>connections(store.db).find(c=>c.agent_id===agent_id);
+    assert.equal(!!row().recovery,label==='verified',label);
+    if(label==='verified'){
+      assert.equal(await rpc(url,null,'tools/list'),403);
+      assert.equal(row().issue.code,'CONNECTOR_CHANGED');
+      assert.ok(changeConnection(store.db,origin,{agent_id,action:'recover',url,request_id:row().recovery.id}));
+      assert.ok((await rpc(url,'new-'+label,'tools/call',open)).structuredContent.context_id);
+    }
+  }
   let context_id;
   for(const name of ['Grok Bot','Claude Duet']){
     const {agent_id}=await store.call('user',{action:'pair',name,operation_id:crypto.randomUUID()});
@@ -104,6 +134,31 @@ test('Access verifies the connector before discovery, isolates contexts, and che
     assert.equal(await rpc(url,'wrong','tools/call',open),403);
     const result=await rpc(url,name,'tools/call',open);
     assert.ok(result.structuredContent?.context_id,JSON.stringify(result.structuredContent?.code));
+    if(name==='Grok Bot'){
+      const row=()=>connections(store.db).find(x=>x.agent_id===agent_id);
+      assert.equal(await rpc(url,'wrong','tools/call',open),403);
+      assert.equal(row().issue?.code,'CONNECTOR_CHANGED');
+      const candidate=row().recovery;
+      assert.ok(candidate?.id);
+      assert.equal(await rpc(url,'conflict','tools/call',open),403);
+      assert.equal(row().recovery.id,candidate.id);
+      const decide=(action,request_id)=>changeConnection(store.db,origin,{agent_id,action,url,request_id});
+      assert.equal(decide('recover','wrong'),false);
+      assert.equal(decide('reject',candidate.id),true);
+      assert.equal(decide('recover',candidate.id),false);
+      assert.equal(await rpc(url,'renewed','tools/call',open),403);
+      assert.ok(decide('recover',row().recovery.id));
+      assert.equal(paired(store.db,agent_id,urlId(url),0),false);
+      assert.equal(paired(store.db,agent_id,urlId(url),1),true);
+      assert.ok(!row().recovery&&!row().issue);
+      assert.equal(await rpc(url,name,'tools/call',open),403);
+      assert.equal(row().recovery,undefined);
+      const closeOld={name:'task_close',arguments:{context_id:result.structuredContent.context_id}};
+      assert.equal((await rpc(url,'renewed','tools/call',closeOld)).isError,true);
+      const resumed=await rpc(url,'renewed','tools/call',open);
+      assert.ok(resumed.structuredContent?.context_id);
+      result.structuredContent.context_id=resumed.structuredContent.context_id;
+    }
     assert.ok(host.inspectRuntimeSnapshot().contexts.some(c=>c.context_id===result.structuredContent.context_id&&c.task==='[Work]'));
     if(context_id){
       const close={name:'task_close',arguments:{context_id}};
@@ -121,6 +176,37 @@ test('Access verifies the connector before discovery, isolates contexts, and che
 });
 
 import { serveWork } from '../dist/dashboard-work.js';
+
+test('recovery binds account, connection and expiry and never recycles an old proof',async t=>{
+  const store=new WorkStore(':memory:');
+  t.after(()=>store.close());
+  const {db}=store;
+  const {agent_id}=await store.call('user',{operation_id:crypto.randomUUID(),action:'pair',name:'Monitor'});
+  const act=(action,url,request_id)=>changeConnection(db,origin,{action,agent_id,url,request_id});
+  assert.ok(act('create'));
+  const row=()=>connections(db)[0];
+  const {url}=row(),id=urlId(url);
+  const request=(proof,account='user')=>botRequest(db,id,origin,proof,account);
+  request('first');
+  assert.ok(act('confirm',url));
+  assert.equal(request('second','other'),undefined);
+  assert.equal(row().recovery,undefined);
+  assert.equal(row().issue?.code,'ACCOUNT_MISMATCH');
+  request('second');
+  const {id:pending,expires_at}=row().recovery;
+  t.mock.method(Date,'now',()=>expires_at);
+  assert.equal(act('recover',url,pending),false);
+  assert.ok(request('first').confirmed);
+  request('second');
+  const replacement=row().recovery.id;
+  assert.notEqual(replacement,pending);
+  assert.ok(act('recover',url,replacement));
+  assert.equal(act('recover',url,replacement),false);
+  assert.equal(request('first'),undefined);
+  assert.equal(row().recovery,undefined);
+  assert.equal(request('second').generation,1);
+  assert.equal(row().url,url);
+});
 import { Readable } from 'node:stream';
 
 test('the dashboard limits pairing to the local host and can retire a connection after the origin changes',async t=>{

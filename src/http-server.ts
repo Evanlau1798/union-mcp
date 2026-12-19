@@ -1,6 +1,7 @@
 import { channel } from 'node:diagnostics_channel';
 import { join } from 'node:path';
-import { botRequest,paired } from './work-connections.js';
+import { bindLegacyOwner,botRequest,connectionIssue,paired,connections } from './work-connections.js';
+import { readFileSync } from 'node:fs';
 import { sha256 } from './documents.js';
 import { createServer as createHttpServer } from 'node:http';
 import { Readable } from 'node:stream';
@@ -17,10 +18,22 @@ const rpc=channel('union-mcp.bot-rpc');
 export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: HostObserver) {
   const loadKeys = accessKeys(config);
   const events = openWorkEvents(accessOwner(config));
+  if(events){
+    connections(events.db);
+    const legacy=events.db.prepare(`SELECT id FROM work_connections LEFT JOIN work_identity USING(id)
+      WHERE origin=? AND paired_at IS NOT NULL AND account IS NULL`).all(config.public_url);
+    for(const {id} of legacy)try{
+      const key=sha256(String(id));
+      const log=JSON.parse(readFileSync(join(config.state_directory,'bots',key,'state.json'),'utf8'));
+      const entries=Object.values(log.operations) as {owner:string}[];
+      const owner=accessOwner(config);
+      if(entries.length&&entries.every(x=>x.owner===owner+':'+key))bindLegacyOwner(events.db,String(id),owner);
+    }catch{ /* No historical identity evidence. Require the original connector proof. */ }
+  }
   const bots=new Map<string,UnionHost>();
   const sweep=events && setInterval(()=>{
     for(const [key,child] of bots)try{
-      if(!paired(events.db,child.bot!.actor,key)){
+      if(!paired(events.db,child.bot!.actor,key,child.bot!.generation)){
         bots.delete(key);
         void host.detachBot(child,true).catch(()=>console.error('union-mcp: Bot cleanup failed.'));
       }
@@ -40,9 +53,11 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
       if (incoming.url !== '/mcp' && !(id && events)) { outgoing.writeHead(404).end(); return; }
       const validHost = [new URL(config.public_url).host, `127.0.0.1:${config.port}`].includes(incoming.headers.host ?? '');
       const origin = incoming.headers.origin;
-      if (!validHost || (origin !== undefined && origin !== config.public_url) ||
-        !await authorized(incoming.headers['cf-access-jwt-assertion'], config, loadKeys)) {
+      const denied=!validHost?'HOST_REJECTED':origin!==undefined&&origin!==config.public_url?'ORIGIN_REJECTED':
+        !await authorized(incoming.headers['cf-access-jwt-assertion'], config, loadKeys)?'ACCESS_REJECTED':undefined;
+      if (denied) {
         observer?.recordHttpAuthFailure();
+        if(id&&events)connectionIssue(events.db,id,denied);
         outgoing.writeHead(403).end(); return;
       }
       if (incoming.method !== 'POST') { outgoing.writeHead(405, { Allow: 'POST' }).end(); return; }
@@ -66,22 +81,29 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         }));
         return;
       }
-      let target=host, actor:string|undefined;
+      let target=host, actor:string|undefined,guard:(()=>boolean)|undefined;
       if(id && events){
-        const bot=botRequest(events.db,id,config.public_url,connectorProof(incoming.headers['cf-access-jwt-assertion'] as string,config));
+        const bot=botRequest(events.db,id,config.public_url,connectorProof(incoming.headers['cf-access-jwt-assertion'] as string,config),accessOwner(config));
         if(rpc.hasSubscribers){
           const start=Date.now(), method=body?.method,tool=method==='tools/call'?body?.params?.name:undefined;
           outgoing.once('finish',()=>rpc.publish({start,ms:Date.now()-start,actor:bot?.actor,method,tool,status:outgoing.statusCode}));
         }
         if(!bot||(!bot.confirmed&&!['initialize','notifications/initialized','server/discover','tools/list','events/list','ping'].includes(body?.method))){
+          if(bot)connectionIssue(events.db,id,'PAIRING_REQUIRED');
           outgoing.writeHead(403).end();return;
         }
         actor=bot.actor;
+        guard=()=>bot.confirmed&&paired(events.db,bot.actor,id,bot.generation);
         if(bot.confirmed){
           let child=bots.get(id);
+          if(child&&child.bot?.generation!==bot.generation){
+            bots.delete(id);
+            void host.detachBot(child,true).catch(()=>console.error('union-mcp: Bot cleanup failed.'));
+            child=undefined;
+          }
           if(!child){
-            const key=sha256(id);
-            child=createHost({owner:accessOwner(config)+':'+key,stateDirectory:join(config.state_directory,'bots',key)},bot);
+            const key=sha256(bot.generation?id+':'+bot.generation:id);
+            child=createHost({owner:accessOwner(config)+':'+key,stateDirectory:join(config.state_directory,'bots',key)},{...bot,guard});
             host.attachBot(child);
             bots.set(id,child);
           }
@@ -94,12 +116,14 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
       });
       active.set(abort, connection);
       const mcp = createServer(target,abort.signal,!!actor);
-      events?.register(mcp,abort.signal,actor,id&&actor?()=>paired(events.db,actor!,id):undefined);
+      events?.register(mcp,abort.signal,actor,guard);
       await mcp.connect(connection);
+      if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}
       const request = new Request(config.public_url + incoming.url, {
         method: 'POST', headers, signal: abort.signal,
       });
       const response = await connection.handleRequest(request, { parsedBody: body });
+      if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       if (response.body) await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), outgoing);
       else outgoing.end();

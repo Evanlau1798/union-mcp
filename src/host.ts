@@ -59,7 +59,7 @@ export class UnionHost implements ObservableHost {
     finally { await child.shutdown(); }
   }
 
-  constructor(options: UnionHostOptions, readonly bot?: {actor:string,id:string}) {
+  constructor(options: UnionHostOptions, readonly bot?: {actor:string,id:string,generation?:number,guard?:()=>boolean}) {
     this.updates = options.updateChecker;
     this.providers = {
       antigravity: true,
@@ -255,6 +255,10 @@ export class UnionHost implements ObservableHost {
   }
 
   async call(name: ToolName, args: unknown, requestOptions: McpRequestOptions = {}): Promise<Record<string, unknown>> {
+    const validate=()=>{
+      if(this.bot?.guard&&!this.bot.guard())throw new UnionError('WORK_AUTH','Connection changed.');
+    };
+    validate();
     const input = args as { action?: string; context_id?: string; mode?: unknown; work_token?: unknown; token?: unknown } | undefined;
     let binding = input?.context_id ? this.state.contexts.get(input.context_id)?.work : undefined;
     const privateCall = Object.hasOwn(workTools, name) || (name === 'context' &&
@@ -282,7 +286,9 @@ export class UnionHost implements ObservableHost {
           decision = await this.work.authorize(context, name, parsed, requestOptions.signal);
         }
       }
+      validate();
       const data: Record<string, unknown> = decision ?? await this.dispatch(name, parsed, requestOptions);
+      validate();
       if (callToken) {
         // Token-based opens acquire their identity only after authentication.
         const opened = name === 'context' && parsed.action === 'open' && typeof data.context_id === 'string'
