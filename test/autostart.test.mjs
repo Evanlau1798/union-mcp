@@ -55,14 +55,14 @@ setInterval(()=>{},1000);
     catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   };
   let runId = 0;
-  const run = async (entry = starter) => {
+  const run = async (entry = starter, extra = []) => {
     const stdoutFile = path.join(folder, 'run-' + (++runId) + '.stdout');
     const stderrFile = path.join(folder, 'run-' + runId + '.stderr');
     const stdout = openSync(stdoutFile, 'wx'), stderr = openSync(stderrFile, 'wx');
     let code;
     try {
       // Console hosts can retain pipe handles after PowerShell exits; wait for the root process.
-      const child = spawn(powershell, ['-NoProfile', '-File', entry, '-ConfigPath', configFile], { ...psOptions, stdio: ['ignore', stdout, stderr] });
+      const child = spawn(powershell, ['-NoProfile', '-File', entry, '-ConfigPath', configFile, ...extra], { ...psOptions, stdio: ['ignore', stdout, stderr] });
       code = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => { child.kill(); reject(new Error('Startup root process timed out')); }, 30000);
         child.once('error', error => { clearTimeout(timer); reject(error); });
@@ -96,6 +96,9 @@ setInterval(()=>{},1000);
   assert.equal(initial.find(row => row.name === 'tunnel-fixture').tokenMatched, true);
   assert.ok(!cold.stdout.includes('SYNTHETIC-ONLY-AUTOSTART-TOKEN'));
   assert.ok(!cold.stderr.includes('SYNTHETIC-ONLY-AUTOSTART-TOKEN'));
+  const managed = await run(path.join(root, 'scripts', 'manage-service.ps1'), ['-Mode','Start','-ServiceName','http-fixture']);
+  const adopted = JSON.parse(managed.stdout).result.services;
+  assert.deepEqual(adopted, [{name:'http-fixture',status:'already_running',process_id:initial.find(row=>row.name==='http-fixture').pid}]);
   const parallel = await Promise.all([run(), run(), run()]);
   assert.equal((await rows()).length, 2, 'parallel retries must retain the original PIDs');
   assert.ok(parallel.every(result => !result.stdout.includes('SYNTHETIC-ONLY-AUTOSTART-TOKEN')));

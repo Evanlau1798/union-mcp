@@ -274,6 +274,7 @@ public static class UnionStartupArguments {
     $receipt = @{ services = $results }
     if ($daemon) { $receipt.codex_daemon = $daemonResult }
     [pscustomobject]$receipt | ConvertTo-Json -Depth 6 -Compress
+    exit 0
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

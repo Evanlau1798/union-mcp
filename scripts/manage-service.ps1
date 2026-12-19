@@ -200,6 +200,8 @@ try {
     $startOutput = & $starter -ConfigPath $resolvedConfig -ServiceName $ServiceName
     if ($LASTEXITCODE -ne 0) { throw "Failed to start service $ServiceName." }
     $parsed = $startOutput | ConvertFrom-Json
+    if ($parsed.status -eq 'already_starting') { throw 'Another service startup is in progress.' }
+    if (@($parsed.services).Count -ne 1 -or $parsed.services[0].name -ne $ServiceName) { throw 'Missing service startup receipt.' }
     [pscustomobject]@{
         name = $ServiceName
         started = $true
