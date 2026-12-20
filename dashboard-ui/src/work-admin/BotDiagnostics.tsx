@@ -5,6 +5,8 @@ import type { Activity } from '@/types';
 import {
   GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogTitle, GlassDialogTrigger,
 } from '@/components/liquid-glass/glass-dialog';
+import { WorkAdmin } from './WorkAdmin';
+import { w as action } from '@/work/words';
 import { useCatalog } from './BotConnection';
 import type { Catalog } from './EventSubscriptions';
 import { DeliverySummary, type Delivery } from './Delivery';
@@ -19,7 +21,7 @@ function Attempts({ logs }: { logs: Delivery[] }) {
     if (rows) rows.push(row);
     else messages.set(row.message_id, [row]);
   }
-  if (!messages.size) return <p>{w('尚無投遞紀錄')}</p>;
+  if (!messages.size) return <p className="muted text-xs">{w('尚無平台通知紀錄')}</p>;
   return <details>
     <summary className="cursor-pointer py-1">{w('最近通知與查收')} · {messages.size}</summary>
     {[...messages].map(([id, rows]) => {
@@ -42,7 +44,9 @@ function Attempts({ logs }: { logs: Delivery[] }) {
 export function BotDiagnostics({ rows, names }: { rows: Activity[]; names: Map<string, string> }) {
   const [open, setOpen] = useState(false);
   const { resolved } = useLanguage();
-  const { data, feedback } = useCatalog<Catalog>('/api/work/events', () => {}, open ? 10000 : 0);
+  const [editing, setEditing] = useState(false);
+  const [revision, refresh] = useState(0);
+  const { data, feedback } = useCatalog<Catalog>('/api/work/events', () => {}, open && !editing ? 10000 : 0, revision);
   const { data: mail } = useCatalog<Routes>(routesUrl, () => {}, open && data?.local ? 10000 : 0);
   const counts = new Map<string, { foreground: number; standby: number }>();
   let foreground = 0, standby = 0;
@@ -69,10 +73,16 @@ export function BotDiagnostics({ rows, names }: { rows: Activity[]; names: Map<s
           return <section key={item.agent_id} className="grid min-w-0 gap-2 rounded-2xl bg-(--wash) p-3">
             <strong><bdi>{names.get(item.agent_id) ?? item.name}</bdi></strong>
             <p>{w('前景呼叫')} {count?.foreground ?? 0} · {w('背景待命')} {count?.standby ?? 0}</p>
+            {item.pending_inbox && <p role="status">{w('工作區有訊息待查收')}</p>}
             <DeliverySummary item={item} compact />
             {route?.last_result && <p className="text-xs">{w('郵件備援')} · {mailResult(route.last_result)}
               {route.last_at && ' · ' + new Date(route.last_at).toLocaleString(resolved)}</p>}
             <Attempts logs={item.logs} />
+            {data.local && <div className="justify-self-start">
+              <WorkAdmin onChange={() => refresh(n => n + 1)}
+                target={{ id: item.agent_id, label: action(item.paired ? '設定收件' : '設定連線'),
+                  section: item.paired ? 'messages' : 'connect', toggle: setEditing }} />
+            </div>}
           </section>;
         })}
         {feedback}

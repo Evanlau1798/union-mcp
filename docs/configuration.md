@@ -16,6 +16,10 @@ All paths must be **native absolute paths** (for example `C:\path\to\file` or `\
 | `UNION_MCP_HTTP_CONFIG` | HTTP mode | None | Absolute path to the JSON config file for authenticated loopback HTTP mode (`POST /mcp`). Unset = `stdio` mode. |
 | `UNION_MCP_STATE_DIR` | Durable state (`stdio`) | None | Custom directory for durable operation receipts, SQLite lock, and output spools. Defaults to `<os.tmpdir()>/union-mcp-state/<hash>`. Overridden by `state_directory` in HTTP config when HTTP mode is active. |
 | `UNION_MCP_SKILL_SOURCES` | Skills | None | JSON array defining additional skill root directories beyond automatic `<cwd>/.agents/skills`. |
+| `UNION_MCP_ENABLE_WORK` | Dashboard and MCP process | See below | Unset enables the dashboard workspace and eligible managed HTTP profiles. `0` disables Work. `1` explicitly enables Work in that process. |
+| `UNION_MCP_WORK_DB` | Work | Same database on the dashboard and participating MCP hosts | Absolute path to the local Work SQLite database. Setting a path alone leaves standalone hosts opted out. |
+| `UNION_MCP_WORK_ORIGIN` | Work | Protected HTTP channel | Public HTTPS origin without a path. Set this on the dashboard to choose among multiple eligible HTTP origins. |
+| `UNION_ANTIGRAVITY_ENABLED` | Antigravity | None | `0` omits the three history tools. `1` enables them. Standalone hosts and existing channels with no value retain the enabled default. |
 | `UNION_ANTIGRAVITY_ROOT` | Antigravity | None | Custom root directory containing `antigravity`, `antigravity-ide`, and `antigravity-cli` subdirectories. Defaults to `<homedir>/.gemini`. |
 | `UNION_CODEX_CALLER_THREAD_ID` | Codex Desktop | None | Full thread ID of an existing local Codex Desktop session. Enables Codex Desktop inspection and control. |
 | `UNION_CODEX_DAEMON_HOME` | Codex Daemon | `UNION_CODEX_DAEMON_EXECUTABLE` | Absolute path to an existing Windows Codex daemon home directory (`CODEX_HOME`). |
@@ -85,7 +89,15 @@ Validation rules enforced by `src/server-runtime.ts`:
 
 ---
 
+## Work on local and remote hosts
+
+The development dashboard enables Work locally. It writes the database path, origin and internal managed marker to an eligible HTTP channel's launcher. Restart an older managed channel through the dashboard when prompted. A separate HTTP or stdio process must explicitly opt in with `UNION_MCP_ENABLE_WORK=1` and the same `UNION_MCP_WORK_DB` to use Work. A normal Cloudflare URL remains suitable for tools. For unattended messaging, use the [per-bot setup](connect.md#chatgpt-dots).
+
+To disable Work, set `UNION_MCP_ENABLE_WORK=0` in the launch environment for the dashboard and every participating service, then restart them. The dashboard hides Work, excludes its controls and returns 404 for its API. A frontend-only build with `VITE_UNION_MCP_ENABLE_WORK=0` hides the interface but cannot disable backend access. Changing the dashboard alone does not stop already-running hosts.
+
 ## Antigravity Read-Only History
+
+Channels created using the OpenAI Tunnel form start with history tools off. Change the setting in the channel editor, restart the channel and refresh the client tool list. This setting controls only the dedicated history tools. File and command tools still operate with the permissions of the Windows account.
 
 `antigravity_list`, `antigravity_status`, and `antigravity_read` provide bounded, strictly read-only queries against persisted local Antigravity SQLite databases.
 

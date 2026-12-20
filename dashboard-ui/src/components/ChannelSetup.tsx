@@ -3,7 +3,13 @@ import { languageState, t } from '@/i18n';
 import type { ChannelKind, ChannelView } from '@/types';
 import { GlassInput } from './liquid-glass';
 import { EgoStatus, type Clients } from './ChannelClients';
+import { connectText as say } from './connectionCopy';
 import { channelText as c } from './channelCopy';
+
+export function normalizeIssuer(value: string) {
+  const domain = value.trim().match(/^(?:https:\/\/)?([a-z0-9-]+\.cloudflareaccess\.com)\/?$/i);
+  return domain ? 'https://' + domain[1].toLowerCase() : value.trim();
+}
 
 export function usesExternalTunnel(channel: ChannelView) {
   return channel.kind === 'http_cloudflare' &&
@@ -17,7 +23,7 @@ const links: Record<string, [() => string, string]> = {
   audience: [() => c('applications'), cf + 'access/apps'],
   otp: [() => c('identityProviders'), cf + 'one/integrations/identity-providers'],
   tunnel_id: [() => 'OpenAI Tunnels', 'https://platform.openai.com/settings/organization/tunnels'],
-  openai_api_key: [() => c('keys'), 'https://platform.openai.com/api-keys'],
+  openai_api_key: [() => c('keys'), 'https://platform.openai.com/settings/organization/api-keys'],
 };
 links.allowed_email = links.audience;
 links.cloudflare_tunnel_token = links.public_url;
@@ -40,7 +46,7 @@ export function SetupHelp({ kind, external, muse, clients, editing }: {
   const prompt = [
     c(editing ? 'edit' : 'prompt'), c('auto'), guide,
     http ? 'Cloudflare Tunnel + Access' : kind === 'stdio_local' ? t('本機 Stdio') : 'OpenAI Tunnel',
-    http && docs + 'web-mcp-setup.md',
+    kind !== 'stdio_local' && docs + 'web-mcp-setup.md',
     http && c('routePrompt'),
     http && links.public_url[1], http && links.audience[1], http && links.issuer[1],
     kind === 'stdio_openai_tunnel' && c('openai'),
@@ -53,11 +59,12 @@ export function SetupHelp({ kind, external, muse, clients, editing }: {
   return (
     <section className="min-w-0 space-y-2 rounded-xl border border-current/15 p-3 text-xs [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <CopyButton compact label={c('copy')} success={c('copied')} value={prompt} />
-        <EgoStatus clients={clients} />
+        <CopyButton compact label={say('prompt')} success={c('copied')} value={prompt} />
       </div>
+      <p className="muted leading-relaxed">{say('copyHelp')}</p>
       <details>
-        <summary className="cursor-pointer">{c('agent')}</summary>
+        <summary className="cursor-pointer py-1">{c('agent')}</summary>
+        {kind !== 'stdio_local' && <EgoStatus clients={clients} />}
         <textarea readOnly rows={5} value={prompt} aria-label={c('agent')}
           className="my-2 w-full resize-y rounded-lg border border-current/25 p-2 leading-relaxed select-text" />
         <a href={guide} target="_blank" rel="noopener noreferrer" className="underline">
@@ -72,9 +79,9 @@ export function HttpHint({ field, port }: { field: string; port?: string }) {
   if (field !== 'allowed_email' && field !== 'issuer' && field !== 'audience' && field !== 'port' && field !== 'public_url') return null;
   return (
     <div id={'hint-' + field} className="muted text-xs leading-relaxed [overflow-wrap:anywhere]">
-      {c(field)}
+      {field === 'public_url' ? say('site') : c(field)}
       {field === 'port' && port && <code className="block select-text">http://127.0.0.1:{port}</code>}
-      {field === 'allowed_email' && <p>{c('otp')} <FieldLink field="otp" /></p>}
+      {field === 'allowed_email' && <details><summary className="cursor-pointer py-1">Cloudflare One-time PIN</summary>{c('otp')} <FieldLink field="otp" /></details>}
     </div>
   );
 }
@@ -95,10 +102,8 @@ export function wakeFields(wake: Wake, publicUrl: string, port: string) {
   return { wake_origin: origin.replace(/^https:/, 'wss:'), wake_port: Number(wake.port) };
 }
 
-export function WakeFields({ value, onChange, editing }: { value: Wake; onChange: (next: Wake) => void; editing?: boolean }) {
-  return (
-    <details className="space-y-2 rounded-xl border border-current/15 p-3">
-      <summary className="cursor-pointer font-medium">{c('wake')}</summary>
+export function WakeFields({ value, onChange, editing, expanded }: { expanded?: boolean; value: Wake; onChange: (next: Wake) => void; editing?: boolean }) {
+  const fields = <>
       <p id="ch-wake-help" className="muted text-xs leading-relaxed [overflow-wrap:anywhere]">
         {c('wakeHelp')}
         <code className="block select-text">/event → http://127.0.0.1:{value.port}</code>
@@ -118,6 +123,12 @@ export function WakeFields({ value, onChange, editing }: { value: Wake; onChange
           className="w-full" min={1024} max={65535} required={!!value.origin.trim()} disabled={!value.origin.trim()}
           clearable={false} value={value.port} onValueChange={port => onChange({ ...value, port })} />
       </label>
+  </>;
+  if (expanded) return <div className="grid gap-2">{fields}</div>;
+  return (
+    <details className="space-y-2 rounded-xl border border-current/15 p-3">
+      <summary className="cursor-pointer font-medium">{c('wake')}</summary>
+      {fields}
     </details>
   );
 }

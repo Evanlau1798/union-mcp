@@ -40,7 +40,7 @@
   max-height:min(30dvh,240px);
   overscroll-behavior:contain;
   padding:5px;
-  background-color:color-mix(in srgb,var(--panel) 90%,transparent);
+  background-color:light-dark(#fff,#222327);
 }
 .wk-mentions [role=option] {
   display:flex;

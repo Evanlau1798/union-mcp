@@ -1,3 +1,5 @@
+import {ArrowDown01Icon} from '@hugeicons/core-free-icons';
+import {HugeiconsIcon} from '@hugeicons/react';
 import {type ReactNode} from 'react';
 import {Select, SelectContent, SelectItem, SelectLabel, SelectList, SelectTrigger, SelectValue} from '@ui-sdk/react/select';
 import {GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle} from '../components/liquid-glass/glass-dialog';
@@ -15,6 +17,7 @@ export function FlatSelect({label,className,options,value,onValueChange,disabled
       <SelectLabel className="sr-only">{label}</SelectLabel>
       <SelectTrigger className="dev-flat" title={hint??value}>
         {icon}<span className="truncate"><SelectValue/></span>
+        {!icon && <HugeiconsIcon icon={ArrowDown01Icon} size={13} aria-hidden className="shrink-0 opacity-75"/>}
       </SelectTrigger>
     </div>
     <SelectContent className="dev-menu" side="top" sideOffset={6}>

@@ -1,6 +1,6 @@
 # Tools Reference and Architecture
 
-This document details Union MCP's execution architecture, document-first reading gate, fixed 22-tool interface, durable state layer, HTTP security model, and capacity limits.
+This document details Union MCP's execution architecture, document-first reading gate, base 22-tool interface, durable state layer, HTTP security model, and capacity limits.
 
 ---
 
@@ -59,7 +59,7 @@ For any task, specify exact names with `for_tools` to bundle the static guides f
 
 ## 2. Complete 22-Tool Reference
 
-Catalog revision: `union-mcp-1.2.2` (9 read-only tools, 13 write/action tools).
+This reference covers the `union-mcp-1.2.2` base catalog of 9 read-only and 13 write/action tools. A channel with Antigravity history disabled omits three read-only tools. Work-enabled hosts add [collaboration tools](../harness/guides/work.md). Use `tools/list` on the channel for the active catalog.
 
 ### Context, Reading, and Discovery
 
@@ -117,7 +117,7 @@ Catalog revision: `union-mcp-1.2.2` (9 read-only tools, 13 write/action tools).
 
 ## 3. HTTP Transport, Auth, and Principal Isolation
 
-When `UNION_MCP_HTTP_CONFIG` is set, `src/http-server.ts` starts a hardened loopback HTTP transport sharing the exact same 22 tools, schemas, and reading gates as `stdio`:
+When `UNION_MCP_HTTP_CONFIG` is set, `src/http-server.ts` starts a hardened loopback HTTP transport using the same base tool definitions, schemas and reading gates as `stdio`. The [channel settings](configuration.md) determine which tools are available.
 
 - **Network binding**: Listens strictly on `127.0.0.1:<port>`.
 - **Endpoint**: MCP calls use `POST /mcp`.

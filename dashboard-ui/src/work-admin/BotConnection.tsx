@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { FieldLink } from '@/components/ChannelSetup';
+import { AvailableChannels, ChannelRecovery, channelProblem } from '@/components/ChannelRecovery';
+import { AddChannelDialog } from '@/components/AddChannelDialog';
+import { pairText as say } from './pairCopy';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { ApiError, request } from '@/api';
 import { t, useLanguage } from '@/i18n';
 import { GlassButton } from '@/components/liquid-glass';
@@ -88,7 +92,7 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
       report(''); reload(n => n + 1);
     }}>{failed ? t('重試') : w('重新整理')}</GlassButton>
   </>;
-  return { data: failed ? undefined : data, post, feedback };
+  return { data: failed ? undefined : data, post, feedback, failed };
 }
 
 export const isMuse = (platform: string) => /^muse(\.ai)?$/i.test(platform.trim());
@@ -114,10 +118,10 @@ function Setup({ platform: p }: { platform: string }) {
   // Only fixed guide names belong in a prompt that can leave the dashboard.
   const prompt = [
     w('請依下列文件協助我設定 Union MCP Bot，先檢查現有設定，完成後驗證收件。'),
-    ...(chapter === 'stdio' ? [] : steps),
+    ...(chapter === 'stdio' ? [] : [say('useBotLink'), ...steps]),
     ...(chapter === 'dots' ? [w('開啟 Dots') + ' https://chatgpt.com/dots/'] : []),
     'https://github.com/Evanlau1798/union-mcp/blob/main/docs/connect' + (resolved === 'en' ? '' : '.' + resolved) + '.md',
-    docs(chapter), ...(chapter === 'stdio' ? [] : [docs('cloudflare')]), docs('verification'),
+    ...(['grok', 'duet'].includes(chapter) ? [] : [docs(chapter)]), ...(chapter === 'stdio' ? [] : [docs('cloudflare')]), docs('verification'),
     w('操作瀏覽器前請先讀取並使用 ego-browser skill。登入、授權與配對確認由我操作。請勿在對話中索取或貼出專屬網址、配對碼、權杖或密碼。'),
   ].join('\n');
   return <div className="grid min-w-0 grid-cols-1 gap-2 text-sm wrap-anywhere">
@@ -131,6 +135,7 @@ function Setup({ platform: p }: { platform: string }) {
           <li>{w('用 Access 登入原則保護 HTTPS 網址，開啟 Managed OAuth 和動態用戶端註冊（DCR）。')}</li>
           {steps.map(step => <li key={step}>{step}</li>)}
         </ol>
+        <FieldLink field="audience" />
         {!isDots(p) && !isMuse(p) && <p className="mt-2">{w('此平台的 MCP Events 支援與自動喚醒能力尚未確認。')}</p>}
       </>}
       <p className="mt-2"><strong>{w('原生排程')}</strong> · {w('若平台支援排程，可在「資料 → 喚醒設定」取得指令。請在平台確認執行時間和停止期限。')}</p>
@@ -140,11 +145,22 @@ function Setup({ platform: p }: { platform: string }) {
   </div>;
 }
 
-export function BotConnection({ id, platform, setBusy, children }: BotProps & { platform: string; children?: React.ReactNode }) {
+export function BotConnection({ id, platform, setBusy, children, receive }: BotProps & {
+  platform: string; children?: React.ReactNode; receive: () => void;
+}) {
   const { resolved } = useLanguage();
-  const { data, post, feedback } = useCatalog<Connections>('/api/work/connections', setBusy, 5000);
+  const { channels } = useContext(AvailableChannels);
+  const [adding, setAdding] = useState(false);
+  const [revision, refresh] = useState(0);
+  const { data, post, feedback } = useCatalog<Connections>('/api/work/connections', setBusy, 5000, revision);
   const connection = data?.connections.find(c => c.agent_id === id);
   const issue = connection?.issue;
+  const routes = channels.filter(ch => ch.managed && ch.kind === 'http_cloudflare' && data?.local &&
+    (data.origin ? ch.config.public_url === data.origin : data.restart_required && ch.config.work_restart_required));
+  const route = routes.length === 1 ? routes[0] : undefined;
+  const blocked = !!route && !!channelProblem(route);
+  const destination = isDots(platform) ? ['https://chatgpt.com/', say('openChatGPT')]
+    : isMuse(platform) ? ['https://muse.ai/', say('openMuse')] : undefined;
   const recovery = connection?.status === 'paired' ? connection.recovery : undefined;
   const valid = useBefore(recovery?.expires_at);
   async function resolve(action: 'recover' | 'reject') {
@@ -162,16 +178,23 @@ export function BotConnection({ id, platform, setBusy, children }: BotProps & { 
     void post({ action, agent_id: id, url: connection?.url });
   };
   return <>
+    {route && <ChannelRecovery key={route.channel_id} channel={route} />}
     {data && (!data.local ? <p className="muted">{t('請在主機上進行此操作。')}</p>
-      : data.restart_required ? <p role="status">{w('請在「通道」重新啟動 HTTP 通道，再回來連接 Bot。')}</p>
-      : !data.origin ? <p className="wrap-anywhere">{w('請先在「通道」設定 Cloudflare Tunnel。')}</p>
+      : data.restart_required ? blocked ? null : <p role="status">{w('請在「通道」重新啟動 HTTP 通道，再回來連接 Bot。')}</p>
+      : !data.origin ? channels.some(ch => ch.managed && ch.kind === 'http_cloudflare')
+        ? <p className="wrap-anywhere">{say('origin')}</p>
+        : <div className="grid justify-items-start gap-3">
+          <p className="leading-relaxed">{say('why')}</p>
+          <GlassButton {...chip} className="chip primary" aria-haspopup="dialog" onClick={() => setAdding(true)}>{say('channel')}</GlassButton>
+        </div>
       : !connection ? <div className="flex flex-wrap items-center justify-between gap-2">
-        <code className="muted text-xs wrap-anywhere">{data.origin}</code>
+        <p className="w-full">{say('make')}</p>
+        <code className="muted min-w-0 text-xs wrap-anywhere">{data.origin}</code>
         <GlassButton {...chip} className="chip primary" onClick={() => change('create')}>{w('建立連線')}</GlassButton>
       </div> : <section className="grid min-w-0 grid-cols-1 gap-2 wrap-anywhere" data-glass-skip="">
         {stale ? <p role="alert">{w('通道來源已變更。請重新產生網址以重建連線，或撤銷舊連線。')}</p> : <>
           <strong role="status">{connection.status === 'paired' ? w('已配對') + time(connection.paired_at)
-            : connection.status === 'requested' ? w(expired ? '已到期' : '收到配對要求') + time(connection.requested_at) : w('等待外掛連線')}</strong>
+            : connection.status === 'requested' ? w(expired ? '已到期' : '收到配對要求') + time(connection.requested_at) : !blocked && w('等待外掛連線')}</strong>
           {connection.last_seen && <p className="muted text-xs">{w('上次連線')}{time(connection.last_seen)}</p>}
           {recovery && !confirm && <div key={recovery.id} className="grid gap-2 rounded-2xl bg-(--wash) p-3">
             <strong role="status">{w(valid ? '收到重新連結要求' : '已到期')} · {platformLabel(platform)}{time(recovery.requested_at)}</strong>
@@ -184,17 +207,30 @@ export function BotConnection({ id, platform, setBusy, children }: BotProps & { 
               </div>
             </> : <p>{w('請在原平台重新登入並使用原網址連線，再回來確認。')}</p>}
           </div>}
+          {!blocked && connection.status === 'pending' && <p>{say('confirm')}</p>}
+          {connection.status === 'paired' && !recovery &&
+            <GlassButton {...chip} className="chip primary justify-self-start" onClick={receive}>{say('receive')}</GlassButton>}
+          {connection.status === 'requested' && !expired && !confirm && <>
+            <p>{w('只確認你剛發起的要求。若來源不明，請撤銷連線。')} {w('請在五分鐘內確認。逾時請重新產生網址。')}</p>
+            <GlassButton {...chip} className="chip primary justify-self-start" onClick={() => change('confirm')}>{w('確認配對')}</GlassButton>
+          </>}
           <code className="select-all rounded-xl bg-(--wash) p-2 text-xs">{connection.url}</code>
+          {!confirm && <div className="flex flex-wrap items-center gap-2">
+            <CopyButton compact value={connection.url} label={w('複製網址')} />
+            {destination && connection.status === 'pending' &&
+              <a className="inline-flex min-h-10 items-center px-1 text-(--accent) underline-offset-2 hover:underline" href={destination[0]}
+                 target="_blank" rel="noopener noreferrer">{destination[1]} ↗</a>}
+          </div>}
           <p className="muted text-xs">{isMuse(platform)
             ? w('僅限明確授權的 Muse 私人連接器設定對話使用。勿公開網址或傳送憑證。')
             : w('此網址僅供自己的外掛設定使用，勿貼到對話中。')}</p>
         </>}
-        <details className="text-xs">
-          <summary>{w('連線診斷')}{issue && ' · ' + w('最近拒絕的請求') + time(issue.at)}</summary>
-          {issue && <strong>{Object.hasOwn(reasons, issue.code) ? w(reasons[issue.code as keyof typeof reasons]) : t('未知')}</strong>}
+        {issue && <details className="text-xs">
+          <summary>{w('連線診斷')} · {w('最近拒絕的請求')}{time(issue.at)}</summary>
+          <strong>{Object.hasOwn(reasons, issue.code) ? w(reasons[issue.code as keyof typeof reasons]) : t('未知')}</strong>
           <p>{w('這筆請求可能來自其他用戶端。若沒有你的請求紀錄，請檢查平台和上游連線。')}</p>
           {issue?.code === 'ACCESS_REJECTED' && <p>{w('請在原平台重新登入並使用原網址連線，再回來確認。')}</p>}
-        </details>
+        </details>}
         {confirm?.url === connection.url ? <>
           <p role="alert">{w(confirm.action === 'rotate' ? '重新產生網址' : '撤銷連線')} · {w('原網址和事件訂閱將立即失效。')}</p>
           <div className="flex flex-wrap justify-end gap-2">
@@ -202,17 +238,21 @@ export function BotConnection({ id, platform, setBusy, children }: BotProps & { 
             <GlassButton {...chip} className="chip danger" onClick={() => change(confirm.action)}>{t('確認')}</GlassButton>
           </div>
         </> : <>
-          {!stale && connection.status === 'requested' && <p>{w('只確認你剛發起的要求。若來源不明，請撤銷連線。')} {w('請在五分鐘內確認。逾時請重新產生網址。')}</p>}
-          <div className="flex flex-wrap justify-end gap-2">
-            {!stale && <CopyButton compact value={connection.url} label={w('複製網址')} />}
-            <GlassButton {...chip} onClick={() => setConfirm({ action: 'rotate', url: connection.url })}>{w('重新產生網址')}</GlassButton>
-            <GlassButton {...chip} className="chip danger" onClick={() => setConfirm({ action: 'revoke', url: connection.url })}>{w('撤銷連線')}</GlassButton>
-            {!stale && connection.status === 'requested' && !expired && <GlassButton {...chip} className="chip primary" onClick={() => change('confirm')}>{w('確認配對')}</GlassButton>}
-          </div>
+          {!stale && expired && <p>{w('請在五分鐘內確認。逾時請重新產生網址。')}</p>}
+          <details className="text-xs" open={!!stale || expired}>
+            <summary className="py-2">{say('advanced')}</summary>
+            <div className="flex flex-wrap gap-2">
+              <GlassButton {...chip} onClick={() => setConfirm({ action: 'rotate', url: connection.url })}>{w('重新產生網址')}</GlassButton>
+              <GlassButton {...chip} className="chip danger" onClick={() => setConfirm({ action: 'revoke', url: connection.url })}>{w('撤銷連線')}</GlassButton>
+            </div>
+          </details>
         </>}
       </section>)}
     {feedback}
-    {children}
     <Setup platform={platform} />
+    {children}
+    <AddChannelDialog open={adding} forBot={isMuse(platform) ? 'muse' : 'other'} channels={channels} initialKind="http_cloudflare"
+      onOpenChange={open => { setAdding(open); if (!open) refresh(n => n + 1); }}
+      onCreated={() => refresh(n => n + 1)} />
   </>;
 }

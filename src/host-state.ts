@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { AntigravityReader } from './antigravity-reader.js';
 import { startupGuides, type ToolName, type ContextRequest } from './contracts.js';
 import { type DesktopProviderOptions } from './desktop-provider.js';
 import { type CodexDaemonOptions } from './codex-daemon.js';
@@ -46,6 +47,7 @@ export type Cursor = {
 
 export type UnionHostOptions = {
   updateChecker?: UpdateSource;
+  antigravityEnabled?: boolean;
   antigravityRoot?: string;
   codexDesktop?: CodexDesktopOptions;
   codexDaemon?: CodexDaemonOptions;
@@ -80,6 +82,7 @@ export class HostState {
     protectedMcpCalls: 0,
   };
   readonly harnessDirectory: string;
+  readonly antigravity?: AntigravityReader;
   readonly skillSources: SkillSourceConfig[];
   readonly owner: string;
   readonly pageBytes: number;
@@ -98,6 +101,7 @@ export class HostState {
   readonly cursorKeys = new Map<string, string>();
 
   constructor(options: UnionHostOptions) {
+    if (options.antigravityEnabled !== false) this.antigravity = new AntigravityReader(options.antigravityRoot);
     this.harnessDirectory = directoryPath(options.harnessDirectory);
     this.skillSources = options.skillSources ?? [];
     this.owner = options.owner ?? 'local-stdio';

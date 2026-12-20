@@ -8,6 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { UnionHost } from '../dist/host.js';
 import { WorkStore } from '../dist/work-store.js';
+import { wakeAllowed } from '../dist/work-recovery.js';
 import { issueEventTicket } from '../dist/work-events.js';
 import { botRequest, changeConnection, connections } from '../dist/work-connections.js';
 test('a dashboard discussion routes exactly six alternating, acknowledged group replies', async t => {
@@ -18,8 +19,12 @@ test('a dashboard discussion routes exactly six alternating, acknowledged group 
   let id = root.message_id;
   for(let turn=1;turn<=6;turn++){
     const actor=bots[(turn-1)%2];
-    const rows=db.prepare('SELECT actor FROM delivery WHERE msg=?').all(id);
-    assert.deepEqual(rows.map(d=>d.actor),[actor]);
+    const inspect=async who=>(await store.call(who,{action:'snapshot',room_id})).messages.find(m=>m.id===id);
+    const {expires_at,...visible}=(await inspect('user')).discussion;
+    assert.deepEqual(visible,{actor,peer:bots[turn%2],turn,total:6});
+    assert.ok(expires_at>Date.now() && expires_at<=Date.now()+15*60000);
+    assert.equal((await inspect(actor)).discussion,undefined);
+    assert.deepEqual(db.prepare('SELECT actor FROM delivery WHERE msg=?').all(id).map(d=>d.actor),[actor]);
     const {work}=await open({inbox_message_id:id,...(turn%2?{}:{work_token:peer.token})});
     assert.deepEqual(work.delivery.discussion,{turn,total:6,topic:'Compare the designs',root_id:root.message_id});
     assert.equal(work.delivery.reply_allowed,true);
@@ -63,17 +68,23 @@ test('discussion consent cannot be forged, extended, redirected or reused after 
   await assert.rejects(send(start));
   db.exec('UPDATE work_preferences SET max_chain=10');
   const {message_id}=await send(start);
+  const view=async id=>(await user('snapshot')).messages.find(m=>m.id===id).discussion;
   const reply={reply_to:message_id,ack_reply:true};
+  assert.equal(wakeAllowed(db,agent_id,message_id,Date.now()),true);
   await assert.rejects(bot({...reply,mentions:[peer.agent_id]}));
   await assert.rejects(bot({...reply,ack_reply:false}));
   await send({text:'stop',mentions:[]});
+  assert.equal((await view(message_id)).closed,'stopped');
+  assert.equal(wakeAllowed(db,agent_id,message_id,Date.now()),false);
   const delivery=(await open({inbox_message_id:message_id})).work.delivery;
   assert.equal(delivery?.discussion,undefined);
   assert.notEqual(delivery?.reply_allowed,true);
   await assert.rejects(bot(reply));
-  const next=await send(start);
-  const later=Date.now()+16*60000;
+  const next=await send(start), later=Date.now()+16*60000;
   t.mock.method(Date,'now',()=>later);
+  assert.equal((await view(next.message_id)).closed,'expired');
+  assert.equal(wakeAllowed(db,agent_id,next.message_id,later),false);
+  assert.deepEqual((await open({inbox_after:next.message_id-1})).work.messages,[]);
   await assert.rejects(bot({reply_to:next.message_id,ack_reply:true}));
   const followup=await bot({reply_to:next.message_id});
   assert.equal(db.prepare('SELECT count(*) n FROM delivery WHERE msg=?').get(followup.message_id).n,1);

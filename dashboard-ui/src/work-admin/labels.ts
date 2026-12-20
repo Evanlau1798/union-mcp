@@ -2,6 +2,8 @@ import { languageState } from '@/i18n';
 
 const labels = {
   "設定已變更，請重新選擇 Bot。": ["Settings changed. Select bots again.","设置已变更，请重新选择 Bot。","設定が変更されました。Bot を選択し直してください。"],
+  工作區有訊息待查收: ['Messages waiting in Work', '工作区有消息待查收', 'ワークスペースに未読メッセージがあります'],
+  尚無平台通知紀錄: ['No platform notifications recorded', '暂无平台通知记录', 'サービスへの通知履歴はありません'],
   "收件診斷": ["Inbox diagnostics","收件诊断","受信診断"],
   "前景呼叫": ["Foreground calls","前台调用","通常の呼び出し"],
   "背景待命": ["Standby calls","后台待命","待機の呼び出し"],
@@ -278,6 +280,7 @@ const labels = {
   '取得配對碼': ['Get pairing code', '获取配对码', 'ペアリングコードを取得'],
   '請先在工作區還原已封存的私訊。': ['Restore the archived direct message in Work first.', '请先在工作区恢复已归档的私信。', '先にワークスペースでアーカイブしたダイレクトメッセージを復元してください。'],
   '未能傳送測試私訊，請重新整理並確認私訊訂閱。': ['Could not send a test message. Refresh and check the direct message subscription.', '未能发送测试私信，请刷新并确认私信订阅。', 'テスト送信に失敗しました。更新してダイレクトメッセージの購読を確認してください。'],
+  新增並勾選: ['Add and select', '添加并勾选', '追加して選択'],
   '新增 Bot': ['Add Bot', '添加 Bot', 'Bot を追加'],
   '進階選項': ['Advanced options', '高级选项', '詳細オプション'],
   '驗證收件': ['Verify delivery', '验证收件', '受信を確認'],

@@ -1,0 +1,67 @@
+.intro-connect.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+  gap: clamp(1.5rem, 4vw, 4.5rem);
+  align-items: center;
+  padding: clamp(1.25rem, 4vw, 3rem);
+  border-radius: 28px;
+  background: radial-gradient(ellipse at top left, light-dark(#e4f1ff, #192b43), transparent 72%), var(--panel);
+}
+.connection-choices {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.connection-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  text-align: start;
+  gap: .875rem;
+  padding: 1rem .625rem;
+  position: relative;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.connection-choice + .connection-choice::before {
+  content: '';
+  position: absolute;
+  height: 1px;
+  inset: 0 .625rem auto 4.125rem;
+  background: var(--edge);
+}
+.connection-choice:is(:hover,:focus-visible,:active) { background: var(--wash); }
+.connection-symbol {
+  width: 2.625rem;
+  aspect-ratio: 1;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: color-mix(in srgb,currentColor 12%,transparent);
+}
+.connection-choice:nth-child(2) .connection-symbol { color: light-dark(#00746b,#6cdece); }
+.connection-choice:nth-child(3) .connection-symbol { color: light-dark(#7049ba,#c8abff); }
+.connection-choice:nth-child(4) .connection-symbol { color: light-dark(#a45015,#ffb583); }
+@media (max-width: 767px) {
+  .intro-connect.panel { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.4rem 1rem .65rem; }
+  .intro-connect > :first-child { padding-inline: .25rem; }
+}
+@media (max-width: 480px) {
+  .connection-choice { gap: .65rem; padding: .875rem .25rem; }
+  .connection-symbol { width: 2.25rem; }
+  .connection-choice + .connection-choice::before { left: 3.15rem; }
+}
+
+.channel-actions > button[data-glass-host] { min-height: 36px; }
+@media (max-width: 639px) {
+  .channel-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin-top: .5rem; gap: .4rem; }
+  .channel-actions button[data-glass-host] { min-height: 42px; }
+  .channel-actions > button { width: 100%; min-width: 0; justify-content: center; }
+  .channel-actions > :is(span,button:first-of-type:nth-last-of-type(3)) { grid-column: 1/-1; }
+  .channel-actions > .reset-command code { flex: none; }
+  .channel-actions > [role=group] { position: absolute; right: .875rem; top: .875rem; }
+  .channel-actions > [role=group] button { min-width: 42px; }
+}

@@ -1,3 +1,5 @@
+import { MuseChannel } from './MuseChannel';
+import { pairText as say } from './pairCopy';
 import { botNames } from '@/work/data';
 import { useEffect, useState } from 'react';
 import { CopyButton, isMuse, useCatalog, type BotProps } from './BotConnection';
@@ -24,7 +26,7 @@ type Test = {
 export type Subscription = {
   waiting_until?: number | null; last_read_at?: number | null;
   agent_id: string; name: string; events: string[]; active_events: string[]; expires_at: number | null;
-  paired: boolean; wake?: { expires_at: number; connected: boolean; events?: string[] };
+  pending_inbox?: boolean; paired: boolean; wake?: { expires_at: number; connected: boolean; events?: string[] };
   rooms: { id: string; name: string; muted: boolean }[]; paused: boolean; delayed: number;
   device?: { paired_at?: number; expires_at?: number; connected: boolean };
   ttl_ms?: number;
@@ -32,7 +34,7 @@ export type Subscription = {
 };
 type Ticket = { ticket: string; expires_at: number };
 export type Catalog = {
-  local: boolean; events: string[]; subscriptions: Subscription[]; wake_url?: string; wake_instruction?: string;
+  local: boolean; events: string[]; subscriptions: Subscription[]; wake_url?: string; setup_origin?: string; wake_instruction?: string;
 } & Partial<Ticket>;
 
 export function eventName(name: string) {
@@ -91,7 +93,7 @@ function MuseWake({ data, subscription, dirty, post }: {
       {instruction && !instruction.text && <> · {w('已複製')}</>}
     </p>
     {data.local && <>
-      {!data.wake_url ? <p>{w('通知服務尚未就緒。請確認兩端的 UNION_MCP_WORK_WAKE_ORIGIN 和 UNION_MCP_WORK_WAKE_PORT，並檢查連接埠是否被占用。')}</p>
+      {!data.wake_url ? <MuseChannel key={data.setup_origin} origin={data.setup_origin}/>
         : !subscription?.paired ? <p>{w('請先在「連線配對」確認配對。')}</p>
         : !ready ? <p>{w('請勾選「私訊」或「群組訊息」，再儲存訂閱。')}</p>
         : paired ? null
@@ -223,54 +225,11 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
   const prompt = instructions(saved.filter(name => Object.hasOwn(names, name)), platform);
   const muse = isMuse(platform);
   return <>
-    {subscription && <DeliverySummary item={subscription} />}
-    <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-      <span>{muse && 'MCP Events · '}{w('已啟用')} · {active.length} / {saved.length}</span>
-      {subscription?.expires_at && <span>{w('最早到期時間')} · {date(subscription.expires_at)}</span>}
-    </div>
+    {subscription && <DeliverySummary item={subscription} compact />}
     <section aria-label={w('事件訂閱')} className="grid min-w-0 grid-cols-1 gap-3">
-      {subscription && <div className="settings-group">
-        <Switch label={w('暫停通知')} description={w('暫停或靜音會清除對應的待送通知。')} controlled checked={subscription.paused} labelSide="left" size="sm"
-          disabled={!data.local} onChange={paused => void post({ action: 'pause', agent_id: id, paused })} />
-      </div>}
-      <div className="settings-group">
-        {data.events.map(name => <Switch key={name} controlled checked={selected.includes(name)}
-          label={eventName(name)} labelSide="left" size="sm" disabled={!data.local}
-          description={saved.includes(name) && !muse ? w(active.includes(name) ? '已啟用' : '等待訂閱') : undefined}
-          onChange={checked => {
-            show(undefined);
-            edit(checked ? [...selected, name] : selected.filter(n => n !== name));
-          }} />)}
-      </div>
-      {dirty && (subscription?.device || wake) && (wake?.events ?? saved).some(e =>
-        (e === 'work.mentioned' || e === 'work.direct_message') && !selected.includes(e)) &&
-        <p role="alert">{w('移除已授權的通知類型後，須重新配對裝置或取得臨時授權。')}</p>}
-      {data.local && <div className="flex flex-wrap justify-end gap-2">
-        <GlassButton {...chip} className={dirty && !selected.length ? 'chip danger' : 'chip primary'}
-          disabled={!dirty} onClick={() => void save(false)}>
-          {w(dirty && !selected.length ? '取消訂閱' : '儲存訂閱')}
-        </GlassButton>
-      </div>}
-      {!!rooms.length && <details className="min-w-0">
-        <summary>{w('群組靜音')} · {rooms.filter(r => r.muted).length} / {rooms.length}</summary>
-        <div className="settings-group mt-2 wrap-anywhere">
-          {rooms.map(r => <Switch key={r.id} controlled checked={r.muted} label={roomLabels.get(r.id) ?? r.name}
-            labelSide="left" size="sm" disabled={!data.local}
-            onChange={muted => void post({ action: 'mute_room', agent_id: id, room_id: r.id, muted })} />)}
-        </div>
-      </details>}
       {muse && <MuseWake data={data} subscription={subscription} dirty={dirty} post={post} />}
-      {(muse || isDots(platform)) && <details className="rounded-2xl bg-(--wash) p-3">
-        <summary>{w('活躍對話與補查')}</summary>
-        <div className="mt-2 grid gap-2">
-          <p>{w('最後一則對話後預先等待 10 分鐘。平台中斷時等待也會結束。')}</p>
-          <p>{w('在「資料 → 喚醒設定」可選每 20 分鐘補查。先核對現有排程，設定後到平台確認。郵件備援可在「設定 → 工作區」啟用。')}</p>
-          {subscription?.paired ? <CopyButton compact value={instructions([], platform, false)} label={w('複製收件設定')} />
-            : <p>{w('請先在「連線配對」確認配對。')}</p>}
-        </div>
-      </details>}
-      {!dirty && !!saved.length && <MonitoringOptions muse={muse}>
-        <p>{isDots(platform) ? w('選取已配對的外掛，把指令貼到 Dots。請確認任務持續開啟，並等候訂閱生效。')
+      {!dirty && !subscription?.paused && !!saved.length && <MonitoringOptions muse={muse}>
+        <p>{isDots(platform) ? say('start')
           : w('若支援 MCP Events，請在「訊息接收」設定監控。無法自動喚醒時，請在開啟對話後查收 Work 未讀訊息。')}</p>
         <div className="flex flex-wrap items-center justify-end gap-3">
           <CopyButton compact value={prompt} label={w('複製監控指令')} />
@@ -287,6 +246,54 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
             : <GlassButton {...chip} onClick={() => void save(true)}>{w('取得配對碼')}</GlassButton>}
         </details>}
       </MonitoringOptions>}
+      <details className="min-w-0 rounded-2xl bg-(--wash) p-3" open={!saved.length || subscription?.paused || dirty || undefined}>
+        <summary className="font-medium">{say('preferences')} · {selected.length}</summary>
+        <div className="mt-3 grid min-w-0 gap-3">
+        {!!active.length && <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+          <span>{muse && 'MCP Events · '}{w('已啟用')} · {active.length} / {saved.length}</span>
+          {subscription?.expires_at && <span>{w('最早到期時間')} · {date(subscription.expires_at)}</span>}
+        </div>}
+          {subscription && <div className="settings-group">
+            <Switch label={w('暫停通知')} description={w('暫停或靜音會清除對應的待送通知。')} controlled checked={subscription.paused} labelSide="left" size="sm"
+              disabled={!data.local} onChange={paused => void post({ action: 'pause', agent_id: id, paused })} />
+          </div>}
+          <div className="settings-group">
+            {data.events.map(name => <Switch key={name} controlled checked={selected.includes(name)}
+              label={eventName(name)} labelSide="left" size="sm" disabled={!data.local}
+              description={saved.includes(name) && !muse ? w(active.includes(name) ? '已啟用' : '等待訂閱') : undefined}
+              onChange={checked => {
+                show(undefined);
+                edit(checked ? [...selected, name] : selected.filter(n => n !== name));
+              }} />)}
+          </div>
+          {dirty && (subscription?.device || wake) && (wake?.events ?? saved).some(e =>
+            (e === 'work.mentioned' || e === 'work.direct_message') && !selected.includes(e)) &&
+            <p role="alert">{w('移除已授權的通知類型後，須重新配對裝置或取得臨時授權。')}</p>}
+          {data.local && <div className="flex flex-wrap justify-end gap-2">
+            <GlassButton {...chip} className={dirty && !selected.length ? 'chip danger' : 'chip primary'}
+              disabled={!dirty} onClick={() => void save(false)}>
+              {w(dirty && !selected.length ? '取消訂閱' : '儲存訂閱')}
+            </GlassButton>
+          </div>}
+        </div>
+      </details>
+      {!!rooms.length && <details className="min-w-0">
+        <summary>{w('群組靜音')} · {rooms.filter(r => r.muted).length} / {rooms.length}</summary>
+        <div className="settings-group mt-2 wrap-anywhere">
+          {rooms.map(r => <Switch key={r.id} controlled checked={r.muted} label={roomLabels.get(r.id) ?? r.name}
+            labelSide="left" size="sm" disabled={!data.local}
+            onChange={muted => void post({ action: 'mute_room', agent_id: id, room_id: r.id, muted })} />)}
+        </div>
+      </details>}
+      {(muse || isDots(platform)) && <details className="rounded-2xl bg-(--wash) p-3">
+        <summary>{w('活躍對話與補查')}</summary>
+        <div className="mt-2 grid gap-2">
+          <p>{w('最後一則對話後預先等待 10 分鐘。平台中斷時等待也會結束。')}</p>
+          <p>{w('在「資料 → 喚醒設定」可選每 20 分鐘補查。先核對現有排程，設定後到平台確認。郵件備援可在「設定 → 工作區」啟用。')}</p>
+          {subscription?.paired ? <CopyButton compact value={instructions([], platform, false)} label={w('複製收件設定')} />
+            : <p>{w('請先在「連線配對」確認配對。')}</p>}
+        </div>
+      </details>}
     </section>
     <details className="rounded-2xl bg-(--wash) p-3" onToggle={e => setVerify(e.currentTarget.open)}>
       <summary className="font-medium"><span>{w('驗證收件')}</span>{test && <> · {testStatus}</>}</summary>

@@ -116,17 +116,19 @@ Verify paired env vars: setting only one half of a pair or an empty string cause
 
 ## Stage 3 (Optional): Remote Web Access
 
-For an authorized cloud connection, follow [Cloudflare setup](connect.md#cloudflare-tunnel) and the client steps for [ChatGPT Dots](connect.md#chatgpt-dots), [Muse](connect.md#muse) or [Gemini](connect.md#gemini). Use the HTTPS endpoint ending in `/mcp`. Keep the dashboard private. Verify the connection with the [read-only check](connect.md#verification-and-cleanup).
+For an authorized cloud connection, follow [Cloudflare setup](connect.md#cloudflare-tunnel) and the client steps for [ChatGPT Dots](connect.md#chatgpt-dots), [Muse](connect.md#muse) or [Gemini](connect.md#gemini). Use the general HTTPS endpoint ending in `/mcp` for ordinary tools. For Work, have the owner paste the entire bot-specific `/bots/…/mcp` URL from Channels → Bots into the destination and confirm the matching request locally. Keep the URL out of public logs. Keep the dashboard private. Verify the connection with the [read-only check](connect.md#verification-and-cleanup).
+
+If the dashboard offers **Connect ChatGPT**, [use the generated plugin ZIP](web-mcp-setup.md#24-connect-in-chatgpt-web) for a private OpenAI Tunnel. Keep the API key and the Antigravity history preference on the PC. Cloudflare connections still require their own OAuth flow.
 
 The following branches cover manual setup from source.
 
 ### Branch A: ChatGPT Web (OpenAI Secure MCP Tunnel)
 
 1. Copy [examples/start-stdio.example.ps1](../examples/start-stdio.example.ps1) to `<REPO_DIR>\.artifacts\start-stdio.ps1` and fill in verified local paths and any Stage 2 provider env vars.
-2. Ask the user to create a Tunnel in OpenAI Platform (`https://platform.openai.com/settings/organization/tunnels`) and provide:
-   - `tunnel_id`
-   - path to `openai-tunnel-client.exe`
-   - confirm the user has set `CONTROL_PLANE_API_KEY` securely in their environment (never hardcode it in YAML).
+2. Check for an existing Tunnel in OpenAI Platform (`https://platform.openai.com/settings/organization/tunnels`). Create one only if needed. Confirm these details locally.
+   - The `tunnel_id` belongs to the intended workspace.
+   - The path points to the official `openai-tunnel-client.exe`.
+   - The user has set `CONTROL_PLANE_API_KEY` securely in their environment (never hardcode it in YAML).
 3. Use the [OpenAI Tunnel configuration](web-mcp-setup.md#23-configure-and-verify-openai-tunnel-client) with `mcp.commands`, `channel: main`, and the launcher in the list item. Run `openai-tunnel-client.exe doctor --config <path> --explain`. A `profile_load` YAML error occurs before key validation. Preserve the existing Tunnel and credentials.
 4. Instruct the user to connect the Tunnel in ChatGPT (`https://chatgpt.com/plugins` -> Add custom MCP server -> Connection: Tunnel) and run the Stage 1 read-only verification prompt.
 

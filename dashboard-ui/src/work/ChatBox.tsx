@@ -10,6 +10,11 @@ export function ChatBox({tools,children,onDragOver,onDrop}:{
       onPointerDown={e=>{
         if (e.target instanceof HTMLTextAreaElement && !e.target.disabled) e.target.dataset.pointerFocus = '';
       }}
+      onMouseDown={e=>{
+        // Keep the IME and the send target in place through a pointer click.
+        if (e.target instanceof Element && e.target.closest('.chat-send') &&
+          document.activeElement instanceof HTMLTextAreaElement && e.currentTarget.contains(document.activeElement)) e.preventDefault();
+      }}
       onBlur={e=>{ if (e.target instanceof HTMLTextAreaElement) delete e.target.dataset.pointerFocus; }}>
       {children}
       <div className="wk-tools">{tools}</div>

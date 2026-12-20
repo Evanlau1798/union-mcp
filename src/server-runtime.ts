@@ -14,6 +14,10 @@ const skillSourcesSchema = z.array(z.object({
 }).strict()).refine(sources => new Set(sources.map(source => source.source)).size === sources.length);
 
 export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDirectory' | 'updateChecker'> = {}, bot?:UnionHost['bot']): UnionHost {
+  const history = process.env.UNION_ANTIGRAVITY_ENABLED;
+  if (history !== undefined && history !== '0' && history !== '1') {
+    throw new UnionError('INVALID_CONFIG', 'UNION_ANTIGRAVITY_ENABLED must be 0 or 1.');
+  }
   const codexCaller = process.env.UNION_CODEX_CALLER_THREAD_ID;
   const daemonHome = process.env.UNION_CODEX_DAEMON_HOME;
   const daemonExecutable = process.env.UNION_CODEX_DAEMON_EXECUTABLE;
@@ -28,7 +32,8 @@ export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDir
   const sources = process.env.UNION_MCP_SKILL_SOURCES;
   const skillSources = sources === undefined ? [] : skillSourcesSchema.parse(JSON.parse(sources));
   return new UnionHost({
-    ...(process.env.UNION_ANTIGRAVITY_ROOT !== undefined ? { antigravityRoot: absolutePath(process.env.UNION_ANTIGRAVITY_ROOT) } : {}),
+    antigravityEnabled: history !== '0',
+    antigravityRoot: process.env.UNION_ANTIGRAVITY_ROOT,
     harnessDirectory: fileURLToPath(new URL('../harness/', import.meta.url)),
     stateDirectory: process.env.UNION_MCP_STATE_DIR || undefined,
     skillSources,
@@ -42,14 +47,21 @@ export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDir
 }
 
 export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCatalog=!!host.bot): McpServer {
+  const tools = host.tools ?? toolDefinitions;
+  const historyInstructions = tools.antigravity_list ? ' Antigravity persisted public history queries without app/session control,' : '';
   const updateInstructions = ' At context initialization inspect update_check. When an update is available, include an installation reminder in your final user-facing response after task_close. Do not install automatically; use the repository update script from an external terminal only after the user requests it.';
   const workInstructions = !workCatalog ? '' : botCatalog ? ' This connection is already paired to one Work Bot. Call context(action="open", task="Check message", inbox_message_id=message_id) directly on a Work event. Never ask for a token. Read the returned rules and guide. Use returned messages and routing directly. Only reply to a claimed delivery in its original context. When authorized, keep one main inbox.wait until active_until or already_waiting. Close using task_close.' : ' Optional Union MCP Work collaboration requires context.open with mode="work" and work_token. Read guide:work before messaging, assigning tasks or requesting Codex execution via codex_start.';
   const server = new McpServer({ name: 'union-mcp', version: packageVersion }, {
-    instructions: 'Union MCP is a user-authorized local tool integration running with the native OS account permissions, not an OS sandbox. Its complete fixed tool catalog provides file reading/search/writing/editing, native programs and shell commands, process jobs and stdin/cancellation, skill metadata and documents, Antigravity persisted public history queries without app/session control, downstream MCP tools/resources/prompts including Unity, existing Codex agent thread query/send/resume/stop, Ego Browser JavaScript on an explicit TaskSpace, and desktop capture/input. Execution, downstream calls, browser/desktop input, and Codex messages can change files, applications or remote services. Open a context with a native cwd and for_tools with exact planned tool names (e.g. ["browser_use"] for Ego), or include_guides:[] for rules only. For Ego then call browser_use(action="guide",inline=true). inline_documents are complete read(document) results delivered together. Read them in order. Fetch pending_document_ids or missing/truncated bodies with read from the start through EOF, reducing max_bytes if needed. Never skip applicable rules or guides. Use exact target identities and stable operation IDs; an unknown result is not permission to replay. discover returns metadata within this fixed public interface; it does not add public tools.' + workInstructions + updateInstructions,
+    instructions: 'Union MCP is a user-authorized local tool integration running with the native OS account permissions, not an OS sandbox. Its complete fixed tool catalog provides file reading/search/writing/editing, native programs and shell commands, process jobs and stdin/cancellation, skill metadata and documents,' + historyInstructions +
+      ' downstream MCP tools/resources/prompts including Unity, existing Codex agent thread query/send/resume/stop, Ego Browser JavaScript on an explicit TaskSpace, and desktop capture/input.' +
+      ' Execution, downstream calls, browser/desktop input, and Codex messages can change files, applications or remote services.' +
+      ' Open a context with a native cwd and for_tools with exact planned tool names (e.g. ["browser_use"] for Ego), or include_guides:[] for rules only. For Ego then call browser_use(action="guide",inline=true).' +
+      ' inline_documents are complete read(document) results delivered together. Read them in order. Fetch pending_document_ids or missing/truncated bodies with read from the start through EOF, reducing max_bytes if needed. Never skip applicable rules or guides.' +
+      ' Use exact target identities and stable operation IDs; an unknown result is not permission to replay. discover returns metadata within this fixed public interface; it does not add public tools.' + workInstructions + updateInstructions,
   });
   registerImageResource(server);
-  for (const name of Object.keys(toolDefinitions) as ToolName[]) {
-    const definition = toolDefinitions[name]!;
+  for (const name of Object.keys(tools) as ToolName[]) {
+    const definition = tools[name]!;
     server.registerTool(name, {
       description: botCatalog && name==='context' ? 'Open a paired Work context. For events use action=open, task and inbox_message_id. The Work directory is the default cwd.' : definition.description,
       inputSchema: botCatalog && name==='context' ? botContextSchema : definition.schema,

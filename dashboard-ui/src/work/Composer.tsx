@@ -3,9 +3,10 @@ import { usePicker } from './SessionPicker';
 import { useFiles } from './ComposerFiles';
 import { ChatBox, SendButton } from './ChatBox';
 import { c } from './composerWords';
-import type { Agent, Change, Draft, Msg, Room, Session } from './data';
+import { botNames, type Agent, type Change, type Draft, type Msg, type Room, type Session } from './data';
 import { w } from './words';
 import { Discussion } from './Discussion';
+import { Avatar } from '../work-admin/Avatar';
 
 export const primary = { material: 'tinted', size: 'sm', className: 'chip primary', pull: false } as const;
 export const chip = { ...primary, className: 'chip' } as const;
@@ -43,34 +44,62 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   const discuss=room.kind==='group'&&pair.length===2&&pair.every(id=>participants.some(a=>a.id===id))
     &&!draft.reply&&!draft.files?.length&&!draft.links?.length&&!/union:\/\/session\//i.test(picker.message);
 
-  async function send(discussion=false) {
+  function sent(source:Draft | undefined) {
+    if (session.get(key) !== source) return;
+    if (session.delete(key)) onDraft();
+    setDraft({text:''});
+    picker.dismiss();
+    if (picker.box.current) onSent();
+  }
+
+  // A discussion can start without a saved draft. It never uploads files or shares sessions.
+  async function startDiscussion(topic:string) {
+    if (!discuss || sending || picker.composing.current || !picker.box.current) return false;
+    const source = session.get(key) as Draft | undefined;
+    if (source !== draft && (source || draft.text)) return false;
+    setSending(true);
+    try {
+      const result = await change({action:'send',room_id:room.id,text:topic,discussion:true,mentions:pair});
+      if (result) sent(source);
+      return !!result;
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function send() {
     if (sending || picker.composing.current || !ready) return;
     setSending(true);
     try {
       if (!await picker.confirm() || !picker.box.current) return;
       const attachments=await files.upload();
       if (!attachments || session.get(key)!==draft) return;
-      const result=await change({action:'send',room_id:room.id,text:picker.message.trim()?picker.message:'',attachments,
-        ...(discussion?{discussion:true,mentions:pair}:{mentions}),reply_to:draft.reply?.id});
-      if (result && session.get(key)===draft) {
-        session.delete(key);
-        onDraft();
-        setDraft({text:''});
-        picker.dismiss();
-        if (picker.box.current) onSent();
-      }
+      const result=await change({action:'send',room_id:room.id,text:picker.message.trim()?picker.message:'',
+        attachments,mentions,reply_to:draft.reply?.id});
+      if (result) sent(draft);
     } finally {
       setSending(false);
-      requestAnimationFrame(()=>picker.box.current?.focus());
+      requestAnimationFrame(()=>{
+        const box=picker.box.current;
+        if (!box || document.activeElement!==document.body && !box.closest('.chat-box')?.contains(document.activeElement)) return;
+        box.toggleAttribute('data-pointer-focus',document.documentElement.hasAttribute('data-work-touch'));
+        box.focus({preventScroll:true});
+      });
     }
   }
   const bots=picker.bots;
   return <ChatBox {...files.drop} tools={<>
     {files.button}
-    {discuss && <Discussion room={room.id} bots={pair.map(id=>participants.find(a=>a.id===id)!)}
-      disabled={sending||!ready||picker.message.length>2000} start={()=>send(true)}/>}
+    {discuss && <Discussion key={pair.join(':')} room={room.id} pair={pair} names={botNames(agents)}
+      initial={draft.text} disabled={sending} start={startDiscussion}/>}
     <span className="grow"/>
-    {bots && <span className="chat-bots" title={bots}>{w('成員')} · {bots}</span>}
+    {bots && <>
+      <span className="chat-bots max-sm:sr-only" title={bots}>{w('成員')} · {bots}</span>
+      <span aria-hidden="true" title={bots} className="flex shrink-0 items-center gap-1 text-xs text-(--muted) sm:hidden [&_.wk-avatar]:size-6">
+        {picker.members.slice(0,2).map(a => <Avatar key={a.id} agent={a}/>)}
+        {picker.members.length > 2 && <span>+{picker.members.length - 2}</span>}
+      </span>
+    </>}
     <SendButton label={w('傳送')} disabled={sending||!ready} onClick={()=>send()}/>
   </>}>
     {draft.reply && <button className="wk-preview" disabled={sending} onClick={()=>save({reply:undefined})}>

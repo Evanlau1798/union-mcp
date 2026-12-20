@@ -1,7 +1,7 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {connections} from './work-connections.js';
 import {install,activeAgent} from './work-events-monitor.js';
-import {enabled,handlingJoins} from './work-handling.js';
+import {currentTurn,enabled,handlingJoins} from './work-handling.js';
 
 export const day=86400000;
 const installed=new WeakSet<DatabaseSync>();
@@ -120,11 +120,10 @@ export const eligible=`FROM work_mail_pending q
   JOIN rooms r ON r.id=q.room AND NOT r.archived
   JOIN members b ON b.room=r.id AND b.actor=q.actor
   ${handlingJoins}
-  LEFT JOIN work_discussion u ON u.msg=q.msg
   LEFT JOIN work_mail_attempts last ON last.id=q.batch
   WHERE q.actor=$actor AND q.created>$now-86400000 AND ${enabled('q.actor','q.room')}
   AND rd.replied_at IS NULL
-  AND (u.msg IS NULL OR u.expires>$now)
+  AND ${currentTurn('m','$now')}
   AND (m.kind='message' OR (ht.agent_id=q.actor AND ht.status IN ('queued','running','waiting')
     AND NOT EXISTS(SELECT 1 FROM messages stop WHERE stop.task_id=ht.id AND stop.kind='stop' AND stop.state!='cancelled')))
   AND ((q.kind='unread' AND rd.read_at IS NULL AND d.state='stored')

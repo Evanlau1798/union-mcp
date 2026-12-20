@@ -1,6 +1,5 @@
 import * as z from 'zod/v4';
-import { type AntigravityRequest, type AntigravityTool } from './antigravity-contracts.js';
-import { AntigravityReader } from './antigravity-reader.js';
+import { antigravityTools, type AntigravityRequest, type AntigravityTool } from './antigravity-contracts.js';
 import { type BrowserRequest } from './browser-contracts.js';
 import { type DesktopRequest } from './desktop-contracts.js';
 import { type CodexListRequest, type CodexReadRequest, type CodexSendRequest, type CodexStatusInput, type CodexStopRequest, type CodexWatchRequest } from './codex-contracts.js';
@@ -28,7 +27,7 @@ const workActions = new Set(['open','status','refresh','snapshot','read_attachme
   'get','wait','typing','read','ack','room','image','send','pair','rename','profile','wake_report','steer','stop','clear']);
 
 export class UnionHost implements ObservableHost {
-  private readonly antigravity: AntigravityReader;
+  readonly tools: Readonly<Partial<typeof toolDefinitions>>;
   private readonly state: HostState;
   private readonly work: WorkMcp;
   private readonly files: HostFiles;
@@ -61,16 +60,17 @@ export class UnionHost implements ObservableHost {
 
   constructor(options: UnionHostOptions, readonly bot?: {actor:string,id:string,generation?:number,guard?:()=>boolean}) {
     this.updates = options.updateChecker;
+    this.state = new HostState(options);
+    this.tools = this.state.antigravity ? toolDefinitions
+      : Object.fromEntries(Object.entries(toolDefinitions).filter(([name]) => !Object.hasOwn(antigravityTools, name)));
     this.providers = {
-      antigravity: true,
+      antigravity: Boolean(this.state.antigravity),
       codex_desktop: Boolean(options.codexDesktop),
       codex_daemon: Boolean(options.codexDaemon),
       ego_browser: Boolean(options.egoBrowser),
       agent_desktop: Boolean(options.desktopProvider),
       cua_driver: Boolean(options.cuaDesktopProvider),
     };
-    this.antigravity = new AntigravityReader(options.antigravityRoot);
-    this.state = new HostState(options);
     this.work = new WorkMcp(this.state);
     this.files = new HostFiles(this.state);
     this.runs = new HostRun(this.state);
@@ -268,9 +268,9 @@ export class UnionHost implements ObservableHost {
     this.observer?.assertAllowed(name, preview, actor);
     const lease = maintenanceLease(this.maintenanceRoot??this.state.store.stateDirectory);
     const callToken = this.observer?.beginCall(name, preview, actor);
-    const report = !privateCall && name !== 'task_close' && Object.hasOwn(toolDefinitions, name);
+    const definition = Object.hasOwn(this.tools, name) ? this.tools[name] : undefined;
+    const report = !privateCall && name !== 'task_close' && definition !== undefined;
     try {
-      const definition = toolDefinitions[name];
       if (!definition) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool.');
       let parsed: Record<string, unknown>;
       try { parsed = definition.schema.parse(args); }
@@ -397,6 +397,7 @@ export class UnionHost implements ObservableHost {
   }
 
   private async readAntigravity(tool: AntigravityTool, request: AntigravityRequest): Promise<Record<string, unknown>> {
+    if (!this.state.antigravity) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool.');
     const required = ['guide:antigravity'];
     const context = this.state.getContext(request.context_id), revision = context.scopeRevision;
     this.state.docs.assertReady(context, this.state.docs.synchronize(context, undefined, undefined, required), required);
@@ -404,19 +405,19 @@ export class UnionHost implements ObservableHost {
     const current = this.state.getContext(context.id);
     if (current.scopeRevision !== revision) throw new UnionError('SCOPE_CHANGED', 'The context changed before the history query started.');
     this.state.docs.assertReady(current, this.state.docs.synchronize(current, undefined, undefined, required), required);
-    return this.antigravity.call(tool, request);
+    return this.state.antigravity.call(tool, request);
   }
 
   private discover(request: DiscoverRequest): Record<string, unknown> {
     const context = this.state.getContext(request.context_id);
     const query = request.query?.toLocaleLowerCase() ?? '';
     if (request.ids && (request.id !== undefined || request.query !== undefined ||
-        !['tools', 'schema'].includes(request.kind) || request.ids.some(name => !Object.hasOwn(toolDefinitions, name)))) {
+        !['tools', 'schema'].includes(request.kind) || request.ids.some(name => !Object.hasOwn(this.tools, name)))) {
       throw new UnionError('INVALID_ARGUMENT', 'Use ids alone with tools or schema and exact tool names.');
     }
     if (request.kind === 'skills') return this.state.docs.discoverSkills(context, request, query);
     if (request.kind === 'servers') return this.mcp.discover(request, query);
-    const tools = Object.entries(toolDefinitions).filter(([name, definition]) => (!request.ids || request.ids.includes(name)) && (!request.id || request.id === name) && `${name} ${definition.description}`.toLocaleLowerCase().includes(query))
+    const tools = Object.entries(this.tools).filter(([name, definition]) => (!request.ids || request.ids.includes(name)) && (!request.id || request.id === name) && `${name} ${definition.description}`.toLocaleLowerCase().includes(query))
       .map(([name, definition]) => ({ name, description: definition.description, inputSchema: z.toJSONSchema(definition.schema, { io: 'input' }), annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true } }));
     return { kind: request.kind, catalog_revision: 'union-mcp-' + packageVersion, tools };
   }

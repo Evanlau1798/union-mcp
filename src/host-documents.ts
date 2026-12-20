@@ -84,7 +84,12 @@ export class HostDocuments {
       });
     }
 
+    const omitted: string[] = [];
     for (const source of allSources) {
+      if (source.id === 'guide:antigravity' && !this.state.antigravity && !source.required) {
+        omitted.push(source.id);
+        continue;
+      }
       const previous = context.documents.get(source.id);
       const unchanged = previous?.sha256 === source.sha256 && previous.path === source.path;
       const document: DocumentState = previous && unchanged
@@ -111,7 +116,7 @@ export class HostDocuments {
     }
     context.documents = documents;
     context.manifestRevision = sha256(JSON.stringify([
-      loaded.revision,
+      loaded.revision, ...omitted,
       [...context.dynamicDocs.keys()].sort().map(id => [id, documents.get(id)?.path ?? null, documents.get(id)?.sha256 ?? null]),
     ]));
     return { ...changes, changed: [...new Set(changes.changed)] };
@@ -139,7 +144,7 @@ export class HostDocuments {
     if (context.documents.get('guide:skills')?.complete) {
       capabilities.push('skills.read');
     }
-    if (context.documents.get('guide:antigravity')?.complete) {
+    if (this.state.antigravity && context.documents.get('guide:antigravity')?.complete) {
       capabilities.push('antigravity.list', 'antigravity.status', 'antigravity.read');
     }
     if (context.documents.get('guide:mcp')?.complete) {

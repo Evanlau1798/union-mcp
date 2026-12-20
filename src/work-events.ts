@@ -1,6 +1,7 @@
 import { ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { DatabaseSync } from 'node:sqlite';
+import {currentTurn} from './work-handling.js';
 import {advanceRecovery,enabled,recoveryNext,unwatch} from './work-recovery.js';
 import {mail} from './work-sharing.js';
 import { WorkStore } from './work-store.js';
@@ -90,7 +91,7 @@ const next = `coalesce((SELECT n.id FROM work_notifications n
   JOIN rooms r ON r.id=n.room AND NOT r.archived
   JOIN messages msg ON msg.id=n.msg AND msg.room_id=n.room AND msg.state!='cancelled'
   WHERE n.actor=s.actor AND n.kind=s.kind AND n.id>s.position AND (s.room IS NULL OR n.room=s.room)
-  AND ${enabled('n.actor','n.room')}
+  AND ${enabled('n.actor','n.room')} AND ${currentTurn('msg','$clock')}
   ORDER BY n.id LIMIT 1),(${recoveryNext}))`;
 
 export class WorkEvents {

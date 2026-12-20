@@ -14,6 +14,7 @@ import { ConversationInfo } from './Conversation';
 import { Inbox, RoomEditor, type Edit } from './Inbox';
 import { DrawerButton, Navigation } from './Navigation';
 import { Welcome } from './Welcome';
+import { RoomDelivery, RoomStatus } from './RoomDelivery';
 import { Messages } from './Messages';
 import { TaskPanel } from './TaskPanel';
 import type { ToolSelection } from './ToolStack';
@@ -37,6 +38,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
   const [edit, setEdit] = useState<Edit>();
   const [reply, setReply] = useState<{ message: Msg; afterBack: boolean }>();
   const [wide, setWide] = useState(false);
+  const follow = useRef<() => void>(null);
   const [, updateDrafts] = useReducer(n => n + 1, 0);
   const [manage,showProjects] = useState(false);
   const [drawer,setDrawer] = useState(false);
@@ -184,6 +186,8 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
     }
     return {directory,targets:Array.from(directory.values()).filter(t=>!t.archived)};
   },[raw,names]);
+  const first = !local && !id && !drawer && !search && !!raw && !snapshot.failed &&
+    !raw.rooms.length && !raw.tasks.length && !raw.sessions?.length && !raw.approvals.length;
   const sidebar=<Inbox feed={query ? results : inbox} names={names} location={location} session={session}
     edit={next=>{setDrawer(false);setEdit(next);}} open={navigate} reload={reload} search={search} develop={develop}
     manage={manageProjects} dismiss={drawer?()=>setDrawer(false):undefined}
@@ -191,7 +195,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
       projects={projects} current={local ? current?.session_id??current?.id : undefined}
       choose={develop} start={p=>develop(undefined,p?.id)}/>}
     setSearch={text => { session.set('inbox-search',text); setSearch(text); }}/>;
-  return <div data-current="" className={local?'wk dev':'wk'} data-panel={details || inspecting ? 'task' : location ? 'chat' : 'inbox'}
+  return <div data-current="" className={local?'wk dev':'wk'} data-panel={details || inspecting ? 'task' : location || first ? 'chat' : 'inbox'}
     onClickCapture={e => {
       if (local || details || !(e.target instanceof Element)) return;
       const button = e.target.closest<HTMLElement>('.wk-chat .wk-tool-stack, .wk-chat [aria-expanded]:not(.wk-more)');
@@ -211,20 +215,21 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
       {drawer ? <Dialog open onOpenChange={setDrawer}>
         <DialogBackdrop className="wk-shade"/>
         <DialogContent className="wk wk-drawer" data-panel="inbox" aria-label={w('收件匣')}>{sidebar}</DialogContent>
-      </Dialog> : sidebar}
+      </Dialog> : !first && sidebar}
     </Navigation>
     {manage && catalog && <ProjectManager projects={folders}
       close={()=>showProjects(false)} choose={id=>{showProjects(false);develop(undefined,id);}}
       error={error} saved={()=>bump(v=>v+1)}/>}
-    {data && edit && <RoomEditor agents={data.agents} edit={edit} close={() => setEdit(undefined)}
+    {data && edit && <RoomEditor reload={reload} agents={data.agents} edit={edit} close={() => setEdit(undefined)}
       enter={enter} change={change}/>}
-    {!local && !id && data ? <Welcome agents={data.agents} rooms={data.rooms} change={change} enter={enter}
+    {!local && !id && data ? <Welcome first={first} agents={data.agents} rooms={data.rooms} change={change} enter={enter}
       back={showDrawer} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :
     local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
       taskId={location?.task} projectId={project?.id} projects={projects} listed={!!listing}
       panel={panel} inspect={inspectLocal} change={change} error={error} reload={reload}
       open={develop} chat={enter} back={showDrawer} local={catalog?.local===true} manage={manageProjects}
       defaultAccess={catalog?.default_access??'project'}/> : room && data ? <>
+      <RoomStatus key={room.id} id={!room.archived && room.members.length > 1 ? room.id : undefined} reload={reload}>
       <section className="wk-chat" aria-label={roomName(room,names)}>
         <div className="wk-header">
           <DrawerButton open={showDrawer}/>
@@ -236,18 +241,20 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
             {w(details ? '收合' : '詳情')}
           </GlassButton>
         </div>
+        <RoomDelivery names={names}/>
         {(chat.failed || timeline.failed || inbox.failed) && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
-        <Messages key={room.id + '/' + target} feed={chat} change={change} target={target}
+        <Messages follow={follow} key={room.id + '/' + target} feed={chat} change={change} target={target}
           names={names} agents={data.agents} unread={target ? 0 : room.unread}
           session={session} develop={develop} latest={target ? latest : undefined}
           newer={!!target && data.messages.some(m=>m.room_id===room.id && m.id>target)}
           onReply={replyTo} onTools={m => inspect(m,false)}/>
         {room.archived ? <p className="wk-empty">{w('已封存')}</p> :
           <Composer key={room.id} room={room} agents={data.agents} change={change} session={session}
-            onSent={() => { if (target) latest(); }}
+            onSent={() => target ? latest() : follow.current?.()}
             reply={reply?.message.room_id === room.id && !(details && reply.afterBack) ? reply.message : undefined}
             resetReply={() => setReply(undefined)} onDraft={updateDrafts}/>}
       </section>
+      </RoomStatus>
       {info && <ConversationInfo room={room} agents={data.agents} names={names} tasks={related}
         close={close} choose={choose} develop={develop}/>}
       {details && !info && <TaskPanel error={error} key={room.id + '/' + task} room={room} tasks={tasks} agents={data.agents} selected={task}

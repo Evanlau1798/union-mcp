@@ -2,7 +2,7 @@ import {changeConnection,connections} from './work-connections.js';
 import {workSource} from './work-wake.js';
 import {serveAttachments} from './work-attachments.js';
 import {preferences} from './work-sharing.js';
-import {workSettings} from './dashboard-work-settings.js';
+import {roomReceivers,workSettings} from './dashboard-work-settings.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
 import { sendJson, readJsonBody, baseSecurityHeaders } from './dashboard-http.js';
@@ -34,6 +34,13 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
     return true;
   }
   if(await serveAttachments(work.db,url,req,res,confirmPassword,local))return true;
+  if(pathname==='/api/work/events' && method==='GET' && url.searchParams.has('room_id')){
+    const room_id=url.searchParams.get('room_id')!;
+    const receivers=roomReceivers(work,room_id);
+    if(receivers)sendJson(res,200,{room_id,receivers});
+    else sendJson(res,404,{code:'NOT_FOUND'});
+    return true;
+  }
   if(await workSettings(work,pathname,req,res,local,confirmPassword))return true;
   async function browse(path:unknown){
     const data=await directories(path);

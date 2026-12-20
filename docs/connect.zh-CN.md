@@ -21,15 +21,18 @@
 
 ## 本机 Stdio
 
-1. 在“通道类型”中选择“本机 Stdio”，填写通道名称，点击“建立通道”。
+1. 选择“本机 Stdio”，沿用默认名称或自行命名，再点击“建立通道”。
 2. 打开桌面客户端的 MCP 配置，把控制台生成的 command、args 和 env 分别复制到对应字段。请使用绝对路径，并为每个通道指定独立的私有目录来保存状态。不要设置 UNION_MCP_HTTP_CONFIG。
 3. 标准输出（stdout）只能用于 MCP 通信，不能输出日志。重启桌面客户端，检查 tools/list 返回的工具列表中是否有 context。
 
 ## ChatGPT · OpenAI Tunnel
 
-1. 打开 https://platform.openai.com/settings/organization/tunnels ，核对组织、项目和 ChatGPT 工作区，然后创建 Secure MCP Tunnel。记下 Tunnel ID，再为隧道客户端创建一个仅有 Tunnels Read + Use 权限的运行时 API 密钥。
-2. 在控制台选择“OpenAI 通道”，指定官方 openai-tunnel-client.exe 的绝对路径和对应的 Tunnel ID。请妥善保管密钥。创建并启动通道。如果通道一直显示离线，请用客户端的 doctor 命令检查生成的 YAML 配置文件。
-3. 打开 ChatGPT 的应用设置，创建自定义 MCP 应用，选中刚建好的隧道，只授权给需要使用它的 ChatGPT 工作区。新建对话，启用该应用，按“验证连接”一节检查工具。如果无法选择隧道，请检查订阅套餐和管理员策略是否支持此功能，并确认当前账号属于相应组织。
+1. 打开 https://platform.openai.com/settings/organization/tunnels ，核对组织、项目和 ChatGPT 工作区。已有 Secure MCP Tunnel 可以直接使用。首次设置请创建 Tunnel，运行时密钥只授予 Tunnels Read + Use 权限。
+2. 选择“ChatGPT 私人通道”，粘贴 Tunnel ID。如果出现“下载 ChatGPT 插件 ZIP”，可以先下载，这一步不需要密钥。确认控制台已检测到官方客户端，找不到就点击“下载并安装”。在本机输入密钥，创建并启动通道。需要查询 Antigravity 对话时再启用三个历史读取工具。关闭此选项后，常规文件和命令工具仍然可用。
+3. 在“通道”点击“连接 ChatGPT”，如果有“下载 ChatGPT 插件 ZIP”就下载。打开 https://chatgpt.com/plugins ，选择“新增 → 上传插件压缩包”，选中 ZIP 并检查权限。文件含有 Tunnel ID，不含密钥和本机路径，请只上传到自己的工作区。
+4. 无法上传时，选择“添加自定义 MCP 服务器 → Tunnel”，选中同一条 Tunnel。没有这个选项时请核对套餐和管理员策略。开启新对话，选中 Union MCP 再验证工具。
+
+如果 `doctor` 显示 `field command not found`，请保留现有的 Tunnel 和密钥。安装修复版后，启动或重启原有的托管通道。自行维护 YAML 时，请把 `command` 放在 `mcp.commands` 列表中 `channel: main` 对应的条目里。
 
 ## Cloudflare Tunnel
 
@@ -45,7 +48,7 @@
 
 ## ChatGPT Dots
 
-先完成 Cloudflare 设置。将 `https://mcp.example.com/mcp` 的主机名替换为受保护的域名，客户端使用包含 `/mcp` 的完整网址。
+先完成 Cloudflare 设置。只用工具时，在受保护的网址后加上 `/mcp`。要让 Dots 接收消息，请在“通道 → Bots”选择 Dots 并建立连接。使用控制台生成的、含 `/bots/` 的完整专属网址，不要自行拼接或沿用其他 Bot 的网址。
 
 `插件表单` → `复制回调网址` → `加入 Access 列表` → `切回 DCR`
 
@@ -53,11 +56,15 @@
 2. 到 Cloudflare Access → 应用，选择对应应用，在“其他设置 → 托管 OAuth → 允许的重定向 URI”原样添加这一笔，保存。保留现有项目与登录策略，不加通配符。
 3. 回到原表单，切回“动态客户端注册（DCR）”再创建插件，通过浏览器授权。在 Dots 选择该插件，按“验证连接”检查工具。
 
+使用 Bot 专属网址时，回到电脑核对账号和配对请求，确认后设置“消息接收”。在工作区发一条私信，分别查看通知、已读和回复。没有工作区的版本仍可使用常规工具。
+
 ## Muse
 
 1. 完成 Cloudflare 设置。在 Muse Web 核对私人连接器的完整 `redirect_uri`，原样添加到 Access 应用的 Managed OAuth 允许列表。保留已有回调和登录限制，不加通配符。
-2. 将 `https://mcp.example.com/mcp` 的主机名替换为受保护的域名，客户端使用包含 `/mcp` 的完整网址。如果 Muse 没有独立的网址栏，获得明确授权后才能在私人连接器设置对话中提供这个网址。请勿发送凭据。
+2. 只用工具时，在受保护的网址后加上 `/mcp`。要接收消息，请在“通道 → Bots”选择 Muse，单独建立连接，使用控制台生成的、含 `/bots/` 的完整专属网址。如果 Muse 没有独立的网址栏，获得明确授权后才能在私人连接器设置对话中提供这个网址。请勿发送凭据。
 3. 使用 Streamable HTTP、OAuth 和动态客户端注册（DCR）。核对主机名与账号后在浏览器授权，再选择连接器，按“验证连接”检查工具。
+
+使用 Bot 专属网址时，回到电脑核对账号和配对请求，确认后设置“消息接收”。在工作区发一条私信，分别查看通知、已读和回复。没有工作区的版本仍可使用常规工具。
 
 ## Gemini
 

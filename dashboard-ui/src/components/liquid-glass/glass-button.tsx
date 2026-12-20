@@ -22,10 +22,14 @@ import { useGlassAppearance } from './appearance'
 // and @ui-sdk/react. COPY VERBATIM. MIT.
 
 import { Button } from '@ui-sdk/react/button'
-import { Children, cloneElement, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import { Children, cloneElement, createContext, useContext, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 
 import type { GlassTempo } from './engine'
 import { GlassLayer, GlassSwap, type GlassMaterial } from './glass-layer'
+
+// The renderer merges nearby buttons in screen space, even through a modal.
+// Keep the glass material in dialogs, but let the pane own the press feedback.
+export const InGlassDialog = createContext(false)
 
 export type GlassButtonSize = 'sm' | 'md' | 'lg' | 'xl'
 
@@ -80,15 +84,16 @@ export function GlassButton({
   ...rest
 }: GlassButtonProps) {
   const appearance = useGlassAppearance()
+  const inDialog = useContext(InGlassDialog)
   // A pill unless you bring your own corners: any `rounded-*` class replaces `rounded-full`
   // (the stylesheet's order, not the class order, would otherwise decide which one wins).
   const own = asChild ? `${(Children.only(children) as ReactElement<{ className?: string }>).props.className ?? ''} ${className}` : className
   const corners = /(^|\s)!?rounded-/.test(own) ? '' : 'rounded-full'
-  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:opacity-40 [&_svg]:shrink-0 ${sizes[size]} ${fallback[material]}`
+  const classes = `inline-flex shrink-0 cursor-pointer items-center justify-center ${corners} font-semibold whitespace-nowrap select-none outline-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:opacity-40 [&_svg]:shrink-0 ${sizes[size]} ${fallback[material]} ${inDialog ? "motion-safe:active:scale-[0.97]" : ""}`
   // The glass layer must be the host's first child.
   const content = (label: ReactNode) => (
     <>
-      <GlassLayer key={appearance} optics={stableRim} material={material} tint={tint} pull={pull} />
+      <GlassLayer key={appearance} optics={stableRim} material={material} tint={tint} pull={pull} swell={!inDialog} />
       {/* A label or an icon that changes comes in out of a blur, as in every glass button (GlassSwap). */}
       {icon && iconPosition === 'start' && <GlassSwap>{icon}</GlassSwap>}
       <GlassSwap>{label}</GlassSwap>

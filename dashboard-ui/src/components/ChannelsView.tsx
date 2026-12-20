@@ -1,4 +1,4 @@
-import { CopyButton } from './CopyButton';
+import { ChannelChoices, ChannelCopy, ResumeConnection, channelHealth } from './ConnectionGuide';
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
 import { WorkAdmin } from '@/work-admin/WorkAdmin';
@@ -21,12 +21,14 @@ import {
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import { toast } from '@/components/liquid-glass/glass-toast';
-import type { ChannelView, InstanceView } from '@/types';
+import type { ChannelKind, ChannelView, InstanceView } from '@/types';
 
 type Props = {
   channels: ChannelView[];
   instances: InstanceView[];
-  onOpenAdd: () => void;
+  onOpenAdd: (kind?: ChannelKind) => void;
+  showBots: boolean;
+  onBotsShown: () => void;
   onImportAutostart: () => Promise<void>;
   onEditChannel: (id: string, patch: Record<string, unknown>) => Promise<void>;
   onServiceAction: (channelId: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
@@ -50,7 +52,7 @@ export function ChannelsView(props: Props) {
         ? 'mx-auto grid max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
         : 'mx-auto max-w-6xl'}>
         <ChannelList {...props} />
-        {workEnabled && <WorkAdmin inline />}
+        {workEnabled && <WorkAdmin inline startPair={props.showBots} onPairShown={props.onBotsShown} />}
       </div>
     </div>
   );
@@ -131,7 +133,7 @@ function ChannelList({
               material="tinted"
               className="bg-[#007AFF] text-white dark:bg-[#0A84FF]"
               icon={<HugeiconsIcon icon={Add01Icon} />}
-              onClick={onOpenAdd}
+              onClick={() => onOpenAdd()}
             >
               {t('新增通道')}
             </GlassButton>
@@ -140,15 +142,15 @@ function ChannelList({
 
         <section className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
           {channels.length === 0 ? (
-            <div className="px-5 py-12 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
-              {c('first')}
+            <div className="px-3 py-1 sm:px-4">
+              <ChannelChoices start={onOpenAdd} />
             </div>
           ) : (
             channels.map((ch) => {
               const hasServices = ch.service_names.length > 0;
               const runningServices = ch.service_statuses.filter((s) => s.running).length;
               const hasOnlineInstance = onlineInstanceChannels.has(ch.channel_id);
-              const isOnline = hasOnlineInstance || runningServices > 0;
+              const health = channelHealth(ch, hasOnlineInstance || runningServices > 0);
               const port = typeof ch.config.port === 'number' ? ch.config.port : null;
               const isBusy = busyChannel === ch.channel_id;
               const allServicesRunning = hasServices && runningServices >= ch.service_names.length;
@@ -156,29 +158,27 @@ function ChannelList({
               const metaParts: string[] = [badgeFor(ch)];
               if (ch.managed && usesExternalTunnel(ch)) {
                 metaParts.push(c('external'));
-              } else if (ch.secret_status) {
-                metaParts.push(ch.secret_status.configured ? t('憑證已加密儲存') : t('尚未設定憑證'));
+              } else if (ch.secret_status?.configured) {
+                metaParts.push(t('憑證已加密儲存'));
               }
 
               return (
                 <div
                   key={ch.channel_id}
-                  className="flex flex-col items-stretch gap-1 px-4 py-4 sm:gap-4 sm:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+                  className="relative flex flex-col items-stretch gap-1 px-4 py-4 sm:gap-4 sm:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
                 >
-                  <div className="min-w-0 flex-1 sm:min-w-48">
+                  <div className="min-w-0 flex-1 max-sm:pr-10 sm:min-w-48">
                     <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1">
                       <span
-                        className={`size-2 shrink-0 rounded-full ${
-                          ch.paused ? 'bg-[#FF9500]' : isOnline ? 'bg-[#34C759]' : 'bg-[#AEAEB2] dark:bg-[#636366]'
-                        }`}
-                        title={ch.paused ? t('已熔斷阻擋') : isOnline ? t('在線運作中') : t('離線')}
+                        className={`size-2 shrink-0 rounded-full ${health.dot}`}
+                        title={health.label}
                       />
                       <strong className="break-all border-l-[3px] pl-2 text-sm" style={{ borderColor: channelColor(ch) }}>
                         {ch.name}
                         {ch.config.monitoring?.pinned && <span className="muted ml-2 text-xs">{t('置頂')}</span>}
                       </strong>
                       <span className="col-start-2 flex flex-wrap gap-x-2 text-xs text-[#6E6E73] dark:text-[#98989D]">
-                        <span>{isOnline ? t('在線') : t('離線')}</span>
+                        <span>{health.label}</span>
                         {metaParts.join(' · ')}
                       </span>
                       {ch.paused ? (
@@ -197,7 +197,9 @@ function ChannelList({
                     </div>
                   </div>
 
-                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                  <div className="channel-actions flex min-w-0 flex-wrap items-center justify-end gap-2">
+                    <ResumeConnection channel={ch} />
+                    <ChannelCopy channel={ch} />
                     <GlassButton
                       size="sm"
                       pull={false}
@@ -242,7 +244,7 @@ function ChannelList({
                             <dd>{ch.channel_id}</dd>
                             <dt>{t('狀態')}</dt>
                             <dd>
-                              {ch.paused ? t('已暫停') : isOnline ? t('在線') : t('離線')} · {badgeFor(ch)}
+                              {health.label} · {badgeFor(ch)}
                             </dd>
                             {port && (
                               <>
@@ -276,10 +278,7 @@ function ChannelList({
                                   {i.update_status?.installed_commit ? String(i.update_status.installed_commit).slice(0, 12) : t('版本未回報')}
                                 </div>
                               ))}
-                            {ch.client_snippet && (
-                              <CopyButton compact className="col-span-2 justify-self-start" value={JSON.stringify(ch.client_snippet, null, 2)}
-                                label={t('複製客戶端設定')} success={t('已複製客戶端 MCP 設定 JSON')} />
-                            )}
+                            <div className="col-span-2"><ChannelCopy channel={ch} /></div>
                           </dl>
                         }
                         actions={(done) => (

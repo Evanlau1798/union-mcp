@@ -1,3 +1,4 @@
+import { connectText } from './components/connectionCopy';
 import { t, type Language, type LanguageState } from '@/i18n';
 import type { RestartProgress } from '../../src/dashboard-restart';
 import type { Policy, Activity, AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
@@ -66,6 +67,7 @@ function formatApiErrorMessage(data: Record<string, unknown>, fallbackStatus: nu
     case 'LOCAL_ONLY': return { message: t('請在主機上進行此操作。') };
     case 'AUTH_NOT_CONFIGURED': return { message: t('請先在主機設定登入帳密。') };
     case 'AUTH_CORRUPTED': return { message: t('認證設定無法讀取，請在主機重設帳密。') };
+    case 'TUNNEL_IN_USE': return { message: connectText('inUse') };
     case 'CHANNEL_EXISTS': return { message: t('通道已存在，請使用其他識別碼。') };
     case 'CHANNEL_NOT_FOUND': return { message: t('找不到通道，請重新整理。') };
     case 'PORT_CONFLICT': return { message: t('其他通道已使用此連接埠。') };

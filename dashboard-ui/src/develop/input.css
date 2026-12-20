@@ -1,5 +1,8 @@
 .dev .chat-box { container:dev-input / inline-size; }
-.dev .chat-box .wk-mentions { position:static; max-height:min(22dvh,180px); }
+.dev .wk-chat > .chat-box:has(.wk-mentions) { overflow:visible; }
+.dev .chat-box .wk-mentions { max-height:min(31dvh,225px); }
+.dev .chat-box .dev-commands { width:min(100%,30rem); }
+.dev .dev-commands [role=option] { width:100%; text-align:start; }
 .dev-next { font-size:12px; padding-inline:5px; color:var(--muted); }
 .dev-next:empty { display:none; }
 .dev .chat-box [role=combobox] { overflow:clip; }

@@ -7,7 +7,7 @@ import {UnionError} from './errors.js';
 import {hashFileStreaming} from './spool.js';
 import {writeDpapiSecret} from './dashboard-secrets.js';
 import {wakeEndpoint} from './work-wake.js';
-import {workEnabled} from './work-enabled.js';
+import {dashboardWorkEnabled} from './work-enabled.js';
 import type {ServiceController} from './dashboard-services.js';
 import type {ChannelRecord,TelemetryStore} from './telemetry-store.js';
 import {optionalProvidersSchema,SLUG_PATTERN,type AutostartConfigFile,type AutostartServiceEntry,type ChannelManagerOptions,type UpdateChannelInput} from './dashboard-channel-contracts.js';
@@ -49,40 +49,35 @@ export function readAutostartFile(filePath: string): AutostartConfigFile {
   };
 }
 
+const providerKeys = optionalProvidersSchema.unwrap().keyof().options;
+
+const providerNames = new Map(providerKeys.map(key => ['UNION_' + key.toUpperCase(), key]));
+
+// Read and replace the same literal assignments as scripts/profile.mjs. Leave
+// unrecognized environment variables alone, including any sharing a prefix.
+function providerAssignment(raw: string) {
+  const line = raw.trim();
+  if (/^\$env:UNION_ANTIGRAVITY_ENABLED\b/i.test(line)) {
+    // Missing is a legacy default. Ambiguous settings must never become missing.
+    const value = /^\$env:UNION_ANTIGRAVITY_ENABLED\s*=\s*(['"])([01])\1$/i.exec(line)?.[2];
+    return { key: 'antigravity_enabled', value: value ?? null };
+  }
+  const set = /^\$env:(UNION_[A-Z0-9_]+)\s*=\s*'((?:[^']|'')*)'$/.exec(line);
+  if (!set) return;
+  const key = providerNames.get(set[1]);
+  if (key) return { key, value: set[2].replaceAll("''", "'") };
+}
+
 export function providerEnvLines(providers?: z.infer<typeof optionalProvidersSchema>): string[] {
-  if (!providers) return [];
-  const pairs: Array<[string, string | undefined]> = [
-    ['UNION_ANTIGRAVITY_ROOT', providers.antigravity_root],
-    ['UNION_CODEX_CALLER_THREAD_ID', providers.codex_caller_thread_id],
-    ['UNION_CODEX_DAEMON_HOME', providers.codex_daemon_home],
-    ['UNION_CODEX_DAEMON_EXECUTABLE', providers.codex_daemon_executable],
-    ['UNION_EGO_BROWSER_EXECUTABLE', providers.ego_browser_executable],
-    ['UNION_AGENT_DESKTOP_EXECUTABLE', providers.agent_desktop_executable],
-    ['UNION_AGENT_DESKTOP_SHA256', providers.agent_desktop_sha256],
-    ['UNION_CUA_DRIVER_EXECUTABLE', providers.cua_driver_executable],
-    ['UNION_CUA_DRIVER_SHA256', providers.cua_driver_sha256],
-  ];
-  return pairs
-    .filter(([, value]) => typeof value === 'string' && value.length > 0)
-    .map(([key, value]) => `$env:${key} = ${psSingleQuote(value!)}`);
+  return Object.entries(providerEnvRecord(providers)).map(([key, value]) => `$env:${key} = ${psSingleQuote(value)}`);
 }
 
 export function providerEnvRecord(providers?: z.infer<typeof optionalProvidersSchema>): Record<string, string> {
   const out: Record<string, string> = {};
   if (!providers) return out;
-  const pairs: Array<[string, string | undefined]> = [
-    ['UNION_ANTIGRAVITY_ROOT', providers.antigravity_root],
-    ['UNION_CODEX_CALLER_THREAD_ID', providers.codex_caller_thread_id],
-    ['UNION_CODEX_DAEMON_HOME', providers.codex_daemon_home],
-    ['UNION_CODEX_DAEMON_EXECUTABLE', providers.codex_daemon_executable],
-    ['UNION_EGO_BROWSER_EXECUTABLE', providers.ego_browser_executable],
-    ['UNION_AGENT_DESKTOP_EXECUTABLE', providers.agent_desktop_executable],
-    ['UNION_AGENT_DESKTOP_SHA256', providers.agent_desktop_sha256],
-    ['UNION_CUA_DRIVER_EXECUTABLE', providers.cua_driver_executable],
-    ['UNION_CUA_DRIVER_SHA256', providers.cua_driver_sha256],
-  ];
-  for (const [key, value] of pairs) {
-    if (typeof value === 'string' && value.length > 0) out[key] = value;
+  for (const key of providerKeys) {
+    const value = providers[key];
+    if (typeof value === 'string' && value.length > 0) out['UNION_' + key.toUpperCase()] = value;
   }
   return out;
 }
@@ -111,8 +106,9 @@ export class DashboardChannelFiles {
   }
 
   protected workEnv(config:Record<string,unknown>){
-    if(!workEnabled())return [];
+    if(!dashboardWorkEnabled())return [];
     const lines=[
+      "$env:UNION_MCP_WORK_MANAGED = '1'",
       '$env:UNION_MCP_WORK_DB = '+psSingleQuote(this.workDbPath),
       '$env:UNION_MCP_WORK_ORIGIN = '+psSingleQuote(String(config.public_url)),
     ];
@@ -145,14 +141,14 @@ export class DashboardChannelFiles {
   }
 
   private withWorkEnv(content:string,config:Record<string,unknown>){
-    content=content.replace(/^(?:\$env:|Remove-Item Env:)UNION_MCP_WORK_(?:DB|ORIGIN|WAKE_PORT|WAKE_ORIGIN)\b[^\r\n]*\r?\n/gm,'');
+    content=content.replace(/^(?:\$env:|Remove-Item Env:)UNION_MCP_WORK_(?:MANAGED|DB|ORIGIN|WAKE_PORT|WAKE_ORIGIN)\b[^\r\n]*\r?\n/gm,'');
     content=content.replace(/^& /m,()=>this.workEnv(config).join('\r\n')+'\r\n& ');
     if(!this.hasWorkEnv(content,config))throw new UnionError('INVALID_CONFIG','Invalid managed HTTP launcher.');
     return content;
   }
 
   private hasWorkEnv(script:string,config:Record<string,unknown>){
-    const actual=script.split(/\r?\n/).filter(line=>/^(?:\$env:|Remove-Item Env:)UNION_MCP_WORK_(?:DB|ORIGIN|WAKE_PORT|WAKE_ORIGIN)\b/.test(line));
+    const actual=script.split(/\r?\n/).filter(line=>/^(?:\$env:|Remove-Item Env:)UNION_MCP_WORK_(?:MANAGED|DB|ORIGIN|WAKE_PORT|WAKE_ORIGIN)\b/.test(line));
     return actual.join('\n')===this.workEnv(config).join('\n');
   }
 
@@ -200,12 +196,18 @@ export class DashboardChannelFiles {
     const out={...channel.config};
     if(channel.managed&&typeof out.launcher_path==='string'){
       const script=readFileSync(this.ownedFile(out.launcher_path,channelId),'utf8');
-      const keys=['antigravity_root','codex_caller_thread_id','codex_daemon_home','codex_daemon_executable','ego_browser_executable','agent_desktop_executable','agent_desktop_sha256','cua_driver_executable','cua_driver_sha256'];
       const providers:Record<string,string>={};
-      for(const key of keys){
-        const assignment=new RegExp(`^\\$env:UNION_${key.toUpperCase()}[ \\t]*=[ \\t]*'((?:[^'\\r\\n]|'')*)'[ \\t]*$`,'m').exec(script);
-        if(assignment)providers[key]=assignment[1]!.replaceAll("''", "'");
+      for (const line of script.split(/\r?\n/)) {
+        const assignment = providerAssignment(line);
+        if (!assignment) continue;
+        const {key, value} = assignment;
+        if (value === null || (key === 'antigravity_enabled' && key in providers)) {
+          out.history_choice_required = true;
+        } else {
+          providers[key] = value;
+        }
       }
+      if (out.history_choice_required) delete providers.antigravity_enabled;
       out.providers=providers;
     }
     if(channel.managed&&channel.kind==='http_cloudflare'&&typeof out.http_config_path==='string'){
@@ -232,6 +234,14 @@ export class DashboardChannelFiles {
     const openai=['tunnel_id','openai_tunnel_executable'];
     if(Object.keys(patch).some(key=>(existing.kind!=='http_cloudflare'&&http.includes(key))||(existing.kind!=='stdio_openai_tunnel'&&openai.includes(key))))throw new UnionError('INVALID_ARGUMENT','Setting does not apply to this channel type.');
     for(const [key,value] of Object.entries(patch.providers??{}))if(/_(root|home|executable)$/.test(key)&&typeof value==='string')absolutePath(value);
+    if (patch.providers && patch.providers.antigravity_enabled === undefined) {
+      // A provider replacement must not silently re-enable history. Legacy profiles may have no switch.
+      const saved = this.getConfiguration(existing.channel_id);
+      const value = (saved.providers as Record<string, unknown> | undefined)?.antigravity_enabled;
+      if (saved.history_choice_required || (value !== undefined && value !== '0' && value !== '1'))
+        throw new UnionError('INVALID_CONFIG','Select an explicit Antigravity history setting.');
+      if (value !== undefined) patch.providers.antigravity_enabled = value;
+    }
     if(!changing&&patch.name===undefined)return config;
     for(const key of runtimeKeys){
       if(patch[key]===null)delete config[key];
@@ -268,14 +278,16 @@ export class DashboardChannelFiles {
     if(existing.managed&&typeof config.launcher_path==='string'){
       const file=this.ownedFile(config.launcher_path,existing.channel_id);
       let content=readFileSync(file,'utf8');
-      if(workEnabled()&&existing.kind==='http_cloudflare'&&config.http_config_path){
+      if(dashboardWorkEnabled()&&existing.kind==='http_cloudflare'&&config.http_config_path){
         if(!this.hasWorkEnv(content,existing.config))config.work_restart_required=config.requires_restart=true;
         content=this.withWorkEnv(content,config);
       }
       if(patch.name!==undefined)content=content.replace(/^\$env:UNION_MCP_CHANNEL_NAME\s*=.*$/m,()=>`$env:UNION_MCP_CHANNEL_NAME = ${psSingleQuote(patch.name!)}`);
       if(patch.providers!==undefined){
-        content=content.replace(/^\$env:UNION_(?:ANTIGRAVITY|CODEX|EGO|AGENT_DESKTOP|CUA_DRIVER)[^\r\n]*\r?\n/gm,'');
-        content=content.replace(/^& /m,()=>providerEnvLines(patch.providers).join('\r\n')+'\r\n& ');
+        const entry=/^[ \t]*&[ \t]+/gm;
+        if (content.match(entry)?.length !== 1) throw new UnionError('INVALID_CONFIG','Expected a single managed launcher command.');
+        content=content.replace(/^[^\r\n]+(?:\r?\n|$)/gm, line => providerAssignment(line) ? '' : line);
+        content=content.replace(entry,()=>providerEnvLines(patch.providers).join('\r\n')+'\r\n& ');
       }
       writes.set(file,content);
     }

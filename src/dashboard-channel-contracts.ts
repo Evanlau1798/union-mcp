@@ -10,6 +10,7 @@ const httpsOrigin = z.url().refine(value => {
 const channelName = z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/);
 
 export const optionalProvidersSchema = z.object({
+  antigravity_enabled: z.enum(['0', '1']).optional(),
   antigravity_root: z.string().min(1).max(1024).optional(),
   codex_caller_thread_id: z.string().min(1).max(128).optional(),
   codex_daemon_home: z.string().min(1).max(1024).optional(),

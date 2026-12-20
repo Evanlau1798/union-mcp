@@ -75,6 +75,16 @@ The [Windows Firewall rule](https://learn.microsoft.com/en-us/powershell/module/
 
 Never forward this port on your router or publish it through a tunnel. To connect a web agent, follow the [MCP web client guide](web-mcp-setup.md).
 
+## Connect and start a conversation
+
+On a new installation, choose how you want to connect on Overview. For a desktop app, keep the suggested name, create a local channel and copy its JSON into the app. Reopen **Channels → Continue setup** to find the configuration and a read-only first prompt. A local channel waits until its client starts it.
+
+For ChatGPT Web, select an OpenAI Tunnel and [import its plugin archive](web-mcp-setup.md#24-connect-in-chatgpt-web) if available. To receive messages in **Work**, connect a [protected HTTP channel](connect.md#cloudflare-tunnel), then use the dedicated URL for each [Dots](connect.md#chatgpt-dots) or [Muse](connect.md#muse) bot. Confirm the matching request on the PC and choose which messages to receive.
+
+In Work you can create a group or start a local task. On a phone the menu opens the conversation list. Select a message's delivery status to check each recipient. A notification confirms only that the service accepted it. If a bot is waiting for setup, follow the link to finish pairing or restart the affected channel. If it read the message, check its own platform for pending requests before sending again.
+
+The public v1.2.2 release hides Work. See [Work configuration](configuration.md#work-on-local-and-remote-hosts) for the development build and opt-out controls.
+
 ## Inspect requests
 
 | Page | What to do |

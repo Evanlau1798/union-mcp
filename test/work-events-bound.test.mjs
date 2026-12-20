@@ -432,3 +432,23 @@ test('committed messages wake the local dispatcher without waiting for the fallb
     assert.equal(dispatch.mock.callCount(),1);
   }finally{events.close()}
 });
+
+test('interrupted discussion turns cannot trigger initial webhooks or delayed reminders',async t=>{
+  const {actor,other,db,run,user,service,fake}=await fixture(t);
+  db.exec('UPDATE work_preferences SET max_chain=5');
+  const members=[actor,other];
+  const {room_id}=await user('room',{name:'ideas',members});
+  const send=mentions=>user('send',{room_id,discussion:true,mentions,text:'Topic'});
+  await run(subscribe,params(names[0]));
+  await send(members);
+  await send([...members].reverse());
+  await service.deliver();
+  assert.equal(fake.calls.length,0);
+  const current=await send(members);
+  await service.deliver();
+  assert.deepEqual(fake.calls.map(c=>c.data.message_id),[current.message_id]);
+  await send([...members].reverse());
+  fake.now+=90000;
+  await service.deliver();
+  assert.equal(fake.calls.length,1);
+});

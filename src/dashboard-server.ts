@@ -1,7 +1,7 @@
 import {pruneNotifications} from './work-events.js';
 import {cleanupAttachments} from './work-attachments.js';
 import {WorkStore} from './work-store.js';
-import {workEnabled} from './work-enabled.js';
+import {dashboardWorkEnabled} from './work-enabled.js';
 import {managedWorkSource,invalidateWorkSource} from './work-wake.js';
 import {WorkDispatch} from './work-dispatch.js';
 import {DashboardMail} from './dashboard-mail.js';
@@ -295,7 +295,9 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     }
     const ext = path.extname(target).toLowerCase();
     const mime = MIME_TYPES[ext] ?? 'application/octet-stream';
-    const body = readFileSync(target);
+    const body = ext === '.html' && !work
+      ? readFileSync(target, 'utf8').replace(/<html\b/i, '<html data-work="off"')
+      : readFileSync(target);
     const cache = ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable';
     res.writeHead(200, {
       'Content-Type': mime,
@@ -309,7 +311,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     return (req, res) => { void serve(req, res, remote); };
   }, options.lanInterfaces);
   const lanHandoff = path.join(options.artifactsRoot, 'dashboard', 'lan-update.json');
-  const work=workEnabled()?new WorkStore(channels.workDbPath):undefined;
+  const work=dashboardWorkEnabled()?new WorkStore(channels.workDbPath):undefined;
   if(work)channels.flagLegacyWorkProfiles();
   if(work)managedWorkSource.set(work.db,(origin)=>{
     const list=store.listChannels().filter(c=>c.managed&&c.kind==='http_cloudflare'&&
@@ -376,7 +378,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       if (error instanceof UnionError) {
         const status = error.code === 'PAYLOAD_TOO_LARGE' ? 413
           : error.code === 'CHANNEL_NOT_FOUND' ? 404
-            : ['CHANNEL_EXISTS','PORT_CONFLICT','CHANNEL_RUNNING','CHANNEL_BUSY','UPDATE_BUSY','UPDATE_NOT_AVAILABLE'].includes(error.code) ? 409
+            : ['CHANNEL_EXISTS','TUNNEL_IN_USE','PORT_CONFLICT','CHANNEL_RUNNING','CHANNEL_BUSY','UPDATE_BUSY','UPDATE_NOT_AVAILABLE'].includes(error.code) ? 409
               : ['INVALID_ARGUMENT','INVALID_PATH','INVALID_LANGUAGE'].includes(error.code) ? 400
                 : 500;
         sendJson(res, status, { code: error.code, message: error.message, ...error.details });

@@ -84,13 +84,17 @@ Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP
 
 ### 2.4 Connect in ChatGPT Web
 
+**Dashboard shortcut.** Choose **Private ChatGPT connection** and paste the Tunnel ID to download `union-mcp.zip` before installing the client or entering a key. For an existing channel, choose **Channels → Connect ChatGPT**. The download appears for supported IDs. Start the channel before connecting in ChatGPT. Open [ChatGPT Plugins](https://chatgpt.com/plugins) in the matching workspace and choose **Add → Upload plugin archive**. Review access before accepting. The ZIP is generated in your browser and contains `plugin.json`, `mcp.json` and the Union icon. It includes the Tunnel ID. Keep it private. The runtime API key, local paths and provider preferences stay on the PC.
+
+**Manual connection.** Use these steps if your workspace or Tunnel ID does not support archive import.
+
 1. Sign in to [ChatGPT](https://chatgpt.com/) and switch to the workspace associated with your Tunnel.
 2. Open [Plugins](https://chatgpt.com/plugins) (older UI layouts may use **Settings -> Apps -> Create**) and click **+ -> Add custom MCP server**.
 3. Enter a display name (for example `Union MCP`) and a clear description of its local tool capabilities.
 4. Under **Connection**, select **Tunnel**, then pick your Tunnel (or provide its `tunnel_id` if prompted).
 5. Configure authentication according to your Tunnel profile. A private stdio Tunnel profile may show **None** in the ChatGPT UI because access is governed by the private Tunnel; this never disables OAuth on a separate public HTTPS endpoint.
 6. Review the capability disclosure and click **Create as a plugin**.
-7. Verify that ChatGPT discovers **22 tools**, including `context`, `read`, `run`, `browser_use`, `computer_use`, and `task_close`.
+7. Verify the tools in a new chat. Expect `context`, `read`, `run`, `browser_use`, `computer_use`, and `task_close`. A standard Tunnel has 19 tools with the three Antigravity history tools off and 22 with them on. File and command tools are available in either case. After a change, restart the channel and refresh the plugin's tool list.
 
 ### 2.5 Using and Updating Tools in ChatGPT
 
@@ -166,7 +170,7 @@ Before publishing any route, configure the Access protection in section 3.3.
    ```
 4. Click **Next** and complete the Cloudflare Access / OAuth sign-in flow in your browser using the authorized account.
 5. If OAuth registration fails, verify the exact callback and DCR settings in Access. Keep credentials out of chat.
-6. Save the app (for example `Union MCP`), open its details page, wait for actions to finish loading, and confirm **22 actions** are listed, including `run`, `browser_use`, and `computer_use`.
+6. Save the app (for example `Union MCP`), open its details page, wait for actions to finish loading, and check for the expected actions, including `run`, `browser_use`, and `computer_use`.
 
 ### 3.5 Using and Syncing Schemas in Gemini
 

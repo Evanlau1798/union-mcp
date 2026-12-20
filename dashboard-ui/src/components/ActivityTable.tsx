@@ -1,6 +1,6 @@
 import { activityDuration } from '@/request-display';
 import { t, useLanguage, translateLabel } from '@/i18n';
-import { type CSSProperties, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Image01Icon } from '@hugeicons/core-free-icons';
 import { activityCwd, sameActivity, taskKey, type ConnectionTask } from '../../../src/dashboard-connections';
@@ -23,7 +23,7 @@ type Props = {
   timestamp: number;
   ticking: boolean;
   threshold?: number;
-  empty: string;
+  empty: ReactNode;
   loading?: boolean;
   onReadHistory?: () => void;
 };
@@ -74,6 +74,7 @@ function isFull(row?: Activity): row is RequestView {
 type RowProps = {
   row: Activity;
   name: string;
+  bot?: string;
   color: string;
   threshold: number;
   stage?: ConnectionTask['stage'];
@@ -94,7 +95,7 @@ function timelineCommand(row: Activity) {
   return localized + text.slice(cursor);
 }
 
-const ActivityRow = memo(function ActivityRow({ row, name, color, threshold, stage, start, cwd, command, inspect }: RowProps) {
+const ActivityRow = memo(function ActivityRow({ row, name, bot, color, threshold, stage, start, cwd, command, inspect }: RowProps) {
   useLanguage();
   const text = (isFull(row) && describeRequest(row, translateLabel).command) || command || timelineCommand(row) || toolLabel(row);
   const dir = cwd || row.cwd || (isFull(row) && activityCwd(row)) || '';
@@ -115,13 +116,12 @@ const ActivityRow = memo(function ActivityRow({ row, name, color, threshold, sta
           <b className="truncate font-mono" title={toolLabel(row)}>{toolLabel(row)}</b>
           {failed(row) && <HugeiconsIcon icon={Alert02Icon} className="size-4 shrink-0 text-red-500" />}
           {row.has_images && <HugeiconsIcon icon={Image01Icon} aria-label={t('含圖片')} className="size-4 shrink-0 text-blue-500" />}
+          {bot && <span aria-hidden className="muted max-w-[45%] shrink-0 truncate text-[11px] min-[720px]:hidden">{bot}</span>}
           <span className="sr-only">{status}</span>
         </span>
         <span className="activity-channel muted block truncate text-xs" title={name}>{name}</span>
       </span>
-      <span className="activity-command truncate font-mono" title={text}>
-        {workEnabled && row.bot_id && <span aria-hidden className="min-[720px]:hidden">{name} · </span>}{text}
-      </span>
+      <span className="activity-command truncate font-mono" title={text}>{text}</span>
       <span className="activity-cwd muted flex min-w-0 text-xs" title={dir} aria-label={t('工作目錄 ') + (dir || '—')}>
         {split > 0 && <span className="truncate">{dir.slice(0, split)}</span>}
         <span className="shrink-0 truncate">{dir.slice(Math.max(0, split)) || '—'}</span>
@@ -135,7 +135,7 @@ const ActivityRow = memo(function ActivityRow({ row, name, color, threshold, sta
     </button>
   );
 }, (a,b) => {
-  if (a.inspect !== b.inspect || a.name !== b.name || a.color !== b.color || a.stage !== b.stage ||
+  if (a.inspect !== b.inspect || a.name !== b.name || a.bot !== b.bot || a.color !== b.color || a.stage !== b.stage ||
     a.start !== b.start || a.threshold !== b.threshold || a.cwd !== b.cwd || a.command !== b.command) return false;
   if (a.row === b.row) return true;
   const fields = Object.keys(a.row) as (keyof Activity)[];
@@ -235,6 +235,7 @@ export function ActivityTable(props: Props) {
               row.status === 'running' ? active.get(row.request_id) : undefined;
             return <ActivityRow key={row.request_id} row={row} inspect={inspect}
               name={sourceName(row, props)} color={channelColor(channel)}
+              bot={workEnabled && row.bot_id ? props.sources.get(row.bot_id) || 'Bot' : undefined}
               threshold={channel?.config.monitoring?.slow_ms ?? threshold ?? 2000}
               stage={task?.stage ?? (row.status === 'running' ? 'processing' : undefined)}
               start={task ? Math.min(task.startedAt, row.started_at) : row.started_at}

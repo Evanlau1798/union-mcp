@@ -1,3 +1,5 @@
 /// <reference types="vite/client" />
 
-export const workEnabled = import.meta.env.VITE_UNION_MCP_ENABLE_WORK === '1';
+const flag = import.meta.env.VITE_UNION_MCP_ENABLE_WORK;
+export const workEnabled = (flag === undefined || flag === '1') &&
+  (typeof document === 'undefined' || document.documentElement.dataset.work !== 'off');

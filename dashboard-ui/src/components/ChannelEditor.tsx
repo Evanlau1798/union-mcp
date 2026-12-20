@@ -2,10 +2,11 @@ import { t } from '@/i18n';
 import { workEnabled } from '@/features';
 import { channelText as c } from './channelCopy';
 import { clientPath, EgoProvider, TunnelClient, useClients } from './ChannelClients';
-import { FieldLink, SetupHelp, emptyWake, HttpHint, usesExternalTunnel, WakeFields, wakeFields } from './ChannelSetup';
+import { normalizeIssuer, FieldLink, SetupHelp, emptyWake, HttpHint, usesExternalTunnel, WakeFields, wakeFields } from './ChannelSetup';
+import { HistoryAccess } from './ChatGPTSetup';
 import { useNavigation } from '@/navigation';
 import { channelColor } from '@/request-display';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/api';
 import type { ChannelView } from '@/types';
 import { GlassInput, Switch } from './liquid-glass';
@@ -112,6 +113,9 @@ export function ChannelEditor({
       active = false;
     };
   }, [channel.channel_id]);
+  const historyField = useRef<HTMLDivElement>(null);
+  const repairHistory = initial?.history_choice_required === true;
+  const history = providers.antigravity_enabled;
   const save = async () => {
     if (saving || clients.installing || !initial) return;
     const patch: Record<string, unknown> = { monitoring: monitor };
@@ -131,7 +135,8 @@ export function ChannelEditor({
       if (channel.service_names.length && autostart !== channel.autostart) patch.autostart = autostart;
       for (const [key] of serviceFields)
         if ((fields[key] ?? '') !== String(initial[key] ?? '')) {
-          patch[key] = key === 'port' ? Number(fields[key]) : fields[key];
+          const value = key === 'issuer' ? normalizeIssuer(fields[key]) : fields[key];
+          if (value !== String(initial[key] ?? '')) patch[key] = key === 'port' ? Number(value) : value;
         }
       if (client && (fields[executable] ?? '') !== (initial[executable] ?? '')) {
         const path = clientPath(fields[executable]) || clients.found?.[client];
@@ -142,6 +147,15 @@ export function ChannelEditor({
         if (path !== initial[executable]) patch[executable] = path;
       }
       if (canEditProviders && JSON.stringify(providers) !== JSON.stringify(initial.providers ?? {})) {
+        if (repairHistory && history === undefined) {
+          const choice = historyField.current?.querySelector('input');
+          if (choice) {
+            const section = choice.closest('details');
+            if (section) section.open = true;
+            choice.focus();
+          }
+          return;
+        }
         const updated = { ...providers, ego_browser_executable: clientPath(providers.ego_browser_executable ?? '') };
         patch.providers = Object.fromEntries(Object.entries(updated).filter(([, v]) => v.trim()));
       }
@@ -269,6 +283,16 @@ export function ChannelEditor({
                   )}
                   {canEditProviders ? (
                     <>
+                      {(client === 'openai' || repairHistory) && (
+                        <div ref={historyField}>
+                          <HistoryAccess disabled={saving} repair={repairHistory}
+                            checked={repairHistory && history === undefined ? undefined : history !== '0'}
+                            onChange={enabled => {
+                              mark(true);
+                              setProviders(prev => ({ ...prev, antigravity_enabled: enabled ? '1' : '0' }));
+                            }} />
+                        </div>
+                      )}
                       <EgoProvider clients={clients} disabled={saving} value={providers.ego_browser_executable ?? ''}
                         onChange={value => {
                           mark(true);

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { sweepAction } from './components/liquid-glass/glass-action-button';
 import { api, ApiError } from './api';
+import { AvailableChannels } from './components/ChannelRecovery';
 import { AddChannelDialog } from './components/AddChannelDialog';
 import { ChannelsView } from './components/ChannelsView';
 import { LoginView } from './components/LoginView';
@@ -21,12 +22,14 @@ import { GlassButton, GlassCard } from './components/liquid-glass';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
 import { authSweepColors, useSlide } from './motion';
 import { pendingRestart, restartResult } from './useRestart';
+import { useKeyboardViewport } from './useKeyboardViewport';
 import { useTheme } from './theme';
 import { WorkView } from './work/WorkView';
 import { workEnabled } from './features';
-import type { AuthState, OverviewSnapshot } from './types';
+import type { AuthState, ChannelKind, OverviewSnapshot } from './types';
 
 export function App() {
+  useKeyboardViewport();
   const { theme, preference, setTheme, toggleTheme } = useTheme();
   const { resolved } = useLanguage();
   useEffect(() => { document.documentElement.lang = resolved; }, [resolved]);
@@ -41,7 +44,8 @@ export function App() {
   const navigation = useDashboardNavigation(!!snapshot && !!auth?.authenticated);
   const { navigate: handleTabChange, clearVisits, entry: { visit: { tab } } } = navigation;
   const page = useSlide(tabs.indexOf(tab));
-  const [addOpen, setAddOpen] = useState(false);
+  const [adding, setAdding] = useState<ChannelKind | 'choose'>();
+  const [showBots, setShowBots] = useState(false);
 
   useEffect(() => {
     if (!auth?.authenticated) {
@@ -58,7 +62,8 @@ export function App() {
   const markUnauthorized = useCallback(() => {
     setLoggingOut(false);
     clearVisits();
-    setAddOpen(false);
+    setAdding(undefined);
+    setShowBots(false);
     setSnapshot(null);
     setConnected(false);
     setAuth(prev => (prev ? { ...prev, authenticated: false, username: undefined, csrf_token: undefined } : null));
@@ -387,11 +392,12 @@ export function App() {
             freezeReason={snapshot?.control_state.freeze_reason}
             connected={connected}
             onUnfreeze={() => handleToggleFreeze(false)}
-            onOpenAddChannel={() => setAddOpen(true)}
+            onOpenAddChannel={() => setAdding('choose')}
             onLogout={handleLogout}
           />
 
           <NavigationContext.Provider value={navigation}>
+          <AvailableChannels.Provider value={{ channels:snapshot?.channels ?? [], run:handleServiceAction, edit:handleEditChannel }}>
           <main className={`h-full w-full overflow-hidden ${tab === 'traffic' ? 'pb-[var(--bottom-nav-offset)]' : ''}`}>
             <div ref={page} className="h-full w-full">
             {!snapshot ? (
@@ -415,6 +421,8 @@ export function App() {
                   onOpenTraffic={() => handleTabChange('traffic')}
                   onTool={tool => handleTabChange('traffic', {tool})}
                   onOpenChannels={() => handleTabChange('channels')}
+                  onConnect={setAdding}
+                  onBots={() => { setShowBots(true); handleTabChange('channels'); }}
                   onOpenSessions={() => handleTabChange('sessions')}
                 />
               </TablePage>
@@ -433,7 +441,8 @@ export function App() {
                     instances={snapshot.instances}
                     onNavigate={(channel,tab) => handleTabChange(tab, {channel})}
                     onPause={handleTogglePause}
-                    onOpenAdd={() => setAddOpen(true)}
+                    onOpenAdd={kind => setAdding(kind ?? 'choose')}
+                    showBots={showBots} onBotsShown={() => setShowBots(false)}
                     onImportAutostart={handleImportAutostart}
                     onEditChannel={handleEditChannel}
                     onServiceAction={handleServiceAction}
@@ -462,15 +471,16 @@ export function App() {
             </>}
             </div>
           </main>
-          </NavigationContext.Provider>
-
           <AddChannelDialog
-            open={addOpen}
-            onOpenChange={setAddOpen}
+            open={!!adding} initialKind={adding === 'choose' ? undefined : adding}
+            channels={snapshot?.channels ?? []}
+            onOpenChange={open => { if (!open) setAdding(undefined); }}
             onCreated={() => {
               void refreshOverview();
             }}
           />
+          </AvailableChannels.Provider>
+          </NavigationContext.Provider>
         </div>
       )}
     </GlassAppearance>

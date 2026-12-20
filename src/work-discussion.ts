@@ -21,6 +21,25 @@ export function installDiscussion(db:DatabaseSync){
   `);
 }
 
+// Historical turn order for dashboard receipts only. It conveys no delivery authorization.
+export function attachTurnOrder(db:DatabaseSync,chat:Map<unknown,Row>){
+  const rows=db.prepare(`SELECT d.msg,d.actor,d.peer,d.turn,d.expires,r.replied_at,
+      CASE WHEN r.replied_at IS NULL THEN (SELECT n.created_at FROM messages n
+        WHERE n.room_id=m.room_id AND n.kind='message' AND n.id>d.msg ORDER BY n.id LIMIT 1) END AS interrupted
+    FROM work_discussion d JOIN messages m ON m.id=d.msg
+    LEFT JOIN work_reads r ON r.msg=d.msg AND r.actor=d.actor
+    WHERE d.msg IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...chat.keys()]));
+  const now=Date.now();
+  for(const {msg,actor,peer,turn,expires,replied_at,interrupted} of rows){
+    let closed;
+    if(replied_at==null){
+      if(!expires||interrupted!=null&&Number(interrupted)<Number(expires))closed='stopped';
+      else if(now>=Number(expires))closed='expired';
+    }
+    chat.get(msg)!.discussion={actor,peer,turn,total,expires_at:expires,...(closed&&{closed})};
+  }
+}
+
 // Only a turn issued by the host counts. Text supplied by a sender never authorizes a handoff.
 export function discussion(db:DatabaseSync,room:string,msg:number,actor:string){
   const row=db.prepare(`SELECT d.*,topic.text FROM work_discussion d

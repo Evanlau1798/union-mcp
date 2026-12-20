@@ -48,10 +48,10 @@ const copy = {
     'パスワードなしでログインするには、Zero Trust → Integrations → Identity providers で One-time PIN を追加し、このアプリで許可します。ログイン時にメールでコードを受け取ります。',
   ],
   issuer: [
-    '到 Zero Trust → Settings → Team name and domain 取得團隊網域，前面加上 https://。',
-    'Find the team domain under Zero Trust → Settings → Team name and domain. Prefix it with https://.',
-    '到 Zero Trust → Settings → Team name and domain 获取团队域名，前面加上 https://。',
-    'Zero Trust → Settings → Team name and domain のチームドメインに https:// を付けます。',
+    '到 Zero Trust → Settings → Team name and domain 複製團隊網域，貼到這裡。',
+    'Paste your team domain from Zero Trust → Settings → Team name and domain.',
+    '到 Zero Trust → Settings → Team name and domain 复制团队域名，粘贴到这里。',
+    'Zero Trust → Settings → Team name and domain からチームドメインをコピーして貼り付けます。',
   ],
   audience: [
     '到 Zero Trust → Access controls → Applications，編輯此主機的應用程式，在 Additional settings 複製 Application Audience (AUD) Tag。',

@@ -8,8 +8,8 @@ import { botNames, type Agent, type Change, type Room } from './data';
 import { w } from './words';
 import { DrawerButton } from './Navigation';
 
-export function Welcome({agents,rooms,change,enter,back,local,group,reload}:{
-  agents:Agent[]; rooms:Room[]; change:Change; enter:(room:string)=>void;
+export function Welcome({first,agents,rooms,change,enter,back,local,group,reload}:{
+  first:boolean; agents:Agent[]; rooms:Room[]; change:Change; enter:(room:string)=>void;
   back:()=>void; local:()=>void; group:()=>void; reload:()=>void;
 }) {
   const [busy,setBusy] = useState(false);
@@ -27,10 +27,13 @@ export function Welcome({agents,rooms,change,enter,back,local,group,reload}:{
     if (mounted.current && result && room) enter(room);
   }
   return <section className="wk-chat">
-    <div className="wk-header wk-welcome-mobile">
+    {first ? <div className="wk-header">
+      <h1>{w('工作區')}</h1>
+      <WorkAdmin onChange={reload}/>
+    </div> : <div className="wk-header wk-welcome-mobile">
       <DrawerButton open={back}/>
       <h2>{d('新對話')}</h2>
-    </div>
+    </div>}
     <div className="wk-scroll wk-welcome">
       <div>
         <img src="/union.svg?v=2" width="44" height="44" alt="" />
@@ -38,24 +41,24 @@ export function Welcome({agents,rooms,change,enter,back,local,group,reload}:{
         <div className="wk-choices">
           <button onClick={local}>
             <HugeiconsIcon icon={LaptopIcon} size={23} aria-hidden/>
-            <span>{w('本機 AI')}<small>{w('在專案中工作')}</small></span>
+            <span>{w('本機 AI')}<small>{w('工作模式說明')}</small></span>
           </button>
           <button onClick={group}>
             <HugeiconsIcon icon={UserGroupIcon} size={23} aria-hidden/>
-            <span>{w('新增群組')}</span>
+            <span>{w('新增群組')}<small>{w('群組說明')}</small></span>
           </button>
         </div>
-        <div className="wk-tools"><h3 className="grow">Bots</h3><WorkAdmin pair onChange={reload}/></div>
+        <div className="wk-tools"><h3 className="grow">{w('私訊')}</h3><WorkAdmin pair onChange={reload}/></div>
         {bots.length ? <div className="wk-choices">
           {bots.map(a=>{
             const dm=rooms.find(r=>r.kind==='dm' && r.members.includes(a.id));
             return <button key={a.id} disabled={busy} onClick={()=>message(a.id,dm)}>
               <Avatar agent={a}/>
-              <span>{names.get(a.id)}<small>{a.platform}</small></span>
+              <span>{names.get(a.id)}{a.name!==a.platform && <small>{a.platform}</small>}</span>
               {dm?.archived && <small className="ml-auto shrink-0">{w('已封存')}</small>}
             </button>;
           })}
-        </div> : <p className="wk-empty">{w('尚未配對機器人')}</p>}
+        </div> : <p className="wk-first-hint">{w('新增代理提示')}</p>}
       </div>
     </div>
   </section>;

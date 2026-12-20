@@ -1,4 +1,5 @@
 import { t, translateLabel } from '@/i18n';
+import { channelHealth, FirstConnection, type StartChannel } from './ConnectionGuide';
 import { GlassButton } from './liquid-glass';
 import { channelColor,failed,isSlow,toolLabel,formatTime, requestStatus } from '@/request-display';
 import { describeRequest } from '../../../src/dashboard-request-summary';
@@ -21,6 +22,8 @@ type Props = {
   onTool:(name:string)=>void;
   onOpenTraffic: () => void;
   onOpenChannels: () => void;
+  onConnect: StartChannel;
+  onBots: () => void;
   onOpenSessions: () => void;
 };
 
@@ -35,10 +38,13 @@ export function OverviewView({
   snapshot,
   onSelectRequest,
   onOpenTraffic,onTool,
-  onOpenChannels,
+  onOpenChannels, onConnect, onBots,
   onOpenSessions,
 }: Props) {
   const { summary, channels, instances, active_contexts, active_jobs } = snapshot;
+  if (!channels.length && !summary.total_requests && !active_contexts.length && !active_jobs.length) {
+    return <FirstConnection manage={onOpenChannels} start={onConnect} bots={onBots} />;
+  }
   const recent = (snapshot.recent_requests ?? []).slice(0, 40).map(r=>({...r,channel_name:channels.find(c=>c.channel_id===r.channel_id)?.name??r.channel_name}));
 
   const instancesByChannel = new Map<string, typeof instances>();
@@ -115,7 +121,7 @@ export function OverviewView({
     const inFlight = live.reduce((acc, item) => acc + item.metrics.in_flight_tools, 0);
     const sessions = contextsByChannel.get(ch.channel_id) ?? 0;
     const jobs = jobsByChannel.get(ch.channel_id) ?? 0;
-    const isOnline = live.length > 0 || ch.service_statuses.some(s => s.running);
+    const health = channelHealth(ch, live.length > 0 || ch.service_statuses.some(s => s.running));
 
     return (
       <button
@@ -126,10 +132,8 @@ export function OverviewView({
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <span
-            className={`size-2 shrink-0 rounded-full ${
-              ch.paused ? 'bg-[#FF9500]' : isOnline ? 'bg-[#34C759]' : 'bg-[#AEAEB2] dark:bg-[#636366]'
-            }`}
-            title={ch.paused ? t('已熔斷阻擋') : isOnline ? t('在線運作中') : t('離線')}
+            className={`size-2 shrink-0 rounded-full ${health.dot}`}
+            title={health.label}
           />
           <HugeiconsIcon
             icon={ch.kind === 'http_cloudflare' ? Globe02Icon : ComputerTerminal01Icon}
@@ -138,7 +142,7 @@ export function OverviewView({
           <div className="min-w-0 flex-1">
             <div className="[overflow-wrap:anywhere] text-sm font-medium border-l-[3px] pl-2" style={{borderColor:channelColor(ch)}}>{ch.name}</div>
             <div className="muted mt-1 text-xs">
-              {kindLabel(ch.kind, ch.managed)} · {ch.paused ? t('已熔斷') : isOnline ? t('在線') : t('離線')}
+              {kindLabel(ch.kind, ch.managed)} · {health.label}
             </div>
           </div>
         </div>

@@ -1,6 +1,8 @@
 import { languageState } from '../i18n';
 
 const labels = {
+  顯示完整路徑: ['Show full path', '显示完整路径', 'フルパスを表示'],
+  收合路徑: ['Collapse path', '收起路径', 'パスを折りたたむ'],
   工作指令:['Work commands','工作命令','作業コマンド'],
   壓縮對話上下文:['Compact conversation context','压缩对话上下文','会話のコンテキストを圧縮'],
   '請在可續接的專案對話完成後使用 /compact。':['Use /compact after a resumable project turn finishes.','请在可续接的项目对话完成后使用 /compact。','再開可能なプロジェクトのターンが完了してから /compact を使ってください。'],

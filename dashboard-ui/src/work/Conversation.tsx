@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLanguage } from '../i18n';
 import { Avatar, UserAvatar } from '../work-admin/Avatar';
 import type { Agent, Msg, Room, Task } from './data';
-import { receiptState } from './Delivery';
+import { receiptState, useDiscussionEnd } from './Delivery';
 import { routineStatus, type HistoryRow } from './ToolStack';
 import { sessionLinks } from './quote';
 import { w } from './words';
@@ -53,49 +53,69 @@ export function conversationRows(rows: Msg[], tasks: Task[], target: number | un
   return visible;
 }
 
-export function Receipts({ receipts, group, names, open }: {
-  open?: () => void;
+export function Receipts({ receipts, group, names, open, discussion }: {
+  open?: () => void; discussion?: Msg['discussion'];
   receipts: NonNullable<Msg['receipts']>; group: boolean; names: Map<string,string>;
 }) {
   const [, refresh] = useState(0);
   const now = Date.now();
   let next = Infinity;
-  let delivered = 0;
+  let waiting = 0;
+  let issues = 0;
   let read = 0;
   let replies = 0;
   let typing = 0;
-  const states = receipts.map(receipt => {
+  let working = 0;
+  const recipients = discussion ? receipts.filter(r => r.actor === discussion.actor) : receipts;
+  const states = recipients.map(receipt => {
     const {actor,replying_until} = receipt;
     const state = receiptState(receipt);
-    if (state.delivered) delivered++;
+    // Count each recipient once, even if a read receipt predates the reply.
     if (state.replied) replies++;
-    if (state.read) read++;
-    const writing = !state.replied && !state.issue && !receipt.working && replying_until != null && replying_until > now;
-    if (writing) {
+    else if (state.issue) issues++;
+    else if (receipt.working) working++;
+    else if (replying_until != null && replying_until > now) {
       next = Math.min(next, replying_until);
       typing++;
-    }
-    return { actor, label: writing ? w('撰寫中') : state.label };
+      return { actor, label: w('撰寫中') };
+    } else if (state.read) read++;
+    else waiting++;
+    return { actor, label: state.label };
   });
   useEffect(() => {
     if (!Number.isFinite(next)) return;
     const timer = setTimeout(() => refresh(n => n + 1), Math.min(next - Date.now(), 2147483647));
     return () => clearTimeout(timer);
   });
-  if (!group && states.length === 1) {
+  const end=useDiscussionEnd(discussion,replies>0);
+  // Keep the short-screen layout intact until a pointer click opens the inspector.
+  const keepTarget = (event: React.MouseEvent) => {
+    if (document.activeElement?.closest('.wk .chat-box')) event.preventDefault();
+  };
+  if (discussion || !group && states.length === 1) {
+    const actor = discussion?.actor ?? states[0].actor;
     const summary = <span role="status">
-      <bdi>{names.get(states[0].actor) || states[0].actor}</bdi> · {states[0].label}
+      {discussion && <>{w('討論輪次')} {discussion.turn}/{discussion.total} · {w('收件者')} </>}
+      <bdi>{names.get(actor) || actor}</bdi> · {end ? (read ? w('已讀')+' · ' : '')+end : states[0]?.label ?? w('無收件紀錄')}
     </span>;
-    return open ? <button type="button" className="wk-receipts min-h-8" aria-haspopup="dialog" title={w('交付詳情')} onClick={open}>{summary}</button>
+    return open ? <button type="button" className="wk-receipts min-h-8" aria-haspopup="dialog" title={w('交付詳情')} onMouseDown={keepTarget} onClick={open}>{summary}</button>
       : <span className="wk-receipts">{summary}</span>;
   }
+  const totals = <span aria-live="polite">{[
+      waiting && w('等待查收')+' '+waiting,
+      read && w('已讀')+' '+read,
+      replies && w('已回覆')+' '+replies,
+      typing && w('撰寫中')+' '+typing,
+      working && w('工具執行中')+' '+working,
+      issues && w('待處理')+' '+issues,
+    ].filter(Boolean).join(' · ')}</span>;
+  if (open) return <button type="button" className="wk-receipts min-h-9" aria-haspopup="dialog"
+    title={w('交付詳情')} onMouseDown={keepTarget} onClick={open}>{totals} <span aria-hidden="true">›</span></button>;
   return <details className="wk-receipts">
-    <summary><span aria-live="polite">{w('已送達')} {delivered} · {w('已讀')} {read} · {w('已回覆')} {replies}
-      {typing > 0 && ` · ${w('撰寫中')} ${typing}`}</span></summary>
+    <summary>{totals}</summary>
     <ul>{states.map(({actor,label}) => <li key={actor}>
       <bdi>{names.get(actor) || actor}</bdi><span>{label}</span>
     </li>)}</ul>
-    {open && <button type="button" className="wk-link min-h-8" aria-haspopup="dialog" onClick={open}>{w('交付詳情')}</button>}
   </details>;
 }
 

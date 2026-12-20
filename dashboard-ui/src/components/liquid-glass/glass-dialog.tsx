@@ -39,7 +39,7 @@ import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent,
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger, type DialogProps } from '@ui-sdk/react/dialog'
 import { Children, createContext, useContext, useMemo, type ButtonHTMLAttributes, type ComponentProps, type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode } from 'react'
 
-import { GlassButton, type GlassButtonProps } from './glass-button'
+import { GlassButton, InGlassDialog, type GlassButtonProps } from './glass-button'
 import { GlassCard, type GlassCardProps } from './glass-card'
 import type { GlassOptics } from './glass-layer'
 
@@ -214,7 +214,7 @@ export function GlassDialogContent({ children, className = '', dim = DIM, tint =
       >
         {/* A deeper shadow than a card's, under it: the pane stands off the page. */}
         <span aria-hidden className="pointer-events-none absolute inset-0 -z-[3] rounded-[inherit] shadow-[0_28px_70px_rgb(0_0_0/0.16)]" />
-        {children}
+        <InGlassDialog.Provider value={true}>{children}</InGlassDialog.Provider>
       </DialogContent>
     </>
   )

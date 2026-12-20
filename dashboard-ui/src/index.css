@@ -96,7 +96,7 @@ main button:enabled { cursor: pointer; }
 main { padding-top: var(--nav-offset); }
 [data-update="failed"], [data-update="rollback_failed"] { color: light-dark(#b32025,#ff8986); }
 @media (min-width: 768px) and (max-width: 920px) {
-  header [role="radiogroup"] [role="radio"] { padding-inline: 6px; }
+  header nav [role="radiogroup"] [role="radio"] { min-width: 44px; padding-inline: 6px; }
 }
 button:focus-visible, summary:focus-visible, [data-glass-host]:has(> input:focus-visible) {
   outline: 2px solid #3285ff;
@@ -113,10 +113,11 @@ nav [role=radiogroup] svg {width:20px;height:20px}
 @media (max-width: 767px) {
   nav [role=radiogroup] svg {width:22px;height:22px}
   nav [role="radiogroup"] { width: min(100%, 430px); }
-  nav [role="radio"] { flex: 1; flex-direction: column; gap: 2px; height: 46px; font-size: 12px; }
+  nav [role="radio"] { flex: 1; flex-direction: column; gap: 2px; height: 46px; padding-inline: 4px; font-size: 12px; }
   [role="dialog"] [role="radio"] { flex: 1; padding-inline: 4px; font-size: 12px; }
 }
 @media (max-width: 359px) {
+  nav [role="radio"] { padding-inline: 2px; }
   .metric { padding: 12px; }
   .metric svg:last-child { display: none; }
 }
@@ -194,6 +195,13 @@ button:disabled {opacity:.55}
 :is([role=dialog],[role=alertdialog]) .overflow-y-auto:has([data-glass-host]) {
   overflow-x: hidden;
 }
+/* Keep the active field above the software keyboard without resizing the page behind it. */
+html[data-keyboard=dialog] :is([data-slot=dialog-content],[data-slot=alert-dialog-content]).fixed:focus-within {
+  top:var(--visible-top);
+  bottom:calc(100dvh - var(--visible-top) - var(--visible-height));
+  max-height:calc(var(--visible-height) - 1.5rem)!important;
+}
+:is([role=dialog],[role=alertdialog]) :is(input,textarea) {scroll-margin-block:12px;}
 /* Only offset options while the renderer has locked the list for its entrance. */
 [data-glass-popup]:not([data-glass-arriving]) [role=listbox] [role=option] { translate: none; }
 [data-reduced=true] [role=radiogroup] canvas {visibility:hidden}

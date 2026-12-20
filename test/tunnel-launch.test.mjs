@@ -6,6 +6,7 @@ import {mkdtempSync,writeFileSync,readFileSync,rmSync,existsSync,copyFileSync,mk
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
+import {parseProfile} from '../scripts/profile.mjs';
 import {rewriteTunnel} from '../scripts/portable-update.mjs';
 import {DashboardChannelManager} from '../dist/dashboard-channels.js';
 import {TelemetryStore} from '../dist/telemetry-store.js';
@@ -37,6 +38,145 @@ async function channel(t){
   const service=JSON.parse(readFileSync(managedServicesPath,'utf8')).services[0];
   return {root,app,manager,store,config,profile,service,secrets,calls,read:()=>readFileSync(config,'utf8')};
 }
+
+test('another managed channel cannot accidentally take the same main binding',async t=>{
+  const f=await channel(t);
+  const specification={kind:'stdio_openai_tunnel',slug:'other',name:'Other',
+    openai_tunnel_executable:path.join(f.root,'openai-tunnel-client.exe')};
+  const duplicate={code:'TUNNEL_IN_USE'};
+  await assert.rejects(f.manager.createChannel({...specification,tunnel_id:tunnelId,
+    openai_api_key:'must not replace the key',start_immediately:true}),duplicate);
+  assert.equal(f.secrets.length,1);
+  assert.equal(f.store.getChannel('other')==null,true);
+  const second='tunnel_'+'b'.repeat(32);
+  const {channel:other}=await f.manager.createChannel({...specification,tunnel_id:second});
+  const before=readFileSync(other.config.tunnel_config_path,'utf8');
+  await assert.rejects(f.manager.updateChannel('other',{tunnel_id:tunnelId}),duplicate);
+  assert.equal(readFileSync(other.config.tunnel_config_path,'utf8'),before);
+  assert.equal(f.store.getChannel('other').config.tunnel_id,second);
+  await f.manager.updateChannel('other',{tunnel_id:second});
+});
+
+test('new OpenAI profiles default to no history even when the caller omits providers', async t=>{
+  const f=await channel(t);
+  const enabled=file=>parseProfile(readFileSync(file,'utf8')).env.UNION_ANTIGRAVITY_ENABLED;
+  assert.equal(enabled(f.profile),'0');
+  assert.equal(f.store.getChannel('openai').config.providers.antigravity_enabled,'0');
+  const {channel:other}=await f.manager.createChannel({kind:'stdio_openai_tunnel',slug:'other',name:'Other',
+    openai_tunnel_executable:path.join(f.root,'openai-tunnel-client.exe'),tunnel_id:'other-id',
+    providers:{antigravity_root:f.root}});
+  assert.equal(enabled(other.config.launcher_path),'0');
+  assert.equal(f.manager.getConfiguration('other').providers.antigravity_root,f.root);
+});
+
+test('editing other providers preserves an explicit history choice and legacy launcher defaults',async t=>{
+  const f=await channel(t);
+  const read=()=>parseProfile(readFileSync(f.profile,'utf8')).env.UNION_ANTIGRAVITY_ENABLED;
+  for (const value of ['0','1']){
+    await f.manager.updateChannel('openai',{providers:{antigravity_enabled:value}});
+    await f.manager.updateChannel('openai',{providers:{ego_browser_executable:process.execPath}});
+    assert.equal(read(),value);
+    assert.equal(f.store.getChannel('openai').config.providers.antigravity_enabled,value);
+  }
+  const prior=f.store.getChannel('openai');
+  writeFileSync(f.profile,readFileSync(f.profile,'utf8').replace(/^\$env:UNION_ANTIGRAVITY_ENABLED.*\r?\n/m,''));
+  f.store.upsertChannel({...prior,config:{...prior.config,providers:{}}});
+  await f.manager.updateChannel('openai',{providers:{ego_browser_executable:process.execPath}});
+  assert.equal(read(),undefined);
+  const bad=readFileSync(f.profile,'utf8').replace(/^& /m,"$env:UNION_ANTIGRAVITY_ENABLED = 'false'\r\n& ");
+  writeFileSync(f.profile,bad);
+  await assert.rejects(f.manager.updateChannel('openai',{providers:{}}),{code:'INVALID_CONFIG'});
+  assert.equal(readFileSync(f.profile,'utf8'),bad);
+});
+
+test('a provider edit retains quoted history settings, even with indentation',async t=>{
+  const f=await channel(t);
+  const standard=readFileSync(f.profile,'utf8');
+  for(const line of ['$env:UNION_ANTIGRAVITY_ENABLED = "0"', '  $env:UNION_ANTIGRAVITY_ENABLED = \'0\'']){
+    writeFileSync(f.profile,standard.replace(/^\$env:UNION_ANTIGRAVITY_ENABLED.*$/m,()=>line));
+    assert.equal(f.manager.getConfiguration('openai').providers.antigravity_enabled,'0');
+    await f.manager.updateChannel('openai',{providers:{ego_browser_executable:process.execPath}});
+    const text=readFileSync(f.profile,'utf8');
+    assert.equal(parseProfile(text).env.UNION_ANTIGRAVITY_ENABLED,'0');
+    assert.equal(text.match(/UNION_ANTIGRAVITY_ENABLED/g)?.length,1);
+  }
+  writeFileSync(f.profile,standard.replace(/^& /m,'   & '));
+  await f.manager.updateChannel('openai',{providers:{}});
+  assert.equal(parseProfile(readFileSync(f.profile,'utf8')).env.UNION_ANTIGRAVITY_ENABLED,'0');
+});
+
+test('editing history preserves the effective indented provider and unrelated launcher entries',async t=>{
+  const f=await channel(t);
+  const home=path.join(f.root,"Codex's home");
+  const settings=[
+    '  $env:UNION_CODEX_DAEMON_HOME = \''+home.replaceAll("'","''")+'\'  ',
+    '\t$env:UNION_CODEX_CALLER_THREAD_ID = \'previous\'',
+    '\t$env:UNION_CODEX_CALLER_THREAD_ID = \'current\'',
+    '  $env:UNION_CODEX_CUSTOM = \'user value\'',
+  ].join('\r\n');
+  const content=readFileSync(f.profile,'utf8').replace(/^& /m,()=>settings+'\r\n& ');
+  writeFileSync(f.profile,content);
+  const env=parseProfile(content).env;
+  const {providers}=f.manager.getConfiguration('openai');
+  assert.equal(providers.codex_daemon_home,home);
+  assert.equal(providers.codex_caller_thread_id,'current');
+  assert.equal(providers.codex_custom,undefined);
+  await f.manager.updateChannel('openai',{providers:{...providers,antigravity_enabled:'1'}});
+  const saved=readFileSync(f.profile,'utf8');
+  assert.deepEqual(parseProfile(saved).env,{...env,UNION_ANTIGRAVITY_ENABLED:'1'});
+  assert.equal(saved.match(/UNION_CODEX_DAEMON_HOME/g)?.length,1);
+  assert.equal(saved.match(/UNION_CODEX_CALLER_THREAD_ID/g)?.length,1);
+  const {codex_daemon_home,...remaining}=f.manager.getConfiguration('openai').providers;
+  await f.manager.updateChannel('openai',{providers:remaining});
+  const final=parseProfile(readFileSync(f.profile,'utf8')).env;
+  assert.equal(final.UNION_CODEX_DAEMON_HOME,undefined);
+  assert.equal(final.UNION_CODEX_CUSTOM,'user value');
+});
+
+test('an unrecognized launcher cannot silently drop a history switch during provider replacement',async t=>{
+  const f=await channel(t);
+  const broken=readFileSync(f.profile,'utf8').replace(/^& /m,'custom ');
+  writeFileSync(f.profile,broken);
+  await assert.rejects(f.manager.updateChannel('openai',{providers:{}}),{code:'INVALID_CONFIG'});
+  assert.equal(readFileSync(f.profile,'utf8'),broken);
+});
+
+test('invalid and conflicting history switches require a deliberate replacement',async t=>{
+  const f=await channel(t);
+  const standard=readFileSync(f.profile,'utf8');
+  for(const value of ['"false"','"0"\r\n$env:UNION_ANTIGRAVITY_ENABLED = "1"',"'1'\r\n  $env:UNION_ANTIGRAVITY_ENABLED = '0'"]){
+    const bad=standard.replace(/(UNION_ANTIGRAVITY_ENABLED = )'0'/,(_,prefix)=>prefix+value);
+    writeFileSync(f.profile,bad);
+    const view=f.manager.getConfiguration('openai');
+    assert.equal(view.history_choice_required,true);
+    assert.equal(view.providers.antigravity_enabled,undefined);
+    await assert.rejects(f.manager.updateChannel('openai',{providers:{ego_browser_executable:process.execPath}}),{code:'INVALID_CONFIG'});
+    assert.equal(readFileSync(f.profile,'utf8'),bad);
+    await f.manager.updateChannel('openai',{providers:{antigravity_enabled:'0'}});
+    const actual=readFileSync(f.profile,'utf8');
+    assert.equal(f.manager.getConfiguration('openai').history_choice_required,undefined);
+    assert.equal(parseProfile(actual).env.UNION_ANTIGRAVITY_ENABLED,'0');
+    assert.equal(actual.match(/UNION_ANTIGRAVITY_ENABLED/g)?.length,1);
+  }
+});
+
+test('concurrent OpenAI changes cannot claim the same main binding before a secret write finishes',async t=>{
+  const f=await channel(t);
+  const create=slug=>f.manager.createChannel({kind:'stdio_openai_tunnel',name:slug,slug,
+    openai_tunnel_executable:path.join(f.root,'openai-tunnel-client.exe'),tunnel_id:'next-id',openai_api_key:secret});
+  const [first,second,third]=await Promise.allSettled([create('two'),create('three'),
+    f.manager.updateChannel('openai',{tunnel_id:'next-id'})]);
+  assert.equal(first.status,'fulfilled');
+  for (const other of [second,third]) assert.equal(other.reason?.code,'TUNNEL_IN_USE');
+  assert.equal(f.secrets.length,2);
+  assert.equal(f.store.getChannel('three')==null,true);
+  assert.equal(f.store.getChannel('openai').config.tunnel_id,tunnelId);
+  const both=await Promise.allSettled(['openai','two'].map(id=>f.manager.updateChannel(id,{tunnel_id:'shared'})));
+  assert.equal(both[0].status,'fulfilled');
+  assert.equal(both[1].reason?.code,'TUNNEL_IN_USE');
+  assert.equal(f.store.getChannel('two').config.tunnel_id,'next-id');
+  assert.ok(readFileSync(first.value.channel.config.tunnel_config_path,'utf8').includes('next-id'));
+});
 
 function legacy(profile){
   return 'control_plane:\r\n  tunnel_id: "'+tunnelId+'"\r\nmcp:\r\n  command: '+

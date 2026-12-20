@@ -146,7 +146,7 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'|'
   }
 
   return {
-    box, composing, hits, bots:members.map(a=>labels.get(a.id)).join(', '), message,
+    box, composing, hits, members, bots:members.map(a=>labels.get(a.id)).join(', '), message,
     paste(e:React.ClipboardEvent<HTMLTextAreaElement>){
       if(disabled||e.clipboardData.files.length||composing.current)return false;
       const value=e.clipboardData.getData('text/plain');
@@ -189,7 +189,7 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'|'
         {options.map((a,i)=><div key={a==='session'?a:a.id} role="option" id={listId+'-'+i} aria-selected={selected===i}
           onMouseMove={()=>setActive(i)} onClick={()=>choose(a)}>
           {a==='session'?<><ChatIcon/><span>@session</span><small>{w('選擇對話')} ›</small></>
-            :<><Avatar agent={a}/><span>@{labels.get(a.id)}</span><small>{a.platform}</small></>}
+            :<><Avatar agent={a}/><span>@{labels.get(a.id)}</span>{a.platform!==a.name && <small>{a.platform}</small>}</>}
         </div>)}
       </div>}
     </>,

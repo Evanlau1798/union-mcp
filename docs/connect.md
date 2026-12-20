@@ -19,13 +19,16 @@ PowerShell · Review https://union-mcp.evanlau1798.com/install before running `i
 
 ## Local stdio
 
-Choose local stdio, name the channel and save. Copy its generated command, args and env into the desktop client's MCP configuration as separate fields. Use absolute paths, a private state directory per channel and no UNION_MCP_HTTP_CONFIG. Keep stdout exclusively for MCP. Restart the client and check that tools/list includes context.
+Select local stdio and keep the suggested name or enter your own. Copy its generated command, args and env into the desktop client's MCP configuration as separate fields. Use absolute paths, a private state directory per channel and no UNION_MCP_HTTP_CONFIG. Keep stdout exclusively for MCP. Restart the client and check that tools/list includes context.
 
 ## ChatGPT · OpenAI Tunnel
 
-1. In https://platform.openai.com/settings/organization/tunnels confirm the correct organization, project and ChatGPT workspace. Create a Secure MCP Tunnel. Obtain its tunnel ID and a restricted runtime key with Tunnels Read + Use.
-2. In the dashboard add an OpenAI stdio tunnel with the official openai-tunnel-client.exe and the matching tunnel ID. Keep the restricted key private. Start the channel. If it stays offline, use the client's doctor command to check the generated YAML.
-3. In ChatGPT's app settings create a custom MCP app, select the tunnel and authorize only the intended ChatGPT workspace. Start a new chat, enable the app and run the check below. If the tunnel picker is missing, check plan, admin policy and organization membership.
+1. In https://platform.openai.com/settings/organization/tunnels check the organization, project and ChatGPT workspace. Reuse your Secure MCP Tunnel if you have one. Otherwise create one and issue a runtime key limited to Tunnels Read + Use.
+2. Choose Private ChatGPT connection and paste the Tunnel ID. If the ZIP download appears, you can save it before installing the client or entering a key. Use the detected client or install it from the dashboard. Enter the key locally, then create and start the channel. Leave Antigravity history off unless you want the three history tools. File and command tools remain available either way.
+3. In Channels, select Connect ChatGPT → Download ChatGPT plugin ZIP if available. In https://chatgpt.com/plugins select Add → Upload plugin archive, choose the ZIP and review access. It includes the Tunnel ID but no key or local paths. Only upload it to your own workspace.
+4. If uploads are unavailable, add a custom MCP server, choose Tunnel and select the same tunnel. Check plan and admin policy if the picker is missing. Open a new chat, select Union MCP and verify the tools.
+
+If `doctor` reports `field command not found`, keep the current tunnel and key. After installing a build with the fix, start or restart the original managed channel. For custom YAML put `command` under a `channel: main` item in the `mcp.commands` list.
 
 ## Cloudflare Tunnel
 
@@ -41,7 +44,7 @@ Replace the hostname in `https://mcp.example.com/mcp` with your protected hostna
 
 ## ChatGPT Dots
 
-Complete Cloudflare setup first. Replace the hostname in `https://mcp.example.com/mcp` with your protected hostname. Use the full URL in your client.
+Complete Cloudflare setup. For tools alone, use your protected hostname with `/mcp`. To receive messages, go to Channels → Bots, select Dots and create its connection. Use the exact private URL containing `/bots/` from the dashboard. Do not assemble it or reuse another bot’s URL.
 
 `Plugin form` → `Copy redirect URI` → `Access allowlist` → `DCR`
 
@@ -49,11 +52,15 @@ Complete Cloudflare setup first. Replace the hostname in `https://mcp.example.co
 2. In Cloudflare Access → Applications open the matching app → Advanced settings → Managed OAuth → Allowed redirect URIs. Add just that exact URI without wildcards. Preserve existing entries and login rules.
 3. Return to the same form, switch back to dynamic client registration (DCR), create the plugin and authorize in the browser. Select it in Dots and run the read-only check.
 
+For a bot connection, check the request on the PC and confirm the matching account. Set up message delivery, then send a private message in Work. A notification alone does not confirm that the bot read or answered it. If Work is unavailable, the regular tools still work.
+
 ## Muse
 
 1. Complete Cloudflare setup. In Muse Web, check the private connector’s exact `redirect_uri`. Add it to the Access application’s Managed OAuth allowlist without wildcards. Preserve existing callbacks and login restrictions.
-2. Replace the hostname in `https://mcp.example.com/mcp` with your protected hostname. Use the full URL in your client. If Muse has no URL field, share only this URL in the private connector setup conversation with explicit permission. Never send credentials.
+2. For tools alone, use your protected hostname with `/mcp`. For messages, select Muse in Channels → Bots and create its own connection. Use the full URL containing `/bots/` from the dashboard. If Muse has no URL field, share only this URL in the private connector setup conversation with explicit permission. Never send credentials.
 3. Use Streamable HTTP with OAuth and dynamic client registration (DCR). Verify the hostname and account before authorizing in the browser. Select the connector and run the read-only check.
+
+For a bot connection, check the request on the PC and confirm the matching account. Set up message delivery, then send a private message in Work. A notification alone does not confirm that the bot read or answered it. If Work is unavailable, the regular tools still work.
 
 ## Gemini
 

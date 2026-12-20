@@ -7,6 +7,8 @@ import { useNavigation, useVisitState } from '@/navigation';
 import { botNames, buildConnectionView } from '../../../src/dashboard-connections';
 import { ActivityTable } from './ActivityTable';
 import type { OverviewSnapshot, RequestView } from '@/types';
+import { connectText as say } from './connectionCopy';
+import { CopyButton } from './CopyButton';
 import { ChannelPicker } from './ChannelPicker';
 import { BotDiagnostics } from '@/work-admin/BotDiagnostics';
 import { workEnabled } from '@/features';
@@ -247,7 +249,11 @@ export function TrafficView({ snapshot, connected, onUnauthorized }: {
             <Activity mode={hidden ? 'hidden' : 'visible'}>
               <ActivityTable rows={items} tasks={tasks} recent={liveRequests} channels={names} sources={sources}
                 threshold={live.monitoring?.slow_ms} timestamp={live.timestamp} ticking={connected && !paused && !before}
-                loading={loading} empty={t('沒有符合條件的請求')}
+                loading={loading} empty={unfiltered && total === 0 && !error && !paused
+                  ? <div className="grid max-w-md justify-items-center gap-3 px-5 py-4 text-center">
+                    <p>{say('trafficStart')}</p>
+                    <CopyButton compact value={say('sample')} label={say('check')} />
+                  </div> : t('沒有符合條件的請求')}
                 onReadHistory={() => { if (!before && !paused) pause(snapshot); }} />
             </Activity>
             {(before || items.length === 100) && (

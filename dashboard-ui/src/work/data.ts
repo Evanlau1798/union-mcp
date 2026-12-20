@@ -22,6 +22,8 @@ export type Attachment = { id:string; name:string; mime:string; size:number; exp
 export type DeliveryStatus = 'pending' | 'notified' | 'retrieved' | 'processing' | 'replied' | 'acknowledged' |
   'ignored' | 'blocked' | 'cancelled' | 'delayed' | 'failed';
 export type Msg = {
+  // The recipient of this particular turn, including for past discussions.
+  discussion?: { actor: string; peer: string; turn: number; total: number; expires_at?: number; closed?: 'expired' | 'stopped' };
   receipts?: { actor: string; read?: boolean; read_at?: number; replying_until?: number; replied_at?: number;
     working?: boolean; attention?: boolean; progress_at?: number; resumed_at?: number; reminded_at?: number;
     status?: DeliveryStatus; reminders?: number }[];

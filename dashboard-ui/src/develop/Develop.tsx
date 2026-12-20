@@ -1,3 +1,5 @@
+import { ArrowDown01Icon } from '@hugeicons/core-free-icons';
+import { HugeiconsIcon } from '@hugeicons/react';
 import { useEffect, useState } from 'react';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
 import { chip } from '../work/Composer';
@@ -22,6 +24,16 @@ type Props={
   defaultAccess:'project'|'full';
   taskId?:string; projectId?:string; open:(taskId?:string,project?:string)=>void; chat:(roomId:string)=>void;
 };
+function WorkFolder({path}:{path:string}) {
+  const [expanded,setExpanded]=useState(false);
+  return <button type="button" className="dev-cwd" title={d(expanded ? '收合路徑' : '顯示完整路徑')} aria-expanded={expanded}
+    aria-label={d(expanded ? '收合路徑' : '顯示完整路徑')+' · '+path}
+    onClick={()=>setExpanded(!expanded)}>
+    <code dir={expanded?'ltr':'rtl'}><bdi dir="ltr">{path}</bdi></code>
+    <HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden className="shrink-0"/>
+  </button>;
+}
+
 function Clock({task}:{task:Turn}) {
   const [now,tick]=useState(Date.now);
   useEffect(()=>{
@@ -61,7 +73,7 @@ export function Develop({version,session,change,error,reload,data,failed,project
       <div className="wk-header">
         <DrawerButton open={back}/>
         <h2 title={conversation?.name??task?.title}>{conversation?.name??task?.title??w('本機 AI')}</h2>
-        {cwd && <code dir="ltr" className="dev-cwd" title={cwd}>{cwd}</code>}
+        {cwd && <WorkFolder key={cwd} path={cwd}/>}
         {linked && <button className="wk-link" onClick={()=>chat(linked)}>{d('工作群組')}</button>}
         {task && <GlassButton {...chip} aria-expanded={!!details} onClick={()=>details?close():show()}>{w(details?'收合':'詳情')}</GlassButton>}
       </div>

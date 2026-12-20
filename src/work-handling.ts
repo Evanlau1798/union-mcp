@@ -36,6 +36,13 @@ export const enabled = (actor:string,room:string)=>`NOT EXISTS (SELECT 1 FROM wo
   WHERE z.actor=${actor} AND z.room IN ('',${room}))`;
 
 // d, m, r are the authorized delivery, message and room. All transports use the same deadline.
+// A later group message ends a discussion turn. Keep its history readable without waking a bot for it.
+export function currentTurn(message:'m'|'msg',clock:'?'|'$clock'|'$now'){
+  return `NOT EXISTS(SELECT 1 FROM work_discussion t WHERE t.msg=${message}.id AND
+    (t.expires<=${clock} OR EXISTS(SELECT 1 FROM messages n WHERE n.room_id=${message}.room_id
+      AND n.kind='message' AND n.id>${message}.id)))`;
+}
+
 export const handlingJoins=`LEFT JOIN work_reads rd ON rd.actor=d.actor AND rd.msg=d.msg
   LEFT JOIN work_handling h ON h.actor=d.actor AND h.msg=d.msg
   LEFT JOIN tasks ht ON ht.id=m.task_id`;
@@ -92,7 +99,7 @@ export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:n
     JOIN members a ON a.actor=d.actor AND a.room=r.id ${handlingJoins}
     WHERE d.actor=$actor AND ${eligible} AND ($task IS NULL OR m.task_id=$task)
     AND (CASE WHEN $exact THEN d.msg=$bound ELSE (d.msg>$bound OR ($back AND h.owner IS NOT $owner))
-      AND NOT EXISTS (SELECT 1 FROM work_mail_tests WHERE msg=d.msg) END)
+      AND NOT EXISTS (SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${currentTurn('m','$now')} END)
     AND ((d.state='stored' AND (h.owner=$owner OR (h.owner IS NULL AND ${idle}))) OR
       (h.resumed_at IS NULL AND ${idle} AND ${due('$now')}))
     ORDER BY d.msg LIMIT $limit`).all({actor,owner,task:task??null,back:Number(catchUp),bound,exact:Number(exact),now:Date.now(),limit});

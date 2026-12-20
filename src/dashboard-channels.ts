@@ -132,12 +132,36 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     if(repaired)writeAtomicUtf8(file,repaired);
   }
 
-  async createChannel(rawInput: unknown): Promise<{ channel: DashboardChannelView; started?: Record<string, unknown>[] }> {
+  private checkTunnelBinding(id: string, current?: string) {
+    // All dashboard-managed OpenAI launchers currently publish the same channel, "main".
+    if (this.store.listChannels().some(c => c.managed && c.kind === 'stdio_openai_tunnel'
+        && c.channel_id !== current && c.config.tunnel_id === id)) {
+      throw new UnionError('TUNNEL_IN_USE', 'Another managed channel already uses this Tunnel ID.');
+    }
+  }
+
+  // Keep binding checks, launcher edits, asynchronous secret writes and rollback in one writer.
+  private writes = Promise.resolve();
+  private writeConfiguration<T>(write: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(write);
+    this.writes = result.then(() => {}, () => {});
+    return result;
+  }
+
+  createChannel(rawInput: unknown) {
+    return this.writeConfiguration(() => this.create(rawInput));
+  }
+
+  private async create(rawInput: unknown): Promise<{ channel: DashboardChannelView; started?: Record<string, unknown>[] }> {
     const input = createChannelSchema.parse(rawInput);
+    if (input.kind === 'stdio_openai_tunnel') {
+      input.providers = { ...input.providers, antigravity_enabled: input.providers?.antigravity_enabled ?? '0' };
+    }
     const slug = input.slug ?? slugifyName(input.name);
     if (this.store.getChannel(slug)) {
       throw new UnionError('CHANNEL_EXISTS', `Channel "${slug}" already exists.`, { channel_id: slug });
     }
+    if (input.kind === 'stdio_openai_tunnel') this.checkTunnelBinding(input.tunnel_id);
     const cloudflaredIdentity = input.kind === 'http_cloudflare' && input.cloudflared_executable
       ? this.pinLocalExecutable(input.cloudflared_executable) : undefined;
     const openaiTunnelIdentity = input.kind === 'stdio_openai_tunnel'
@@ -348,12 +372,18 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     return { channel: view, ...(started.length ? { started } : {}) };
   }
 
-  async updateChannel(channelId: string, rawPatch: unknown): Promise<DashboardChannelView> {
+  updateChannel(channelId: string, rawPatch: unknown) {
+    return this.writeConfiguration(() => this.update(channelId, rawPatch));
+  }
+
+  private async update(channelId: string, rawPatch: unknown): Promise<DashboardChannelView> {
     const patch = updateChannelSchema.parse(rawPatch);
     const existing = this.store.getChannel(channelId);
     if (!existing) throw new UnionError('CHANNEL_NOT_FOUND', `Channel "${channelId}" does not exist.`);
 
     return this.configurationTransaction(existing,async()=>{
+    if (existing.kind === 'stdio_openai_tunnel' && patch.tunnel_id && patch.tunnel_id !== existing.config.tunnel_id)
+      this.checkTunnelBinding(patch.tunnel_id, channelId);
     const oldAudience=patch.audience!==undefined&&existing.kind==='http_cloudflare'
       ?this.getConfiguration(channelId).audience:undefined;
     const nextConfig = await this.patchConfiguration(existing,patch);

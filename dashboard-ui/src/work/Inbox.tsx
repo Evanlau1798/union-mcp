@@ -14,8 +14,8 @@ import { nav } from './navLabels';
 import { w } from './words';
 
 export type Edit = Room | 'group' | 'dm';
-export function RoomEditor({ edit, agents, close, change, enter }: {
-  edit: Edit; agents: Agent[]; close: () => void; change: Change; enter: (room: string) => void;
+export function RoomEditor({ edit, agents, reload, close, change, enter }: {
+  edit: Edit; agents: Agent[]; reload: () => void; close: () => void; change: Change; enter: (room: string) => void;
 }) {
   const existing = typeof edit === 'string' ? null : edit;
   const [name, setName] = useState(existing?.name ?? '');
@@ -40,8 +40,12 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
   }
   return <GlassDialog open onOpenChange={open => { if (!open && !busy) close(); }}>
     <GlassDialogContent>
-      <GlassDialogTitle>{w(existing ? '編輯' : group ? '新增群組' : '新增私訊')}</GlassDialogTitle>
-      <form className="wk-form" onSubmit={e => {
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <GlassDialogTitle>{w(existing ? '編輯' : group ? '新增群組' : '新增私訊')}</GlassDialogTitle>
+        {(group || edit==='dm') && !existing?.archived && <WorkAdmin pair onChange={reload}
+          selectCreated={group ? id => setMembers(current => current.includes(id) ? current : [...current, id]) : undefined}/>}
+      </div>
+      <form className="wk-form min-h-0 min-w-0" onSubmit={e => {
         e.preventDefault();
         const changed = existing && (members.length !== existing.members.filter(id => id !== 'user').length ||
           members.some(id => !existing.members.includes(id)));
@@ -49,6 +53,7 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
           ...(group && avatar !== (existing?.avatar ?? '') && { avatar }),
           members:group && (!existing || changed) ? members : undefined });
       }}>
+        <div className="wk-room-fields">
         {group && !existing?.archived && <>
           <div className="flex flex-wrap items-center gap-2">
             <Avatar agent={{ name:'#', avatar }}/>
@@ -78,12 +83,15 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
           <legend>{w('成員')}</legend>
           {!options.length && <p>{w('新增代理提示')}</p>}
           {options.map(a => {
-            const label = <span>{names.get(a.id)} · {a.platform} {a.archived && w('已封存')}</span>;
+            const label = <><Avatar agent={a}/><span>{names.get(a.id)}
+              {a.platform!==a.name && <small className="muted block">{a.platform}</small>}
+              {!a.archived && !a.last_seen && a.id !== 'codex' && <small className="muted block">{w('尚無連線紀錄')}</small>}
+              {a.archived && w('已封存')}</span></>;
             return group ? <label key={a.id}>
               <input type="checkbox" checked={members.includes(a.id)} onChange={e =>
                 setMembers(e.target.checked ? [...members,a.id] : members.filter(id => id !== a.id))}/>
               {label}
-            </label> : <button type="button" key={a.id} disabled={busy}
+            </label> : <button type="button" key={a.id} aria-label={names.get(a.id)} disabled={busy}
               onClick={() => void save({ action:'room', peer_id:a.id })}>{label}</button>;
           })}
         </fieldset>}
@@ -91,7 +99,8 @@ export function RoomEditor({ edit, agents, close, change, enter }: {
             onClick={() => confirmClear ? save({action:'clear_history', room_id:existing.id}) : setConfirmClear(true)}>
             {w(confirmClear ? '永久刪除所有訊息與工作紀錄' : '清空紀錄')}
           </GlassButton>}
-        <GlassDialogFooter>
+        </div>
+        <GlassDialogFooter className="shrink-0">
           <GlassDialogClose disabled={busy}>{w('取消')}</GlassDialogClose>
           {edit !== 'dm' && <GlassDialogClose type="submit" variant="solid" disabled={busy || processing || !name.trim()}>{w('儲存')}</GlassDialogClose>}
         </GlassDialogFooter>

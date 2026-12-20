@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { ReceiverIssue, ViewReceiver } from './RoomDelivery';
 import { request } from '../api';
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import { t, useLanguage } from '../i18n';
-import type { DeliveryStatus, Msg, Room } from './data';
+import type { Agent, DeliveryStatus, Msg, Room } from './data';
 import { w } from './words';
 
 const url = '/api/work/events';
@@ -21,13 +22,12 @@ export function receiptState(receipt:Receipt) {
     status === 'retrieved' || status === 'acknowledged' || status === 'processing';
   const issue = !replied && receipt.attention ? 'failed'
     : !replied && status && (issues.has(status) || status === 'cancelled') ? status : undefined;
-  const delivered = read || !issue;
-  const stage = w(replied ? '已回覆' : read ? '已讀' : '已送達');
+  const stage = w(replied ? '已回覆' : read ? '已讀' : '等待查收');
   const label = replied ? stage : receipt.attention ? w('待處理')
     : issue ? (read ? stage+' · ' : '')+w(labels[issue])
     : receipt.working ? w('工具執行中') : status === 'processing' ? w('處理中')
     : !read && status === 'notified' ? w('已通知但未查收') : stage;
-  return {delivered,read,replied,label,issue};
+  return {read,replied,label,issue};
 }
 type Log = {
   can_remind:boolean;
@@ -48,8 +48,21 @@ type Events = {
   subscriptions:{agent_id:string; paused:boolean; rooms:{id:string; muted:boolean}[]; logs:Log[]}[];
 };
 
+export function useDiscussionEnd(turn:Msg['discussion'],replied:boolean) {
+  const [,tick]=useState(0);
+  const until=turn?.expires_at;
+  const state=replied ? undefined : turn?.closed ?? (until!=null && until<=Date.now()?'expired':undefined);
+  useEffect(()=>{
+    if(state || replied || !until)return;
+    const timer=setTimeout(()=>tick(n=>n+1),Math.max(0,until-Date.now()+1));
+    return ()=>clearTimeout(timer);
+  },[until,state,replied]);
+  return state && w(state==='stopped'?'討論已中止':'討論已逾時');
+}
+
 export function DeliveryIssue({message,open}:{message:Msg;open:()=>void}) {
-  if (!message.receipts?.some(r => r.attention || r.status && issues.has(r.status))) return null;
+  if (message.discussion?.closed || !message.receipts?.some(r => (!message.discussion || r.actor === message.discussion.actor) &&
+    (r.attention || r.status && issues.has(r.status)))) return null;
   return <button type="button" className="grid size-8 shrink-0 place-items-center rounded-full text-amber-800 dark:text-amber-300"
     aria-label={w('交付異常')+' · #'+message.id} title={w('交付詳情')} aria-haspopup="dialog" onClick={open}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
@@ -59,8 +72,8 @@ export function DeliveryIssue({message,open}:{message:Msg;open:()=>void}) {
   </button>;
 }
 
-export function DeliveryDetails({message,room,names,close}:{
-  message:Msg; room:Room; names:Map<string,string>; close:()=>void;
+export function DeliveryDetails({message,room,names,agents,close}:{
+  message:Msg; room:Room; names:Map<string,string>; agents:Agent[]; close:()=>void;
 }) {
   const {resolved} = useLanguage();
   const [events,setEvents] = useState<Events>();
@@ -72,7 +85,9 @@ export function DeliveryDetails({message,room,names,close}:{
   const receipts = new Map(message.receipts?.map(r => [r.actor,r]));
   const members = new Set(room.members);
   const isBot = (id:string) => id !== 'user' && id !== 'codex';
-  const actors = [...new Set([...members,...message.mentions,...receipts.keys()])]
+  const {discussion} = message;
+  const end = useDiscussionEnd(discussion, !!discussion && !!receipts.get(discussion.actor)?.replied_at);
+  const actors = discussion ? [discussion.actor] : [...new Set([...members,...message.mentions,...receipts.keys()])]
     .filter(id => id !== message.sender_id && (receipts.has(id) || isBot(id)));
   const needed = actors.some(isBot);
   useEffect(() => {
@@ -86,7 +101,7 @@ export function DeliveryDetails({message,room,names,close}:{
   },[needed,revision]);
 
   async function remind(agent_id:string) {
-    if (busy || !events?.local) return;
+    if (busy || !events?.local || end) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -103,6 +118,7 @@ export function DeliveryDetails({message,room,names,close}:{
     <GlassDialogContent>
       <GlassDialogTitle>{w('交付詳情')} · #{message.id}</GlassDialogTitle>
       <div className="grid min-w-0 gap-2 overflow-auto overscroll-contain text-sm wrap-anywhere" data-glass-skip="">
+        {discussion && <p className="font-medium">{w('討論輪次')} {discussion.turn}/{discussion.total}</p>}
         {!actors.length ? <p>{w('無收件紀錄')}</p> : !needed ? null : failed ? <div role="alert">
           {w('無法載入通知紀錄')}
           <button type="button" className="wk-link" onClick={() => {fail(false);reload(n=>n+1);}}>{w('重新載入')}</button>
@@ -134,29 +150,35 @@ export function DeliveryDetails({message,room,names,close}:{
           const times = [[w('通知時間'),earliest('sent_at')],[w('接收端已接受通知'),earliest('ack_at')],[w('已讀'),read],
             [w('已要求接續'),receipt?.reminded_at],[w('已接續'),receipt?.resumed_at],
             [w('最近進度'),receipt?.progress_at],[w('已回覆'),reply]] as const;
-          const canRemind = !receipt?.attention && !receipt?.working && logs.some(l => l.can_remind) &&
+          const canRemind = !end && !receipt?.attention && !receipt?.working && logs.some(l => l.can_remind) &&
             events?.local && sub && !sub.paused && !muted && !room.archived && member &&
             receipt && message.state !== 'cancelled' && status && remindable.has(status);
           return <section key={actor} className="grid min-w-0 gap-1 rounded-2xl bg-(--wash) p-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-              <strong><bdi>{name}</bdi></strong>
+              <strong>{discussion && w('收件者')+' · '}<bdi>{name}</bdi></strong>
               <span className={status && issues.has(status) ? 'text-amber-800 dark:text-amber-300' : undefined}>
-                {[stage?.label,notification].filter(Boolean).join(' · ') || w('無收件紀錄')}
+                {end && !stage?.replied ? (stage?.read ? w('已讀')+' · ' : '')+end :
+                  [stage?.label,notification].filter(Boolean).join(' · ') || w('無收件紀錄')}
               </span>
             </div>
             <p className="text-xs text-(--muted)">
               {room.archived ? w('已封存') : !member ? w('已離開對話') : w(room.kind === 'group' ? '群組可見' : '私訊')}
-              {room.kind === 'group' && ' · '+w(mentioned ? '已提及' : '未提及')}
+              {room.kind === 'group' && !discussion && ' · '+w(mentioned ? '已提及' : '未提及')}
               {sub?.paused && ' · '+w('暫停通知')}{muted && ' · '+w('群組已靜音')}
             </p>
-            {receipt?.attention && !stage?.replied ? <p role="alert">{w('已讀後中斷')} · {w('請先核對執行結果')}</p>
+            {!end && isBot(actor) && member && receipt && !stage?.read && !stage?.replied && !room.archived &&
+              message.state !== 'cancelled' && <ReceiverIssue actor={actor}/>}
+            {end ? null : receipt?.attention && !stage?.replied ? <p role="alert">{w('已讀後中斷')} · {w('請先核對執行結果')}</p>
               : !stage?.read && !sub?.paused && !muted && member && !room.archived &&
                 (status === 'delayed' || status === 'failed' || status === 'blocked') && <p>{w('檢查收件設定')}</p>}
             {times.map(([label,time]) => time != null && <p key={label} className="text-xs">
               {label} · <time dateTime={new Date(time).toISOString()}>{date.format(time)}</time>
             </p>)}
-            {isBot(actor) && (receipt || log) && <div className="flex flex-wrap items-center justify-between gap-x-2">
-              <span>{w('提醒次數')} · {reminders}</span>
+            {!end && member && isBot(actor) && !room.archived && stage?.read && !stage.replied &&
+              <ViewReceiver platform={agents.find(a=>a.id===actor)?.platform}/>}
+            {isBot(actor) && (receipt || log) && (reminders > 0 || canRemind || sent.includes(actor)) &&
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+              {reminders > 0 && <span>{w('提醒次數')} · {reminders}</span>}
               {sent.includes(actor) ? <span role="status">{w('已要求提醒')}</span> :
                 canRemind && <button type="button" className="wk-link" aria-label={w('提醒')+' · '+name}
                   disabled={busy} onClick={() => void remind(actor)}>{w('提醒')}</button>}

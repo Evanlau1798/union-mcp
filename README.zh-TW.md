@@ -88,7 +88,7 @@ npm.cmd test
 
 要[用手機查看控制台](docs/dashboard.md#connect-a-phone)，請在電腦開啟「設定 → 區域網路 → 允許區網連入」。手機須與電腦位於同一私人子網路，登入前請核對 HTTPS 憑證指紋。此功能預設關閉。開啟時可選擇自動關閉時間（預設 8 小時），或選「永不」取消計時。重啟控制台仍會關閉區網連入。MCP 服務仍只接受本機連線。
 
-ChatGPT 也可以透過 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) 使用私有的 stdio 通道。
+ChatGPT 也可以透過 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) 使用私有的 stdio 通道。若控制台已有「連接 ChatGPT」，可直接[下載並匯入外掛 ZIP](docs/connect.zh-TW.md#chatgpt--openai-tunnel)。
 
 ## 文件導覽
 

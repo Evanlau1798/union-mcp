@@ -17,7 +17,8 @@ function Block({ rows, render, initial, hit }: {
   const mounted = visible || focused || hit;
   useLayoutEffect(() => {
     const el = ref.current!;
-    const observer = new IntersectionObserver(([entry]) => {
+    const observer = new IntersectionObserver(entries => {
+      const entry = entries[entries.length - 1];
       if (!entry.isIntersecting && el.clientHeight) height.current = el.clientHeight;
       setVisible(entry.isIntersecting);
     }, { root:el.closest('.wk-scroll'), rootMargin:'800px 0px' });

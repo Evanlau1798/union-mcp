@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {workEnabled} from '../dist/work-enabled.js';
+import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {once} from 'node:events';
@@ -28,8 +29,11 @@ async function fixture(t,work=true){
   const dir=await mkdtemp(join(tmpdir(),"union channel's work-"));
   const previous=process.env;
   process.env={...previous};
-  if(work)process.env.UNION_MCP_ENABLE_WORK='1';
-  else delete process.env.UNION_MCP_ENABLE_WORK;
+  if(work)delete process.env.UNION_MCP_ENABLE_WORK;
+  else process.env.UNION_MCP_ENABLE_WORK='0';
+  delete process.env.UNION_MCP_WORK_MANAGED;
+  await mkdir(join(dir,'static'));
+  await writeFile(join(dir,'static','index.html'),'<!doctype html><html lang="en"><head></head><body></body></html>');
   for(const key of ['DB','ORIGIN','WAKE_ORIGIN','WAKE_PORT','PREVIEW'])delete process.env['UNION_MCP_WORK_'+key];
   const authPath=join(dir,'auth.json'),managedServicesPath=join(dir,'services.json');
   const credentials={username:'operator',password:'SyntheticPassword#2026'};
@@ -89,8 +93,25 @@ async function fixture(t,work=true){
   return {reopen,api,create,patch,profile,started,dbPath,launch,pair,managedServicesPath,dashboard};
 }
 
-test('stable dashboard does not open Work data, expose APIs or configure bot launchers',async t=>{
+test('default dashboard opens Work and binds only a managed HTTP launcher to its store',async t=>{
+  const f=await fixture(t);
+  assert.equal(workEnabled(),false);
+  await f.api('/api/work');
+  await f.create();
+  const {env}=await f.profile();
+  assert.equal(env.UNION_MCP_WORK_DB,f.dbPath);
+  Object.assign(process.env,env);
+  assert.equal(workEnabled(),true);
+  process.env.UNION_MCP_ENABLE_WORK='0';
+  assert.equal(workEnabled(),false);
+  const html=await (await fetch(f.dashboard.url)).text();
+  assert.doesNotMatch(html,/data-work="off"/);
+});
+
+test('disabled dashboard does not open Work data, expose APIs or configure bot launchers',async t=>{
   const f=await fixture(t,false);
+  const html=await (await fetch(f.dashboard.url)).text();
+  assert.match(html,/data-work="off"/);
   for(const path of ['/api/work','/api/work/mail','/api/work/connections'])await f.api(path,undefined,404);
   await f.api('/api/work',{action:'pair',name:'Bot',operation_id:crypto.randomUUID()},404);
   await f.create();
@@ -204,6 +225,28 @@ test('one local decision binds each Bot to its revision, sender, test and activa
   assert.equal(sent.length,4);
 });
 
+test('chat readiness is room-scoped and reflects pauses, pairing and actual waits without exposing connection data',async t=>{
+  const f=await fixture(t);
+  await f.create();
+  const db=await f.launch();
+  const call=body=>f.api('/api/work',{operation_id:crypto.randomUUID(),...body});
+  const {agent_id:a}=await f.pair(db);
+  const {agent_id:b}=await call({action:'pair',name:'Another'});
+  const {room_id:dm}=await call({action:'room',peer_id:a});
+  const {room_id:group}=await call({action:'room',name:'Group',members:[a,b]});
+  const state=id=>f.api(events+'?room_id='+id);
+  assert.deepEqual(await state(dm),{room_id:dm,receivers:{[a]:'unconfirmed'}});
+  assert.deepEqual((await state(group)).receivers,{[a]:'unconfirmed',[b]:'unpaired'});
+  db.prepare('INSERT INTO work_waiting(actor,owner,until) VALUES(?,?,?)').run(a,'fixture',Date.now()+30000);
+  assert.equal((await state(dm)).receivers[a],'waiting');
+  await f.api(events,{agent_id:a,action:'mute_room',room_id:group,muted:true});
+  assert.equal((await state(group)).receivers[a],'muted');
+  assert.equal((await state(dm)).receivers[a],'waiting');
+  await f.api(events,{agent_id:a,action:'pause',paused:true});
+  assert.equal((await state(dm)).receivers[a],'paused');
+  await f.api(events+'?room_id='+crypto.randomUUID(),undefined,404);
+});
+
 test('Bot status reports actual waiting and retrieval even without an event notification',async t=>{
   const f=await fixture(t);
   await f.create();
@@ -217,11 +260,20 @@ test('Bot status reports actual waiting and retrieval even without an event noti
   const call=payload=>f.api('/api/work',{operation_id:crypto.randomUUID(),...payload});
   const {room_id}=await call({action:'room',peer_id:agent_id});
   const {message_id}=await call({action:'send',room_id,text:'read test'});
+  const stored=await status();
+  assert.equal(stored.pending_inbox,true);
+  assert.equal(stored.logs.length,0);
+  assert.equal(JSON.stringify(stored).includes('read test'),false);
   const now=Date.now();
   db.prepare('INSERT INTO work_reads(msg,actor,read_at) VALUES(?,?,?)').run(message_id,agent_id,now);
   const actual=await status();
   assert.equal(actual.waiting_until,null);
   assert.equal(actual.last_read_at,now);
+  assert.equal(actual.pending_inbox,false);
+  await call({action:'send',room_id,text:'second'});
+  assert.equal((await status()).pending_inbox,true);
+  await call({action:'edit_room',room_id,archived:true});
+  assert.equal((await status()).pending_inbox,false);
 });
 
 test('fresh HTTP with an existing external tunnel shares private Work storage without provisioning a tunnel or wake host',async t=>{
@@ -249,11 +301,18 @@ test('dashboard resolves only one managed source, follows changes immediately an
   const f=await fixture(t);
   await f.create();
   const source=async()=>(await f.api(connections)).origin;
+  const setup=async()=>(await f.api(events)).setup_origin;
+  assert.equal(await setup(),http.public_url);
   assert.equal(await source(),http.public_url);
   assert.equal(process.env.UNION_MCP_WORK_ORIGIN,undefined);
   await f.create({slug:'second',port:28118,public_url:'https://second.example.invalid'});
   assert.equal(await source(),undefined);
+  assert.equal(await setup(),undefined);
   process.env.UNION_MCP_WORK_ORIGIN=http.public_url;
+  assert.equal(await setup(),http.public_url);
+  process.env.UNION_MCP_WORK_WAKE_PORT='59273';
+  assert.equal(await setup(),undefined);
+  delete process.env.UNION_MCP_WORK_WAKE_PORT;
   assert.equal(await source(),http.public_url);
   process.env.UNION_MCP_WORK_ORIGIN='invalid';
   await f.api(channel,undefined,200,'DELETE');

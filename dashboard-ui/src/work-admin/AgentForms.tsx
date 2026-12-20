@@ -8,6 +8,7 @@ import { Avatar, makeAvatar } from './Avatar';
 import type { Subscription } from './EventSubscriptions';
 import { DeliverySummary } from './Delivery';
 import { w } from './labels';
+import { pairText } from './pairCopy';
 
 type Agent = {
   id: string; name: string; platform: string; parent_id: string | null;
@@ -40,7 +41,7 @@ const option = (a: Agent, name = a.name) => ({
   value: a.id, label: [name, a.name !== a.platform && platformLabel(a.platform), a.archived && w('已封存')].filter(Boolean).join(' · '),
 });
 
-export function Pair({ data, change }: { data: Snapshot; change: Change }) {
+export function Pair({ data, change, selectCreated }: { data: Snapshot; change: Change; selectCreated?: boolean }) {
   const [choice, select] = useState(platforms[0]);
   const [custom, setCustom] = useState('');
   const [editedName, setName] = useState<string>();
@@ -69,6 +70,7 @@ export function Pair({ data, change }: { data: Snapshot; change: Change }) {
           if (!editedName?.trim()) setName(undefined);
           select(value);
         }} />
+      {task === '-' && platforms.includes(choice) && <p className="muted text-sm leading-relaxed">{pairText('beforePairing')}</p>}
       {choice === 'custom' && <label className="grid gap-2">{w('自訂平台')}
         <GlassInput {...input} required maxLength={64} value={custom} onValueChange={setCustom} />
       </label>}
@@ -85,7 +87,7 @@ export function Pair({ data, change }: { data: Snapshot; change: Change }) {
         </div>
       </details>}
       {task !== '-' && <p className="muted text-xs">{w('新 Bot 將接手此任務並加入對話。')} {w('配對後請私下複製權杖，勿貼到對話中。')}</p>}
-      <GlassButton {...chip} className="chip primary justify-self-end" type="submit" disabled={!valid}>{w('新增 Bot')}</GlassButton>
+      <GlassButton {...chip} className="chip primary justify-self-end" type="submit" disabled={!valid}>{selectCreated && task === '-' ? w('新增並勾選') : w('新增 Bot')}</GlassButton>
     </form>
   );
 }
@@ -287,7 +289,7 @@ export function AgentStatus({ agent, item }: { agent: Agent; item?: Subscription
   return <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs wrap-anywhere">
     <span>{status}</span>
     {!!agent.last_seen && !agent.archived && <span>{w('上次連線')} · {localTime(agent.last_seen)}</span>}
-    {!agent.archived && item && <>
+    {!agent.archived && item && (item.paired || item.active_events.length > 0 || !!item.logs.length) && <>
       <DeliverySummary item={item} compact />
     </>}
     {!agent.archived && agent.wake_status !== 'off' && <span>{w('原生排程')} · {report(agent.wake_status)}</span>}
@@ -303,7 +305,7 @@ function AgentRow({ agent, edit, item, pending }: { item?: Subscription; agent: 
         <span className="grid min-w-0 flex-1 gap-0.5 wrap-anywhere">
           <strong>{agent.name}</strong>
           {pending && <strong className="text-amber-800 dark:text-amber-300">{w('收到重新連結要求')}</strong>}
-          <span className="muted text-xs">{platformLabel(agent.platform)}</span>
+          {platformLabel(agent.platform) !== agent.name && <span className="muted text-xs">{platformLabel(agent.platform)}</span>}
           {agent.bio && <span className="line-clamp-2 whitespace-pre-wrap">{agent.bio}</span>}
           <AgentStatus agent={agent} item={item} />
         </span>
@@ -320,7 +322,7 @@ export function Agents({ data, edit, subscriptions, recovering }: {
   const archived = data.agents.filter(a => a.archived);
   const row = (agent: Agent) => <AgentRow key={agent.id} pending={recovering.has(agent.id)}
     agent={{...agent, name: names.get(agent.id) ?? agent.name}} item={subscriptions?.find(s => s.agent_id === agent.id)} edit={edit} />;
-  if (!data.agents.length) return <p className="muted">{w('尚無 Bot')}</p>;
+  if (!data.agents.length) return null;
   return <>
     {data.agents.filter(a => !a.archived).map(row)}
     {!!archived.length && <details>

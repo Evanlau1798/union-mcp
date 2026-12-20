@@ -9,6 +9,30 @@ import {activeAgent,eventMonitor,install,names as events} from './work-events-mo
 import {mute,wakeAllowed} from './work-recovery.js';
 import {remindWake,changeDevice,changeWake,readyWake,wakeState,wakeTestEnabled,workSource} from './work-wake.js';
 
+// Chat needs only the current recipients. Never load the full delivery history,
+// pairing URLs or private listener instructions just to render the chat header.
+export function roomReceivers({db}:WorkStore,room:string){
+  const record=db.prepare("SELECT kind FROM rooms WHERE id=? AND kind IN ('dm','group') AND NOT archived").get(room);
+  if(!record)return;
+  install(db);
+  const source=workSource(db),now=Date.now();
+  const event=record.kind==='dm'?'work.direct_message':'work.mentioned';
+  const members=db.prepare(`SELECT a.id,a.last_seen,w.until,
+    EXISTS(SELECT 1 FROM work_silent WHERE actor=a.id AND room='') paused,
+    EXISTS(SELECT 1 FROM work_silent WHERE actor=a.id AND room=m.room) muted
+    FROM members m JOIN agents a ON a.id=m.actor LEFT JOIN work_waiting w ON w.actor=a.id
+    WHERE m.room=? AND ${activeAgent}`).all(room);
+  return Object.fromEntries(members.map(row=>{
+    const id=String(row.id);
+    if(row.paused||row.muted)return [id,row.paused?'paused':'muted'];
+    if(Number(row.until)>now)return [id,'waiting'];
+    if(activeEvents(db,id,room).includes(event))return [id,'subscribed'];
+    const {paired,wake}=wakeState(db,id,source);
+    if(wake?.connected && wake.events.includes(event))return [id,'subscribed'];
+    return [id,paired||row.last_seen?'unconfirmed':'unpaired'];
+  }));
+}
+
 export async function workSettings(store:WorkStore,path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(b:unknown)=>boolean){
   const db=store.db;
   if(path==='/api/work/preferences'&&['GET','PUT'].includes(req.method!)){
@@ -108,9 +132,13 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
         (listener&&remindWake(db,agent_id,msg,true)));
       return {...row,can_remind};
     });
-    return {agent_id,name:r.name,...state,dm_archived:!!room?.archived,can_test:can_test||!!(listener&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
+    return {agent_id,name:r.name,...state,pending_inbox:store.hasPendingMessage(agent_id),
+      dm_archived:!!room?.archived,can_test:can_test||!!(listener&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
       waiting_until:r.waiting_until,last_read_at:r.last_read_at,active:!!active_events.length,active_events,...history,logs};
   });
-  sendJson(res,200,{events,subscriptions,local,wake_url:listener?.url,...ticket});
+  // Offer a shortcut only on the host and only for the origin Work actually uses.
+  const setup_origin=local && !listener && process.env.UNION_MCP_WORK_WAKE_ORIGIN===undefined &&
+    process.env.UNION_MCP_WORK_WAKE_PORT===undefined ? source.origin : undefined;
+  sendJson(res,200,{events,subscriptions,local,setup_origin,wake_url:listener?.url,...ticket});
   return true;
 }

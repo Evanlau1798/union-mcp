@@ -216,7 +216,7 @@ export function Input({local,session,change,open,turn,conversation,queue,project
   }
   const action=running?'enqueue':'develop';
   const placeholder=d(running?'輸入指示以排隊或立即引導，@ 引用對話':turn?'繼續工作，輸入 / 選指令、@ 引用對話':'描述工作，輸入 / 選指令、@ 引用對話');
-  const projectName=source?.id==='home'?d('家目錄'):source?.name;
+  const projectName=source?.name || (source?.id==='home'?d('家目錄'):undefined);
   return <>
     {prompt==='full' && local && !running && <ConfirmFull cwd={source?.root??conversation?.cwd??''}
       cancel={()=>setPrompt(undefined)} submit={()=>{setAccess('full');setPrompt(undefined)}}/>}
@@ -275,11 +275,11 @@ export function Input({local,session,change,open,turn,conversation,queue,project
         {effort && <span>{d('思考程度從下一輪生效。')}</span>}
         {(access==='full'||turn?.access==='full') && <span>{d('佇列中的下一輪使用專案權限。')}</span>}
       </div>}
-      {menu&&<div role="listbox" aria-label={d(query===null?'工作指令':'參照檔案')} className="grid max-h-44 overflow-y-auto">
+      {menu&&<div role="listbox" aria-label={d(query===null?'工作指令':'參照檔案')} className="wk-mentions dev-commands">
         {!options.length&&<small>{query?d('沒有符合的檔案'):d('查找檔案')}</small>}
         {options.map((o,n)=><button key={o.label} type="button" role="option" aria-selected={selected===n}
-          className="text-left rounded-xl px-3 py-2 truncate aria-selected:bg-blue-500/20"
-          onMouseDown={e=>e.preventDefault()} onClick={()=>pick(o)}>{o.label}</button>)}
+          title={o.label}
+          onMouseDown={e=>e.preventDefault()} onClick={()=>pick(o)}><span className="truncate">{o.label}</span></button>)}
       </div>}
       <div className="wk-editor">
         {picker.mirror}

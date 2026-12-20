@@ -16,12 +16,27 @@
 .dev-meta { overflow-wrap:anywhere; padding-inline:16px; }
 .dev-meta time { font-variant-numeric:tabular-nums; }
 .dev-turn { width:min(100%,190px); margin-inline-start:auto; }
-.dev-cwd { min-width:0; max-width:50%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12px; color:var(--muted); }
+.dev-cwd {
+  display:flex; align-items:center; gap:4px; min-width:0; max-width:50%; min-height:32px; cursor:pointer;
+  border-radius:8px; text-align:left; color:var(--muted); font-size:12px;
+}
+.dev-cwd code { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dev-cwd[aria-expanded=true] code {
+  white-space:normal; overflow-wrap:anywhere; max-height:22dvh; overflow:auto; user-select:text;
+}
+.dev-cwd[aria-expanded=true] svg { transform:rotate(180deg); }
+.dev-cwd:focus-visible { outline:2px solid var(--accent); }
+.dev-cwd:hover { color:inherit; }
 @container (max-width:600px) {
   .dev .wk-header:has(.dev-cwd) { flex-wrap:wrap; }
   .dev .dev-cwd { order:1; flex:0 0 100%; max-width:100%; }
 }
 .dev-start { display:flex; flex-direction:column; }
+@media (max-height:540px) {
+  .dev-start .dev-welcome { padding-block:4px; }
+  .dev-start .dev-welcome > span { display:none; }
+  .dev-start .dev-welcome .dev-flat { margin-bottom:4px; }
+}
 .dev-welcome { margin:auto; padding:24px 0; text-align:center; max-width:min(100%,46rem); }
 .dev-welcome > span { display:block; width:44px; height:44px; background:currentColor; opacity:.35; mask:url('/union.svg') center/contain; margin:0 auto 20px; }
 .dev-welcome .dev-flat { margin:0 auto 14px; min-height:44px; gap:7px; padding:6px 12px; font-size:clamp(20px,2vw,28px); font-weight:500; }

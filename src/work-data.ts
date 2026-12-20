@@ -11,7 +11,7 @@ import {mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {UnionError} from './errors.js';
 import {redactPreview} from './telemetry-redact.js';
-import {available,standby,type Receiver} from './work-handling.js';
+import {available,currentTurn,standby,type Receiver} from './work-handling.js';
 
 export type Row = Record<string,unknown>;
 export const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -42,7 +42,7 @@ const pendingMail=`FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON
   JOIN members a ON a.actor=d.actor AND a.room=r.id
   WHERE d.actor=? AND d.state='stored' AND m.state!='cancelled' AND NOT r.archived
     AND NOT EXISTS(SELECT 1 FROM work_reads rd WHERE rd.msg=d.msg AND rd.actor=d.actor AND rd.replied_at IS NOT NULL)`;
-const ordinaryMail=pendingMail+' AND NOT EXISTS(SELECT 1 FROM work_mail_tests WHERE msg=d.msg)';
+const ordinaryMail=pendingMail+` AND NOT EXISTS(SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${currentTurn('m','?')}`;
 export class WorkData {
   readonly db:DatabaseSync;
   private readonly waitOwners=new Set<string>();
@@ -120,10 +120,16 @@ export class WorkData {
   protected visible(actor:string){
     return actor==='user'?'1':'room_id IN (SELECT room FROM members WHERE actor=?)';
   }
+  // Event webhooks can be unavailable even though a bot has a message to pick up.
+  hasPendingMessage(actor:string){
+    return !!this.get(`SELECT 1 ${ordinaryMail} AND m.kind='message'
+      AND NOT EXISTS (SELECT 1 FROM work_reads WHERE actor=d.actor AND msg=d.msg)
+      LIMIT 1`, actor, Date.now());
+  }
   hint(actor:string,task?:string){
     this.active(actor);
     const scope=this.taskScope(actor)??task;
-    return Number(this.get('SELECT count(*) n '+ordinaryMail+' AND (? IS NULL OR m.task_id=?)',actor,scope??null,scope??null)!.n);
+    return Number(this.get('SELECT count(*) n '+ordinaryMail+' AND (? IS NULL OR m.task_id=?)',actor,Date.now(),scope??null,scope??null)!.n);
   }
   taskScope(actor:string){return this.get('SELECT scope FROM agents WHERE id=?',actor)?.scope as string|null|undefined}
   protected rows(rows:Row[]):Row[]{
@@ -207,7 +213,7 @@ export class WorkData {
   }
   protected pending(actor:string,bound:number,exact=false,limit=inboxPageMax,receiver?:Receiver){
     const rows=receiver?available(this.db,actor,receiver,bound,exact,limit):
-      this.all(`SELECT m.* ${exact?pendingMail:ordinaryMail} AND d.msg${exact?'=':'>'}? ORDER BY d.msg LIMIT ?`,actor,bound,limit);
+      this.all(`SELECT m.* ${exact?pendingMail:ordinaryMail} AND d.msg${exact?'=':'>'}? ORDER BY d.msg LIMIT ?`,actor,...(exact?[]:[Date.now()]),bound,limit);
     const messages=this.rows(rows);
     return {messages,cursor:Math.max(bound,Number(rows.at(-1)?.id??0)),
       ...(receiver&&messages.length>1?{deliveries:messages.map(m=>this.routing(actor,m))}:{}),
@@ -240,7 +246,7 @@ export class WorkData {
     if(!exact)return {me:actor,tasks,...page,cursor,...active};
     const {unread_count,pending_rooms,oldest}=this.get(`SELECT count(*) unread_count,
       count(DISTINCT r.id) pending_rooms,min(m.created_at) oldest ${ordinaryMail}
-      AND (? IS NULL OR m.task_id=?)`,actor,task,task)!;
+      AND (? IS NULL OR m.task_id=?)`,actor,Date.now(),task,task)!;
     const inbox_summary={unread_count,pending_rooms,oldest_unread_seconds:oldest==null?0:Math.max(0,Math.floor((Date.now()-Number(oldest))/1000))};
     // An exact delivery says nothing about older unread messages. Start catch-up at zero.
     const start=receiver?.catchUp&&!task&&page.messages.length?{cursor:0}:{};

@@ -1,5 +1,5 @@
 import { CopyButton } from '@/components/CopyButton';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { t, useLanguage } from '../i18n';
 import { MenuItem } from '@ui-sdk/react/menu';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
@@ -188,11 +188,12 @@ export function Earlier({feed}: {feed: Feed}) {
 }
 
 type Props = {
+  follow?: Ref<() => void>;
   session?: Session; develop?: (taskId:string) => void; latest?: () => void; newer?: boolean;
   feed: Feed; names: Map<string,string>; change: Change; target?: number; unread?: number;
   agents: Agent[]; onReply?: (msg: Msg) => void; canClear?: boolean;
 } & ({ onTools: (msg: Msg) => void; records?: never } | { records: Msg[]; onTools?: never });
-export function Messages({ feed, names, agents, change, target, unread, onReply, onTools, records, canClear, develop, session, latest, newer }: Props) {
+export function Messages({ feed, names, agents, change, target, unread, onReply, onTools, records, canClear, develop, session, latest, newer, follow }: Props) {
   const { resolved } = useLanguage();
   const originals = useMemo(() => new Map(agents.map(a => [a.id,a.name])),[agents]);
   const list = useRef<HTMLDivElement>(null);
@@ -330,6 +331,16 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
       jump(undefined);
     }
   },[quoteId,destination,rows,feed.paging,feed.more]);
+  function toEnd() {
+    jump(undefined);
+    pinned.current = true;
+    setAway(false);
+    if (positionKey) session?.delete(positionKey);
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }
+  // Only a successful send from this composer follows the conversation.
+  // An incoming message (including one from another device) leaves history in place.
+  useImperativeHandle(follow, () => toEnd);
   if (!rows) return <div className="wk-log">
     <p role="status" className="wk-empty">{w(feed.failed ? '操作失敗' : '載入中')}</p>
   </div>;
@@ -390,27 +401,22 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
               {chat && <MenuItem onSelect={() => showDelivery(m.id)}>{w('交付詳情')}</MenuItem>}
             </RowMenu></div>}
             </div>
-            {(develop || chat) && !!m.receipts?.length && <div className="flex max-w-full items-start">
+            {(develop || chat) && (m.discussion || !!m.receipts?.length) && <div className="flex max-w-full items-start">
               {chat && <DeliveryIssue message={m} open={() => showDelivery(m.id)}/>}
-              <Receipts receipts={m.receipts} group={room?.kind === 'group'} names={names}
+              <Receipts receipts={m.receipts ?? []} discussion={m.discussion} group={room?.kind === 'group'} names={names}
                 open={chat ? () => showDelivery(m.id) : undefined}/>
             </div>}
           </article></div>;
       }}/>
     </div>
-    {selected && room && <DeliveryDetails key={selected.id} message={selected} room={room} names={names}
+    {selected && room && <DeliveryDetails key={selected.id} message={selected} room={room} names={names} agents={agents}
       close={() => showDelivery(undefined)}/>}
     {picture && <Picture src={picture} close={() => setPicture(undefined)}/>}
     {(away || latest) && <button type="button" className="wk-latest" data-new={fresh}
       title={w('最新訊息')} aria-label={w(fresh ? '新訊息' : '最新訊息')} onClick={() => {
-        jump(undefined);
         if (latest) return latest();
-        const el = list.current;
-        if (el) {
-          pinned.current = true;
-          el.scrollTop = el.scrollHeight;
-          el.focus({ preventScroll:true });
-        }
+        toEnd();
+        list.current?.focus({ preventScroll:true });
       }}>
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>

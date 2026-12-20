@@ -1,3 +1,4 @@
+import {attachTurnOrder} from './work-discussion.js';
 import type { DatabaseSync } from 'node:sqlite';
 import {deliveryStatus,enabled} from './work-recovery.js';
 import type { Row } from './work-data.js';
@@ -52,6 +53,7 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
   const chat = new Map(messages.filter(m => m.kind==='message' && m.state!=='cancelled')
     .map(m => [m.id,m]));
   if (!chat.size) return;
+  attachTurnOrder(db,chat);
   const history=new Map<string,Row>();
   if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='work_recovery'").get()){
     const rows=db.prepare(`SELECT l.msg,l.actor,l.created created_at,l.sent_at,l.error,l.retry_at,
