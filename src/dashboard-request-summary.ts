@@ -128,6 +128,7 @@ export function describeRequest(request:RequestDescriptionInput,
   const meaningful=summary.results.filter(f=>['標準輸出','錯誤輸出','訊息','內容','結果','summary','answer'].includes(f.label)&&f.value.trim());
   const unique=[...new Set(meaningful.map(f=>f.notice?tr(f.value):f.value))];
   let response=unique.join('\n');
+  if (request.error_code === 'WORK_DELIVERY_UNAVAILABLE') response=tr('請在查收訊息的同一個工作階段回覆。若已關閉，請先查閱原對話，確認尚未回覆再依訊息編號查收。');
   if(poll&&request.status==='completed'){
     const state=summary.results.find(f=>f.label==='狀態')?.value;
     const code=summary.results.find(f=>f.label==='結束代碼')?.value;

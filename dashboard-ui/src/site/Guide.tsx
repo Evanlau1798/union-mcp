@@ -46,10 +46,10 @@ export function Guide({install}:{install:ReactNode}){
   const steps=[
     {
       title:t('Install Union MCP','安裝 Union MCP','安装 Union MCP','Union MCP をインストール'),
-      text:t('Run the PowerShell command, or choose Download ZIP. Under Assets get Union-MCP-win-x64.zip. Right-click it → Extract All. Open the extracted folder and double-click Union MCP.exe.',
-          '可用 PowerShell 執行指令，或按「下載 ZIP」。在 Assets 下載 Union-MCP-win-x64.zip，按右鍵選「解壓縮全部」。開啟解壓後的資料夾，按兩下 Union MCP.exe。',
-          '可用 PowerShell 运行命令，或点击“下载 ZIP”。在 Assets 下载 Union-MCP-win-x64.zip，右键选择“全部解压缩”。打开解压后的文件夹，双击 Union MCP.exe。',
-          'PowerShell でコマンドを実行するか、「ZIP をダウンロード」から Assets の Union-MCP-win-x64.zip を入手します。右クリックで「すべて展開」を選び、展開先の Union MCP.exe をダブルクリックします。'),
+      text:t('Paste the command into PowerShell, or download the Windows x64 ZIP. Right-click the ZIP, choose Extract All, then double-click Union MCP.exe in the extracted folder.',
+          '把指令貼到 PowerShell 執行，或直接下載 Windows x64 ZIP。要用 ZIP 安裝，請在壓縮檔上按右鍵，選「解壓縮全部」，再打開解壓後的資料夾，按兩下 Union MCP.exe。',
+          '把命令粘贴到 PowerShell 执行，或直接下载 Windows x64 ZIP。使用 ZIP 时，右键点击压缩包，选择“全部解压缩”，然后打开解压后的文件夹，双击 Union MCP.exe。',
+          'コマンドを PowerShell に貼り付けて実行するか、Windows x64 版の ZIP をダウンロードします。ZIP を右クリックして「すべて展開」を選び、展開先の Union MCP.exe をダブルクリックします。'),
       panel:install,
     },
     {

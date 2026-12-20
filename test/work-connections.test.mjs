@@ -124,7 +124,8 @@ test('Access verifies the connector before discovery, isolates contexts, and che
     const {agent_id}=await store.call('user',{action:'pair',name,operation_id:crypto.randomUUID()});
     const act=(action,url)=>changeConnection(store.db,origin,{agent_id,action,url});
     assert.ok(act('create'));
-    const {url}=connections(store.db).find(x=>x.agent_id===agent_id);
+    const row=()=>connections(store.db).find(x=>x.agent_id===agent_id);
+    const {url}=row();
     assert.equal(await rpc(url,null,'tools/list'),403);
     const list=await rpc(url,name,'tools/list');
     assert.ok(list.tools.some(x=>x.name==='inbox'));
@@ -133,10 +134,13 @@ test('Access verifies the connector before discovery, isolates contexts, and che
     assert.equal(await rpc(url,name,'events/subscribe'),403);
     assert.ok(act('confirm',url));
     assert.equal(await rpc(url,'wrong','tools/call',open),403);
+    await rpc(url,name,'tools/list');
+    assert.equal(row().opened_at,undefined,'discovery alone is not a successful Work open');
     const result=await rpc(url,name,'tools/call',open);
     assert.ok(result.structuredContent?.context_id,JSON.stringify(result.structuredContent?.code));
+    const first=row().opened_at;
+    assert.ok(first>=row().paired_at,'record the first successful Work context for this pairing');
     if(name==='Grok Bot'){
-      const row=()=>connections(store.db).find(x=>x.agent_id===agent_id);
       assert.equal(await rpc(url,'wrong','tools/call',open),403);
       assert.equal(row().issue?.code,'CONNECTOR_CHANGED');
       const candidate=row().recovery;
@@ -156,7 +160,15 @@ test('Access verifies the connector before discovery, isolates contexts, and che
       assert.equal(row().recovery,undefined);
       const closeOld={name:'task_close',arguments:{context_id:result.structuredContent.context_id}};
       assert.equal((await rpc(url,'renewed','tools/call',closeOld)).isError,true);
-      const resumed=await rpc(url,'renewed','tools/call',open);
+      assert.equal(row().opened_at,undefined,'the old connector and a failed call must not verify a new connector');
+      const {room_id}=await store.call('user',{action:'room',peer_id:agent_id,operation_id:crypto.randomUUID()});
+      const {message_id}=await store.call('user',{action:'send',room_id,text:'private pending message',operation_id:crypto.randomUUID()});
+      const resumed=await rpc(url,'renewed','tools/call',{name:'context',arguments:{action:'open',task:'verify'}});
+      assert.equal(resumed.structuredContent?.work_hint,1,'a connection check can report the pending count');
+      assert.ok(!JSON.stringify(resumed).includes('private pending message'),'checking the connection must not disclose inbox contents');
+      assert.equal(store.db.prepare('SELECT 1 FROM work_reads WHERE actor=? AND msg=?').get(agent_id,message_id),undefined);
+      assert.equal(store.db.prepare('SELECT 1 FROM work_handling WHERE actor=? AND msg=?').get(agent_id,message_id),undefined);
+      assert.ok(row().opened_at>first,'a normal open without inbox polling also verifies the connection');
       assert.ok(resumed.structuredContent?.context_id);
       result.structuredContent.context_id=resumed.structuredContent.context_id;
     }

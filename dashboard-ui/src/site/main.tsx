@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
+import { Globe02Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
 import { GlassButton } from '../components/liquid-glass/glass-button';
 import { GlassSelect } from '../components/liquid-glass/glass-select';
 import { GlassAppearance, useGlassAppearance } from '../components/liquid-glass/appearance';
@@ -25,7 +25,7 @@ function Install() {
         catch{setLabel(t('Copy manually','請手動複製','请手动复制','手動でコピー'));}
       }}><span aria-live="polite">{label}</span></GlassButton>
     </div>
-    <small>Windows x64 · PowerShell　<a href={github+'/releases/latest'}>{t('Download ZIP ↓','下載 ZIP ↓','下载 ZIP ↓','ZIP をダウンロード ↓')}</a></small>
+    <small><span>{t('Paste in PowerShell','貼到 PowerShell 執行','粘贴到 PowerShell 执行','PowerShell に貼り付け')}</span><span aria-hidden="true">·</span><a href={github+'/releases/latest/download/Union-MCP-win-x64.zip'}>{t('Windows x64 ZIP ↓','下載 Windows x64 ZIP ↓','下载 Windows x64 ZIP ↓','Windows x64 ZIP ↓')}</a></small>
   </div>;
 }
 
@@ -75,6 +75,16 @@ function Home(){
   </>;
 }
 
+function LanguagePicker({compact=false}:{compact?:boolean}){
+  const label=t('Language','語言','语言','言語');
+  const system=t('System','跟隨系統','跟随系统','システム設定');
+  return <GlassSelect label={label} hideLabel value={selectedLanguage??'auto'} tempo="quick"
+    className={compact?'site-language':''}
+    options={[{value:'auto',label:compact?<span className="inline-flex items-center gap-1.5">
+      <HugeiconsIcon icon={Globe02Icon} size={16} aria-hidden="true"/>{system}
+    </span>:system},...languages]} onValueChange={switchLanguage}/>;
+}
+
 function Footer(){
   return <footer>
     <div className="identity">
@@ -93,10 +103,7 @@ function Footer(){
       <a href={github+'/releases'}>{t('Releases','版本紀錄','版本记录','リリース')}</a>
       <a href={github+'/issues'}>{t('Report an issue','回報問題','反馈问题','問題を報告')}</a>
     </nav>
-    <div className="language">
-        <GlassSelect label={t('Language','語言','语言','言語')} hideLabel value={selectedLanguage??'auto'}
-          options={[{value:'auto',label:t('System','跟隨系統','跟随系统','システム設定')},...languages]} onValueChange={switchLanguage}/>
-    </div>
+    <div className="language"><LanguagePicker/></div>
     <div className="legal">
       <a href={github+'/blob/main/NOTICE'}>© 2026 Evanlau1798 · Union MCP</a>
       <a href={github+'/blob/main/LICENSE'}>Apache 2.0</a>
@@ -115,10 +122,13 @@ function App(){
       <a className="brand" href={link('')}><img width="32" height="32" src="/union.svg?v=2" alt=""/>Union MCP</a>
       <a href={link('guide')}>{t('Guide','教學','教程','ガイド')}</a>
       <a href={link('docs')}>{t('Docs','文件','文档','マニュアル')}</a>
+      <div className="site-appearance">
+      <LanguagePicker compact/>
       <GlassButton className="theme-toggle" material="clear" size="md" tint={0.4}
         aria-label={toggle} title={toggle} onClick={toggleTheme}>
         <HugeiconsIcon icon={dark?Sun03Icon:Moon02Icon}/>
       </GlassButton>
+      </div>
       <GlassButton asChild size="sm"><a href={link('dashboard')}>{dashboard} ↗</a></GlassButton>
     </header>
     <main>{route==='dashboard'?<Dashboard offline={offline}/>:route==='guide'?<Guide install={<Install/>}/>:route==='docs'?<Docs/>:<Home/>}</main>

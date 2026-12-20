@@ -128,6 +128,20 @@ test('opening the dashboard serializes startup with updates and releases on fail
   assert.equal(existsSync(startup+'.update.lock'),false);
 });
 
+test('first login shows setup prompts without database warnings', t=>{
+  const dir=folder(t);
+  writeFileSync(path.join(dir,'language.json'),JSON.stringify({language:'zh-TW'}));
+  const result=spawnSync(process.execPath,['--input-type=module','-e',`
+    import {launcherLanguage} from './scripts/bootstrap.mjs';
+    const language=await launcherLanguage(process.argv[1]);
+    await import('./dist/dashboard-auth.js');
+    console.log(language);
+  `,path.join(dir,'auth.json')],{encoding:'utf8',env:{...process.env,NODE_NO_WARNINGS:'0',NODE_OPTIONS:''}});
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(result.stdout.trim(),'zh-TW');
+  assert.equal(result.stderr,'');
+});
+
 test('launcher can open and repair with a damaged language preference',async t=>{
   const dir=folder(t),auth=path.join(dir,'auth.json');
   const expected=await boot.launcherLanguage(auth);

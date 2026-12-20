@@ -8,7 +8,8 @@ import {getSecretStatus} from './dashboard-secrets.js';
 import {type ManagedServiceStatus} from './dashboard-services.js';
 import {type ChannelKind,type ChannelRecord} from './telemetry-store.js';
 import {createChannelSchema,updateChannelSchema,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
-import {DashboardChannelFiles,readAutostartFile,writeAtomicUtf8,slugifyName,psSingleQuote,providerEnvLines} from './dashboard-channel-files.js';
+import {writeAtomicUtf8} from './dashboard-atomic-file.js';
+import {DashboardChannelFiles,readAutostartFile,slugifyName,psSingleQuote,providerEnvLines} from './dashboard-channel-files.js';
 export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type UpdateChannelInput,type ChannelManagerOptions,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
 
 

@@ -18,6 +18,7 @@
 import { SegmentedControl, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import type { ReactNode } from 'react'
 
+import { useGlassAppearance } from './appearance'
 import { GlassLens } from './glass-lens'
 
 export type GlassTabOption<T extends string> = { value: T; label: ReactNode; icon?: ReactNode; 'aria-label'?: string }
@@ -64,6 +65,7 @@ export function GlassTabs<T extends string>({
   staticOptions,
   ...aria
 }: GlassTabsProps<T>) {
+  const appearance = useGlassAppearance()
   const vertical = orientation === 'vertical'
   const corners = /(^|\s)!?rounded-/.test(className) ? '' : vertical ? stacked[size] : 'rounded-full'
   return (
@@ -78,7 +80,8 @@ export function GlassTabs<T extends string>({
       data-glass-host=""
       className={`relative isolate inline-flex ${vertical ? 'flex-col items-stretch' : 'items-center'} gap-1 ${corners} bg-black/[0.05] p-1 dark:bg-white/[0.08] ${className}`}
     >
-      <GlassLens staticOptions={staticOptions} value={value} orientation={orientation} />
+      {/* Resample the highlight and text together on a theme change, keeping the radios focused. */}
+      <GlassLens key={appearance} staticOptions={staticOptions} value={value} orientation={orientation} />
       {options.map((o) => {
         const selected = o.value === value
         return (

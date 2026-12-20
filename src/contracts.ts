@@ -214,7 +214,7 @@ export const toolDefinitions = {
     destructive: false,
   },
   search: {
-    description: 'Search native file names or UTF-8 file contents within the declared context scope after all applicable rules were delivered.',
+    description: 'Search names or UTF-8 contents in a directory or a single file. Omit path to search the declared cwd. Stay within scope and read all applicable rules first.',
     schema: searchSchema,
     readOnly: true,
     destructive: false,

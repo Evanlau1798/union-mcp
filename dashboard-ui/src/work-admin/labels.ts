@@ -292,7 +292,7 @@ const labels = {
   '收件中': ['Receiving messages', '正在接收消息', '受信中'],
   '尚未設定收件': ['Message delivery not set up', '尚未设置收件', '受信未設定'],
   '複製給 AI 的提示': ['Copy prompt for AI', '复制给 AI 的提示', 'AI 用の指示をコピー'],
-  '請依下列文件協助我設定 Union MCP Bot，先檢查現有設定，完成後驗證收件。': ['Help me set up my Union MCP bot using these guides. Check the current setup first, then verify message delivery.', '请按照以下文档帮我设置 Union MCP Bot，先检查现有设置，完成后验证收件。', '次のガイドに沿って Union MCP Bot の設定を手伝ってください。現在の設定を確認し、設定後に受信を検証してください。'],
+  '請先檢查現有設定，再依下列文件協助我連接 Union MCP Bot。': ['Check my existing settings, then help me connect my Union MCP bot using these guides.', '请先检查现有设置，再按照以下文档帮我连接 Union MCP Bot。', '現在の設定を確認してから、以下のガイドに沿って Union MCP Bot の接続を手伝ってください。'],
   '操作瀏覽器前請先讀取並使用 ego-browser skill。登入、授權與配對確認由我操作。請勿在對話中索取或貼出專屬網址、配對碼、權杖或密碼。': ['Read and use the ego-browser skill before operating the browser. Leave sign-in, authorization and pairing confirmation to me. Never ask for or post private URLs, pairing codes, tokens or passwords in chat.', '操作浏览器前请先读取并使用 ego-browser skill。登录、授权与配对确认由我操作。请勿在对话中索取或贴出专属网址、配对码、令牌或密码。', 'ブラウザ操作の前に ego-browser skill を読んで使用してください。ログイン、認可、ペアリングの承認は私が行います。専用 URL、ペアリングコード、トークン、パスワードをチャットで求めたり提示したりしないでください。'],
   '預設直接執行': ['Run directly by default', '默认直接执行', '既定では直接実行'],
   '等待核准': ['Awaiting approval', '等待批准', '承認待ちです'],

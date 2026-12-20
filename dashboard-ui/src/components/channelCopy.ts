@@ -135,10 +135,10 @@ const copy = {
     'Cloudflare Zero Trust で Access のメールアドレス、Issuer、AUD と Tunnel のローカルポートを確認します。Access の制限を維持し、管理画面は公開しないでください。',
   ],
   musePrompt: [
-    '另為 Muse 使用獨立的 HTTPS 主機，只把 /event 轉送到指定的本機通知埠，保留原始 Host。',
-    'For Muse, use a separate HTTPS host. Forward only /event to the selected loopback notification port and preserve the original Host.',
-    '另为 Muse 使用独立的 HTTPS 主机，只把 /event 转发到指定的本机通知端口，保留原始 Host。',
-    'Muse には専用の HTTPS ホストを使い、/event だけを指定のループバック通知ポートに転送します。元の Host を維持してください。',
+    '基本配對不需要 /event。只有我要求 Muse 事件通知時，才另用獨立 HTTPS 主機，僅轉送 /event 到指定的本機通知埠，保留原始 Host。',
+    'Pairing does not require /event. Only if I request Muse event notifications, use a separate HTTPS host, forward only /event to the selected loopback notification port and preserve the original Host.',
+    '基本配对不需要 /event。只有我要求 Muse 事件通知时，才使用单独的 HTTPS 主机，仅转发 /event 到指定的本机通知端口，保留原始 Host。',
+    'ペアリングに /event は不要です。Muse のイベント通知を私が希望した場合のみ、専用 HTTPS ホストから指定のローカル通知ポートへ /event だけを転送し、元の Host を維持してください。',
   ],
   reuse: [
     '沿用現有外部 Tunnel，勿啟動第二個 cloudflared 或索取權杖。',

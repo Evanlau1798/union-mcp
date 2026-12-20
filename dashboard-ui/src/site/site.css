@@ -8,6 +8,10 @@ body:before{content:"";position:absolute;inset:0 0 auto;height:1120px;z-index:-1
 header,.brand,.command,.actions{display:flex;align-items:center}
 header,footer{width:min(1160px,92%);margin:auto;gap:clamp(12px,2.5vw,34px);font-size:14px;font-weight:550;padding:22px 0}
 header .theme-toggle{width:40px;padding:0}
+.site-appearance{display:flex;align-items:center;gap:8px}
+.site-language{width:140px}
+.site-language [role=combobox]{padding-inline:10px;gap:3px}
+.site-language [role=combobox]>span{display:flex;align-items:center;justify-content:center}
 .actions{flex-wrap:wrap;gap:22px}
 .actions a:not([data-glass-host]){text-decoration:underline;text-underline-offset:.22em}
 .brand{margin-right:auto;gap:10px;font-size:20px;letter-spacing:-.05em;font-weight:700}
@@ -155,7 +159,10 @@ h3{font-size:25px;letter-spacing:-.03em}
 @media(max-width:640px){
  header{display:grid;grid-template-columns:auto auto 1fr;gap:14px 24px}
  header .brand{grid-column:1/3}
- .theme-toggle{grid-area:1/3;justify-self:end}
+ .site-appearance{grid-area:1/3;justify-self:end}
+ .site-language{width:clamp(110px,34vw,140px)}
+ .site-language [role=combobox]{font-size:12px;padding-inline:7px}
+ header{column-gap:clamp(10px,4vw,24px)}
  header>a:last-child{justify-self:end}
  footer .brand{font-size:16px;gap:6px}
  footer .brand img{width:28px}

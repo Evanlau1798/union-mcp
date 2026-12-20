@@ -127,7 +127,12 @@ export function searchNativeFiles(options: {
   isInScope: (canonical: string) => boolean;
   onDirectory?: (logicalDir: string, canonicalDir: string) => void;
 }): SearchResult {
-  const root = directoryPath(options.root);
+  const root = canonicalPath(options.root);
+  if (root !== options.root || !options.isInScope(root))
+    throw new UnionError('SCOPE_CHANGED', 'The search target changed before it could be inspected.');
+  const target = statSync(root);
+  if (!target.isDirectory() && !target.isFile())
+    throw new UnionError('INVALID_PATH', 'Search requires a directory or a regular file.');
   let regex: RegExp | null = null;
   let globRegex: RegExp | null = null;
   if (options.isRegex) {
@@ -140,6 +145,57 @@ export function searchNativeFiles(options: {
   const matches: SearchMatch[] = [];
   let truncated = false;
   let visitedFiles = 0;
+  function visit(real: string, name: string, size: number) {
+    visitedFiles++;
+    const relative = path.relative(root, real) || name;
+    if (options.mode === 'files') {
+      const matched = regex
+        ? regex.test(relative) || regex.test(name)
+        : globRegex
+          ? globRegex.test(name) || globRegex.test(relative)
+          : relative.toLocaleLowerCase().includes(options.pattern.toLocaleLowerCase());
+      if (matched) matches.push({ path: real });
+      return;
+    }
+    if (size > options.maxFileBytes) return;
+    let body: Buffer;
+    try {
+      body = readUtf8(real, options.maxFileBytes, real);
+    } catch {
+      return;
+    }
+    if (!isUtf8(body)) return;
+    const text = body.toString('utf8');
+    const lines = text.split(/\r?\n/);
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      let col = -1;
+      if (regex) {
+        const hit = regex.exec(line);
+        if (hit) col = hit.index;
+      } else {
+        col = line.indexOf(options.pattern);
+      }
+      if (col >= 0) {
+        matches.push({
+          path: real,
+          line: index + 1,
+          column: col + 1,
+          preview: line.length > 240 ? `${line.slice(0, 240)}...` : line,
+        });
+        if (matches.length >= options.maxResults) {
+          truncated = true;
+          break;
+        }
+      }
+    }
+  }
+
+  if (target.isFile()) {
+    visit(root, path.basename(root), target.size);
+    return { root, mode: options.mode, matches, truncated, visited_files: visitedFiles };
+  }
+
   const maxVisited = 20000;
   const visitedDirs = new Set<string>([root]);
   const queue: Array<{ logical: string; canonical: string }> = [{ logical: options.logicalRoot, canonical: root }];
@@ -179,49 +235,7 @@ export function searchNativeFiles(options: {
         continue;
       }
       if (!stat.isFile()) continue;
-      visitedFiles++;
-      const relative = path.relative(root, real);
-      if (options.mode === 'files') {
-        const matched = regex
-          ? regex.test(relative) || regex.test(entry.name)
-          : globRegex
-            ? globRegex.test(entry.name) || globRegex.test(relative)
-            : relative.toLocaleLowerCase().includes(options.pattern.toLocaleLowerCase());
-        if (matched) matches.push({ path: real });
-        continue;
-      }
-      if (stat.size > options.maxFileBytes) continue;
-      let body: Buffer;
-      try {
-        body = readUtf8(real, options.maxFileBytes, real);
-      } catch {
-        continue;
-      }
-      if (!isUtf8(body)) continue;
-      const text = body.toString('utf8');
-      const lines = text.split(/\r?\n/);
-      for (let index = 0; index < lines.length; index++) {
-        const line = lines[index];
-        let col = -1;
-        if (regex) {
-          const hit = regex.exec(line);
-          if (hit) col = hit.index;
-        } else {
-          col = line.indexOf(options.pattern);
-        }
-        if (col >= 0) {
-          matches.push({
-            path: real,
-            line: index + 1,
-            column: col + 1,
-            preview: line.length > 240 ? `${line.slice(0, 240)}...` : line,
-          });
-          if (matches.length >= options.maxResults) {
-            truncated = true;
-            break;
-          }
-        }
-      }
+      visit(real, entry.name, stat.size);
     }
   }
 

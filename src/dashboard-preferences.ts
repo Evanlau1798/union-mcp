@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import * as z from 'zod/v4';
-import { writeAtomicUtf8 } from './dashboard-channel-files.js';
+import { writeAtomicUtf8 } from './dashboard-atomic-file.js';
 import { UnionError } from './errors.js';
 
 const languageSchema = z.strictObject({ language: z.enum(['system', 'en', 'zh-TW', 'zh-CN', 'ja']) });

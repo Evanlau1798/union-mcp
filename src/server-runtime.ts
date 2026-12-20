@@ -63,7 +63,7 @@ export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCa
   for (const name of Object.keys(tools) as ToolName[]) {
     const definition = tools[name]!;
     server.registerTool(name, {
-      description: botCatalog && name==='context' ? 'Open a paired Work context. For events use action=open, task and inbox_message_id. The Work directory is the default cwd.' : definition.description,
+      description: botCatalog && name==='context' ? 'Start with context(action="open", task="describe the task"). For files set cwd. For Ego add for_tools=["browser_use"] and read the returned guides. A normal open returns only the pending count (work_hint). To handle messages add inbox_after=0, or inbox_message_id for a specific delivery. Reply in that same context before task_close.' : definition.description,
       inputSchema: botCatalog && name==='context' ? botContextSchema : definition.schema,
       annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true },
       ...(imageToolNames.has(name) ? { _meta: { ui: { resourceUri: imageResourceUri } } } : {}),

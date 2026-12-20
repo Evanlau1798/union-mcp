@@ -1,5 +1,6 @@
 // Traditional Chinese source key → English, Simplified Chinese, Japanese.
 export default {
+  "請在查收訊息的同一個工作階段回覆。若已關閉，請先查閱原對話，確認尚未回覆再依訊息編號查收。": ["Reply in the session that received the message. If it closed, check the conversation for a reply before fetching that message by ID.","请在收取消息的同一个会话中回复。如果会话已关闭，请先查看原对话，确认还未回复再按消息编号收取。","メッセージを受信したセッションで返信してください。終了した場合は元の会話で未返信を確認し、メッセージ ID を指定して取得してください。"],
   "常用工具": ["Top tools","常用工具","よく使うツール"],
   "最近": ["Last","最近","直近"],
   "次": [" calls","次","回"],

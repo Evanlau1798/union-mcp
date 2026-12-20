@@ -2,17 +2,17 @@ import { languageState } from '@/i18n';
 
 const messages = {
   beforePairing: [
-    '可以先建群組。要讓 Bot 自動收件，請準備網域和 Cloudflare 通道。OpenAI Tunnel 只供 ChatGPT 叫用工具。',
-    'You can create a group now. Automatic delivery to bots needs a domain and a Cloudflare channel. OpenAI Tunnel is for using tools in ChatGPT.',
-    '可以先建群组。要让 Bot 自动收信，请准备域名和 Cloudflare 通道。OpenAI Tunnel 只供 ChatGPT 调用工具。',
-    '先にグループを作成できます。Bot の自動受信にはドメインと Cloudflare チャンネルが必要です。OpenAI Tunnel は ChatGPT からツールを使うための接続です。',
+    '新增後會帶你連接平台。使用工具和收發訊息需要自己的網域與 Cloudflare 通道。',
+    'Next, connect your bot to its platform. Tools and messaging require your own domain and a Cloudflare channel.',
+    '添加后将引导你连接平台。使用工具和收发消息需要自己的域名和 Cloudflare 通道。',
+    '追加後にサービスと接続します。ツールの利用とメッセージの送受信には、独自ドメインと Cloudflare チャンネルが必要です。',
   ],
   channel: ['建立 Cloudflare 通道','Create Cloudflare channel','创建 Cloudflare 通道','Cloudflare チャンネルを作成'],
   why: [
-    '透過 Cloudflare 通道讓 Bot 連上這台電腦。配對後，再選擇要自動接收哪些訊息。',
-    'A Cloudflare channel connects the bot to this computer. After pairing, choose which messages it receives automatically.',
-    '通过 Cloudflare 通道让 Bot 连接这台电脑。配对后，再选择要自动接收哪些消息。',
-    'Cloudflare チャンネルを使って Bot をこのパソコンに接続します。ペアリング後に自動受信するメッセージを選びます。',
+    '先建一條 Cloudflare 通道，再取得 Bot 專屬網址，到平台登入授權。',
+    'Create a Cloudflare channel, then get a URL for your bot and authorize it on the platform.',
+    '先创建 Cloudflare 通道，再获取 Bot 专属网址，到平台登录授权。',
+    'Cloudflare チャンネルを作成し、Bot 専用の URL を取得して、サービス側で接続を許可します。',
   ],
   origin: [
     '已經有 Cloudflare 通道。請確認通道網址與服務狀態。若有多個網址，需要在主機指定 UNION_MCP_WORK_ORIGIN。',
@@ -33,7 +33,12 @@ const messages = {
   advanced: ['管理連結','Manage link','管理链接','リンクを管理'],
   confirm: ['使用你的 AI 平台連接下方網址，再回到這裡確認要求。','Connect to the URL below from your AI platform, then return to confirm the request.','在 AI 平台连接下方网址，然后回到这里确认请求。','AI プラットフォームで下の URL に接続し、ここに戻ってリクエストを確認してください。'],
   purpose: ['新增 Bot 後，在工作區傳私訊或邀請它加入群組。','Add a bot to message it directly or invite it to a group in the workspace.','添加 Bot 后，在工作区发送私信或邀请它加入群组。','Bot を追加するとワークスペースで個別にやり取りしたり、グループに招待したりできます。'],
-  permissions: ['連接後在「訊息接收」選擇通知。請只在信任的平台登入並核准。','After connecting, select notifications under Message delivery. Sign in and approve access only on trusted platforms.','连接后在「消息接收」选择通知。请仅在信任的平台登录并授权。','接続後に受信する通知を選びます。ログインと許可は信頼できるサービスでのみ行ってください。'],
+  permissions: [
+    '連線後，Bot 可使用這台電腦的工具。請只連接信任的平台。',
+    'A connected bot can use tools on this computer. Connect only to platforms you trust.',
+    '连接后，Bot 可以使用这台电脑的工具。请只连接信任的平台。',
+    '接続した Bot はこのパソコンのツールを使用できます。信頼できるサービスだけに接続してください。',
+  ],
   preferences: ['選擇接收哪些訊息','Choose which messages to receive','选择要接收的消息','受信するメッセージを選ぶ'],
   start: ['用已連線的外掛開啟 Dots，貼上監控指令。','Open Dots with your connected app and paste the monitoring instructions.','在 Dots 选择已连接的插件，粘贴监控指令。','Dots で接続したアプリを選び、監視用の指示を貼り付けます。'],
   setupWake: ['設定通知網址','Set up notification URL','设置通知网址','通知用 URL を設定'],
@@ -45,6 +50,75 @@ const messages = {
   ],
   noReceiver: ['請在 Cloudflare 通道設定 Muse 通知網址，啟動通道後再回來配對裝置。','Set a Muse notification URL on the Cloudflare channel and start it before pairing the device.','请在 Cloudflare 通道设置 Muse 通知网址，启动通道后再回来配对设备。','Cloudflare チャンネルに Muse 通知用 URL を設定し、起動してからデバイスをペアリングしてください。'],
   latest: ['上次回覆','Last reply','上次回复','前回の返信'],
+  getUrl: [
+    '取得專屬網址',
+    'Get bot URL',
+    '获取专属网址',
+    '専用 URL を取得',
+  ],
+  promptHelp: [
+    '貼給能操作這台電腦的 AI 助理。',
+    'Paste into an AI assistant that can use this computer.',
+    '粘贴给能操作这台电脑的 AI 助手。',
+    'このパソコンを操作できる AI アシスタントに貼り付けてください。',
+  ],
+  legacy: [
+    '進階 · 舊版與 stdio',
+    'Advanced · Legacy clients and stdio',
+    '高级 · 旧版和 stdio',
+    '詳細設定 · 旧バージョンと stdio',
+  ],
+  channelPrompt: [
+    '在本機控制台檢查 Cloudflare 通道。優先沿用可用的通道，缺少時才協助建立。變更設定或啟動前先問我，保留登入限制，切勿公開控制台。',
+    'Check the local dashboard for an existing Cloudflare channel. Reuse it if possible. Help me create one only if needed. Ask before changing settings or starting it. Keep sign-in restrictions and never expose the dashboard.',
+    '在本机控制台检查 Cloudflare 通道。优先使用现有可用通道，缺少时才协助创建。更改设置或启动前先征得我的同意，保留登录限制，不要公开控制台。',
+    'ローカルの管理画面で Cloudflare チャンネルを確認してください。既存の接続を優先し、必要な場合のみ作成します。設定変更や起動の前に私の許可を取り、ログイン制限を維持し、管理画面は公開しないでください。',
+  ],
+  dotsConnect: [
+    '在 ChatGPT「外掛程式」新增自訂 MCP 伺服器，先貼上完整網址。授權後若外掛詳情的「應用程式」仍有「連接」，請按下並完成授權，再回來確認。',
+    'In ChatGPT Plugins, add a custom MCP server and paste the full URL first. After authorization, check Apps in the plugin details. If Connect is still visible, select it and finish signing in, then return here.',
+    '在 ChatGPT“插件”中添加自定义 MCP 服务器，先粘贴完整网址。授权后若插件详情的“应用”仍有“连接”，请点击并完成授权，再回来确认。',
+    'ChatGPT のプラグインでカスタム MCP サーバーを追加し、先に完全な URL を入力します。認可後、詳細画面のアプリに「接続」があれば選択し、認可を済ませてからここに戻ります。',
+  ],
+  museConnect: [
+    '在 Muse 開啟新的私人對話，請它新增 MCP 連接器。核對網址後按「連結」，授權後回來確認。',
+    'Open a new private chat in Muse and ask it to add an MCP connector. Check the URL, select Connect, authorize it and return here to confirm.',
+    '在 Muse 打开新的私人对话，让它添加 MCP 连接器。核对网址后点击“连接”，授权后回来确认。',
+    'Muse の新しい非公開チャットで MCP コネクタの追加を依頼します。URL を確認して「接続」を選び、認可後にここで承認してください。',
+  ],
+  callback: [
+    '在 Cloudflare Access 的 Managed OAuth 重新導向清單核對完整回呼網址。只加入缺少的網址，保留其他項目。',
+    'Check the exact callback URL in the Cloudflare Access Managed OAuth redirect list. Add it only if missing and keep the existing entries.',
+    '核对 Cloudflare Access 的 Managed OAuth 重定向列表中的完整回调网址。只添加缺少的网址，保留其他条目。',
+    'Cloudflare Access の Managed OAuth リダイレクト一覧でコールバック URL の完全一致を確認します。未登録の場合だけ追加し、既存の設定は残してください。',
+  ],
+  museUse: [
+    '請使用 Muse 已授權的連接器和完整專屬路徑，先核對工具參數。若清單缺少 context 或 task_close，請先詢問是否只在本次驗證中允許這兩個工具。請勿用未登入的 HTTP 請求或改用其他連接器。',
+    'Use the authorized Muse connector and its full endpoint. Check the tool arguments first. If context or task_close is unavailable, ask before enabling just these tools for this check. Do not try unauthenticated HTTP or another connector.',
+    '请使用 Muse 已授权的连接器和完整专属路径，先核对工具参数。若缺少 context 或 task_close，请先询问是否仅在本次验证中允许这两个工具。请勿用未登录的 HTTP 请求或改用其他连接器。',
+    'Muse で認可済みのコネクタと専用 URL 全体を使い、ツールの引数を確認してください。context または task_close が使えない場合は、この確認時だけ 2 つのツールを許可してよいか私に尋ねてください。未認証の HTTP 通信やほかのコネクタは使わないでください。',
+  ],
+  opened: ['已成功開啟工作階段','Work session opened successfully','已成功打开工作会话','作業セッションを開始できました'],
+  unverified: ['尚無成功開啟工作階段的紀錄','No successful Work session recorded yet','尚无成功打开工作会话的记录','作業セッションの開始記録はまだありません'],
+  tryNow: ['複製試用指令','Copy first task','复制试用指令','お試し用の指示をコピー'],
+  check: [
+    '只使用這個新連接器。呼叫一次 context(action="open", task="Check connection")，只回報連線結果和 work_hint 的待處理筆數。請勿查收或回覆訊息、讀取檔案或啟用排程。最後用 task_close 關閉這次工作階段。',
+    'Use only this new connector. Call context(action="open", task="Check connection") once. Report only the connection result and the pending count in work_hint. Do not fetch or reply to messages, read files or schedule anything. End this session with task_close.',
+    '只使用这个新连接器。调用一次 context(action="open", task="Check connection")，只报告连接结果和 work_hint 的待处理条数。不要收发消息、读取文件或开启定时任务。最后用 task_close 关闭本次会话。',
+    'この新しいコネクタだけを使い、context(action="open", task="Check connection") を一度呼び、接続結果と work_hint の未処理件数だけ報告してください。メッセージの取得や返信、ファイルの読み取り、スケジュールの設定はしないでください。最後に task_close で今回のセッションを閉じてください。',
+  ],
+  testInClient: [
+    '配對後，請讓我在剛連接的平台上貼入以下試用指令。',
+    'After pairing, have me paste these instructions into the platform I just connected.',
+    '配对后，请让我在刚连接的平台上粘贴以下试用指令。',
+    'ペアリング後、次の確認用の指示を接続したサービスに貼り付けるよう案内してください。',
+  ],
+  trial: [
+    '在平台選取這個連接器，貼上試用指令檢查連線。這一步不會讀取訊息。自動收件可稍後設定。',
+    'Select this connector and paste the test prompt to check the connection without reading messages. You can set up automatic delivery later.',
+    '在平台选择这个连接器，粘贴试用指令检查连接。这一步不会读取消息。稍后可设置自动收信。',
+    'サービス側でこのコネクタを選び、確認用の指示を貼り付けます。メッセージは読みません。自動受信は後から設定できます。',
+  ],
 } as const;
 export function pairText(key: keyof typeof messages) {
   return messages[key][{ 'zh-TW': 0, en: 1, 'zh-CN': 2, ja: 3 }[languageState().resolved]];

@@ -65,7 +65,7 @@ export const workTools = {
   },
   inbox: {
     ...effects,
-    description: 'Claim one delivery by message_id or a page across rooms with after (start at 0, then use cursor) and optional limit. Handle only returned messages, matching delivery or deliveries by message_id. Keep one main wait until active_until, stop on already_waiting. Acknowledge read, adopted or ignored with a reason. Use read for room read position.',
+    description: 'Use get with message_id to claim a specific delivery, including one left untouched by a cleanly closed context. Or get a page with after (start at 0, then use cursor) and optional limit. Handle only returned messages, matching delivery or deliveries by message_id. Keep one main wait until active_until, stop on already_waiting. Acknowledge read, adopted or ignored with a reason. Use read for room read position.',
     schema: z.union([
       z.strictObject({ context_id, action: z.literal('get'), message_id: sequence.positive() }),
       z.strictObject({ context_id, action: z.literal('get'), after: sequence, limit: sequence.min(1).max(inboxPageMax).optional() }),
@@ -81,7 +81,7 @@ export const workTools = {
   },
   message: {
     ...effects,
-    description: 'Open a Work DM, retrieve an image by image_id, send authorized messages and images or set a group avatar (room_avatar) when explicitly requested. Group posts notify other members. To address a specific Bot, including a requested handoff, pass its ID from delivery.members in mentions. For an authorized delivery.discussion turn send only text with reply_to and ack_reply=true, without mentions. Union selects the next speaker. Check recipients before sharing.',
+    description: 'Send replies in the same context that claimed the message. Use action=send, context_id, operation_id (UUID), room_id, text, reply_to (numeric message ID) and ack_reply=true. Open a Work DM, retrieve an image by image_id, send authorized messages and images or set a group avatar (room_avatar) when explicitly requested. Group posts notify other members. To address a specific Bot, including a requested handoff, pass its ID from delivery.members in mentions. For an authorized delivery.discussion turn send only text with reply_to and ack_reply=true, without mentions. Union selects the next speaker. Check recipients before sharing.',
     schema: z.union([
       z.strictObject({ ...change, action: z.literal('room'), peer_id: id }),
       z.strictObject({ ...change, action: z.literal('room_avatar'), room_id: z.uuid(),

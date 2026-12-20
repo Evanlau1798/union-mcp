@@ -1,8 +1,9 @@
 import {randomBytes} from 'node:crypto';
-import {existsSync,lstatSync,mkdirSync,readFileSync,renameSync,statSync,unlinkSync,writeFileSync,realpathSync} from 'node:fs';
+import {existsSync,lstatSync,readFileSync,statSync,unlinkSync,writeFileSync,realpathSync} from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod/v4';
 import {absolutePath,canonicalPath,isWithin} from './native.js';
+import {writeAtomicUtf8} from './dashboard-atomic-file.js';
 import {UnionError} from './errors.js';
 import {hashFileStreaming} from './spool.js';
 import {writeDpapiSecret} from './dashboard-secrets.js';
@@ -27,17 +28,6 @@ export function slugifyName(name: string): string {
     .slice(0, 32);
   if (ascii && SLUG_PATTERN.test(ascii)) return ascii;
   return `ch-${randomBytes(4).toString('hex')}`;
-}
-
-export function writeAtomicUtf8(filePath: string, content: string): void {
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  const temp = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
-  try {
-    writeFileSync(temp, content, { encoding: 'utf8', flush: true });
-    renameSync(temp, filePath);
-  } finally {
-    try { unlinkSync(temp); } catch { /* Consumed by rename. */ }
-  }
 }
 
 export function readAutostartFile(filePath: string): AutostartConfigFile {

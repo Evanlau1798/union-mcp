@@ -24,10 +24,11 @@ function Output({ result, done }: { result: Receipt; done: () => void }) {
   const [visible, reveal] = useState(false);
   const [copying, setCopying] = useState(false);
   const value = result.token || result.instruction!;
-  if (result.setup && !visible) return <div className="grid gap-1 text-xs">
-    <GlassButton {...chip} className="chip link justify-self-start" onClick={() => reveal(true)}>{w('手動權杖')}</GlassButton>
+  if (result.setup && !visible) return <details className="text-xs">
+    <summary className="cursor-pointer py-3">{say('legacy')}</summary>
     <p className="muted">{w('僅供舊版或 stdio 使用，可複製一次。關閉視窗後無法再查看，勿貼到聊天中。')}</p>
-  </div>;
+    <GlassButton {...chip} className="chip link mt-2" onClick={() => reveal(true)}>{w('手動權杖')}</GlassButton>
+  </details>;
   async function copy() {
     setCopying(true);
     try {
@@ -252,7 +253,7 @@ function Panel(props: Props & {
       <GlassDialogTitle>Bots</GlassDialogTitle>
       {close}
     </div>}
-    <div className={inline ? 'panel work-admin min-w-0 p-3 text-sm sm:p-4'
+    <div data-glass-skip={editing ? '' : undefined} className={inline ? 'panel work-admin min-w-0 p-3 text-sm sm:p-4'
       : 'work-admin min-h-0 overflow-y-auto overscroll-contain p-1 text-sm'}>
       {!editing && feedback}
       {!data && loading}

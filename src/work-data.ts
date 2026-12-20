@@ -211,8 +211,8 @@ export class WorkData {
       }
     }
   }
-  protected pending(actor:string,bound:number,exact=false,limit=inboxPageMax,receiver?:Receiver){
-    const rows=receiver?available(this.db,actor,receiver,bound,exact,limit):
+  protected pending(actor:string,bound:number,exact=false,limit=inboxPageMax,receiver?:Receiver,requested=false){
+    const rows=receiver?available(this.db,actor,receiver,bound,exact,limit,requested):
       this.all(`SELECT m.* ${exact?pendingMail:ordinaryMail} AND d.msg${exact?'=':'>'}? ORDER BY d.msg LIMIT ?`,actor,...(exact?[]:[Date.now()]),bound,limit);
     const messages=this.rows(rows);
     return {messages,cursor:Math.max(bound,Number(rows.at(-1)?.id??0)),
@@ -237,7 +237,7 @@ export class WorkData {
     const exact=id!==undefined,bound=num(exact?id:after);
     const limit=get&&input.limit!==undefined?num(input.limit,inboxPageMax):inboxPageMax;
     check(actor!=='user'&&limit>0&&(!exact||bound>0&&after===undefined&&input.limit===undefined));
-    const {cursor,...page}=this.pending(actor,bound,exact,limit,receiver);
+    const {cursor,...page}=this.pending(actor,bound,exact,limit,receiver,get);
     const linked=!get&&exact&&receiver?.exact&&receiver.catchUp?page.messages[0]?.task_id:null;
     const task=receiver?.task??(typeof linked==='string'?linked:null);
     const tasks=this.all(`SELECT id,agent_id,status FROM tasks WHERE agent_id=? AND status IN ('queued','running','waiting')

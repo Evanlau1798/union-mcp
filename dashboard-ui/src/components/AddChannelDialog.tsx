@@ -5,6 +5,8 @@ import { clientPath, EgoProvider, TunnelClient, useClients } from './ChannelClie
 import { normalizeIssuer, FieldLink, emptyWake, HttpHint, SetupHelp, WakeFields, wakeFields } from './ChannelSetup';
 import { ArchiveDownload, HistoryAccess } from './ChatGPTSetup';
 import { ChannelChoices, ConnectionNext } from './ConnectionGuide';
+import { channelProblem } from './ChannelRecovery';
+import { toast } from './liquid-glass/glass-toast';
 import { connectText as say } from './connectionCopy';
 import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { api, ApiError } from '@/api';
@@ -25,6 +27,7 @@ type Props = {
   open: boolean;
   initialKind?: ChannelKind;
   forBot?: 'muse' | 'other';
+  finalFocus?: ComponentProps<typeof GlassDialogContent>['finalFocus'];
   channels: ChannelView[];
   onOpenChange: (open: boolean) => void;
   onCreated: (channel: ChannelView) => void;
@@ -68,7 +71,7 @@ function Field({ label, hint, field, link, ...props }: ComponentProps<typeof Gla
   );
 }
 
-export function AddChannelDialog({ open, initialKind, forBot, channels, onOpenChange, onCreated }: Props) {
+export function AddChannelDialog({ open, initialKind, forBot, finalFocus, channels, onOpenChange, onCreated }: Props) {
   const [kind, setKind] = useState<ChannelKind | undefined>(initialKind);
   const suggested = kind && suggestion(kind, channels);
   const [name, setName] = useState('');
@@ -238,10 +241,15 @@ export function AddChannelDialog({ open, initialKind, forBot, channels, onOpenCh
         ...(kind === 'stdio_openai_tunnel' && { antigravity_enabled: history ? '1' : '0' }),
       };
       const res = await api.createChannel(payload);
-      setCreated(res.channel);
       setCfToken('');
       setOpenaiKey('');
       onCreated(res.channel);
+      if (forBot && payload.start_immediately && !channelProblem(res.channel)) {
+        onOpenChange(false);
+        toast.success(t('已建立通道 {0}', res.channel.name));
+      } else {
+        setCreated(res.channel);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('建立通道失敗，請檢查欄位內容'));
     } finally {
@@ -249,18 +257,20 @@ export function AddChannelDialog({ open, initialKind, forBot, channels, onOpenCh
     }
   };
 
+  const saved = created && (channels.find(item => item.channel_id === created.channel_id && item.created_at === created.created_at) ?? created);
+  const canPair = !!saved && saved.service_statuses.some(s => s.running && !s.ambiguous) && !channelProblem(saved);
   return (
     <GlassDialog open={open} onOpenChange={handleClose}>
-      <GlassDialogContent tint={0.94} className="w-[min(36rem,calc(100vw-2rem))]!">
+      <GlassDialogContent finalFocus={finalFocus} tint={0.94} className="w-[min(36rem,calc(100vw-2rem))]!">
         <div className="flex shrink-0 items-center justify-between gap-2">
           <GlassDialogTitle className="wrap-anywhere">
             {created ? t('已建立通道 {0}', created.name) : !kind ? say('start') : http ? 'Cloudflare' : kind === 'stdio_local' ? say('desktop') : 'OpenAI Tunnel'}
           </GlassDialogTitle>
           {!created && kind && (!forBot || step !== 0) && <GlassDialogClose className="h-10! shrink-0 px-4! text-sm!" disabled={installing || submitting}>{t('關閉')}</GlassDialogClose>}
         </div>
-        {created ? <>
-          <ConnectionNext channel={channels.find(item => item.channel_id === created.channel_id && item.created_at === created.created_at) ?? created} forBot={!!forBot} />
-          <GlassDialogFooter className="shrink-0"><GlassDialogClose variant="solid">{forBot ? say('resumeBot') : t('完成')}</GlassDialogClose></GlassDialogFooter>
+        {saved ? <>
+          <ConnectionNext channel={saved} forBot={forBot ? canPair ? 'ready' : 'waiting' : undefined} />
+          <GlassDialogFooter className="shrink-0"><GlassDialogClose variant="solid">{forBot ? canPair ? say('resumeBot') : t('關閉') : t('完成')}</GlassDialogClose></GlassDialogFooter>
         </> : !kind ? <>
           <div className="min-h-0 overflow-y-auto px-1"><ChannelChoices start={choose} /></div>
           <GlassDialogFooter className="shrink-0"><GlassDialogClose>{t('取消')}</GlassDialogClose></GlassDialogFooter>

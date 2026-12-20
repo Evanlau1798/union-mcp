@@ -13,6 +13,9 @@ function init(db:DatabaseSync) {
       id TEXT PRIMARY KEY REFERENCES work_connections(id) ON DELETE CASCADE,
       account TEXT, generation INTEGER NOT NULL DEFAULT 0, issue TEXT, issue_at INTEGER,
       candidate TEXT, request_id TEXT, requested INTEGER);
+    CREATE TABLE IF NOT EXISTS work_first_open(
+      id TEXT REFERENCES work_connections(id) ON DELETE CASCADE,
+      generation INTEGER NOT NULL, opened_at INTEGER NOT NULL, PRIMARY KEY(id,generation));
     CREATE TABLE IF NOT EXISTS work_replaced(
       id TEXT REFERENCES work_connections(id) ON DELETE CASCADE, proof TEXT, PRIMARY KEY(id,proof));
     CREATE TRIGGER IF NOT EXISTS invalidate_work_connection AFTER UPDATE OF secret,archived ON agents
@@ -33,13 +36,14 @@ export function workOrigin(){
 export function connections(db:DatabaseSync) {
   init(db);
   return db.prepare(`SELECT actor AS agent_id,id,origin,requested_at,paired_at,last_seen,
-    issue,issue_at,request_id,requested FROM work_connections LEFT JOIN work_identity USING(id)`)
-    .all().map(({agent_id,id,origin,requested_at,paired_at,last_seen,issue,issue_at,request_id,requested})=>({
+    issue,issue_at,request_id,requested,opened_at FROM work_connections LEFT JOIN work_identity USING(id)
+    LEFT JOIN work_first_open USING(id,generation)`)
+    .all().map(({agent_id,id,origin,requested_at,paired_at,last_seen,issue,issue_at,request_id,requested,opened_at})=>({
       agent_id,url:String(origin)+'/bots/'+id+'/mcp',status:paired_at?'paired':requested_at?'requested':'pending',
       issue:issue?{code:issue,at:issue_at}:undefined,
       recovery:request_id&&Number(requested)+300000>Date.now()
         ?{id:request_id,requested_at:requested,expires_at:Number(requested)+300000}:undefined,
-      requested_at:requested_at??undefined,paired_at:paired_at??undefined,last_seen:last_seen??undefined,
+      opened_at:opened_at??undefined,requested_at:requested_at??undefined,paired_at:paired_at??undefined,last_seen:last_seen??undefined,
     }));
 }
 
@@ -85,6 +89,18 @@ export function paired(db:DatabaseSync,actor:string,id:string,generation=0) {
   init(db);
   return !!db.prepare(`SELECT 1 FROM work_connections LEFT JOIN work_identity USING(id)
     WHERE actor=? AND id=? AND paired_at IS NOT NULL AND coalesce(generation,0)=?`).get(actor,id,generation);
+}
+
+// OAuth, tool discovery and rejected calls never establish that a Bot can use Work.
+export function recordFirstOpen(db:DatabaseSync,id:string,generation=0) {
+  try {
+    db.prepare(`INSERT OR IGNORE INTO work_first_open(id,generation,opened_at)
+      SELECT id,generation,? FROM work_identity JOIN work_connections USING(id)
+      WHERE id=? AND generation=? AND paired_at IS NOT NULL`).run(Date.now(),id,generation);
+  } catch {
+    // A busy status store must not turn an already-open context into a failed call.
+    console.warn('union-mcp: unable to record the first Work connection.');
+  }
 }
 
 export function connectionIssue(db:DatabaseSync,id:string,code:string) {

@@ -9,12 +9,15 @@ import type { WorkRequest } from './work-mcp-contracts.js';
 import type { WorkStore } from './work-store.js';
 import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
-import { standby, take, toolStarted, toolFinished, type Receiver } from './work-handling.js';
+import { returnUnused, standby, take, toolStarted, toolFinished, type Receiver } from './work-handling.js';
 
 export type WorkBinding = {
   actor: string; token: string; taskId?: string; connection?: string; generation?: number;
-  deliveryRoom?: string; avatarTaskId?: string; receiver?: Receiver;
+  deliveryRoom?: string; avatarTaskId?: string; receiver?: Receiver; acted?: boolean;
 };
+function receiverFor({connection,generation}:WorkBinding):Receiver {
+  return {owner:randomUUID(),catchUp:!!connection,connection,generation};
+}
 type Row = Record<string, unknown>;
 const active = new Set(['queued', 'running', 'waiting']);
 const authError = () => new UnionError('WORK_AUTH', 'Open a new Work context with a valid pairing.');
@@ -65,7 +68,7 @@ function changesState(tool: ToolName, args: Row) {
 
 export class WorkMcp {
   private store?: WorkStore;
-  private paired?: typeof import('./work-connections.js').paired;
+  private links?: typeof import('./work-connections.js');
   private path?: string;
 
   constructor(private readonly state: HostState) {}
@@ -102,6 +105,7 @@ export class WorkMcp {
     this.state.getContext(context.id);
     const binding = context.work!;
     this.authenticate(binding);
+    if (!['context','discover'].includes(tool)) binding.acted = true;
     if (!changesState(tool, args)) {
       if (binding.receiver && !['context','discover','job'].includes(tool))
         toolStarted(this.store!.db,binding.actor,binding.receiver,()=>this.authenticate(binding));
@@ -129,7 +133,7 @@ export class WorkMcp {
     if (!this.store || this.path !== process.env.UNION_MCP_WORK_DB) throw disabled();
     try {
       if (connection !== undefined) {
-        if (!expected || expected === 'user' || !this.paired?.(this.store.db, expected, connection, generation)) throw authError();
+        if (!expected || expected === 'user' || !this.links?.paired(this.store.db, expected, connection, generation)) throw authError();
         return expected;
       }
       const actor = this.store.authenticate(token);
@@ -146,7 +150,7 @@ export class WorkMcp {
 
   private collect(binding:WorkBinding, input:Row, signal?:AbortSignal, ready?:(page:Row)=>void) {
     const store=this.store!,db=store.db;
-    const receiver=binding.receiver??={owner:randomUUID(),catchUp:!!binding.connection};
+    const receiver=binding.receiver??=receiverFor(binding);
     db.exec('BEGIN IMMEDIATE');
     try {
       signal?.throwIfAborted();
@@ -167,7 +171,14 @@ export class WorkMcp {
     }finally{if(db.isTransaction)db.exec('ROLLBACK')}
   }
 
+  returnUnused(binding?: WorkBinding) {
+    if (!binding?.connection || !this.store || binding.acted || binding.taskId || !binding.receiver || binding.receiver.task) return;
+    const actor = this.authenticate(binding);
+    returnUnused(this.store.db, actor, binding.receiver.owner, binding.connection, binding.generation);
+  }
+
   private boundCall(binding: WorkBinding, input: Row, signal?: AbortSignal) {
+    if (!['snapshot','read_chat','image','read_attachment'].includes(String(input.action))) binding.acted = true;
     // Revocation may commit while the caller is waiting for the SQLite write lock.
     const guard = () => this.authenticate(binding);
     return this.store!.call(binding.actor, input, signal, false, guard,binding.receiver?.owner??'');
@@ -182,7 +193,7 @@ export class WorkMcp {
       this.store ??= new WorkStore(path);
       this.path = path;
     }
-    if (bot) this.paired ??= (await import('./work-connections.js')).paired;
+    if (bot) this.links ??= await import('./work-connections.js');
     const token = bot ? '' : request.work_token ?? '';
     const connection = bot?.id;
     const generation = bot?.generation;
@@ -193,7 +204,7 @@ export class WorkMcp {
     const inbox_after=request.inbox_after??(scope&&inbox_message_id===undefined?0:undefined);
     const binding: WorkBinding = { actor, token, connection, generation };
     if(inbox_after!==undefined||inbox_message_id!==undefined)
-      binding.receiver={owner:randomUUID(),task:scope??request.work_task_id,catchUp:!!bot,exact:inbox_message_id!==undefined};
+      binding.receiver={...receiverFor(binding),task:scope??request.work_task_id,exact:inbox_message_id!==undefined};
     let alreadyWaiting=false;
     if (inbox_wait_ms !== undefined) {
       if (inbox_after === undefined || inbox_message_id !== undefined)
@@ -212,7 +223,19 @@ export class WorkMcp {
         if(inbox_message_id!==undefined)binding.deliveryRoom=String((page.delivery as Row|undefined)?.room_id??'');
         opened=this.state.context(request,binding);
       });
-      return {...opened,work:alreadyWaiting?{...work,already_waiting:true}:work,work_hint:this.store.hint(actor,binding.receiver.task)};
+      const work_hint = this.store.hint(actor,binding.receiver.task);
+      if (bot) this.links!.recordFirstOpen(this.store.db,bot.id,generation);
+      return {...opened,work:alreadyWaiting?{...work,already_waiting:true}:work,work_hint};
+    }
+    // Opening an ordinary tool session must not read private chats, take a delivery
+    // or associate an unrelated file operation with the Bot's only active task.
+    if (bot && !request.work_task_id) {
+      signal?.throwIfAborted();
+      this.authenticate(binding);
+      const work_hint = this.store.hint(actor);
+      const context = this.state.context(request, binding);
+      this.links!.recordFirstOpen(this.store.db, bot.id, generation);
+      return { ...context, work: { me: actor, inbox_checked: false }, work_hint };
     }
     const work = await this.store.call(actor, { action: 'snapshot', inbox_after, inbox_message_id }, signal);
     const taskId = assignment(work, actor, request.work_task_id);
@@ -222,6 +245,7 @@ export class WorkMcp {
     const work_hint = this.store.hint(actor);
     const context = this.state.context(request, binding);
     this.received(actor, work);
+    if (bot) this.links!.recordFirstOpen(this.store.db,bot.id,generation);
     return { ...context, work, work_hint };
   }
 
@@ -247,7 +271,7 @@ export class WorkMcp {
         if (context.state !== 'active' || this.state.now() >= context.expiresAt) this.state.getContext(context_id);
         if (binding.connection !== undefined) this.authenticate(binding);
       };
-      binding.receiver??={owner:randomUUID(),catchUp:!!binding.connection};
+      binding.receiver??=receiverFor(binding);
       const result = await this.store.wait(actor, input, signal, guard,binding.receiver).finally(guard);
       if(result.standby_ended||result.already_waiting)return result;
       return this.collect(binding,input,signal);

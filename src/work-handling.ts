@@ -2,7 +2,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Row } from './work-data.js';
 import { UnionError } from './errors.js';
 
-export type Receiver={owner:string;task?:string;catchUp:boolean;exact?:boolean;jobs?:Set<string>};
+export type Receiver={
+  owner:string;task?:string;catchUp:boolean;exact?:boolean;jobs?:Set<string>;
+  connection?:string;generation?:number;
+};
 
 export function installHandling(db:DatabaseSync){
   db.exec(`
@@ -13,6 +16,9 @@ export function installHandling(db:DatabaseSync){
       msg INTEGER,actor TEXT,owner TEXT,previous_owner TEXT,progress_at INTEGER,resumed_at INTEGER,reminded_at INTEGER,
       tools INTEGER NOT NULL DEFAULT 0,uncertain INTEGER NOT NULL DEFAULT 0,worker_pid INTEGER,
       PRIMARY KEY(msg,actor),FOREIGN KEY(msg,actor) REFERENCES delivery(msg,actor) ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS work_returned_claims(
+      msg INTEGER,actor TEXT,owner TEXT NOT NULL,connection TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(msg,actor),
+      FOREIGN KEY(msg,actor) REFERENCES work_handling(msg,actor) ON DELETE CASCADE);
     CREATE INDEX IF NOT EXISTS work_handler ON work_handling(owner);
     CREATE INDEX IF NOT EXISTS work_replaced_handler ON work_handling(previous_owner) WHERE previous_owner IS NOT NULL;
     CREATE TRIGGER IF NOT EXISTS handling_revision AFTER UPDATE ON work_handling BEGIN
@@ -92,27 +98,47 @@ export function markReminder(db:DatabaseSync,actor:string,msg:number,now=Date.no
     ON CONFLICT(msg,actor) DO UPDATE SET reminded_at=excluded.reminded_at`).run(now,actor,msg,now).changes;
 }
 
-export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:number,exact:boolean,limit:number){
+// A clean close permits one explicit inbox.get. The original two-minute recovery
+// deadline still allows a directed wake, never a general poll or a new pairing.
+export function returnUnused(db:DatabaseSync,actor:string,owner:string,connection:string,generation=0){
+  db.prepare(`INSERT OR IGNORE INTO work_returned_claims(msg,actor,owner,connection,generation)
+    SELECT h.msg,h.actor,h.owner,?,? FROM work_handling h JOIN delivery d USING(msg,actor)
+      JOIN messages m ON m.id=h.msg JOIN work_reads rd USING(msg,actor)
+    WHERE h.actor=? AND h.owner=? AND h.previous_owner IS NULL AND h.resumed_at IS NULL
+      AND h.tools=0 AND h.uncertain=0 AND h.worker_pid IS NULL AND h.progress_at IS NULL
+      AND m.kind='message' AND m.task_id IS NULL AND m.state!='cancelled' AND d.state='stored'
+      AND rd.replied_at IS NULL AND NOT EXISTS(SELECT 1 FROM work_mail_tests WHERE msg=h.msg)
+      AND NOT EXISTS(SELECT 1 FROM work_discussion WHERE msg=h.msg)`).run(connection,generation,actor,owner);
+}
+
+export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:number,exact:boolean,limit:number,requested=false){
   const {owner,task,catchUp}=receiver;
   // A scheduled poll cannot verify receipt of an email. Leave the test for its exact-ID reader.
   return db.prepare(`SELECT m.* FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
     JOIN members a ON a.actor=d.actor AND a.room=r.id ${handlingJoins}
+    LEFT JOIN work_returned_claims c ON c.msg=h.msg AND c.actor=h.actor AND c.owner=h.owner
     WHERE d.actor=$actor AND ${eligible} AND ($task IS NULL OR m.task_id=$task)
+    AND (c.owner IS NULL OR ($exact AND c.connection=$connection AND c.generation=$generation AND $task IS NULL))
     AND (CASE WHEN $exact THEN d.msg=$bound ELSE (d.msg>$bound OR ($back AND h.owner IS NOT $owner))
       AND NOT EXISTS (SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${currentTurn('m','$now')} END)
-    AND ((d.state='stored' AND (h.owner=$owner OR (h.owner IS NULL AND ${idle}))) OR
+    AND ((d.state='stored' AND (h.owner=$owner OR (h.owner IS NULL AND ${idle})
+      OR ($requested AND ${idle} AND h.progress_at IS NULL AND h.resumed_at IS NULL AND h.worker_pid IS NULL
+        AND c.owner IS NOT NULL))) OR
       (h.resumed_at IS NULL AND ${idle} AND ${due('$now')}))
-    ORDER BY d.msg LIMIT $limit`).all({actor,owner,task:task??null,back:Number(catchUp),bound,exact:Number(exact),now:Date.now(),limit});
+    ORDER BY d.msg LIMIT $limit`).all({actor,owner,task:task??null,back:Number(catchUp),bound,exact:Number(exact),
+      requested:Number(exact&&requested&&catchUp&&!task),connection:receiver.connection??null,
+      generation:receiver.generation??0,now:Date.now(),limit});
 }
 
 export function take(db:DatabaseSync,actor:string,owner:string,ids:number[]){
   const update=db.prepare(`INSERT INTO work_handling(msg,actor,owner,resumed_at)
     SELECT d.msg,d.actor,?,CASE WHEN rd.read_at IS NOT NULL AND rd.read_at+120000<=? THEN ? END
     FROM delivery d LEFT JOIN work_reads rd USING(msg,actor) WHERE d.actor=? AND d.msg=?
-    ON CONFLICT(msg,actor) DO UPDATE SET previous_owner=work_handling.owner,owner=excluded.owner,resumed_at=excluded.resumed_at
+    ON CONFLICT(msg,actor) DO UPDATE SET previous_owner=work_handling.owner,owner=excluded.owner,
+      resumed_at=CASE WHEN work_handling.owner IS NOT NULL THEN ? ELSE excluded.resumed_at END
     WHERE work_handling.owner IS NOT excluded.owner`);
   const now=Date.now();
-  for(const id of ids)update.run(owner,now,now,actor,id);
+  for(const id of ids)update.run(owner,now,now,actor,id,now);
 }
 
 export function standby(db:DatabaseSync,actor:string){
@@ -131,7 +157,7 @@ export function standby(db:DatabaseSync,actor:string){
 }
 
 function denied():never{
-  throw new UnionError('INVALID_ARGUMENT','This delivery is no longer yours to handle. Check the current inbox.');
+  throw new UnionError('INVALID_ARGUMENT', 'This delivery is unavailable in this context. Use the context that claimed it. If that context closed without action, call inbox.get with the exact message_id once and reply only if returned. Never replay work.', { reason:'WORK_DELIVERY_UNAVAILABLE' });
 }
 
 export function checkOwner(db:DatabaseSync,actor:string,owner:string|undefined,i:Row){

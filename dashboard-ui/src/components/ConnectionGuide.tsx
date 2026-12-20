@@ -103,12 +103,12 @@ export function ResumeConnection({ channel }: { channel: ChannelView }) {
   </>;
 }
 
-export function ConnectionNext({ channel, forBot }: { channel: ChannelView; forBot?: boolean }) {
+export function ConnectionNext({ channel, forBot }: { channel: ChannelView; forBot?: 'ready' | 'waiting' }) {
   const local = channel.kind === 'stdio_local';
   const value = clientSettings(channel);
   return <div className="grid min-h-0 gap-4 overflow-y-auto overscroll-contain px-1 py-2 text-sm leading-relaxed wrap-anywhere">
     <ChannelRecovery key={channel.channel_id} channel={channel} />
-    {workEnabled && forBot ? <p>{say('nextBot')}</p> : <>
+    {workEnabled && forBot ? <p>{say(forBot === 'ready' ? 'nextBot' : 'startFirst')}</p> : <>
     {channel.kind === 'stdio_openai_tunnel' ? <ChatGPTSetup id={channel.config.tunnel_id} /> :
     <div className="grid min-w-0 justify-items-start gap-2">
       <p>{say(local ? 'paste' : 'pasteWeb')}</p>

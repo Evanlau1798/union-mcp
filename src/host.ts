@@ -299,7 +299,11 @@ export class UnionHost implements ObservableHost {
       return data;
     } catch (error) {
       if (callToken) {
-        const safeError = privateCall ? new UnionError(error instanceof UnionError ? error.code : 'INTERNAL_ERROR', 'Work request failed.') : error;
+        // Only the fixed, non-identifying reason is safe to expose in Work telemetry.
+        const unavailable = error instanceof UnionError && error.details.reason === 'WORK_DELIVERY_UNAVAILABLE';
+        const safeError = privateCall ? unavailable
+          ? new UnionError('WORK_DELIVERY_UNAVAILABLE', 'Check the delivery in its original context.')
+          : new UnionError(error instanceof UnionError ? error.code : 'INTERNAL_ERROR', 'Work request failed.') : error;
         this.observer?.endCall(callToken, { ok: false, error: safeError, aborted: requestOptions.signal?.aborted });
       }
       if (report && binding) await this.work.finish(binding, name);
@@ -380,7 +384,8 @@ export class UnionHost implements ObservableHost {
       case 'mcp': return this.mcp.call(parsed as McpRequest, requestOptions);
       case 'task_close': {
         const request = parsed as TaskCloseRequest;
-        this.state.getContext(request.context_id, true);
+        const context = this.state.getContext(request.context_id, true);
+        const wasActive = context.state === 'active';
         const [result, observations, queued] = await Promise.all([
           this.jobs.close(request),
           this.codex.watches.closeContext(request.context_id, request.owned_jobs === 'cancel'),
@@ -391,6 +396,7 @@ export class UnionHost implements ObservableHost {
         const jobs = (result.owned_jobs as { job_id: string }[]).map(job => canceledQueued.has(job.job_id)
           ? { job_id: job.job_id, disposition: 'cancelled', status: 'cancelled', stop_observed: false }
           : job);
+        if (wasActive && !jobs.length && !observations.length) this.work.returnUnused(context.work);
         return this.withUpdate({ ...result, owned_jobs: [...jobs, ...observations] });
       }
     }
