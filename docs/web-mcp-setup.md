@@ -67,13 +67,16 @@ Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP
    control_plane:
      tunnel_id: "tunnel_YOUR_TUNNEL_ID"
    mcp:
-     command: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File C:\\path\\to\\union-mcp\\.artifacts\\start-stdio.ps1"
+     commands:
+       - channel: main
+         command: '"C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy RemoteSigned -File "C:/path/to/union-mcp/.artifacts/start-stdio.ps1"'
    ```
-   *(Verify exact YAML schema keys with `openai-tunnel-client.exe help quickstart` for your installed client version.)*
+   The client splits the command into arguments. Quote each path separately and use forward slashes on Windows. The dashboard generates a Node launcher with the same `main` channel.
 3. Set `CONTROL_PLANE_API_KEY` in your secure local environment and run diagnostics before starting:
    ```powershell
    & 'C:\path\to\openai-tunnel-client.exe' doctor --config 'C:\path\to\union-mcp\.artifacts\openai-tunnel.yaml'
    ```
+   If v0.0.23 reports `field command not found in type runtimeconfig.fileMCPConfig`, parsing stopped before authentication. Keep your Tunnel ID and key. For a channel created by an older dashboard, use **Channels → Start** (or **Restart**) after installing the fix. Union upgrades the original generated file in place. For custom files, check the list above. The optional `codex_plugin` check may be skipped for ChatGPT Web.
 4. Start the tunnel client:
    ```powershell
    & 'C:\path\to\openai-tunnel-client.exe' run --config 'C:\path\to\union-mcp\.artifacts\openai-tunnel.yaml'

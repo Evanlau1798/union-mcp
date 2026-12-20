@@ -10,6 +10,10 @@ test('repoint only the registered OpenAI command and preserve the rest of the ch
   const cmd='"C:\\Windows\\powershell.exe" -NoProfile -File "'+profile+'"';
   const yaml='mcp:\r\n  command: '+JSON.stringify(cmd)+'\r\n  other: "kept"\r\n';
   const next=rewriteTunnel(yaml,profile,'C:\\New folder');
+  assert.match(next,/mcp:\r\n  commands:\r\n    - channel: main\r\n      command: /);
+  assert.throws(()=>rewriteTunnel(next+'    - command: "custom"\r\n      channel: second\r\n',profile,'C:\\New folder'));
+  assert.throws(()=>rewriteTunnel(next.replace('channel: main','channel: unrelated'),profile,'C:\\New folder'));
+  assert.throws(()=>rewriteTunnel(yaml.replace('mcp:','other:'),profile,'C:\\New folder'));
   assert.match(next,/profile\.mjs/);
   assert.ok(!JSON.parse(next.split('command: ')[1].split('\r')[0]).includes('\\'));
   assert.equal(rewriteTunnel(next,profile,'C:\\New folder'),next);

@@ -46,7 +46,7 @@ const createOpenAiChannelSchema = z.object({
   slug: z.string().regex(SLUG_PATTERN).optional(),
   autostart: z.boolean().default(true),
   start_immediately: z.boolean().default(false),
-  tunnel_id: z.string().trim().min(1).max(256),
+  tunnel_id: z.string().trim().min(1).max(256).regex(/^[a-zA-Z0-9_-]+$/),
   openai_tunnel_executable: z.string().min(1).max(1024),
   openai_api_key: z.string().min(1).max(16384).optional(),
   providers: optionalProvidersSchema,

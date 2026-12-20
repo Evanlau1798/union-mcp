@@ -127,7 +127,7 @@ The following branches cover manual setup from source.
    - `tunnel_id`
    - path to `openai-tunnel-client.exe`
    - confirm the user has set `CONTROL_PLANE_API_KEY` securely in their environment (never hardcode it in YAML).
-3. Initialize or generate `<REPO_DIR>\.artifacts\openai-tunnel.yaml` pointing the stdio command at `powershell.exe -NoProfile -File "<REPO_DIR>\.artifacts\start-stdio.ps1"` and validate with `openai-tunnel-client.exe doctor`.
+3. Use the [OpenAI Tunnel configuration](web-mcp-setup.md#23-configure-and-verify-openai-tunnel-client) with `mcp.commands`, `channel: main`, and the launcher in the list item. Run `openai-tunnel-client.exe doctor --config <path> --explain`. A `profile_load` YAML error occurs before key validation. Preserve the existing Tunnel and credentials.
 4. Instruct the user to connect the Tunnel in ChatGPT (`https://chatgpt.com/plugins` -> Add custom MCP server -> Connection: Tunnel) and run the Stage 1 read-only verification prompt.
 
 ### Branch B: Gemini Web (Cloudflare Tunnel + Cloudflare Access)

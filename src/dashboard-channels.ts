@@ -1,4 +1,4 @@
-import {tunnelCommand} from './tunnel-command.js';
+import {repairTunnelYaml,tunnelCommand,tunnelYaml} from './tunnel-command.js';
 import { findEgo, findTunnel, installTunnel } from './dashboard-tunnels.js';
 import {existsSync,mkdirSync,readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import {getSecretStatus} from './dashboard-secrets.js';
 import {type ManagedServiceStatus} from './dashboard-services.js';
 import {type ChannelKind,type ChannelRecord} from './telemetry-store.js';
 import {createChannelSchema,updateChannelSchema,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
-import {DashboardChannelFiles,readAutostartFile,writeAtomicUtf8,slugifyName,psSingleQuote,yamlDoubleQuote,providerEnvLines} from './dashboard-channel-files.js';
+import {DashboardChannelFiles,readAutostartFile,writeAtomicUtf8,slugifyName,psSingleQuote,providerEnvLines} from './dashboard-channel-files.js';
 export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type UpdateChannelInput,type ChannelManagerOptions,type DashboardChannelView,type AutostartServiceEntry} from './dashboard-channel-contracts.js';
 
 
@@ -115,6 +115,21 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       }, null, 2) + '\n');
     }
     return { imported, skipped };
+  }
+
+  private stdioCommand(profile:string) {
+    return tunnelCommand([this.nodeExecutable,path.join(this.repoRoot,'scripts/profile.mjs'),profile,this.serverEntry]);
+  }
+
+  private repairOpenAI(channel:ChannelRecord) {
+    if(!channel.managed||channel.kind!=='stdio_openai_tunnel')return;
+    const {tunnel_id,launcher_path,tunnel_config_path}=channel.config;
+    if(typeof tunnel_id!=='string'||typeof launcher_path!=='string'||typeof tunnel_config_path!=='string')return;
+    const file=this.ownedFile(tunnel_config_path,channel.channel_id);
+    const profile=this.ownedFile(launcher_path,channel.channel_id);
+    const text=readFileSync(file,'utf8');
+    const repaired=repairTunnelYaml(text,tunnel_id,profile,this.stdioCommand(profile));
+    if(repaired)writeAtomicUtf8(file,repaired);
   }
 
   async createChannel(rawInput: unknown): Promise<{ channel: DashboardChannelView; started?: Record<string, unknown>[] }> {
@@ -262,15 +277,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       ];
       writeAtomicUtf8(launcherPath, launcherLines.join('\r\n') + '\r\n');
 
-      const commandString = tunnelCommand([this.nodeExecutable,path.join(this.repoRoot,'scripts/profile.mjs'),launcherPath,this.serverEntry]);
-      const yaml = [
-        'control_plane:',
-        `  tunnel_id: ${yamlDoubleQuote(input.tunnel_id)}`,
-        'mcp:',
-        `  command: ${yamlDoubleQuote(commandString)}`,
-        '',
-      ].join('\r\n');
-      writeAtomicUtf8(tunnelConfigPath, yaml);
+      writeAtomicUtf8(tunnelConfigPath, tunnelYaml(input.tunnel_id, this.stdioCommand(launcherPath)));
 
       if (input.openai_api_key) {
         dpapiPath = path.join(channelDir, 'openai-api-key.dpapi');
@@ -350,6 +357,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     const oldAudience=patch.audience!==undefined&&existing.kind==='http_cloudflare'
       ?this.getConfiguration(channelId).audience:undefined;
     const nextConfig = await this.patchConfiguration(existing,patch);
+    if(patch.tunnel_id)this.repairOpenAI({...existing,config:nextConfig});
     const channelDir = path.join(this.artifactsRoot, 'channels', channelId);
 
     if (patch.cloudflare_tunnel_token) {
@@ -438,6 +446,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
       throw new UnionError('INVALID_CONFIG', 'No managed service configuration file is available.');
     }
     const ordered = action === 'stop' ? [...names].reverse() : names;
+    if(action!=='stop')this.repairOpenAI(existing);
     if(action==='restart'&&existing.config.work_restart_required)this.prepareWorkRestart(existing);
     const results: Record<string, unknown>[] = [];
     for (const name of ordered) {

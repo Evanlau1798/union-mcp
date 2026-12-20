@@ -1,5 +1,5 @@
 import {launcherEdit,registerProtocol} from './bootstrap.mjs';
-import {tunnelCommand} from '../dist/tunnel-command.js';
+import {replaceTunnelBinding,tunnelCommand} from '../dist/tunnel-command.js';
 import path from 'node:path';
 import {existsSync} from 'node:fs';
 import {readFile,writeFile,rename,open,unlink,mkdir,readdir,link} from 'node:fs/promises';
@@ -25,16 +25,8 @@ const optional=async file=>existsSync(file)?readFile(file):null;
 const matches=(current,before)=>current===null?before===null:before!==null && current.equals(before);
 
 export function rewriteTunnel(text,profile,app){
-  const rows=[...text.matchAll(/^([ \t]*command:[ \t]*)(".*")[ \t]*\r?$/gm)];
-  if(rows.length!==1)invalid();
-  const command=JSON.parse(rows[0][2]);
-  const paths=command.match(/^"([^"]+)" "([^"]+)" "([^"]+)" "([^"]+)"$/);
-  const legacy=command.match(/^"?([^"]*powershell\.exe)"? -NoProfile (?:-ExecutionPolicy RemoteSigned )?-File (.+)$/i);
-  if(paths){
-    if(path.basename(paths[1])!=='node.exe'||path.basename(paths[2])!=='profile.mjs'||!same(paths[3],profile)||path.basename(paths[4])!=='server.js')invalid();
-  }else if(!legacy || !same(legacy[2].replace(/^"|"$/g,''),profile))invalid();
   const next=tunnelCommand([node(app),...args(app,profile)]);
-  return text.replace(rows[0][2],()=>JSON.stringify(next));
+  return replaceTunnelBinding(text,profile,next)??invalid();
 }
 
 export async function replaceChecked(file,before,after){
