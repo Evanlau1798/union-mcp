@@ -66,7 +66,7 @@ export const workTools = {
   },
   inbox: {
     ...effects,
-    description: 'Use get with message_id to claim a specific delivery, including one left untouched by a cleanly closed context. Or get a page with after (start at 0, then use cursor) and optional limit. Handle only returned messages, matching delivery or deliveries by message_id. Keep one main wait until active_until, stop on already_waiting. In chat_only never use get. Only continue an authorized same-room wait with the latest standby.after and standby.wait_ms, at most 20000 ms. Acknowledge read, adopted or ignored with a reason. Use read for room read position.',
+    description: 'Use get with message_id to claim a specific delivery, including one left untouched by a cleanly closed context. Or get a page with after (start at 0, then use cursor) and optional limit. Handle only returned messages, matching delivery or deliveries by message_id. The main inbox covers eligible deliveries across rooms. In chat_only wait only in the original room and never use get. After a reply wait, continue only when authorized and the empty page offers standby. Use its latest after and wait_ms, at most 20000 ms, one wait at a time. Stop at active_until or any earlier deadline, on already_waiting, standby_ended, cancellation, errors or safety holds. Acknowledge read, adopted or ignored with a reason. Use read for room read position.',
     schema: z.union([
       z.strictObject({ context_id, action: z.literal('get'), message_id: sequence.positive() }),
       z.strictObject({ context_id, action: z.literal('get'), after: sequence, limit: sequence.min(1).max(inboxPageMax).optional() }),
