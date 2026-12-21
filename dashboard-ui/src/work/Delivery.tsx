@@ -34,6 +34,7 @@ export function receiptState(receipt:Receipt) {
 }
 type Log = {
   can_remind:boolean;
+  transport?:'wss'|'webhook'; error?:string|null;
   event:string; message_id:number; room_id:string; status:DeliveryStatus; reminders:number;
   sent_at:number|null; ack_at?:number|null; read_at:number|null; reply_at:number|null;
 };
@@ -136,7 +137,7 @@ export function DeliveryDetails({message,room,names,agents,close}:{
           const logs = sub?.logs.filter(l => l.room_id === room.id && l.message_id === message.id &&
             l.event !== 'work.task_completed') ?? [];
           const log = logs[0];
-          const earliest = (field: 'sent_at' | 'ack_at' | 'read_at' | 'reply_at') => {
+          const earliest = (field: 'ack_at' | 'read_at' | 'reply_at') => {
             const at = Math.min(...logs.map(l => l[field] ?? Infinity));
             return Number.isFinite(at) ? at : undefined;
           };
@@ -151,7 +152,13 @@ export function DeliveryDetails({message,room,names,agents,close}:{
             ? receiptState({...receipt,actor,retrieved_at:retrievedAt,status}) : undefined;
           const reminders = Math.max(receipt?.reminders ?? 0,...logs.map(l => l.reminders ?? 0));
           const closed = !stage?.read && status !== 'ignored' ? receipt?.closed_unconfirmed_at : undefined;
-          const times = [[w('通知時間'),earliest('sent_at')],[w('接收端已接受通知'),earliest('ack_at')],[w('已送達'),retrievedAt],
+          // Transport rows store their last attempt. They do not establish when the bot retrieved the message.
+          const latestAttempt = Math.max(0, ...logs.map(l => l.sent_at ?? 0));
+          const checkPlatform = !end && member && !room.archived && !sub?.paused && !muted &&
+            !stage?.delivered && !receipt?.attention && !receipt?.working && message.state !== 'cancelled' &&
+            (status === 'delayed' || status === 'failed') &&
+            logs.some(l => !l.error && l.sent_at != null && (l.transport === 'wss' || l.ack_at != null));
+          const times = [[w('最近通知時間'),latestAttempt || undefined],[w('接收端已接受通知'),earliest('ack_at')],[w('已送達'),retrievedAt],
             [w('收件工作已結束'),closed],
             [w('已讀'),receipt?.acknowledged_at],[w('已要求接續'),receipt?.reminded_at],[w('已接續'),receipt?.resumed_at],
             [w('最近進度'),receipt?.progress_at],[w('已回覆'),reply]] as const;
@@ -174,6 +181,7 @@ export function DeliveryDetails({message,room,names,agents,close}:{
             {!end && isBot(actor) && member && receipt && !stage?.delivered && !room.archived &&
               message.state !== 'cancelled' && <ReceiverIssue actor={actor}/>}
             {end ? null : closed != null ? <p className="text-sm">{w('收件結束說明')}</p>
+              : checkPlatform ? <p className="text-sm">{w('未取件說明')}</p>
               : receipt?.attention && !stage?.replied ? <p role="alert">{w('尚未收到後續進度')} · {w('請先核對執行結果')}</p>
               : !stage?.delivered && !sub?.paused && !muted && member && !room.archived &&
                 (status === 'delayed' || status === 'failed' || status === 'blocked') && <p>{w('檢查收件設定')}</p>}
@@ -184,7 +192,7 @@ export function DeliveryDetails({message,room,names,agents,close}:{
               <p className="text-xs text-(--muted)">{w('沒有送達時間紀錄')}</p>}
             {stage?.read && !stage.replied && receipt?.acknowledged_at == null &&
               <p className="text-xs text-(--muted)">{w('沒有已讀時間紀錄')}</p>}
-            {!end && member && isBot(actor) && !room.archived && stage?.delivered && !stage.replied &&
+            {!end && member && isBot(actor) && !room.archived && (stage?.delivered || checkPlatform) && !stage?.replied &&
               <ViewReceiver platform={agents.find(a=>a.id===actor)?.platform}/>}
             {isBot(actor) && (receipt || log) && (reminders > 0 || canRemind || sent.includes(actor)) &&
               <div className="flex flex-wrap items-center justify-between gap-x-2">

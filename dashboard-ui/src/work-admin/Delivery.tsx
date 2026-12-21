@@ -6,6 +6,7 @@ import type { Subscription } from './EventSubscriptions';
 import { pairText as say } from './pairCopy';
 import { inboxLabel as text } from './inboxWords';
 import { w } from './labels';
+import { w as workText } from '../work/words';
 
 const states = {
   pending: '等待投遞', notified: '已通知', retrieved: '已查收', processing: '處理中', replied: '已回覆',
@@ -78,6 +79,8 @@ function diagnostic(row: Delivery, paused: boolean, muted?: boolean) {
     case 'out_of_scope': return w('超出授權範圍');
   }
   if (row.error) return row.error;
+  if (!paused && !muted && !row.read_at && row.sent_at != null && (row.transport === 'wss' || row.ack_at != null) &&
+      (row.status === 'delayed' || row.status === 'failed')) return workText('未取件說明');
   if (row.status === 'delayed' || row.status === 'failed') return w(row.read_at ? '已查收，尚未確認或回覆。' : '尚未查收，請檢查接收端。');
 }
 
@@ -112,7 +115,7 @@ export function DeliveryLogs({ item, eventName, remind }: {
           <p>{w('投遞次數')} · {row.attempts}　{row.transport === 'wss' ? 'WSS' : 'HTTP ' + (row.http_status ?? '—')}</p>
           {row.error && <p>{row.retry_at ? w('下次重試') + ' ' + date(row.retry_at) : w('已停止重試')}</p>}
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums [&_dd]:text-right">
-            <dt>{w('傳送時間')}</dt><dd>{date(row.sent_at)}</dd>
+            <dt>{workText('最近通知時間')}</dt><dd>{date(row.sent_at)}</dd>
             {row.transport !== 'wss' && <><dt>{w('HTTP 確認')}</dt><dd>{date(row.ack_at)}</dd></>}
             <dt>{w('查收')}</dt><dd>{date(row.read_at)}</dd>
             <dt>{w('回覆')}</dt><dd>{date(row.reply_at)}</dd>

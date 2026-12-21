@@ -103,7 +103,13 @@ const labels = {
   已延遲: ['Delayed','已延迟','遅延'],
   沒有送達時間紀錄: ['Delivery time unavailable','没有送达时间记录','配信時刻の記録なし'],
   沒有已讀時間紀錄: ['Read time unavailable','没有已读时间记录','既読時刻の記録なし'],
-  通知時間: ['Notification sent','通知时间','通知送信日時'],
+  最近通知時間: ['Last notification attempt','最近一次通知尝试','直近の通知試行','最近一次通知嘗試'],
+  未取件說明: [
+    'A notification was sent, but the bot hasn’t fetched the message. Check the private chat on the AI platform for a prompt before sending again.',
+    '已发出通知，但 Bot 还没取回消息。请先到 AI 平台的私聊查看是否有待确认的提示，避免重复发送。',
+    '通知を送信しましたが、Bot はまだメッセージを取得していません。再送する前に AI サービスの個別チャットで確認の案内がないかご確認ください。',
+    '已發出通知，但 Bot 還沒取回訊息。請先到 AI 平台的私人對話查看是否有待確認的提示，避免重複傳送。'
+  ],
   提醒次數: ['Reminders','提醒次数','リマインド回数'],
   提醒: ['Remind','提醒','リマインド'],
   已要求提醒: ['Reminder requested','已请求提醒','リマインドを依頼しました'],
