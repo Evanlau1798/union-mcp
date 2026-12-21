@@ -11,11 +11,16 @@ const examples = {
 } as const;
 
 const media = import.meta.glob<string>('./demos/*.mp4', {eager:true,query:'?url',import:'default'});
-const guides:Partial<Record<keyof typeof examples,string>> = {
+const steps = {
+  tunnel: ['pickWorkspace','copyTunnelId','runtimeKey'],
+  plugin: ['customServer','selectTunnel','connectPlugin'],
+  access: ['setHostname','onlyOwner','addRedirect'],
+} as const;
+const guides:Partial<Record<keyof typeof examples,keyof typeof steps>> = {
   'openai-workspace': 'tunnel', 'chatgpt-tunnel': 'plugin', 'cf-application': 'access',
 };
 
-function Tutorial({src}: {src:string}) {
+function Tutorial({src, guide}: {src:string; guide:keyof typeof steps}) {
   const [open, show] = useState(false);
   const [failed, fail] = useState(false);
   return <details className="setup-demo" onToggle={e => {
@@ -26,6 +31,9 @@ function Tutorial({src}: {src:string}) {
     {open && (failed ? <p role="status">{label('demoError')}</p> :
       <video controls muted playsInline src={src} aria-label={label('demo')}
         className="mt-1 aspect-video w-full rounded-xl bg-black" onError={()=>fail(true)} />)}
+    {open && <ol className="mt-2 list-decimal space-y-1 ps-5 text-[15px] leading-normal text-(--text)">
+      {steps[guide].map(key => <li key={key}>{label(key)}</li>)}
+    </ol>}
   </details>;
 }
 
@@ -34,7 +42,8 @@ export function StepExample({ name }: { name:keyof typeof examples }) {
   const [state, setState] = useState<'loading'|'ready'|'failed'>('loading');
   const [description,width,height] = examples[name];
   const { resolved } = useLanguage();
-  const src = media['./demos/' + guides[name] + '-' + resolved + '.mp4'];
+  const guide = guides[name];
+  const src = guide && media['./demos/' + guide + '-' + resolved + '.mp4'];
   return <figure className="setup-example">
     {state === 'failed' ? <p className="flex flex-wrap items-center gap-x-3" role="status">
       {label('photoFailed')}
@@ -50,7 +59,7 @@ export function StepExample({ name }: { name:keyof typeof examples }) {
     <figcaption className="muted">
       {large && <span className="block font-medium text-(--text)" role="status">{label('panImage')}</span>}
       {label(description)}
-      {src && <Tutorial key={src} src={src} />}
+      {guide && src && <Tutorial key={src} guide={guide} src={src} />}
     </figcaption>
   </figure>;
 }

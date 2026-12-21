@@ -105,7 +105,7 @@
 .setup-inspect { display: flex; gap: .25rem .75rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .setup-inspect span { flex: 1 1 13rem; }
 .setup-browser { display: grid; gap: .4rem; }
-.setup-error { color: light-dark(#a81010,#ffaaa4); }
+.setup-error { color: light-dark(#a81010,#ffaaa4); scroll-margin-block: .75rem; padding-bottom: .5rem; }
 .setup-body .reset-command { min-height: 44px; height: auto; padding: .75rem; }
 .setup-body .reset-command code { line-height: 1.5; font-size: 13px; font-family: inherit; font-weight: 500; }
 @media (prefers-reduced-motion: no-preference) {
