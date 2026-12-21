@@ -252,8 +252,7 @@ test('chat readiness is room-scoped and reflects pauses, pairing and actual wait
 test('Bot status reports actual waiting and retrieval even without an event notification',async t=>{
   const f=await fixture(t);
   await f.create();
-  const db=await f.launch();
-  const {agent_id}=await f.pair(db);
+  const db=await f.launch(),{agent_id}=await f.pair(db);
   const until=Date.now()+30000;
   db.prepare('INSERT INTO work_waiting(actor,owner,until) VALUES(?,?,?)').run(agent_id,'fixture',until);
   const status=async()=>(await f.api(events)).subscriptions.find(x=>x.agent_id===agent_id);
@@ -263,17 +262,19 @@ test('Bot status reports actual waiting and retrieval even without an event noti
   const {room_id}=await call({action:'room',peer_id:agent_id});
   const {message_id}=await call({action:'send',room_id,text:'read test'});
   const stored=await status();
-  assert.equal(stored.pending_inbox,true);
-  assert.equal(stored.logs.length,0);
+  assert.deepEqual([stored.pending_inbox,stored.logs.length],[true,0]);
   assert.equal(JSON.stringify(stored).includes('read test'),false);
-  const now=Date.now();
-  db.prepare('INSERT INTO work_reads(msg,actor,read_at) VALUES(?,?,?)').run(message_id,agent_id,now);
+  db.prepare('INSERT INTO work_reads(msg,actor,read_at) VALUES(?,?,?)').run(message_id,agent_id,1234);
   const actual=await status();
   assert.equal(actual.waiting_until,null);
-  assert.equal(actual.last_read_at,now);
+  assert.equal(actual.last_read_at,1234);
+  assert.equal(actual.last_retrieved_at,null,'ambiguous legacy times cannot be shown as pickups');
   assert.equal(actual.pending_inbox,false);
-  await call({action:'send',room_id,text:'second'});
+  const second=await call({action:'send',room_id,text:'second'});
   assert.equal((await status()).pending_inbox,true);
+  recordRetrieval(db,agent_id,[second.message_id]);
+  assert.ok((await status()).last_retrieved_at>1234);
+  await call({action:'send',room_id,text:'unread'});
   await call({action:'edit_room',room_id,archived:true});
   assert.equal((await status()).pending_inbox,false);
 });

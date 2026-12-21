@@ -10,12 +10,30 @@ export function installReceipts(db: DatabaseSync) {
   const upgrade = !db.prepare("SELECT 1 FROM sqlite_master WHERE name='work_reads'").get();
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_reads(
-      msg INTEGER, actor TEXT, read_at INTEGER NOT NULL, replying_until INTEGER, replied_at INTEGER,
+      msg INTEGER, actor TEXT, read_at INTEGER NOT NULL, replying_until INTEGER, replied_at INTEGER, acknowledged_at INTEGER, retrieved_at INTEGER,
       PRIMARY KEY(msg,actor), FOREIGN KEY(msg,actor) REFERENCES delivery(msg,actor) ON DELETE CASCADE);
-    CREATE TRIGGER IF NOT EXISTS work_read_ack AFTER UPDATE OF state ON delivery
-      WHEN new.state IN ('read','adopted') AND new.actor NOT IN ('user','codex') BEGIN
-      INSERT OR IGNORE INTO work_reads(msg,actor,read_at) VALUES(new.msg,new.actor,CAST(unixepoch('subsec')*1000 AS INTEGER));
-    END;
+  `);
+  const firstAck=`CREATE TRIGGER IF NOT EXISTS work_read_ack AFTER UPDATE OF state ON delivery
+    WHEN old.state='stored' AND new.state IN ('read','adopted') AND new.actor NOT IN ('user','codex') BEGIN
+    INSERT INTO work_reads(msg,actor,read_at,acknowledged_at)
+      VALUES(new.msg,new.actor,CAST(unixepoch('subsec')*1000 AS INTEGER),CAST(unixepoch('subsec')*1000 AS INTEGER))
+      ON CONFLICT(msg,actor) DO UPDATE SET acknowledged_at=excluded.acknowledged_at WHERE acknowledged_at IS NULL;
+    END;`;
+  const hasClock=db.prepare("SELECT 1 FROM pragma_table_info('work_reads') WHERE name=?");
+  if(!hasClock.get('acknowledged_at') || !hasClock.get('retrieved_at')){
+    // The HTTP server and the dashboard can open the same older database concurrently.
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      if(!hasClock.get('acknowledged_at')){
+        db.exec('ALTER TABLE work_reads ADD COLUMN acknowledged_at INTEGER; DROP TRIGGER IF EXISTS work_read_ack;');
+      }
+      // Old read_at can also be the first acknowledgement, ignore or direct reply. Never backfill it.
+      if(!hasClock.get('retrieved_at')) db.exec('ALTER TABLE work_reads ADD COLUMN retrieved_at INTEGER');
+      db.exec(firstAck);
+      db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error}
+  }else db.exec(firstAck);
+  db.exec(`
     CREATE TRIGGER IF NOT EXISTS work_read_reply AFTER INSERT ON messages
       WHEN new.reply_to IS NOT NULL AND new.kind='message' AND new.sender_id NOT IN ('user','codex') BEGIN
       INSERT INTO work_reads(msg,actor,read_at,replied_at)
@@ -41,12 +59,13 @@ export function installReceipts(db: DatabaseSync) {
 
 export function recordRetrieval(db: DatabaseSync, actor: string, ids: number[]) {
   if (!ids.length) return;
-  db.prepare(`INSERT OR IGNORE INTO work_reads(msg,actor,read_at)
-    SELECT d.msg,d.actor,? FROM delivery d JOIN messages m ON d.msg=m.id
+  const now=Date.now();
+  db.prepare(`INSERT OR IGNORE INTO work_reads(msg,actor,read_at,retrieved_at)
+    SELECT d.msg,d.actor,?,? FROM delivery d JOIN messages m ON d.msg=m.id
     JOIN members a ON a.actor=d.actor AND a.room=m.room_id
     WHERE d.actor=? AND d.msg IN (SELECT value FROM json_each(?))
       AND d.state!='cancelled' AND m.state!='cancelled' AND m.kind IN ('message','plan','steer','stop')`)
-    .run(Date.now(),actor,JSON.stringify(ids));
+    .run(now,now,actor,JSON.stringify(ids));
 }
 
 export function attachReceipts(db: DatabaseSync, messages: Row[]) {
@@ -62,20 +81,24 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
       WHERE l.msg IN (SELECT value FROM json_each(?)) ORDER BY l.rowid`).all(JSON.stringify([...chat.keys()]));
     for(const row of rows)history.set(row.msg+':'+row.actor,row);
   }
-  const rows = db.prepare(`SELECT d.msg,d.actor,d.state,r.read_at,r.replying_until,r.replied_at
+  const rows = db.prepare(`SELECT d.msg,d.actor,d.state,r.read_at,r.retrieved_at,r.acknowledged_at,r.replying_until,r.replied_at
     FROM delivery d LEFT JOIN work_reads r USING(msg,actor)
     WHERE d.msg IN (SELECT value FROM json_each(?)) AND d.state!='cancelled' AND d.actor NOT IN ('user','codex')
     ORDER BY d.msg,d.actor`).all(JSON.stringify([...chat.keys()]));
   const now=Date.now();
-  for (const {msg,actor,state,read_at,replying_until,replied_at} of rows) {
+  for (const {msg,actor,state,read_at,retrieved_at,acknowledged_at,replying_until,replied_at} of rows) {
     const list=(chat.get(msg)!.receipts ??= []) as Row[];
     const log=history.get(msg+':'+actor);
-    const extra=log?{status:deliveryStatus({...log,state,read_at,replying_until,replied_at},now),reminders:log.reminders}:{};
+    const extra=log?{status:deliveryStatus({...log,state,read_at,replying_until,replied_at},now),reminders:log.reminders}
+      :state==='ignored'?{status:'ignored'}:{};
     const info=read_at!=null?handling(db,String(actor),Number(msg),now):undefined;
     list.push({actor,...extra,...(info?.progress_at&&{progress_at:info.progress_at}),...(info?.resumed_at&&{resumed_at:info.resumed_at}),
       ...(info?.reminded_at&&{reminded_at:info.reminded_at}),
       ...(info?.working&&{working:true,status:'processing'}),...(info?.attention&&{attention:true,status:'failed'}),
-      ...(read_at!=null ? {read_at} : (state==='read'||state==='adopted') && {read:true}),...(replied_at!=null && {replied_at}),
+      // Keep read_at for older clients and recovery. Only the inbox path proves a pickup time.
+      ...(read_at!=null&&{read_at}),...(retrieved_at!=null&&{retrieved_at}),
+      ...((state==='read'||state==='adopted')&&{read:true}),
+      ...(acknowledged_at!=null&&{acknowledged_at}),...(replied_at!=null&&{replied_at}),
       ...(Number(replying_until)>now && replied_at==null && {replying_until})});
   }
   const incoming=[...chat.values()].filter(m=>m.sender_id!=='user'&&m.sender_id!=='codex').map(m=>m.id);

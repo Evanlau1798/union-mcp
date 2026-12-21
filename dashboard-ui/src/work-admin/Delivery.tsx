@@ -48,7 +48,7 @@ export function DeliverySummary({ item, compact }: { item: Subscription; compact
   const waiting = useBefore(item.waiting_until);
   const receiving = item.active_events.length || item.wake?.connected || item.device?.connected;
   const inactive = item.paired && !item.wake && !item.device && !receiving && !waiting;
-  const last = item.last_read_at ?? Math.max(0, ...item.logs.map(l => l.read_at ?? 0));
+  const last = Math.max(item.last_retrieved_at ?? 0, ...item.logs.map(l => l.read_at ?? 0));
   const latest = item.logs[0];
   const replied = Math.max(0, ...item.logs.map(l => l.reply_at ?? 0));
   return <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

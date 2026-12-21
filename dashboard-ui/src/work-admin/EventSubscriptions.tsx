@@ -25,7 +25,7 @@ type Test = {
   status: 'pending' | 'passed' | 'timeout';
 };
 export type Subscription = {
-  waiting_until?: number | null; last_read_at?: number | null;
+  waiting_until?: number | null; last_read_at?: number | null; last_retrieved_at?: number | null;
   agent_id: string; name: string; events: string[]; active_events: string[]; expires_at: number | null;
   manual_ticket?: boolean; pending_inbox?: boolean; paired: boolean; wake?: { expires_at: number; connected: boolean; events?: string[] };
   rooms: { id: string; name: string; muted: boolean }[]; paused: boolean; delayed: number;

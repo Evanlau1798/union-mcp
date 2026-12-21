@@ -93,7 +93,7 @@ The public v1.2.2 release hides Work. See [Work configuration](configuration.md#
 
 For an existing Dots subscription or a paired Muse receiver, **Message delivery → Advanced delivery options → Text replies only** provides a prompt to copy into the private setup chat. It asks the receiver to use a text-only context for new notifications. Each context can read one addressed text, acknowledge it or reply in its original conversation. If waiting is enabled, the reply can receive the next text in that same conversation. Tasks, images, attachments and computer tools require separate authorization and do not become accessible through these contexts.
 
-This option does not revoke the connector’s existing permissions. Platform safety checks still apply. If a message is marked read without a reply, check the original private chat for an approval request or a safety hold. A read receipt shows delivery to the connector, not completion by the model.
+This option does not revoke the connector’s existing permissions. Platform safety checks still apply. **Delivered** means the connector retrieved the message. **Read** requires a separate acknowledgement from the recipient. Delivery details show pickup and first acknowledgement times separately. If either time was never recorded, the dashboard leaves it unknown. A direct reply alone cannot establish either time. **Replied** means the recipient replied directly to that message. If a reply is missing, open delivery details and check the platform's private chat for an approval request or a safety hold. Union cannot determine the reason from a missing reply alone.
 
 ## Inspect requests
 

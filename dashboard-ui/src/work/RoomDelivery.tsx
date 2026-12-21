@@ -8,7 +8,7 @@ import { inboxLabel } from '../work-admin/inboxWords';
 import { w } from './words';
 
 const issues = {
-  unavailable: null, unpaired: '尚未配對', unconfirmed: '尚未確認自動收件', paused: '暫停通知', muted: '群組已靜音',
+  unavailable: null, unpaired: '目前尚未配對', unconfirmed: '尚未確認自動收件', paused: '暫停通知', muted: '群組已靜音',
 } as const;
 function issueLabel(key: keyof typeof issues) {
   return key === 'unavailable' ? inboxLabel(key) : w(issues[key]);

@@ -8,8 +8,8 @@ import { w } from './words';
 
 const url = '/api/work/events';
 const labels = {
-  pending:'等待通知', notified:'已通知', retrieved:'已查收', processing:'處理中', replied:'已回覆',
-  acknowledged:'已確認收件', ignored:'已忽略', blocked:'已阻擋', cancelled:'已取消', delayed:'已延遲', failed:'failed',
+  pending:'等待通知', notified:'已通知', retrieved:'已送達', processing:'處理中', replied:'已回覆',
+  acknowledged:'已讀', ignored:'已忽略', blocked:'已阻擋', cancelled:'已取消', delayed:'已延遲', failed:'failed',
 } as const satisfies Record<DeliveryStatus, Parameters<typeof w>[0]>;
 const issues = new Set<DeliveryStatus>(['delayed','failed','blocked','ignored']);
 const remindable = new Set<DeliveryStatus>(['notified','retrieved','delayed','failed']);
@@ -18,16 +18,18 @@ type Receipt = NonNullable<Msg['receipts']>[number];
 export function receiptState(receipt:Receipt) {
   const {status} = receipt;
   const replied = receipt.replied_at != null || status === 'replied';
-  const read = replied || receipt.read || receipt.read_at != null ||
-    status === 'retrieved' || status === 'acknowledged' || status === 'processing';
+  // The connector may retrieve the payload but stop before acknowledging it.
+  const read = replied || !!receipt.read || status === 'acknowledged';
+  const delivered = read || receipt.retrieved_at != null || (status !== 'ignored' && receipt.read_at != null) ||
+    status === 'retrieved' || status === 'processing';
   const issue = !replied && receipt.attention ? 'failed'
     : !replied && status && (issues.has(status) || status === 'cancelled') ? status : undefined;
-  const stage = w(replied ? '已回覆' : read ? '已讀' : '等待查收');
-  const label = replied ? stage : receipt.attention ? w('待處理')
-    : issue ? (read ? stage+' · ' : '')+w(labels[issue])
+  const milestone = read ? w('已讀') : delivered ? w('已送達') : undefined;
+  const label = replied ? w('已回覆')
+    : issue ? [milestone, receipt.attention ? w('待處理') : w(labels[issue])].filter(Boolean).join(' · ')
     : receipt.working ? w('工具執行中') : status === 'processing' ? w('處理中')
-    : !read && status === 'notified' ? w('已通知但未查收') : stage;
-  return {read,replied,label,issue};
+    : milestone ?? w(status === 'notified' ? '已通知但未查收' : '等待查收');
+  return {read,delivered,replied,milestone,label,issue};
 }
 type Log = {
   can_remind:boolean;
@@ -38,6 +40,7 @@ type Log = {
 // A paged receipt can predate the latest notification, but a later live reply or acknowledgement wins.
 function deliveryStatus(status?:DeliveryStatus, latest?:DeliveryStatus) {
   if (status === 'replied' || latest === 'replied') return 'replied';
+  if (latest === 'acknowledged' && status === 'retrieved') return latest;
   if (!status || !latest) return status ?? latest;
   if (status === 'pending' || status === 'notified') return latest;
   if ((status === 'delayed' || status === 'failed') && latest !== 'pending' && latest !== 'notified') return latest;
@@ -139,16 +142,15 @@ export function DeliveryDetails({message,room,names,agents,close}:{
           const muted = sub?.rooms?.find(r => r.id === room.id)?.muted;
           const member = members.has(actor);
           const mentioned = message.mentions.includes(actor);
-          const read = receipt?.read_at ?? earliest('read_at');
+          // Only the inbox path writes retrieved_at and notification log read_at.
+          const retrievedAt = receipt?.retrieved_at ?? earliest('read_at');
           const reply = receipt?.replied_at ?? earliest('reply_at');
           const status = reply != null ? 'replied' : deliveryStatus(receipt?.status,log?.status);
           const stage = receipt || log
-            ? receiptState({...receipt,actor,read_at:read ?? undefined,status}) : undefined;
-          const notification = status && status !== 'notified' && status !== 'processing' && !stage?.issue && !stage?.replied
-            ? w(Object.hasOwn(labels,status) ? labels[status] : 'unknown') : undefined;
+            ? receiptState({...receipt,actor,retrieved_at:retrievedAt,status}) : undefined;
           const reminders = Math.max(receipt?.reminders ?? 0,...logs.map(l => l.reminders ?? 0));
-          const times = [[w('通知時間'),earliest('sent_at')],[w('接收端已接受通知'),earliest('ack_at')],[w('已讀'),read],
-            [w('已要求接續'),receipt?.reminded_at],[w('已接續'),receipt?.resumed_at],
+          const times = [[w('通知時間'),earliest('sent_at')],[w('接收端已接受通知'),earliest('ack_at')],[w('已送達'),retrievedAt],
+            [w('已讀'),receipt?.acknowledged_at],[w('已要求接續'),receipt?.reminded_at],[w('已接續'),receipt?.resumed_at],
             [w('最近進度'),receipt?.progress_at],[w('已回覆'),reply]] as const;
           const canRemind = !end && !receipt?.attention && !receipt?.working && logs.some(l => l.can_remind) &&
             events?.local && sub && !sub.paused && !muted && !room.archived && member &&
@@ -157,8 +159,8 @@ export function DeliveryDetails({message,room,names,agents,close}:{
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
               <strong>{discussion && w('收件者')+' · '}<bdi>{name}</bdi></strong>
               <span className={status && issues.has(status) ? 'text-amber-800 dark:text-amber-300' : undefined}>
-                {end && !stage?.replied ? (stage?.read ? w('已讀')+' · ' : '')+end :
-                  [stage?.label,notification].filter(Boolean).join(' · ') || w('無收件紀錄')}
+                {end && !stage?.replied ? (stage?.milestone ? stage.milestone+' · ' : '')+end :
+                  stage?.label ?? w('無收件紀錄')}
               </span>
             </div>
             <p className="text-xs text-(--muted)">
@@ -166,15 +168,19 @@ export function DeliveryDetails({message,room,names,agents,close}:{
               {room.kind === 'group' && !discussion && ' · '+w(mentioned ? '已提及' : '未提及')}
               {sub?.paused && ' · '+w('暫停通知')}{muted && ' · '+w('群組已靜音')}
             </p>
-            {!end && isBot(actor) && member && receipt && !stage?.read && !stage?.replied && !room.archived &&
+            {!end && isBot(actor) && member && receipt && !stage?.delivered && !room.archived &&
               message.state !== 'cancelled' && <ReceiverIssue actor={actor}/>}
-            {end ? null : receipt?.attention && !stage?.replied ? <p role="alert">{w('已讀後中斷')} · {w('請先核對執行結果')}</p>
-              : !stage?.read && !sub?.paused && !muted && member && !room.archived &&
+            {end ? null : receipt?.attention && !stage?.replied ? <p role="alert">{w('尚未收到後續進度')} · {w('請先核對執行結果')}</p>
+              : !stage?.delivered && !sub?.paused && !muted && member && !room.archived &&
                 (status === 'delayed' || status === 'failed' || status === 'blocked') && <p>{w('檢查收件設定')}</p>}
             {times.map(([label,time]) => time != null && <p key={label} className="text-xs">
               {label} · <time dateTime={new Date(time).toISOString()}>{date.format(time)}</time>
             </p>)}
-            {!end && member && isBot(actor) && !room.archived && stage?.read && !stage.replied &&
+            {isBot(actor) && stage?.delivered && retrievedAt == null &&
+              <p className="text-xs text-(--muted)">{w('沒有送達時間紀錄')}</p>}
+            {stage?.read && !stage.replied && receipt?.acknowledged_at == null &&
+              <p className="text-xs text-(--muted)">{w('沒有已讀時間紀錄')}</p>}
+            {!end && member && isBot(actor) && !room.archived && stage?.delivered && !stage.replied &&
               <ViewReceiver platform={agents.find(a=>a.id===actor)?.platform}/>}
             {isBot(actor) && (receipt || log) && (reminders > 0 || canRemind || sent.includes(actor)) &&
               <div className="flex flex-wrap items-center justify-between gap-x-2">

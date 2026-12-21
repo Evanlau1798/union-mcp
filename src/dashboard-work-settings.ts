@@ -152,8 +152,10 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
   const source=workSource(db,target);
   const subscriptions=db.prepare(`SELECT a.id,a.name,p.events,w.until waiting_until,
     ${allowsTicket} manual_ticket,
-    (SELECT max(rd.read_at) FROM work_reads rd WHERE rd.actor=a.id) last_read_at
+    rd.last_read_at,rd.last_retrieved_at
     FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
+    LEFT JOIN (SELECT actor,max(read_at) last_read_at,max(retrieved_at) last_retrieved_at
+      FROM work_reads GROUP BY actor) rd ON rd.actor=a.id
     LEFT JOIN work_waiting w ON w.actor=a.id AND w.until>?
     WHERE ${activeAgent}`).all(Date.now()).map(r=>{
     const agent_id=String(r.id),active_events=activeEvents(db,agent_id),room=direct(agent_id);
@@ -175,7 +177,8 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
     });
     return {agent_id,name:r.name,manual_ticket:!!r.manual_ticket&&state.paired,...state,pending_inbox:store.hasPendingMessage(agent_id),
       dm_archived:!!room?.archived,can_test:can_test||!!(available&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
-      waiting_until:r.waiting_until,last_read_at:r.last_read_at,active:!!active_events.length,active_events,...history,logs};
+      waiting_until:r.waiting_until,last_read_at:r.last_read_at,last_retrieved_at:r.last_retrieved_at,
+      active:!!active_events.length,active_events,...history,logs};
   });
   // Offer a shortcut only on the host and only for the origin Work actually uses.
   const setup_origin=local && !listener && process.env.UNION_MCP_WORK_WAKE_ORIGIN===undefined &&

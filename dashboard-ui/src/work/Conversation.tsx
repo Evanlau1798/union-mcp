@@ -62,6 +62,7 @@ export function Receipts({ receipts, group, names, open, discussion }: {
   let next = Infinity;
   let waiting = 0;
   let issues = 0;
+  let delivered = 0;
   let read = 0;
   let replies = 0;
   let typing = 0;
@@ -77,10 +78,11 @@ export function Receipts({ receipts, group, names, open, discussion }: {
     else if (replying_until != null && replying_until > now) {
       next = Math.min(next, replying_until);
       typing++;
-      return { actor, label: w('撰寫中') };
+      return { actor, label: w('撰寫中'), milestone: state.milestone };
     } else if (state.read) read++;
+    else if (state.delivered) delivered++;
     else waiting++;
-    return { actor, label: state.label };
+    return { actor, label: state.label, milestone: state.milestone };
   });
   useEffect(() => {
     if (!Number.isFinite(next)) return;
@@ -92,25 +94,29 @@ export function Receipts({ receipts, group, names, open, discussion }: {
   const keepTarget = (event: React.MouseEvent) => {
     if (document.activeElement?.closest('.wk .chat-box')) event.preventDefault();
   };
+  const details = (content:React.ReactNode) => <button type="button" className="wk-receipts min-h-9"
+    aria-haspopup="dialog" title={w('交付詳情')} onMouseDown={keepTarget} onClick={open}>
+    {content} <span aria-hidden="true">›</span>
+  </button>;
   if (discussion || !group && states.length === 1) {
     const actor = discussion?.actor ?? states[0].actor;
+    const milestone = states[0]?.milestone;
     const summary = <span role="status">
       {discussion && <>{w('討論輪次')} {discussion.turn}/{discussion.total} · {w('收件者')} </>}
-      <bdi>{names.get(actor) || actor}</bdi> · {end ? (read ? w('已讀')+' · ' : '')+end : states[0]?.label ?? w('無收件紀錄')}
+      <bdi>{names.get(actor) || actor}</bdi> · {end ? (milestone ? milestone+' · ' : '')+end : states[0]?.label ?? w('無收件紀錄')}
     </span>;
-    return open ? <button type="button" className="wk-receipts min-h-8" aria-haspopup="dialog" title={w('交付詳情')} onMouseDown={keepTarget} onClick={open}>{summary}</button>
-      : <span className="wk-receipts">{summary}</span>;
+    return open ? details(summary) : <span className="wk-receipts">{summary}</span>;
   }
   const totals = <span aria-live="polite">{[
       waiting && w('等待查收')+' '+waiting,
+      delivered && w('已送達')+' '+delivered,
       read && w('已讀')+' '+read,
       replies && w('已回覆')+' '+replies,
       typing && w('撰寫中')+' '+typing,
       working && w('工具執行中')+' '+working,
       issues && w('待處理')+' '+issues,
     ].filter(Boolean).join(' · ')}</span>;
-  if (open) return <button type="button" className="wk-receipts min-h-9" aria-haspopup="dialog"
-    title={w('交付詳情')} onMouseDown={keepTarget} onClick={open}>{totals} <span aria-hidden="true">›</span></button>;
+  if (open) return details(totals);
   return <details className="wk-receipts">
     <summary>{totals}</summary>
     <ul>{states.map(({actor,label}) => <li key={actor}>

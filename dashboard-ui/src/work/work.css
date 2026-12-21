@@ -220,6 +220,10 @@
   .wk[data-panel=inbox] .wk-chat,.wk[data-panel=task] .wk-chat,.wk:not([data-panel=inbox]) > .wk-inbox,.wk-wide { display:none; }
   .wk-inbox, .wk-task { width:100%; }
   .wk-drawer-button { display:grid; flex:none; }
+  .wk-latest {
+    position:static; transform:none; align-self:center; flex:none;
+    min-width:40px; min-height:40px; justify-content:center; padding:8px;
+  }
   .wk.wk-drawer {
     position:fixed; inset:0 auto 0 0; width:min(360px,94vw); max-height:100dvh;
     margin:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);

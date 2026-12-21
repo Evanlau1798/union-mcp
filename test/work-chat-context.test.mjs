@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+import {WorkStore} from '../dist/work-store.js';
 import {fixture} from './work-handling-fixture.mjs';
 import {setReplyWaiting,changeConnection} from '../dist/work-connections.js';
 import {install as installEvents} from '../dist/work-events-monitor.js';
@@ -114,15 +115,83 @@ test('chat open and close never request a computer update notice',async t=>{
 });
 
 test('an unaddressed group reader can acknowledge only the delivered message and sees a consistent rule',async t=>{
-  const {send,open,group,other,reply,host}=await fixture(t);
+  const {send,open,group,other,reply,host,user,actor,advance}=await fixture(t);
   const m=await send({room_id:group.room_id,mentions:[other.agent_id]});
+  const receipts=async()=> (await user('snapshot',{room_id:group.room_id})).messages.find(x=>x.id===m).receipts;
+  const receipt=async()=> (await receipts()).find(r=>r.actor===actor);
   const {work,context_id}=await open(chat(m));
   assert.equal(work.delivery.addressed,false);
   assert.equal(work.delivery.reply_allowed,false);
+  const retrieved=await receipt();
+  assert.ok(retrieved.read_at);
+  assert.equal(retrieved.acknowledged_at,undefined);
+  assert.equal(retrieved.read,undefined,'retrieval alone cannot imply an acknowledgement');
+  advance(2000);
   await assert.rejects(reply(context_id,m,{room_id:group.room_id}),denied);
   await host.call('inbox',{action:'ack',state:'read',context_id,message_id:m,operation_id:randomUUID()});
+  const acknowledged=await receipt();
+  assert.equal(acknowledged.read,true,'explicit read confirmation must survive alongside the retrieval time');
+  assert.equal(acknowledged.read_at,retrieved.read_at);
+  assert.ok(acknowledged.acknowledged_at>=retrieved.read_at,'store the first explicit confirmation separately');
+  assert.equal((await receipts()).find(r=>r.actor===other.agent_id).read,undefined);
   await host.call('task_close',{context_id});
   assert.deepEqual((await open(chat(m))).work.messages,[]);
+});
+
+test('only an actual inbox retrieval provides a delivery timestamp',async t=>{
+  const {send,actor,user,room_id,open,advance}=await fixture(t);
+  const store=new WorkStore(process.env.UNION_MCP_WORK_DB);
+  try{
+    const get=async msg=>(await user('snapshot',{room_id})).messages.find(m=>m.id===msg).receipts.find(r=>r.actor===actor);
+    const direct=await send(),ack=await send(),ignored=await send(),received=await send();
+    await store.call(actor,{action:'ack',message_id:ignored,state:'ignored',reason:'out_of_scope',operation_id:randomUUID()});
+    const skipped=await get(ignored);
+    assert.equal(skipped.retrieved_at,undefined);
+    assert.equal(skipped.status,'ignored','ignoring without a prior retrieval must not appear as a delivery');
+    await store.call(actor,{action:'send',room_id,reply_to:direct,text:'direct reply',operation_id:randomUUID()});
+    await store.call(actor,{action:'ack',message_id:ack,state:'read',operation_id:randomUUID()});
+    const response=await get(direct),seen=await get(ack);
+    assert.ok(response.replied_at);
+    assert.equal(response.retrieved_at,undefined,'a reply is not a retrieval event');
+    assert.ok(seen.acknowledged_at);
+    assert.equal(seen.retrieved_at,undefined,'acknowledgement cannot supply the pickup clock');
+    const now=advance(1000);
+    await open(chat(received));
+    assert.equal((await get(received)).retrieved_at,now,'an inbox pickup records its own time');
+    advance(1000);
+    await store.call(actor,{action:'ack',message_id:received,state:'adopted',operation_id:randomUUID()});
+    assert.equal((await get(received)).retrieved_at,now);
+  }finally{store.close()}
+});
+
+test('upgrading delivery history never invents a read time or replaces the first acknowledgement',async t=>{
+  const {db,send,user,actor,room_id}=await fixture(t);
+  const old=await send(),pending=await send();
+  db.prepare("UPDATE delivery SET state='read' WHERE actor=? AND msg=?").run(actor,old);
+  db.exec(`DROP TABLE work_reads;
+    CREATE TABLE work_reads(msg INTEGER,actor TEXT,read_at INTEGER NOT NULL,replying_until INTEGER,replied_at INTEGER,
+      PRIMARY KEY(msg,actor),FOREIGN KEY(msg,actor) REFERENCES delivery(msg,actor) ON DELETE CASCADE);
+    DROP TRIGGER IF EXISTS work_read_ack;
+    CREATE TRIGGER work_read_ack AFTER UPDATE OF state ON delivery WHEN new.state IN ('read','adopted') BEGIN
+      INSERT OR IGNORE INTO work_reads(msg,actor,read_at) VALUES(new.msg,new.actor,1234);
+    END;`);
+  for(const msg of [old,pending])db.prepare('INSERT INTO work_reads(msg,actor,read_at) VALUES(?,?,?)').run(msg,actor,1234);
+  const upgraded=new WorkStore(process.env.UNION_MCP_WORK_DB);
+  try{
+    const get=async msg=>(await user('snapshot',{room_id})).messages.find(m=>m.id===msg).receipts.find(r=>r.actor===actor);
+    assert.equal((await get(old)).read,true);
+    assert.equal((await get(old)).retrieved_at,undefined,'an old receipt cannot prove when it arrived');
+    assert.equal((await get(old)).acknowledged_at,undefined);
+    await upgraded.call(actor,{action:'read',room_id,through:pending,operation_id:randomUUID()});
+    const receipt=await get(pending);
+    assert.equal(receipt.read_at,1234);
+    assert.equal(receipt.retrieved_at,undefined);
+    assert.ok(receipt.acknowledged_at>1234,'migration must record a subsequent room acknowledgement');
+    await delay(15);
+    for(const msg of [old,pending])await upgraded.call(actor,{action:'ack',message_id:msg,state:'adopted',operation_id:randomUUID()});
+    assert.equal((await get(pending)).acknowledged_at,receipt.acknowledged_at);
+    assert.equal((await get(old)).acknowledged_at,undefined);
+  }finally{upgraded.close()}
 });
 
 test('closing a messaging context never grants the next context an unrelated delivery',async t=>{
