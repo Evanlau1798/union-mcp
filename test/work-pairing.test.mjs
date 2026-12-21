@@ -189,6 +189,10 @@ test('the conversation chooser gets only current private-message availability, n
   assert.equal(await lookup(),'waiting');
   db.prepare("INSERT INTO work_silent(actor,room) VALUES(?,'')").run(id);
   assert.equal(await lookup(),'paused');
+  const source=managedWorkSource.get(db);
+  managedWorkSource.set(db,()=>undefined);
+  assert.equal(await lookup(),'unavailable','a missing channel takes priority over a paused or waiting listener');
+  managedWorkSource.set(db,source);
   db.exec("DELETE FROM work_silent; DELETE FROM work_waiting;");
   db.prepare('UPDATE work_event_links SET room=?').run(group);
   assert.equal(await lookup(),'inactive');
@@ -210,4 +214,40 @@ test('an old manual label with a dedicated address remains manageable by the own
   assert.equal((await store.call(id,{action:'snapshot'})).agents.find(a=>a.id===id).has_connection,undefined);
   assert(changeConnection(db,origin,{agent_id:id,url,action:'revoke'}));
   assert.equal((await agent()).has_connection,0);
+});
+test('the Work snapshot identifies legacy task tokens as manual clients without changing the stored name or role',async t=>{
+  const {user,store,db}=fixture(t);
+  const {agent_id}=await user({action:'pair',name:'Owner'});
+  const {room_id}=await user({action:'room',name:'Team',members:[agent_id]});
+  const {task_id}=await user({action:'task',room_id,agent_id,title:'Read'});
+  const {agent_id:child}=await user({action:'pair',name:'Verifier',task_id});
+  db.prepare("UPDATE agents SET platform='ChatGPT Dots' WHERE id=?").run(child);
+  for(const actor of ['user',child]){
+    const snapshot=await store.call(actor,{action:'snapshot'});
+    const agent=snapshot.agents.find(a=>a.id===child);
+    assert.equal(agent.name,'Verifier');
+    assert.equal(agent.platform,'Work client');
+    assert.equal(agent.scope,actor==='user'?task_id:undefined);
+  }
+  assert.equal(db.prepare('SELECT platform FROM agents WHERE id=?').get(child).platform,'ChatGPT Dots');
+});
+test('revoking an inbox takes priority over muted and pending notification states',async t=>{
+  const {user,db}=fixture(t);
+  const {directReceivers,roomReceivers}=await import('../dist/dashboard-work-settings.js');
+  const {agent_id:id}=await user({action:'pair',name:'Inbox',platform:'Muse',origin});
+  const [{url}]=connections(db);
+  assert(claimInbox(db,id,origin,'test','owner',url).confirm());
+  const {room_id}=await user({action:'room',peer_id:id});
+  const state=()=>[directReceivers({db})[id],roomReceivers({db},room_id)[id]];
+  db.prepare("INSERT INTO work_silent(actor,room) VALUES(?,'')").run(id);
+  db.prepare("INSERT INTO work_waiting VALUES(?,'owner',?)").run(id,Date.now()+60000);
+  assert.deepEqual(state(),['paused','paused']);
+  const source=managedWorkSource.get(db);
+  managedWorkSource.set(db,()=>undefined);
+  assert.deepEqual(state(),['unavailable','unavailable']);
+  managedWorkSource.set(db,source);
+  assert(changeConnection(db,origin,{action:'revoke',agent_id:id,url}));
+  assert.deepEqual(state(),['unpaired','unpaired']);
+  db.exec("DELETE FROM work_silent");
+  assert.deepEqual(state(),['unpaired','unpaired']);
 });

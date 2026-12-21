@@ -2,7 +2,7 @@ import { languageState } from '@/i18n';
 
 const phrases = {
   previewNotice: ["安裝體驗版的資料獨立保存。區網連入、寄信和版本更新已停用。","This preview keeps separate data. LAN access, outgoing mail and update installation are disabled.","安装体验版的数据独立保存。局域网访问、发信和版本更新已停用。","このプレビュー版ではデータが別に保存されます。LAN 接続、メール送信、更新のインストールは利用できません。"],
-  previewStart: ["開啟體驗版時啟動","Start when I open this preview","打开体验版时启动","プレビュー版を開いたときに起動"],
+  previewStart: ["隨體驗版啟動，不隨 Windows 啟動","Start only when I open this preview","随体验版启动，不随 Windows 启动","プレビューを開いたときだけ起動"],
   previewClose: ["只關閉這份體驗版的控制台。運作中的通道不受影響。","Only this preview dashboard will close. Running channels will stay online.","只关闭此体验版的控制台。运行中的通道不受影响。","このプレビュー版のダッシュボードだけを閉じます。実行中のチャンネルは引き続き利用できます。"],
   previewStopped: ["體驗版控制台已關閉","Preview dashboard closed","体验版控制台已关闭","プレビュー版のダッシュボードを閉じました"],
   previewOpen: ["若要重開，請雙擊這份體驗版資料夾內的 Union MCP.exe。","To reopen, double-click Union MCP.exe in this preview’s folder.","如需重新打开，请双击此体验版文件夹内的 Union MCP.exe。","もう一度開くには、このプレビュー版のフォルダー内の Union MCP.exe をダブルクリックしてください。"],
@@ -47,7 +47,6 @@ const phrases = {
   progress: ["第 {0} 步","Step {0}","第 {0} 步","ステップ {0}"],
   resume: ["繼續設定","Resume setup","继续设置","設定を再開"],
   restart: ["重新選擇","Choose again","重新选择","選び直す"],
-  draft: ["上次停在 {0}","Continue setting up {0}","上次停在 {0}","{0} の設定を続ける"],
   install: ["設定 {0}","Set up {0}","设置 {0}","{0} を設定"],
   desktop: ["桌面應用程式","Desktop app","桌面应用","デスクトップアプリ"],
   desktopInfo: ["適用於支援本機 stdio 的用戶端，例如 Cursor 和 Claude Desktop。","For apps that support local stdio, such as Cursor and Claude Desktop.","适用于支持本地 stdio 的客户端，例如 Cursor 和 Claude Desktop。","Cursor や Claude Desktop など、ローカル stdio に対応するアプリ用です。"],
@@ -93,6 +92,7 @@ const phrases = {
   allow: ["在此應用程式新增 Allow 規則，Include → Emails 只填下方信箱。確認沒有 Bypass 或 Everyone 規則。","Add an Allow policy to this application. Under Include → Emails, enter only the address below. Check for Bypass or Everyone rules and leave them off.","为此应用添加 Allow 规则，Include → Emails 只填下方邮箱。确认没有 Bypass 或 Everyone 规则。","このアプリに Allow ポリシーを追加し、Include → Emails には下記のアドレスだけを指定します。Bypass や Everyone がないことを確認してください。"],
   app: ["Access 應用程式","Access application","Access 应用","Access アプリ"],
   accessInfo: ["核對 Cloudflare 登入設定","Check the Cloudflare sign-in settings","核对 Cloudflare 登录设置","Cloudflare のログイン設定を確認"],
+  museOAuth: ["在「其他設定」（Advanced settings）開啟 Managed OAuth。現在還沒有回呼網址也能繼續。到第 3 步新增 Muse 連接器時，請將 Muse 提供的完整網址加到 Allowed redirect URIs，再登入。","Enable Managed OAuth under Advanced settings. You can continue without a callback URL. In step 3, add the connector in Muse. Copy its exact callback URL into Allowed redirect URIs before signing in.","在“其他设置”（Advanced settings）中开启 Managed OAuth。现在没有回调地址也能继续。第 3 步添加 Muse 连接器时，把 Muse 提供的完整回调地址添加到 Allowed redirect URIs，再登录。","「その他の設定」（Advanced settings）で Managed OAuth を有効にします。コールバック URL はまだ不要です。手順 3 でコネクタを追加したら、Muse が示す URL をそのまま Allowed redirect URIs に登録してからログインします。"],
   oauth: ["在「其他設定」（Advanced settings）開啟「受管理的 OAuth」（Managed OAuth）。平台提供回呼網址後，將完整網址加入 Allowed redirect URIs。","In Advanced settings, turn on Managed OAuth. When the platform shows its callback URL, add the exact URL to Allowed redirect URIs.","在“其他设置”（Advanced settings）中开启“托管 OAuth”（Managed OAuth）。平台提供回调地址后，将完整地址添加至 Allowed redirect URIs。","「その他の設定」（Advanced settings）で Managed OAuth を有効にします。サービスに表示されるコールバック URL をそのまま Allowed redirect URIs に追加します。"],
   protected: ["這個網址已限制本人登入","Only my account can sign in at this address","此网址已限制本人登录","このアドレスでログインできるのは自分だけです"],
   route: ["將 Tunnel 連到這台電腦","Route the tunnel to this computer","将 Tunnel 连接到这台电脑","Tunnel の転送先を指定"],

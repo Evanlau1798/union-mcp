@@ -3,6 +3,7 @@ import { api, ApiError } from '@/api';
 import { t } from '@/i18n';
 import type { ChannelKind, ChannelView, RequestView } from '@/types';
 import { BrowserOffer, useDiagnostics, type Offer } from '@/onboarding/Diagnostics';
+import { captions, progressOf, useSetupSession } from '@/onboarding/SetupSession';
 import { StepIndicator, stepLabel } from '@/onboarding/StepIndicator';
 import { usePortCheck } from '@/onboarding/usePortCheck';
 import { Choices } from '@/onboarding/Choices';
@@ -23,6 +24,8 @@ import '@/onboarding/setup.css';
 type Props = {
   open: boolean;
   first?: boolean;
+  continueDraft?: boolean;
+  reportToWelcome?: boolean;
   resume?: ChannelView;
   finalFocus?: ComponentProps<typeof GlassDialogContent>['finalFocus'];
   channels: ChannelView[];
@@ -35,26 +38,29 @@ const nextPage: Partial<Record<Page, Page>> = {
   key:'summary', desktop:'summary', attach:'check',
 };
 
-function captions(platform: Platform, tunnel: boolean, resume: boolean) {
-  return {
-    platform:label(resume ? 'existingPlatform' : 'platform'), other: label('other'),
-    route:label('chooseRoute'), reuse:label('chooseExisting'), domain:label('domain'), missing:label('domain'),
-    zone:label('zone'), activate:label('install', 'Cloudflare'), host:label('host'), identity:label('identity'),
-    access:label('accessInfo'), tunnel:label('route'), token:label('token'), id:label('startTunnel'), key:label('key'),
-    desktop:label('desktop'), summary:label('summary'),
-    attach:tunnel ? label('addPlugin') : label('clientLink', title(platform)),
-    check:label('verify', title(platform)),
-  } satisfies Record<Page, string>;
+function restoredSteps(draft: SetupDraft, channels: ChannelView[]) {
+  if (draft.page === 'reuse' && !channels.some(c => matches(c, draft.p))) {
+    const fallback: Page = draft.p === 'chatgpt' ? 'route' : draft.p === 'desktop' ? 'desktop' : 'domain';
+    return [...draft.trail.slice(0, -1), fallback];
+  }
+  const guard = draft.kind === 'stdio_openai_tunnel' ? 'id' : 'host';
+  const at = draft.trail.indexOf(guard);
+  const collision = at >= 0 && duplicate(guard, { form:{ ...initial(), ...draft.values }, channels });
+  return collision ? draft.trail.slice(0, at + 1) : draft.trail;
 }
 
 export function AddChannelDialog(props: Props) {
   const [locked, lock] = useState(false);
   const [draft, save] = useState<SetupDraft>();
+  const {report} = useSetupSession();
   useEffect(() => {
-    if (props.open || !draft) return;
+    if (props.open) return;
+    // Bot setup has its own dialog. Opening it must not reset the welcome draft.
+    if (props.reportToWelcome) report(progressOf(draft));
+    if (!draft) return;
     const timer = window.setTimeout(() => save(undefined), 30 * 60_000);
     return () => window.clearTimeout(timer);
-  }, [props.open, draft]);
+  }, [props.open, props.reportToWelcome, draft, report]);
   return <GlassDialog open={props.open} onOpenChange={open => { if (!locked) props.onOpenChange(open); }}>
     <GlassDialogContent finalFocus={props.finalFocus} tint={0.94} className="setup-dialog">
       <Wizard {...props} lock={lock} draft={draft} save={save} />
@@ -62,15 +68,16 @@ export function AddChannelDialog(props: Props) {
   </GlassDialog>;
 }
 
-function Wizard({open, first, resume, channels, onCreated, onRequest, onOpenChange, lock, draft, save}: Props & {
+function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequest, onOpenChange, lock, draft, save}: Props & {
   lock:(v:boolean)=>void; draft?:SetupDraft; save:(draft?:SetupDraft)=>void;
 }) {
   const single = resume?.kind === 'stdio_local' || resume?.kind === 'stdio_openai_tunnel';
-  const [platform, setPlatform] = useState<Platform>(resume?.kind === 'stdio_local' ? 'desktop' : 'chatgpt');
-  const [kind, setKind] = useState<ChannelKind>(resume?.kind ?? 'stdio_openai_tunnel');
-  const [trail, setTrail] = useState<Page[]>(single ? ['attach'] : ['platform']);
+  const saved = continueDraft && !resume ? draft : undefined;
+  const [platform, setPlatform] = useState<Platform>(saved?.p ?? (resume?.kind === 'stdio_local' ? 'desktop' : 'chatgpt'));
+  const [kind, setKind] = useState<ChannelKind>(saved?.kind ?? resume?.kind ?? 'stdio_openai_tunnel');
+  const [trail, setTrail] = useState<Page[]>(() => saved ? restoredSteps(saved, channels) : single ? ['attach'] : ['platform']);
   const page = trail[trail.length - 1];
-  const [form, setForm] = useState(() => initial());
+  const [form, setForm] = useState(() => ({ ...initial(), ...saved?.values }));
   const [created, setCreated] = useState<ChannelView | undefined>(single ? resume : undefined);
   const [submitting, setSubmitting] = useState(false);
   const [offer, setOffer] = useState<Offer>();
@@ -111,7 +118,13 @@ function Wizard({open, first, resume, channels, onCreated, onRequest, onOpenChan
   }, [page, done]);
 
   useLayoutEffect(() => {
-    if (!open || resume || created || ['platform','other','route','reuse','attach','check'].includes(page)) return;
+    if (!open || resume || created || ['platform','attach','check'].includes(page)) return;
+    if (page === 'other' || page === 'route' || page === 'reuse') {
+      // The route is undecided. Retain just the choice, never the last platform's inputs.
+      saveStep();
+      save(makeDraft(platform, kind, trail, initial()));
+      return;
+    }
     save(makeDraft(platform, kind, trail, form));
   }, [open, resume, created, page, platform, kind, trail, form, save]);
 
@@ -125,13 +138,9 @@ function Wizard({open, first, resume, channels, onCreated, onRequest, onOpenChan
     setPlatform(p);
     setCreated(undefined);
     if (step && draft?.p === p && draft.kind === route) {
-      const form = {...initial(), ...draft.values};
-      const guard = route === 'stdio_openai_tunnel' ? 'id' : 'host';
-      const at = draft.trail.indexOf(guard);
-      const collision = at >= 0 && duplicate(guard, {...fields, form});
-      setForm(form);
+      setForm({ ...initial(), ...draft.values });
       setError('');
-      setTrail(collision ? draft.trail.slice(0, at + 1) : draft.trail);
+      setTrail(restoredSteps(draft, channels));
       return;
     }
     setForm(initial());
@@ -149,6 +158,9 @@ function Wizard({open, first, resume, channels, onCreated, onRequest, onOpenChan
   function select(p: Platform) {
     if (resume) return attach(p,resume);
     setPlatform(p);
+    setForm(initial());
+    setKind(p === 'desktop' ? 'stdio_local' : p === 'chatgpt' ? 'stdio_openai_tunnel' : 'http_cloudflare');
+    if (page === 'missing') setTrail(['platform']);
     if (p === 'other' && page === 'platform') return go('other');
     if (channels.some(c => matches(c, p))) return go('reuse');
     if (p === 'chatgpt') return go('route');

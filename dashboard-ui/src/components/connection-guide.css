@@ -17,6 +17,11 @@
   box-shadow: 0 8px 32px #285da018, inset 0 1px 1px #ffffff65;
   background: linear-gradient(145deg, light-dark(#ffffffbf,#547496a6),light-dark(#ffffff60,#2f3947aa));
 }
+@media (max-height: 560px) {
+  .intro-connect.panel { gap: .625rem; padding-block: 1rem; }
+  .intro-mark { width: 3.5rem; margin-block: 0; }
+  .intro-mark img { width: 66%; }
+}
 .connection-choices {
   min-width: 0;
   display: grid;

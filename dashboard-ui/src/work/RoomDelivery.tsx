@@ -4,11 +4,15 @@ import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogTitle, Gl
 import { WorkAdmin } from '../work-admin/WorkAdmin';
 import { isMuse, useCatalog } from '../work-admin/BotConnection';
 import { isDots } from '../work-admin/AgentForms';
+import { inboxLabel } from '../work-admin/inboxWords';
 import { w } from './words';
 
 const issues = {
-  unpaired: '尚未配對', unconfirmed: '尚未確認自動收件', paused: '暫停通知', muted: '群組已靜音',
+  unavailable: null, unpaired: '尚未配對', unconfirmed: '尚未確認自動收件', paused: '暫停通知', muted: '群組已靜音',
 } as const;
+function issueLabel(key: keyof typeof issues) {
+  return key === 'unavailable' ? inboxLabel(key) : w(issues[key]);
+}
 type State = keyof typeof issues | 'waiting' | 'subscribed';
 type Summary = { room_id: string; receivers: Record<string, State> };
 
@@ -40,9 +44,9 @@ export function ReceiverIssue({ actor, name }: { actor: string; name?: string })
   const status = useContext(StatusContext);
   const reason = status?.receivers[actor];
   if (!status || !reason || !Object.hasOwn(issues, reason)) return null;
-  const pair = reason === 'unpaired';
+  const pair = reason === 'unpaired' || reason === 'unavailable';
   return <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-    <span className="min-w-0 wrap-anywhere">{name && <><bdi>{name}</bdi> · </>}{w(issues[reason as keyof typeof issues])}</span>
+    <span className="min-w-0 wrap-anywhere">{name && <><bdi>{name}</bdi> · </>}{issueLabel(reason as keyof typeof issues)}</span>
     <WorkAdmin onChange={status.reload} target={{ id:actor, section:pair ? 'connect' : 'messages',
       label:w(pair ? '設定連線' : '設定收件'), toggle:status.toggle }}/>
   </div>;
@@ -64,7 +68,7 @@ export function RoomDelivery({ names }: { names: Map<string,string> }) {
     Object.hasOwn(issues, entry[1]) && names.has(entry[0]));
   if (!items.length) return null;
   const rows = items.map(([actor]) => <ReceiverIssue key={actor} actor={actor} name={names.get(actor)} />);
-  const summary = items.every(([,status]) => status === items[0][1]) ? w(issues[items[0][1]]) : w('查看收件');
+  const summary = items.every(([,status]) => status === items[0][1]) ? issueLabel(items[0][1]) : w('查看收件');
   return <div className="wk-reception">
     {items.length === 1 ? rows : <GlassDialog>
       <GlassDialogTrigger size="sm" className="chip link min-h-9!">{summary} · {items.length}</GlassDialogTrigger>

@@ -7,6 +7,7 @@ import { nextChannelStep } from '@/components/ChannelRecovery';
 import { FieldLink } from '@/components/ChannelSetup';
 import { matches, names, platforms, resumeStep, title, type Page, type Platform, type SetupDraft } from './flow';
 import { label } from './words';
+import { progressOf, progressTitle } from './SetupSession';
 
 export function Choice({ name, hint, icon, onClick }: {
   name: string; hint?: string; icon?: ReactNode; onClick: () => void;
@@ -41,6 +42,9 @@ export function Choices({ page, platform, channels, resume, go, select, useChann
   choose: (p: Platform, kind: ChannelKind, step?: Page) => void;
 }) {
   const saved = resume ? undefined : draft ? { ...draft, channel: undefined } : resumeStep(channels);
+  const progress = progressOf(draft);
+  const subtitle = saved?.channel ? nextChannelStep(saved.channel) ?? label('verify', title(saved.p))
+    : progress?.name ? progressTitle({...progress, name: ''}) : undefined;
   const reusable = channels.filter(c => matches(c, platform));
   const pending = reusable.some(nextChannelStep);
   const cloud = channels.some(c => matches(c, 'other'));
@@ -55,11 +59,13 @@ export function Choices({ page, platform, channels, resume, go, select, useChann
         <p className="muted">{label('platformHint')}</p>
         {saved && <button type="button" className="setup-draft" onClick={() => saved.channel
           ? useChannel(saved.p, saved.channel) : choose(saved.p, saved.kind, saved.page)}>
-          {saved.channel ? label('continueChannel', saved.channel.name) + ' · ' +
-            (nextChannelStep(saved.channel) ?? label('verify', title(saved.p))) :
-            label(draft ? 'draft' : 'restartDraft', title(saved.p) + ' · ' +
-              (saved.page === 'id' ? 'Tunnel ID' : saved.page === 'key' ? label('finishKey') :
-                saved.page === 'token' ? label('finishToken') : names[saved.kind]))} ↗
+          <span className="grid min-w-0 gap-1 wrap-anywhere">
+            {saved.channel ? label('continueChannel', saved.channel.name) :
+              progress ? label('continueChannel', progress.name || progressTitle(progress)) :
+              label('restartDraft', title(saved.p) + ' · ' + names[saved.kind])}
+            {subtitle && <span className="muted text-[13px] leading-snug">{subtitle}</span>}
+          </span>
+          <HugeiconsIcon aria-hidden icon={ArrowRight01Icon} size={16} className="muted" />
         </button>}
         <div className="connection-choices">
           {platforms.map(p => <Choice key={p} name={title(p)} icon={logo(p)}

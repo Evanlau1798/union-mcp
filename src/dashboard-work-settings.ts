@@ -17,17 +17,21 @@ export function roomReceivers({db}:WorkStore,room:string){
   install(db);
   const now=Date.now();
   const event=record.kind==='dm'?'work.direct_message':'work.mentioned';
-  const members=db.prepare(`SELECT a.id,a.last_seen,w.until,
+  const members=db.prepare(`SELECT a.id,a.last_seen,w.until,c.paired_at,
+    (c.id IS NOT NULL OR NOT ${allowsTicket}) channel_bound,
     EXISTS(SELECT 1 FROM work_silent WHERE actor=a.id AND room='') paused,
     EXISTS(SELECT 1 FROM work_silent WHERE actor=a.id AND room=m.room) muted
     FROM members m JOIN agents a ON a.id=m.actor LEFT JOIN work_waiting w ON w.actor=a.id
+    LEFT JOIN work_connections c ON c.actor=a.id
     WHERE m.room=? AND ${activeAgent}`).all(room);
   return Object.fromEntries(members.map(row=>{
     const id=String(row.id);
+    if(row.channel_bound&&!row.paired_at)return [id,'unpaired'];
+    const {paired,wake}=wakeState(db,id);
+    if(row.channel_bound&&!paired)return [id,'unavailable'];
     if(row.paused||row.muted)return [id,row.paused?'paused':'muted'];
     if(Number(row.until)>now)return [id,'waiting'];
     if(activeEvents(db,id,room).includes(event))return [id,'subscribed'];
-    const {paired,wake}=wakeState(db,id);
     if(wake?.connected && wake.events.includes(event))return [id,'subscribed'];
     return [id,paired||row.last_seen?'unconfirmed':'unpaired'];
   }));
@@ -54,11 +58,11 @@ export function directReceivers({db}:WorkStore) {
       OR EXISTS(SELECT 1 FROM work_channel_only ch WHERE ch.actor=a.id))`).all();
   return Object.fromEntries(bots.map(row=>{
     const actor=String(row.id);
-    if(row.paused)return [actor,'paused'];
-    if(Number(row.until)>now)return [actor,'waiting'];
     if(!row.paired_at)return [actor,'unpaired'];
     const {paired,wake,device}=wakeState(db,actor);
     if(!paired)return [actor,'unavailable'];
+    if(row.paused)return [actor,'paused'];
+    if(Number(row.until)>now)return [actor,'waiting'];
     const links=subscriptions.get(actor);
     if(links?.has(null)||links?.has(String(row.dm))||wake?.connected&&wake.events.includes('work.direct_message'))return [actor,'subscribed'];
     if(device&&'paired_at' in device&&!device.connected)return [actor,'offline'];

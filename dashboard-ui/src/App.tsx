@@ -7,6 +7,7 @@ import { flushSync } from 'react-dom';
 import { sweepAction } from './components/liquid-glass/glass-action-button';
 import { api, ApiError } from './api';
 import { AvailableChannels } from './components/ChannelRecovery';
+import { SetupSession } from './onboarding/SetupSession';
 import { AddChannelDialog } from './components/AddChannelDialog';
 import { ChannelsView } from './components/ChannelsView';
 import { LoginView } from './components/LoginView';
@@ -45,7 +46,7 @@ export function App() {
   const navigation = useDashboardNavigation(!!snapshot && !!auth?.authenticated);
   const { navigate: handleTabChange, clearVisits, entry: { visit: { tab } } } = navigation;
   const page = useSlide(tabs.indexOf(tab));
-  const [adding, setAdding] = useState<ChannelView | 'choose' | 'first'>();
+  const [adding, setAdding] = useState<ChannelView | 'choose' | 'first' | 'continue'>();
   const setupTrigger = useRef<HTMLElement | null>(null);
   function openSetup(entry: NonNullable<typeof adding>) {
     const current = document.activeElement;
@@ -402,6 +403,7 @@ export function App() {
           />
 
           <NavigationContext.Provider value={navigation}>
+          <SetupSession>
           <AvailableChannels.Provider value={{ channels:snapshot?.channels ?? [], run:handleServiceAction, edit:handleEditChannel }}>
           <main className={`h-full w-full overflow-hidden ${tab === 'traffic' ? 'pb-[var(--bottom-nav-offset)]' : ''}`}>
             <div ref={page} className="h-full w-full">
@@ -426,7 +428,7 @@ export function App() {
                   onOpenTraffic={() => handleTabChange('traffic')}
                   onTool={tool => handleTabChange('traffic', {tool})}
                   onOpenChannels={() => handleTabChange('channels')}
-                  onConnect={() => openSetup('first')}
+                  onConnect={resume => openSetup(resume ? 'continue' : 'first')}
                   onOpenSessions={() => handleTabChange('sessions')}
                 />
               </TablePage>
@@ -474,8 +476,9 @@ export function App() {
             </>}
             </div>
           </main>
-          <AddChannelDialog
-            open={!!adding} first={adding === 'first'} resume={typeof adding === 'object' ? adding : undefined}
+          <AddChannelDialog reportToWelcome
+            open={!!adding} first={adding === 'first' || adding === 'continue'}
+            continueDraft={adding === 'continue'} resume={typeof adding === 'object' ? adding : undefined}
             channels={snapshot?.channels ?? []}
             onOpenChange={open => { if (!open) setAdding(undefined); }}
             finalFocus={() => setupTrigger.current?.isConnected ? setupTrigger.current : null}
@@ -485,6 +488,7 @@ export function App() {
             }}
           />
           </AvailableChannels.Provider>
+          </SetupSession>
           </NavigationContext.Provider>
         </div>
       )}

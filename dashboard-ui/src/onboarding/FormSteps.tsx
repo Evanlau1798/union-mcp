@@ -79,7 +79,7 @@ function Desktop() {
   </>;
 }
 
-export function duplicate(page: Page, {form: f, channels}: Fields) {
+export function duplicate(page: Page, {form: f, channels}: Pick<Fields, 'form' | 'channels'>) {
   return channels.find(ch => ch.managed && (page === 'id'
     ? f.tunnel.trim() && ch.kind === 'stdio_openai_tunnel' && ch.config.tunnel_id === f.tunnel.trim()
     : page === 'host' && publicOrigin(f.origin) && ch.config.public_url === publicOrigin(f.origin)));
@@ -164,16 +164,17 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
     case 'identity':
       body = <>
         <p>{label('allow')}</p>
-        <Field id="setup-email" name={t('允許登入信箱')} required type="email" autoComplete="off" link="allowed_email" help="allowed_email"
+        <Field id="setup-email" name={t('允許登入信箱')} required type="email" autoComplete="off" link="allowed_email" aria-describedby="hint-allowed_email"
           placeholder="you@example.com" value={f.email} onValueChange={email => update({email, restrict: false})} />
         <label className="setup-opt"><input type="checkbox" aria-required="true" aria-invalid={fields.invalid || undefined}
           aria-describedby={fields.invalid ? 'setup-error' : undefined} checked={f.restrict}
           onChange={e => update({restrict: e.target.checked})} />{label('protected')}</label>
+        <HttpHint field="allowed_email" />
       </>;
       break;
     case 'access':
       body = <>
-        <p>{label('oauth')}</p>
+        <p>{label(platform === 'muse' ? 'museOAuth' : 'oauth')}</p>
         <details><summary>{label('callbackOptions')}</summary><p>{label('callbackLimits')}</p></details>
         <Field id="setup-issuer" invalid={fields.invalid} name={label('team')} link="issuer" help="issuer" required inputMode="url"
           placeholder="https://your-team.cloudflareaccess.com" value={f.issuer} onValueChange={issuer => update({issuer: issuer.trim()})} />
@@ -216,7 +217,19 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
           <p>{label('access')}</p>
           <dl className="setup-summary">
             <dt>{label('connectionType')}</dt><dd>{names[kind]}</dd>
-            <dt>{t('通道名稱')}</dt><dd>{f.name.trim() || name}</dd>
+            <dt><label htmlFor="setup-name">{t('通道名稱')}</label></dt>
+            <dd>
+              <GlassInput id="setup-name" autoComplete="off" maxLength={80} placeholder={name}
+                material="tinted" optics={{shadow:0}} className="w-full" clearLabel={t('清除')}
+                value={f.name} onValueChange={name => update({name})}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }} aria-describedby="setup-name-hint" />
+              <span className="sr-only" id="setup-name-hint">{say('name')}</span>
+            </dd>
             {host && <><dt>{label('origin')}</dt><dd>{host}</dd><dt>{t('允許登入信箱')}</dt><dd>{f.email}</dd></>}
             {f.tunnel && <><dt>Tunnel ID</dt><dd>{f.tunnel}</dd></>}
           </dl>
@@ -228,8 +241,6 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
         {f.later && <p>{label('laterHint')}</p>}
         <details><summary>{label('advanced')}</summary>
           <div className="grid gap-3 py-1">
-            <Field id="setup-name" name={t('通道名稱')} hint={say('name')} maxLength={80} placeholder={name}
-              value={f.name} onValueChange={name => update({name})} />
             <Field id="setup-slug" name={t('通道識別碼')} hint={t('小寫英數與 -，可留空')}
               pattern="^[a-z0-9][a-z0-9\-]{0,47}$" value={f.slug} onValueChange={slug => update({slug})} />
             {kind === 'stdio_openai_tunnel' && <HistoryAccess checked={f.history} onChange={history => update({history})} disabled={false} />}

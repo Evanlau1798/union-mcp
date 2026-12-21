@@ -299,7 +299,8 @@ export class WorkData {
     const messages=this.rows(this.all(sql+' ORDER BY id DESC LIMIT 120',...params).reverse());
     if(actor==='user')attachReceipts(this.db,messages);
     const peers=new Set(rooms.flatMap(r=>r.members));
-    const agents=this.all(`SELECT id,name,platform,parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status,
+    const agents=this.all(`SELECT id,name,CASE WHEN scope IS NULL THEN platform ELSE 'Work client' END AS platform,
+      parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status,
       coalesce(bio,'') bio ${actor==='user'?`,scope,coalesce(avatar,'') avatar,
       EXISTS(SELECT 1 FROM work_channel_only WHERE actor=agents.id) channel_only,
       EXISTS(SELECT 1 FROM work_connections WHERE actor=agents.id) has_connection`:''}

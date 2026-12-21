@@ -4,26 +4,7 @@ import { label } from '@/onboarding/words';
 import { missingKey } from './ChannelRecovery';
 import { CopyButton } from './CopyButton';
 import { connectText as say } from './connectionCopy';
-import { GlassButton, GlassCard } from './liquid-glass';
 import './connection-guide.css';
-
-export function FirstConnection({ start, later }: { start: () => void; later: () => void }) {
-  return (
-    <div className="page-scroll h-full overflow-y-auto px-4 sm:px-6">
-      <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center py-5 md:pb-16">
-        <GlassCard nativeBackdrop material="tinted" className="panel intro-connect">
-          <span className="intro-mark"><img src="/union.svg?v=2" width="58" height="58" alt="" /></span>
-          <h1 className="text-balance text-[clamp(1.6rem,3vw,2.2rem)] leading-tight font-semibold tracking-tight">{label('welcome')}</h1>
-          <p className="muted max-w-md text-[15px] leading-relaxed">{label('intro')}</p>
-          <div className="mt-3 flex flex-wrap justify-center gap-2.5">
-            <GlassButton pull={false} material="tinted" className="min-h-11! bg-[#007aff] px-6! text-white" aria-haspopup="dialog" onClick={start}>{label('begin')}</GlassButton>
-            <GlassButton pull={false} material="tinted" className="chip min-h-11! px-6!" onClick={later}>{label('later')}</GlassButton>
-          </div>
-        </GlassCard>
-      </div>
-    </div>
-  );
-}
 
 export function channelHealth(ch: ChannelView, online: boolean) {
   const idle = 'bg-[#AEAEB2] dark:bg-[#636366]';

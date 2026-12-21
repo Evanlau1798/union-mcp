@@ -1,6 +1,7 @@
 import { t, translateLabel } from '@/i18n';
 import { useState } from 'react';
-import { channelHealth, FirstConnection } from './ConnectionGuide';
+import { FirstConnection } from '@/onboarding/SetupSession';
+import { channelHealth } from './ConnectionGuide';
 import { GlassButton } from './liquid-glass';
 import { channelColor,failed,isSlow,toolLabel,formatTime, requestStatus } from '@/request-display';
 import { describeRequest } from '../../../src/dashboard-request-summary';
@@ -23,7 +24,7 @@ type Props = {
   onTool:(name:string)=>void;
   onOpenTraffic: () => void;
   onOpenChannels: () => void;
-  onConnect: () => void;
+  onConnect: (resume: boolean) => void;
   onOpenSessions: () => void;
 };
 

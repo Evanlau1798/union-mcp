@@ -31,6 +31,8 @@
   max-height: min(30%, 230px); overflow:auto; overscroll-behavior:contain;
 }
 .wk-reception > button { max-width:100%; }
+/* The lens canvas extends outside its button. Only the actual notice should scroll. */
+.wk-reception button[data-glass-host] { overflow:clip; overflow-clip-margin:3px; }
 .wk-placeholder { align-items: center; justify-content: center; gap: 14px; color: var(--muted); }
 .wk-placeholder svg { color:var(--accent); opacity:.75; }
 .wk-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding: 10px; }

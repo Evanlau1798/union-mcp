@@ -67,11 +67,19 @@
 .setup-recommend, .setup-draft {
   background: light-dark(#007aff0e,#0a84ff1c);
 }
-.setup-draft { cursor: pointer; }
+.setup-draft {
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: .625rem;
+}
 .setup-recommend small { margin-inline-start: .5rem; font-weight: 600; color: light-dark(#005bbf,#83beff); }
 .setup-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: .625rem; }
 .setup-review, .setup-startup { display: grid; gap: inherit; min-width: 0; }
 .setup-summary dt { color: var(--muted); }
+.setup-review .setup-summary { align-items: center; }
+.setup-review .setup-summary dd { min-width: 0; }
 .setup-summary dd { text-align: end; }
 .setup-opt { display: flex; align-items: center; gap: .5rem; min-height: 44px; font-size: .86rem; cursor: pointer; }
 .setup-opt input { width: 1.1rem; height: 1.1rem; flex: none; }
