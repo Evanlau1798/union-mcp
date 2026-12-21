@@ -83,6 +83,14 @@ const labels = {
   請先核對執行結果: ['Check the result with the bot before retrying any action.','请先向 Bot 核对执行结果，再决定是否重试。','再試行の前に Bot に実行結果を確認してください。','請先向 Bot 核對執行結果，再決定是否重試。'],
   檢查收件設定: ['Check reception under Channels → Bots.','请在“通道 → Bots”检查收件设置。','「チャンネル → Bots」で受信設定を確認してください。','請在「通道 → Bots」檢查收件設定。'],
   已送達: ['Delivered','已送达','配信済み'],
+  未確認已讀: ['Read not confirmed','未确认已读','既読未確認'],
+  收件工作已結束: ['Receiver session ended','收件任务已结束','受信セッション終了'],
+  收件結束說明: [
+    'The bot ended its session without confirming it read this message. Check the private chat on the AI platform for a prompt before sending again.',
+    'Bot 结束了本次收件，尚未确认已读。请先到 AI 平台的私聊中查看是否有待确认的提示，避免重复发送。',
+    'Bot は既読を通知せずに受信を終了しました。再送する前に、AI サービスの個別チャットに確認の案内がないかご確認ください。',
+    'Bot 結束了這次收件，尚未確認已讀。請先到 AI 平台的私人對話查看是否有待確認的提示，避免重複傳送。'
+  ],
   查收說明: [
     'Delivered means the connector retrieved the message. Read means the recipient acknowledged it. Only a direct reply to this message counts as a reply.',
     '连接器取回消息后显示「已送达」，收件人确认后才显示「已读」。只有直接回复这条消息才算「已回复」。',

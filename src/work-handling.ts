@@ -13,6 +13,9 @@ export function installHandling(db:DatabaseSync){
     CREATE TABLE IF NOT EXISTS work_silent(actor TEXT,room TEXT,PRIMARY KEY(actor,room));
     CREATE TABLE IF NOT EXISTS work_mail_tests(msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS work_waiting(actor TEXT PRIMARY KEY,owner TEXT NOT NULL,until INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS work_chat_waits(
+      actor TEXT PRIMARY KEY REFERENCES work_waiting(actor) ON DELETE CASCADE,
+      owner TEXT NOT NULL,room TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS work_wait_segments(
       seq INTEGER PRIMARY KEY,actor TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
       started INTEGER NOT NULL,finished INTEGER NOT NULL,source TEXT NOT NULL,
@@ -25,6 +28,13 @@ export function installHandling(db:DatabaseSync){
     CREATE TABLE IF NOT EXISTS work_returned_claims(
       msg INTEGER,actor TEXT,owner TEXT NOT NULL,connection TEXT NOT NULL,generation INTEGER NOT NULL,PRIMARY KEY(msg,actor),
       FOREIGN KEY(msg,actor) REFERENCES work_handling(msg,actor) ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS work_inbox_exits(
+      msg INTEGER,actor TEXT,owner TEXT NOT NULL,closed INTEGER NOT NULL,PRIMARY KEY(msg,actor),
+      FOREIGN KEY(msg,actor) REFERENCES work_handling(msg,actor) ON DELETE CASCADE);
+    CREATE TRIGGER IF NOT EXISTS work_inbox_exit_revision AFTER INSERT ON work_inbox_exits BEGIN
+      UPDATE work_reads SET replying_until=NULL WHERE actor=new.actor AND msg=new.msg;
+      UPDATE config SET rev=rev+1;
+    END;
     CREATE INDEX IF NOT EXISTS work_handler ON work_handling(owner);
     CREATE INDEX IF NOT EXISTS work_replaced_handler ON work_handling(previous_owner) WHERE previous_owner IS NOT NULL;
     CREATE TRIGGER IF NOT EXISTS handling_revision AFTER UPDATE ON work_handling BEGIN
@@ -102,6 +112,18 @@ export function markReminder(db:DatabaseSync,actor:string,msg:number,now=Date.no
     JOIN members b ON b.room=r.id AND b.actor=d.actor JOIN agents a ON a.id=d.actor AND NOT a.archived
     ${handlingJoins} WHERE d.actor=? AND d.msg=? AND ${reminderDue('?')}
     ON CONFLICT(msg,actor) DO UPDATE SET reminded_at=excluded.reminded_at`).run(now,actor,msg,now).changes;
+}
+
+// Record only an observed close, never infer that a platform refused the message.
+// A later claim changes owner and supersedes the old observation.
+export function recordInboxExit(db:DatabaseSync,actor:string,owner:string){
+  db.prepare(`INSERT OR REPLACE INTO work_inbox_exits(msg,actor,owner,closed)
+    SELECT h.msg,h.actor,h.owner,? FROM work_handling h JOIN delivery d USING(msg,actor)
+    JOIN messages m ON m.id=h.msg JOIN work_reads rd USING(msg,actor)
+    WHERE h.actor=? AND h.owner=? AND (d.state='stored' OR rd.replying_until IS NOT NULL)
+      AND m.kind='message' AND m.state!='cancelled'
+      AND rd.retrieved_at IS NOT NULL AND rd.replied_at IS NULL AND h.tools=0 AND h.uncertain=0`)
+    .run(Date.now(),actor,owner);
 }
 
 // A clean close permits one explicit inbox.get. The original two-minute recovery

@@ -53,9 +53,16 @@ export function setReplyWaiting(db:DatabaseSync,actor:string,url:string,enabled:
 }
 
 export function replyWaiting(db:DatabaseSync,actor:string) {
+  return !!replyWaitGrant(db,actor);
+}
+
+// Old two-column opt-ins remain valid. Even an older dashboard renewing consent
+// via INSERT OR REPLACE rotates the grant, invalidating any outstanding wait.
+export function replyWaitGrant(db:DatabaseSync,actor:string) {
   init(db);
-  return !!db.prepare(`SELECT 1 FROM work_reply_wait JOIN work_identity USING(id,generation)
-    JOIN work_connections USING(id) WHERE actor=? AND paired_at IS NOT NULL`).get(actor);
+  return db.prepare(`SELECT coalesce(grant_id,'legacy') AS grant_id FROM work_reply_wait
+    JOIN work_identity USING(id,generation) JOIN work_connections USING(id)
+    LEFT JOIN work_wait_grants USING(id) WHERE actor=? AND paired_at IS NOT NULL`).get(actor)?.grant_id as string|undefined;
 }
 
 const fingerprint=(id:string,code:string)=>createHash('sha256').update(id+'|'+code).digest('hex');

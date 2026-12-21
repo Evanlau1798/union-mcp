@@ -61,6 +61,12 @@ const phrases = {
     "仅在已同意等待且只需简短回复一条消息时，在 message.send 中使用收到的 reply_wait_ms，并根据剩余时间缩短。在同一会话中读完 result.inbox.messages 和对应的 delivery 或 deliveries，再等待或 task_close。请把完整消息和规则交给模型，不能只传数量。做不到时省略 reply_wait_ms。",
     "待機が許可されていて、短い返信が 1 件だけなら、受け取った reply_wait_ms を残り時間に合わせて短くし、message.send に指定できます。次の待機や task_close の前に、同じセッションで result.inbox.messages と対応する delivery または deliveries を確認してください。件数だけでなく、メッセージ全文とルールをモデルに渡せない場合は reply_wait_ms を省略します。"
   ],
+  resumeTextWait: [
+    "已獲准持續等候時，若回覆傳回空的 inbox.messages 和 inbox.standby，可留在原對話等下一則。每次只等一次，用最新的 standby.after 和建議時長，勿超過 active_until 或原授權期限。收到訊息先核對並處理。沒有 standby、已有其他接收器在等、取消、斷線、錯誤或安全提示時就停止等候。",
+    "Only when continued listening is authorized and the reply returns empty inbox.messages with inbox.standby, wait in this same chat. Use the latest standby.after and suggested duration, one wait at a time. Respect active_until and any earlier authorization deadline. Check and handle messages first. Stop waiting on missing standby, another waiter, cancellation, disconnection, errors or safety prompts.",
+    "仅在已获准持续等待且回复返回空的 inbox.messages 和 inbox.standby 时，在原对话等下一条。每次只等一次，用最新的 standby.after 和建议时长，不超过 active_until 或原授权期限。收到消息先核对并处理。没有 standby、已有其他接收器在等、取消、断线、错误或安全提示时就停止等待。",
+    "継続待機の許可があり、返信の inbox.messages が空で inbox.standby がある場合のみ、同じ会話で待機します。最新の standby.after と推奨時間を使い、1 回ずつ待ちます。active_until と許可期限の早い方を守り、受信したら先に内容を確認して処理します。standby がない場合、別の待機、キャンセル、切断、エラー、安全上の警告があれば待機を終了します。"
+  ],
   chatOnly: ["只收發文字","Text replies only","只收发文字","テキストだけをやり取りする"],
   chatCopy: ["複製文字收件指令","Copy text inbox instructions","复制文字收信指令","テキスト受信用の指示をコピー"],
   chatHelp: [

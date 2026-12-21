@@ -81,12 +81,14 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
       WHERE l.msg IN (SELECT value FROM json_each(?)) ORDER BY l.rowid`).all(JSON.stringify([...chat.keys()]));
     for(const row of rows)history.set(row.msg+':'+row.actor,row);
   }
-  const rows = db.prepare(`SELECT d.msg,d.actor,d.state,r.read_at,r.retrieved_at,r.acknowledged_at,r.replying_until,r.replied_at
+  const rows = db.prepare(`SELECT d.msg,d.actor,d.state,r.read_at,r.retrieved_at,r.acknowledged_at,r.replying_until,r.replied_at,x.closed
     FROM delivery d LEFT JOIN work_reads r USING(msg,actor)
+    LEFT JOIN work_handling h USING(msg,actor)
+    LEFT JOIN work_inbox_exits x ON x.msg=d.msg AND x.actor=d.actor AND x.owner=h.owner
     WHERE d.msg IN (SELECT value FROM json_each(?)) AND d.state!='cancelled' AND d.actor NOT IN ('user','codex')
     ORDER BY d.msg,d.actor`).all(JSON.stringify([...chat.keys()]));
   const now=Date.now();
-  for (const {msg,actor,state,read_at,retrieved_at,acknowledged_at,replying_until,replied_at} of rows) {
+  for (const {msg,actor,state,read_at,retrieved_at,acknowledged_at,replying_until,replied_at,closed} of rows) {
     const list=(chat.get(msg)!.receipts ??= []) as Row[];
     const log=history.get(msg+':'+actor);
     const extra=log?{status:deliveryStatus({...log,state,read_at,replying_until,replied_at},now),reminders:log.reminders}
@@ -97,6 +99,7 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
       ...(info?.working&&{working:true,status:'processing'}),...(info?.attention&&{attention:true,status:'failed'}),
       // Keep read_at for older clients and recovery. Only the inbox path proves a pickup time.
       ...(read_at!=null&&{read_at}),...(retrieved_at!=null&&{retrieved_at}),
+      ...(closed!=null&&state==='stored'&&replied_at==null&&{closed_unconfirmed_at:closed}),
       ...((state==='read'||state==='adopted')&&{read:true}),
       ...(acknowledged_at!=null&&{acknowledged_at}),...(replied_at!=null&&{replied_at}),
       ...(Number(replying_until)>now && replied_at==null && {replying_until})});

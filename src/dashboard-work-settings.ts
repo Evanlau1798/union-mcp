@@ -22,6 +22,7 @@ export function roomReceivers({db}:WorkStore,room:string){
     EXISTS(SELECT 1 FROM work_silent WHERE actor=a.id AND room='') paused,
     EXISTS(SELECT 1 FROM work_silent WHERE actor=a.id AND room=m.room) muted
     FROM members m JOIN agents a ON a.id=m.actor LEFT JOIN work_waiting w ON w.actor=a.id
+      AND NOT EXISTS(SELECT 1 FROM work_chat_waits s WHERE s.actor=w.actor AND s.owner=w.owner AND s.room IS NOT m.room)
     LEFT JOIN work_connections c ON c.actor=a.id
     WHERE m.room=? AND ${activeAgent}`).all(room);
   return Object.fromEntries(members.map(row=>{
@@ -54,6 +55,7 @@ export function directReceivers({db}:WorkStore) {
     FROM agents a LEFT JOIN work_connections c ON c.actor=a.id
     LEFT JOIN rooms r ON r.dm=CASE WHEN a.id<'user' THEN a.id||':user' ELSE 'user:'||a.id END
     LEFT JOIN work_waiting w ON w.actor=a.id
+      AND NOT EXISTS(SELECT 1 FROM work_chat_waits s WHERE s.actor=w.actor AND s.owner=w.owner AND s.room IS NOT r.id)
     WHERE ${activeAgent} AND (a.platform<>'Work client' OR c.id IS NOT NULL
       OR EXISTS(SELECT 1 FROM work_channel_only ch WHERE ch.actor=a.id))`).all();
   return Object.fromEntries(bots.map(row=>{

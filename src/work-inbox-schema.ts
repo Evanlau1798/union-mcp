@@ -19,6 +19,11 @@ export function initConnections(db:DatabaseSync) {
       candidate TEXT, request_id TEXT, requested INTEGER);
     CREATE TABLE IF NOT EXISTS work_reply_wait(
       id TEXT PRIMARY KEY REFERENCES work_connections(id) ON DELETE CASCADE, generation INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS work_wait_grants(
+      id TEXT PRIMARY KEY REFERENCES work_reply_wait(id) ON DELETE CASCADE, grant_id TEXT NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS rotate_wait_grant AFTER INSERT ON work_reply_wait BEGIN
+      INSERT OR REPLACE INTO work_wait_grants VALUES(NEW.id,hex(randomblob(16)));
+    END;
     CREATE TABLE IF NOT EXISTS work_first_open(
       id TEXT REFERENCES work_connections(id) ON DELETE CASCADE,
       generation INTEGER NOT NULL, opened_at INTEGER NOT NULL, PRIMARY KEY(id,generation));

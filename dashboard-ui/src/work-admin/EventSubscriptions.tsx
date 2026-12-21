@@ -172,6 +172,8 @@ const textInbox = () => text('chatPrompt', [
   'reply_allowed=false → inbox(action="ack",context_id,message_id=message_id,state="read",operation_id=UUID)',
   'reply_allowed=true → message(action="send",context_id,room_id,reply_to=message_id,ack_reply=true,text,operation_id=UUID)',
   text('response'),
+  text('resumeTextWait'),
+  'inbox(action="wait",context_id,after=standby.after,wait_ms=standby.wait_ms)',
   'task_close(context_id)',
 ].join('\n'));
 

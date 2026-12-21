@@ -27,6 +27,7 @@ export function receiptState(receipt:Receipt) {
   const milestone = read ? w('已讀') : delivered ? w('已送達') : undefined;
   const label = replied ? w('已回覆')
     : issue ? [milestone, receipt.attention ? w('待處理') : w(labels[issue])].filter(Boolean).join(' · ')
+    : !read && receipt.closed_unconfirmed_at != null ? w('已送達')+' · '+w('未確認已讀')
     : receipt.working ? w('工具執行中') : status === 'processing' ? w('處理中')
     : milestone ?? w(status === 'notified' ? '已通知但未查收' : '等待查收');
   return {read,delivered,replied,milestone,label,issue};
@@ -149,10 +150,12 @@ export function DeliveryDetails({message,room,names,agents,close}:{
           const stage = receipt || log
             ? receiptState({...receipt,actor,retrieved_at:retrievedAt,status}) : undefined;
           const reminders = Math.max(receipt?.reminders ?? 0,...logs.map(l => l.reminders ?? 0));
+          const closed = !stage?.read && status !== 'ignored' ? receipt?.closed_unconfirmed_at : undefined;
           const times = [[w('通知時間'),earliest('sent_at')],[w('接收端已接受通知'),earliest('ack_at')],[w('已送達'),retrievedAt],
+            [w('收件工作已結束'),closed],
             [w('已讀'),receipt?.acknowledged_at],[w('已要求接續'),receipt?.reminded_at],[w('已接續'),receipt?.resumed_at],
             [w('最近進度'),receipt?.progress_at],[w('已回覆'),reply]] as const;
-          const canRemind = !end && !receipt?.attention && !receipt?.working && logs.some(l => l.can_remind) &&
+          const canRemind = !end && closed == null && !receipt?.attention && !receipt?.working && logs.some(l => l.can_remind) &&
             events?.local && sub && !sub.paused && !muted && !room.archived && member &&
             receipt && message.state !== 'cancelled' && status && remindable.has(status);
           return <section key={actor} className="grid min-w-0 gap-1 rounded-2xl bg-(--wash) p-3">
@@ -170,7 +173,8 @@ export function DeliveryDetails({message,room,names,agents,close}:{
             </p>
             {!end && isBot(actor) && member && receipt && !stage?.delivered && !room.archived &&
               message.state !== 'cancelled' && <ReceiverIssue actor={actor}/>}
-            {end ? null : receipt?.attention && !stage?.replied ? <p role="alert">{w('尚未收到後續進度')} · {w('請先核對執行結果')}</p>
+            {end ? null : closed != null ? <p className="text-sm">{w('收件結束說明')}</p>
+              : receipt?.attention && !stage?.replied ? <p role="alert">{w('尚未收到後續進度')} · {w('請先核對執行結果')}</p>
               : !stage?.delivered && !sub?.paused && !muted && member && !room.archived &&
                 (status === 'delayed' || status === 'failed' || status === 'blocked') && <p>{w('檢查收件設定')}</p>}
             {times.map(([label,time]) => time != null && <p key={label} className="text-xs">

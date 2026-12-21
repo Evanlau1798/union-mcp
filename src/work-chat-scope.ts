@@ -3,10 +3,15 @@ import { UnionError } from './errors.js';
 type Row = Record<string, unknown>;
 
 // This is a capability of one context, never a change to the paired account.
-export type ChatScope = { room?: string; after: number; canReply: boolean; lastReply?: {id:number; op:string} };
+export type ChatScope = {
+  room?: string; after: number; canReply: boolean;
+  lastReply?: {id:number; op:string};
+  resumeUntil?: number;
+  grant?: string;
+};
 
 export function chatDenied(): never {
-  throw new UnionError('WORK_DENIED', 'This text-only context can only acknowledge or reply to its current delivery.');
+  throw new UnionError('WORK_DENIED', 'Only acknowledge or reply to the current text, or use an offered same-room wait.');
 }
 
 export function acceptChat(chat:ChatScope,page:Row) {
@@ -24,6 +29,8 @@ export function acceptChat(chat:ChatScope,page:Row) {
 
 export function checkChat(chat:ChatScope, input:Row) {
   if (!chat.room || !chat.after) chatDenied();
+  if (input.action==='wait' && chat.resumeUntil!==undefined && input.after===chat.after &&
+      input.standby_until===undefined && Number(input.wait_ms)>0 && Number(input.wait_ms)<=20000) return;
   if (input.action==='ack' && input.state==='read' && input.message_id===chat.after) return;
   // A reply may return the next delivery. The store still checks the digest of the
   // original operation before replaying that one receipt.

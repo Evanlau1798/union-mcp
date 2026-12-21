@@ -183,9 +183,18 @@ export class WorkData {
     if(owner){
       signal?.throwIfAborted();
       guard?.();
-      if(!this.run(`INSERT INTO work_waiting VALUES(?,?,?) ON CONFLICT(actor) DO UPDATE
-        SET owner=excluded.owner,until=excluded.until WHERE work_waiting.until<=?`,actor,owner,end,now).changes)
-        return {messages:[],cursor:after,already_waiting:true};
+      const room=receiver?.chat?.room;
+      // Preserve the legacy three-column lease. Publish the room limit atomically with it.
+      if(room)this.db.exec('BEGIN IMMEDIATE');
+      try{
+        if(!this.run(`INSERT INTO work_waiting VALUES(?,?,?) ON CONFLICT(actor) DO UPDATE
+          SET owner=excluded.owner,until=excluded.until WHERE work_waiting.until<=?`,actor,owner,end,now).changes)
+          return {messages:[],cursor:after,already_waiting:true};
+        if(room){
+          this.run('INSERT OR REPLACE INTO work_chat_waits(actor,owner,room) VALUES(?,?,?)',actor,owner,room);
+          this.db.exec('COMMIT');
+        }
+      }finally{if(room&&this.db.isTransaction)this.db.exec('ROLLBACK')}
       this.waitOwners.add(owner);
     }
     let outcome='interrupted';
