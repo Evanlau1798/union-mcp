@@ -220,25 +220,32 @@ async function credentials(auth,first,t,url){
   let hidden=false;
   const output=new Writable({write(chunk,encoding,done){if(!hidden)process.stdout.write(chunk);done();}});
   const input=createInterface({input:process.stdin,output,terminal:true,historySize:0});
+  // Closing readline alone leaves a pending question unresolved (Node exit 13).
+  const cancel=new AbortController();
+  input.once('close',()=>cancel.abort());
   input.on('SIGINT',()=>input.close());
+  const ask=prompt=>input.question(prompt,{signal:cancel.signal});
   const secret=async prompt=>{
     process.stdout.write(prompt);
     hidden=true;
-    try{return await input.question('');}
+    try{return await ask('');}
     finally{hidden=false;console.log();}
   };
   try{
     for(;;){
-      const username=await input.question(t('Username','帳號','账号','ユーザー名')+' (2-64, A-Z a-z 0-9 . _ -): ');
+      const username=await ask(t('Username','帳號','账号','ユーザー名')+' (2-64, A-Z a-z 0-9 . _ -): ');
       const password=await secret(t('Password','密碼','密码','パスワード')+' (8-256): ');
       const confirm=await secret(t('Confirm password: ','確認密碼：','确认密码：','パスワードを再入力：'));
       if(confirm!==password){console.log(t('Passwords do not match.','兩次密碼不同。','两次密码不同。','パスワードが一致しません。'));continue;}
-      try{writeAuthFile(auth,username,password,Date.now(),first);break;}
+      try{writeAuthFile(auth,username,password,Date.now(),first);return true;}
       catch(error){
         if(error.code!=='INVALID_ARGUMENT')throw error;
         console.log(t('Check username and password requirements.','請檢查帳號與密碼格式。','请检查账号和密码格式。','ユーザー名とパスワードの形式を確認してください。'));
       }
     }
+  }catch(error){
+    if(cancel.signal.aborted&&error.code==='ABORT_ERR')return false;
+    throw error;
   }finally{input.close();if(first)process.title=previousTitle;}
 }
 
@@ -252,7 +259,7 @@ async function launch(){
   const t=(en,tw,cn,ja)=>({'en':en,'zh-TW':tw,'zh-CN':cn,ja})[resolved];
   try{
     if(action==='init-auth'||(action==='open'&&!existsSync(auth))){
-      await credentials(auth,action!=='init-auth',t,url);
+      if(!await credentials(auth,action!=='init-auth',t,url))return;
       if(action==='open')console.log(t('Account saved. Starting the dashboard…','已建立帳號，正在啟動控制台…',
         '账号已创建，正在启动控制台…','アカウントを作成しました。ダッシュボードを起動しています…'));
       if(action==='init-auth'){

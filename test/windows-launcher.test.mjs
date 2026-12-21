@@ -150,3 +150,53 @@ test('launcher can open and repair with a damaged language preference',async t=>
   assert.equal(await boot.launcherLanguage(auth),expected);
   assert.equal(readFileSync(path.join(dir,'language.json'),'utf8'),'{');
 });
+
+function accountPrompt(root,action,input){
+  const preload=`
+    import {PassThrough} from 'node:stream';
+    import cp from 'node:child_process';
+    import {syncBuiltinESMExports} from 'node:module';
+    // Do not start real services, dialogs or a browser from the test.
+    cp.spawn=()=>process.exit(42);
+    cp.execFileSync=(_,args)=>process.exit(args.includes('scripts/start-services.ps1')?43:42);
+    syncBuiltinESMExports();
+    const tty=new PassThrough();
+    tty.isTTY=true;
+    Object.defineProperty(process,'stdin',{value:tty});
+    const steps=${JSON.stringify(input.split(/(?<=\r)/))};
+    function typeNext(){
+      if(steps.length>1){tty.write(steps.shift());setImmediate(typeNext);}
+      else tty.end(steps[0]);
+    }
+    tty.once('resume',()=>setImmediate(typeNext));
+  `;
+  return spawnSync(process.execPath,[
+    '--import','data:text/javascript,'+encodeURIComponent(preload),'scripts/bootstrap.mjs',action,
+  ],{encoding:'utf8',timeout:10000,env:{...process.env,NODE_OPTIONS:'',UNION_INSTALL_ROOT:root}});
+}
+
+test('cancelling account setup exits cleanly without starting services or changing credentials',windows,t=>{
+  const root=folder(t);
+  const {auth}=boot.initialize(root,boot.runtime);
+  for(const action of ['open','init-auth']){
+    if(action==='init-auth')writeFileSync(auth,'original');
+    for(const input of ['\x03','test-user\r\x03','test-user\rtest-only\r\x03','']){
+      const result=accountPrompt(root,action,input);
+      assert.match(result.stdout,/2-64, A-Z/);
+      if(input.includes('\r'))assert.match(result.stdout,/8-256/);
+      assert.equal(result.status,0,result.stderr);
+      if(action==='open')assert.equal(existsSync(auth),false);
+      else assert.equal(readFileSync(auth,'utf8'),'original');
+    }
+  }
+});
+
+test('first launch can resume after cancellation and save before starting services',windows,t=>{
+  const root=folder(t);
+  const {auth}=boot.initialize(root,boot.runtime);
+  assert.equal(accountPrompt(root,'open','\x03').status,0);
+  const result=accountPrompt(root,'open','test-user\rtest-only\rtest-only\r');
+  assert.equal(result.status,43,result.stderr);
+  assert.doesNotMatch(result.stdout,/test-only/);
+  assert.equal(JSON.parse(readFileSync(auth,'utf8')).username,'test-user');
+});
