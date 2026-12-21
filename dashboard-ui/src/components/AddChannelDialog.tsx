@@ -1,397 +1,263 @@
-import { t } from '@/i18n';
-import { workEnabled } from '@/features';
-import { channelText as c } from './channelCopy';
-import { clientPath, EgoProvider, TunnelClient, useClients } from './ChannelClients';
-import { normalizeIssuer, FieldLink, emptyWake, HttpHint, SetupHelp, WakeFields, wakeFields } from './ChannelSetup';
-import { ArchiveDownload, HistoryAccess } from './ChatGPTSetup';
-import { ChannelChoices, ConnectionNext } from './ConnectionGuide';
-import { channelProblem } from './ChannelRecovery';
-import { toast } from './liquid-glass/glass-toast';
-import { connectText as say } from './connectionCopy';
-import { useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { api, ApiError } from '@/api';
-
-import { Switch } from '@/components/liquid-glass/controls/Switch';
+import { t } from '@/i18n';
+import type { ChannelKind, ChannelView, RequestView } from '@/types';
+import { BrowserOffer, useDiagnostics, type Offer } from '@/onboarding/Diagnostics';
+import { StepIndicator, stepLabel } from '@/onboarding/StepIndicator';
+import { usePortCheck } from '@/onboarding/usePortCheck';
+import { Choices } from '@/onboarding/Choices';
+import { FormSteps, duplicate, issue, requiredClient } from '@/onboarding/FormSteps';
+import { PlatformSetup } from '@/onboarding/Platform';
+import { Verification } from '@/onboarding/Verification';
 import {
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogAction,
-  GlassDialogFooter,
-  GlassDialogTitle,
-} from '@/components/liquid-glass/glass-dialog';
-import { GlassInput } from '@/components/liquid-glass/glass-input';
-import type { ChannelKind, ChannelView } from '@/types';
+  check, initial, makeDraft, matches, payload, saveStep, title, type Page, type Platform, type SetupDraft, type Values,
+} from '@/onboarding/flow';
+import { label } from '@/onboarding/words';
+import { useClients } from './ChannelClients';
+import { ChannelRecovery, nextChannelStep } from './ChannelRecovery';
+import {
+  GlassDialog, GlassDialogAction, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle,
+} from './liquid-glass/glass-dialog';
+import '@/onboarding/setup.css';
 
 type Props = {
   open: boolean;
-  initialKind?: ChannelKind;
-  forBot?: 'muse' | 'other';
+  first?: boolean;
+  resume?: ChannelView;
   finalFocus?: ComponentProps<typeof GlassDialogContent>['finalFocus'];
   channels: ChannelView[];
   onOpenChange: (open: boolean) => void;
   onCreated: (channel: ChannelView) => void;
+  onRequest?: (request: RequestView) => void;
+};
+const nextPage: Partial<Record<Page, Page>> = {
+  activate:'host', host:'identity', identity:'access', access:'tunnel', tunnel:'token', token:'summary', id:'key',
+  key:'summary', desktop:'summary', attach:'check',
 };
 
-function suggestion(kind: ChannelKind, channels: ChannelView[]) {
-  const base = kind === 'stdio_local' ? 'Local' : kind === 'http_cloudflare' ? 'Cloudflare' : 'OpenAI Tunnel';
-  for (let i = 1; ; i++) {
-    const name = i === 1 ? base : base + ' ' + i;
-    const slug = name.toLowerCase().replaceAll(' ', '-');
-    if (!channels.some(ch => ch.name === name || ch.channel_id === slug)) return name;
-  }
+function captions(platform: Platform, tunnel: boolean, resume: boolean) {
+  return {
+    platform:label(resume ? 'existingPlatform' : 'platform'), other: label('other'),
+    route:label('chooseRoute'), reuse:label('chooseExisting'), domain:label('domain'), missing:label('domain'),
+    zone:label('zone'), activate:label('install', 'Cloudflare'), host:label('host'), identity:label('identity'),
+    access:label('accessInfo'), tunnel:label('route'), token:label('token'), id:label('startTunnel'), key:label('key'),
+    desktop:label('desktop'), summary:label('summary'),
+    attach:tunnel ? label('addPlugin') : label('clientLink', title(platform)),
+    check:label('verify', title(platform)),
+  } satisfies Record<Page, string>;
 }
 
-function publicOrigin(value: string) {
-  const raw = value.trim();
-  if (!/^https:\/\/[^/?#@\\\s]+(?:\/mcp)?\/?$/i.test(raw)) return;
-  try { return new URL(raw).origin; } catch { return; }
+export function AddChannelDialog(props: Props) {
+  const [locked, lock] = useState(false);
+  const [draft, save] = useState<SetupDraft>();
+  useEffect(() => {
+    if (props.open || !draft) return;
+    const timer = window.setTimeout(() => save(undefined), 30 * 60_000);
+    return () => window.clearTimeout(timer);
+  }, [props.open, draft]);
+  return <GlassDialog open={props.open} onOpenChange={open => { if (!locked) props.onOpenChange(open); }}>
+    <GlassDialogContent finalFocus={props.finalFocus} tint={0.94} className="setup-dialog">
+      <Wizard {...props} lock={lock} draft={draft} save={save} />
+    </GlassDialogContent>
+  </GlassDialog>;
 }
 
-function ports(channels: ChannelView[]) {
-  return new Set(channels.flatMap(ch => [ch.config.port, ch.config.wake_port, ch.config.cloudflared_metrics_port]));
-}
-
-function Field({ label, hint, field, link, ...props }: ComponentProps<typeof GlassInput> & {
-  label: string; hint?: string; field?: string; link?: string;
+function Wizard({open, first, resume, channels, onCreated, onRequest, onOpenChange, lock, draft, save}: Props & {
+  lock:(v:boolean)=>void; draft?:SetupDraft; save:(draft?:SetupDraft)=>void;
 }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-x-2">
-        <label htmlFor={props.id} className="text-xs font-medium">
-          {label}{props.required && <span aria-hidden="true" className="ml-1 text-red-600 dark:text-red-400">*</span>}
-        </label>
-        <FieldLink field={link ?? field} />
-      </div>
-      <GlassInput material="tinted" optics={{ shadow: 0 }} clearLabel={t('清除')} className="w-full"
-        aria-describedby={field ? 'hint-' + field : hint ? props.id + '-hint' : undefined} {...props} />
-      {hint && <span id={props.id + '-hint'} className="muted text-xs">{hint}</span>}
-      {field && <HttpHint field={field} port={field === 'port' ? String(props.value) : undefined} />}
-    </div>
-  );
-}
-
-export function AddChannelDialog({ open, initialKind, forBot, finalFocus, channels, onOpenChange, onCreated }: Props) {
-  const [kind, setKind] = useState<ChannelKind | undefined>(initialKind);
-  const suggested = kind && suggestion(kind, channels);
-  const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [autostart, setAutostart] = useState(true);
-  const [startNow, setStartNow] = useState(true);
-  const [step, setStep] = useState(0);
-  const [external, setExternal] = useState(false);
-  const [wake, setWake] = useState(emptyWake);
-  const [ego, setEgo] = useState('');
-  const clients = useClients(open && !!kind);
-  const { installing, found } = clients;
-  const heading = useRef<HTMLHeadingElement>(null);
-  const http = kind === 'http_cloudflare';
-  const next = http && step < 2;
-  const showWake = workEnabled && http && forBot !== 'other';
-
-  useLayoutEffect(() => {
-    if (open && http) heading.current?.focus();
-  }, [step]);
-
-  const [port, setPort] = useState('28331');
-  const [publicUrl, setPublicUrl] = useState('');
-  const [issuer, setIssuer] = useState('');
-  const [audience, setAudience] = useState('');
-  const [allowedEmail, setAllowedEmail] = useState('');
-  const [cfExe, setCfExe] = useState('');
-  const [cfToken, setCfToken] = useState('');
-
-  const [history, setHistory] = useState(false);
-  const [tunnelId, setTunnelId] = useState('');
-  const [openaiExe, setOpenaiExe] = useState('');
-  const [openaiKey, setOpenaiKey] = useState('');
-
-  const [created, setCreated] = useState<ChannelView>();
-  const [error, setError] = useState<string | null>(null);
+  const single = resume?.kind === 'stdio_local' || resume?.kind === 'stdio_openai_tunnel';
+  const [platform, setPlatform] = useState<Platform>(resume?.kind === 'stdio_local' ? 'desktop' : 'chatgpt');
+  const [kind, setKind] = useState<ChannelKind>(resume?.kind ?? 'stdio_openai_tunnel');
+  const [trail, setTrail] = useState<Page[]>(single ? ['attach'] : ['platform']);
+  const page = trail[trail.length - 1];
+  const [form, setForm] = useState(() => initial());
+  const [created, setCreated] = useState<ChannelView | undefined>(single ? resume : undefined);
   const [submitting, setSubmitting] = useState(false);
+  const [offer, setOffer] = useState<Offer>();
+  const [done, setDone] = useState(false);
+  const [error, showError] = useState<{message:string}>();
+  const setError = (message: string) => showError(message ? {message} : undefined);
+  const alert = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => { if (error) alert.current?.scrollIntoView({block:'nearest'}); }, [error]);
+  const pending = useRef(false);
+  const begin = useRef<Promise<unknown> | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const clients = useClients(['key', 'token', 'summary', 'id'].includes(page));
+  const locked = clients.installing || submitting;
+  const portCheck = usePortCheck(page === 'tunnel', form);
+  const fields = { portCheck, form, update: (input: Partial<Values>) => {
+    setError('');
+    setForm(old => ({ ...old, ...input }));
+  }, channels, clients, invalid: !!error };
+  const channel = created && (channels.find(c => c.channel_id === created.channel_id && c.created_at === created.created_at) ?? created);
+  const tunnel = kind === 'stdio_openai_tunnel';
+  const next = page === 'tunnel' && form.external ? 'summary' : nextPage[page];
+  const missing = requiredClient(page, fields);
+  const problem = page === 'attach' && channel ? nextChannelStep(channel) : undefined;
+  const diagnosis = useDiagnostics(channel, page === 'attach' && !problem);
+  const blocked = !!problem || diagnosis.block;
+  const name = done ? label('complete') : problem ?? captions(platform, tunnel, !!resume)[page];
 
-  const drafts = useRef<Partial<Record<ChannelKind, {
-    name: string; slug: string; autostart: boolean; startNow: boolean; ego: string;
-  }>>>({});
-  // Keep non-secret drafts until the dialog closes. A key never follows a change of route.
-  const choose = (type?: ChannelKind) => {
-    if (kind) drafts.current[kind] = { name, slug, autostart, startNow, ego };
-    const draft = type && drafts.current[type];
-    setName(draft?.name ?? '');
-    setSlug(draft?.slug ?? '');
-    setAutostart(draft?.autostart ?? true);
-    setStartNow(draft?.startNow ?? true);
-    setEgo(draft?.ego ?? '');
-    setCfToken('');
-    setOpenaiKey('');
-    setError(null);
-    setKind(type);
-  };
-  const resetForm = (type?: ChannelKind) => {
-    drafts.current = {};
-    setKind(type);
-    setName('');
-    setSlug('');
-    setAutostart(true);
-    setStartNow(true);
-    setStep(0);
-    setExternal(false);
-    setWake(emptyWake);
-    setEgo('');
-    const used = ports(channels);
-    let available = 28331;
-    while (used.has(available) || used.has(available + 1)) available += 2;
-    setPort(String(available));
-    setPublicUrl('');
-    setIssuer('');
-    setAudience('');
-    setAllowedEmail('');
-    setCfExe('');
-    setCfToken('');
-    setHistory(false);
-    setTunnelId('');
-    setOpenaiExe('');
-    setOpenaiKey('');
-    setError(null);
-    setCreated(undefined);
-  };
-
-  const needsSecret = http ? !external && !cfToken.trim() : kind === 'stdio_openai_tunnel' && !openaiKey.trim();
-  const cloudflared = clientPath(cfExe) || found?.cloudflared;
-  const openai = clientPath(openaiExe) || found?.openai;
-  const existingTunnel = kind === 'stdio_openai_tunnel' && !!tunnelId.trim() && channels.find(channel =>
-    channel.managed && channel.kind === kind && channel.config.tunnel_id === tunnelId.trim());
-  const missing = http ? !external && !cloudflared : kind === 'stdio_openai_tunnel' && !openai;
+  useLayoutEffect(() => { lock(locked); }, [locked, lock]);
+  useLayoutEffect(() => {
+    if (first && !begin.current) begin.current = check({action:'begin'}).catch(() => {});
+  }, [first]);
+  useLayoutEffect(() => {
+    heading.current?.focus({preventScroll:true});
+    shell.current?.scrollTo(0,0);
+    scroller.current?.scrollTo(0,0);
+  }, [page, done]);
 
   useLayoutEffect(() => {
-    if (open) resetForm(initialKind);
-  }, [open]);
+    if (!open || resume || created || ['platform','other','route','reuse','attach','check'].includes(page)) return;
+    save(makeDraft(platform, kind, trail, form));
+  }, [open, resume, created, page, platform, kind, trail, form, save]);
 
-  const handleClose = (nextOpen: boolean) => {
-    if (submitting || installing) return;
-    if (!nextOpen) {setCfToken('');setOpenaiKey('');}
-    onOpenChange(nextOpen);
-  };
-
-  const submit = async () => {
-    setError(null);
-    if (submitting || installing || !kind || existingTunnel) return;
-    if (http && step === 0) {
-      if (missing) { setError(c('choose')); return; }
-      const origin = publicOrigin(publicUrl);
-      if (!origin) { setError(say('blocked')); return; }
-      const used = ports(channels);
-      if (used.has(Number(port)) || (!external && used.has(Number(port) + 1))) {
-        setError(say('conflict'));
-        return;
-      }
-      setPublicUrl(origin);
-    }
-    if (http && step === 1) setIssuer(normalizeIssuer(issuer));
-    if (next) {
-      setStep(step + 1);
+  function go(step: Page) {
+    setError('');
+    if (['domain', 'zone', 'activate', 'host'].includes(step)) saveStep(platform,kind,undefined,step);
+    setTrail(old => [...old, step]);
+  }
+  function choose(p: Platform, route: ChannelKind, step?: Page) {
+    setKind(route);
+    setPlatform(p);
+    setCreated(undefined);
+    if (step && draft?.p === p && draft.kind === route) {
+      const form = {...initial(), ...draft.values};
+      const guard = route === 'stdio_openai_tunnel' ? 'id' : 'host';
+      const at = draft.trail.indexOf(guard);
+      const collision = at >= 0 && duplicate(guard, {...fields, form});
+      setForm(form);
+      setError('');
+      setTrail(collision ? draft.trail.slice(0, at + 1) : draft.trail);
       return;
     }
-    if (missing) return;
-    const settings = showWake ? wakeFields(wake, publicUrl, port) : {};
-    if (!settings) {
-      setError(c('invalidWake'));
+    setForm(initial());
+    const start = step ?? (route === 'stdio_local' ? 'desktop' : route === 'stdio_openai_tunnel' ? 'id' : 'domain');
+    setError('');
+    saveStep(p, route, undefined, start);
+    setTrail(old => [...old, start]);
+  }
+  function attach(p: Platform, c: ChannelView) {
+    setPlatform(p); setKind(c.kind); setCreated(c); setForm(initial());
+    save(undefined);
+    saveStep(p, c.kind, c);
+    go('attach');
+  }
+  function select(p: Platform) {
+    if (resume) return attach(p,resume);
+    setPlatform(p);
+    if (p === 'other' && page === 'platform') return go('other');
+    if (channels.some(c => matches(c, p))) return go('reuse');
+    if (p === 'chatgpt') return go('route');
+    choose(p, p === 'desktop' ? 'stdio_local' : 'http_cloudflare');
+  }
+  function back() {
+    const previous = trail[trail.length-2];
+    if (page === 'attach') setCreated(undefined);
+    if (previous === 'platform' || previous === 'route' || previous === 'reuse' || previous === 'other') {
+      setForm(initial());
+      save(undefined);
+      saveStep();
+    } else {
+      if (page === 'key' || page === 'token') fields.update({secret:'',later:false});
+      if (page !== 'check') saveStep(platform,kind,undefined,previous);
+    }
+    setError(''); setTrail(old => old.slice(0,-1));
+  }
+  async function submit() {
+    if (locked || pending.current || blocked || duplicate(page, fields)) return;
+    const problem = issue(page, fields);
+    if (problem) { setError(problem); return; }
+    if (page === 'tunnel') {
+      if (!portCheck.port) return;
+      fields.update({port: String(portCheck.port)});
+    }
+    if (missing && next) {
+      pending.current = true;
+      try {
+        await clients.install(missing, client => {
+          fields.update({client});
+          go(next);
+        });
+      } finally { pending.current = false; }
       return;
     }
+    if (next) return go(next);
+    if (page !== 'summary') return;
+    pending.current = true;
     setSubmitting(true);
+    setError('');
     try {
-      let payload: Record<string, unknown>;
-      if (kind === 'stdio_local') {
-        payload = {
-          kind,
-          name: name.trim() || suggested,
-          ...(slug.trim() ? { slug: slug.trim() } : {}),
-        };
-      } else if (kind === 'http_cloudflare') {
-        payload = {
-          kind,
-          name: name.trim() || suggested,
-          ...(slug.trim() ? { slug: slug.trim() } : {}),
-          autostart,
-          start_immediately: startNow && !needsSecret,
-          port: Number(port),
-          public_url: publicUrl.trim().replace(/\/+$/, ''),
-          issuer: issuer.trim().replace(/\/+$/, ''),
-          audience: audience.trim(),
-          allowed_email: allowedEmail.trim(),
-          ...settings,
-          ...(!external ? { cloudflared_executable: cloudflared } : {}),
-          ...(!external && cfToken.trim() ? { cloudflare_tunnel_token: cfToken.trim() } : {}),
-        };
-      } else {
-        payload = {
-          kind,
-          name: name.trim() || suggested,
-          ...(slug.trim() ? { slug: slug.trim() } : {}),
-          autostart,
-          start_immediately: startNow && !needsSecret,
-          tunnel_id: tunnelId.trim(),
-          openai_tunnel_executable: openai,
-          ...(openaiKey.trim() ? { openai_api_key: openaiKey.trim() } : {}),
-        };
-      }
-
-      if (clientPath(ego) || kind === 'stdio_openai_tunnel') payload.providers = {
-        ...(clientPath(ego) && { ego_browser_executable: clientPath(ego) }),
-        ...(kind === 'stdio_openai_tunnel' && { antigravity_enabled: history ? '1' : '0' }),
-      };
-      const res = await api.createChannel(payload);
-      setCfToken('');
-      setOpenaiKey('');
+      await begin.current;
+      const res = await api.createChannel(payload(kind, fields, platform));
+      save(undefined);
+      setForm(initial());
+      setCreated(res.channel);
+      saveStep(platform, kind, res.channel);
+      setTrail(['attach']);
       onCreated(res.channel);
-      if (forBot && payload.start_immediately && !channelProblem(res.channel)) {
-        onOpenChange(false);
-        toast.success(t('已建立通道 {0}', res.channel.name));
-      } else {
-        setCreated(res.channel);
-      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('建立通道失敗，請檢查欄位內容'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const saved = created && (channels.find(item => item.channel_id === created.channel_id && item.created_at === created.created_at) ?? created);
-  const canPair = !!saved && saved.service_statuses.some(s => s.running && !s.ambiguous) && !channelProblem(saved);
-  return (
-    <GlassDialog open={open} onOpenChange={handleClose}>
-      <GlassDialogContent finalFocus={finalFocus} tint={0.94} className="w-[min(36rem,calc(100vw-2rem))]!">
-        <div className="flex shrink-0 items-center justify-between gap-2">
-          <GlassDialogTitle className="wrap-anywhere">
-            {created ? t('已建立通道 {0}', created.name) : !kind ? say('start') : http ? 'Cloudflare' : kind === 'stdio_local' ? say('desktop') : 'OpenAI Tunnel'}
-          </GlassDialogTitle>
-          {!created && kind && (!forBot || step !== 0) && <GlassDialogClose className="h-10! shrink-0 px-4! text-sm!" disabled={installing || submitting}>{t('關閉')}</GlassDialogClose>}
+      setError(err instanceof ApiError ? err.code === 'PORT_CONFLICT' ? label('portBusy') : err.message : t('建立通道失敗，請檢查欄位內容'));
+    } finally { setSubmitting(false); pending.current = false; }
+  }
+  const verified = useCallback((id:string) => {
+    setDone(true);
+    void check<{initial:boolean;local:boolean;ego_status?:string}>({action:'finish', id}).then(r=>{
+      if(r.initial && r.ego_status==='missing')setOffer({id,local:r.local});
+    }).catch(() => {});
+  }, []);
+  const action = missing ? clients.installing ? t('正在安裝…') : clients.found ? label('installNext') :
+    clients.found === null ? label('reload') : t('檢查中...') :
+    page === 'summary' ? submitting ? label('creating') :
+    kind !== 'stdio_local' && form.start && !form.later ? label('createStart') : label('create')
+    : page === 'attach' ? label('tryNow') : page === 'activate' ? label('active') : label('next');
+  const backButton = trail.length > 1 && !done &&
+    <GlassDialogAction onClick={back} disabled={locked}>{label('back')}</GlassDialogAction>;
+  return <div className="setup-shell" ref={shell}>
+    <aside className="setup-side">
+      <img width={38} height={38} src="/union.svg?v=2" alt="Union MCP"/>
+      <StepIndicator page={page} done={done} />
+      {backButton}
+    </aside>
+    <div className="setup-page">
+    <div className="setup-head">
+      <div className="min-w-0">
+        <div className="setup-progress">{done?'Union MCP':stepLabel(page)}
+          {page !== 'platform' && <span> · {title(platform)}</span>}
         </div>
-        {saved ? <>
-          <ConnectionNext channel={saved} forBot={forBot ? canPair ? 'ready' : 'waiting' : undefined} />
-          <GlassDialogFooter className="shrink-0"><GlassDialogClose variant="solid">{forBot ? canPair ? say('resumeBot') : t('關閉') : t('完成')}</GlassDialogClose></GlassDialogFooter>
-        </> : !kind ? <>
-          <div className="min-h-0 overflow-y-auto px-1"><ChannelChoices start={choose} /></div>
-          <GlassDialogFooter className="shrink-0"><GlassDialogClose>{t('取消')}</GlassDialogClose></GlassDialogFooter>
-        </> : (
-          <form
-            className="mt-2 flex min-h-0 min-w-0 flex-1 flex-col gap-3"
-            onSubmit={event => {
-              event.preventDefault();
-              void submit();
-            }}
-          >
-            <div key={kind + step} className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-1 py-1">
-              {kind === 'stdio_openai_tunnel' && <p className="text-sm leading-relaxed">{say('tunnelHelp')}</p>}
-              {http && step === 0 && <p className="text-sm leading-relaxed">{say('requirements')}</p>}
-              {step === 0 && kind !== 'stdio_local' && <SetupHelp kind={kind} external={external} muse={forBot === 'muse' || !!wake.origin.trim()} clients={clients} />}
-              {kind === 'stdio_local' && <>
-                <p className="muted text-sm">{say('tip')}</p>
-                <details><summary className="cursor-pointer py-1.5 text-sm">{say('help')}</summary>
-                  <SetupHelp kind={kind} external={false} muse={false} clients={clients} />
-                </details>
-              </>}
-              {http && <h3 ref={heading} tabIndex={-1} className="text-sm font-semibold">
-                {[c('route'), c('access'), c(showWake ? 'tunnel' : 'startup')][step]}
-              </h3>}
-              {step === 0 && (
-                <>
-                  <Field id="ch-name" label={t('通道名稱')} hint={say('name')} maxLength={80} pattern=".*\S.*"
-                    placeholder={suggested} value={name} onValueChange={setName} />
-                  <details>
-                    <summary>{t('通道識別碼')} · {t('留空則自動產生')}</summary>
-                    <Field id="ch-slug" label={t('通道識別碼')} hint={t('小寫英數與 -，可留空')}
-                      pattern="^[a-z0-9][a-z0-9\-]{0,47}$" value={slug} onValueChange={setSlug} />
-                  </details>
-                </>
-              )}
-              {http && step === 0 && (
-                <>
-                  <Switch size="sm" label={c('external')} checked={external} disabled={installing || submitting}
-                    onChange={value => { setExternal(value); setCfToken(''); setError(null); }} />
-                  <p className="muted text-xs leading-relaxed">{external ? c('externalHelp') : c('managed')}</p>
-                  {!external && <TunnelClient client="cloudflared" clients={clients} disabled={submitting} value={cfExe}
-                    onChange={path => { setCfExe(path); setError(null); }} />}
-                  <Field id="ch-public-url" label={t('對外網址')} field="public_url" required type="url"
-                    placeholder="https://mcp.example.com" value={publicUrl} onValueChange={setPublicUrl} />
-                  <Field id="ch-port" label={t('本機連接埠')} field="port" required type="number"
-                    min={1024} max={65535} placeholder="28331" value={port} onValueChange={setPort} />
-                </>
-              )}
-              {http && step === 1 && (
-                <>
-                  <Field id="ch-email" label={t('允許登入信箱')} field="allowed_email" required type="email"
-                    autoComplete="off" placeholder="you@example.com" value={allowedEmail} onValueChange={setAllowedEmail} />
-                  <Field id="ch-issuer" label="Cloudflare Access Issuer" field="issuer" required type="text" inputMode="url"
-                    pattern="(https://)?[a-z0-9\-]+\.cloudflareaccess\.com/?" placeholder="https://your-team.cloudflareaccess.com"
-                    value={issuer} onValueChange={v => setIssuer(v.trim().toLowerCase())} />
-                  <Field id="ch-aud" label={t('Access Audience（AUD 標籤）')} field="audience" required maxLength={256}
-                    pattern=".*\S.*" value={audience} onValueChange={setAudience} />
-                </>
-              )}
-              {http && step === 2 && <dl className="grid gap-1 rounded-xl bg-(--wash) p-3 text-sm wrap-anywhere sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-2 max-sm:[&_dd:not(:last-child)]:mb-2">
-                <dt className="muted">{t('對外網址')}</dt><dd className="select-text">{publicUrl}</dd>
-                <dt className="muted">{t('允許登入信箱')}</dt><dd className="select-text">{allowedEmail}</dd>
-                <dt className="muted">Cloudflare Access Issuer</dt><dd className="select-text">{issuer}</dd>
-                <dt className="muted">{t('本機連接埠')}</dt><dd>{port}</dd>
-              </dl>}
-              {http && step === 2 && !external && (
-                <>
-                  <Field id="ch-cf-token" link="cloudflare_tunnel_token" label="Cloudflare Tunnel Token" hint={say('tokenHint')}
-                    type="password" autoComplete="new-password" placeholder={t('可留空，日後再至通道頁更新')}
-                    value={cfToken} onValueChange={setCfToken} />
-                </>
-              )}
-              {kind === 'stdio_openai_tunnel' && (
-                <>
-                  <Field id="ch-tunnel-id" link="tunnel_id" label="Tunnel ID" hint={say('idHint')}
-                    required placeholder="tunnel_..." value={tunnelId} onValueChange={setTunnelId} />
-                  <ArchiveDownload id={tunnelId.trim()} prepare />
-                  {existingTunnel && <p role="alert" className="text-sm wrap-anywhere">
-                    <bdi>{existingTunnel.name}</bdi> · {say('inUse')}
-                  </p>}
-                  <TunnelClient client="openai" clients={clients} disabled={submitting} value={openaiExe}
-                    onChange={path => { setOpenaiExe(path); setError(null); }} />
-                  <Field id="ch-openai-key" link="openai_api_key" label={say('runtimeKey')} hint={say('keyHint')}
-                    type="password" autoComplete="new-password" placeholder={t('可留空，日後再至通道頁更新')}
-                    value={openaiKey} onValueChange={setOpenaiKey} />
-                  <HistoryAccess disabled={submitting} checked={history} onChange={setHistory} />
-                </>
-              )}
-              {!next && kind !== 'stdio_local' && <>
-                {showWake && wake.origin.trim() && <SetupHelp kind={kind} external={external} muse clients={clients} />}
-                {showWake && <WakeFields value={wake} onChange={value => { setWake(value); setError(null); }} />}
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#F2F2F7] px-3.5 py-2.5 dark:bg-[#2C2C2E]">
-                  <Switch size="sm" label={t('開機自動啟動')} color="#007AFF" checked={autostart} onChange={setAutostart} />
-                  <Switch size="sm" label={t('建立後立即啟動')} color="#34C759" disabled={!!needsSecret || submitting} checked={startNow && !needsSecret} onChange={setStartNow} />
-                </div>
-              </>}
-              {!next && <EgoProvider clients={clients} value={ego} onChange={setEgo} disabled={submitting} />}
-              {error ? (
-                <div
-                  role="alert"
-                  ref={node => node?.scrollIntoView({ block: 'nearest' })}
-                  className="flex items-start gap-2 rounded-xl bg-[#F2F2F7] px-3.5 py-2.5 text-xs leading-relaxed text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]"
-                >
-                  <span className="mt-1 size-2 shrink-0 rounded-full bg-[#FF3B30] dark:bg-[#FF453A]" />
-                  <span>{error}</span>
-                </div>
-              ) : null}
-            </div>
-
-            <GlassDialogFooter className="shrink-0">
-              {step > 0
-                ? <GlassDialogAction disabled={installing || submitting} onClick={() => { setStep(step - 1); setError(null); }}>{c('back')}</GlassDialogAction>
-                : forBot ? <GlassDialogClose>{t('取消')}</GlassDialogClose>
-                : <GlassDialogAction disabled={installing || submitting} onClick={() => choose()}>{say('other')}</GlassDialogAction>}
-              <GlassDialogClose type="submit" variant="solid" disabled={submitting || installing || !!existingTunnel || (step !== 1 && missing)}>
-                {next ? c('next') : submitting ? t('建立中...') : t('建立通道')}
-              </GlassDialogClose>
-            </GlassDialogFooter>
-          </form>
-        )}
-      </GlassDialogContent>
-    </GlassDialog>
-  );
+        <GlassDialogTitle ref={heading} tabIndex={-1} className="text-balance wrap-anywhere outline-none">{name}</GlassDialogTitle>
+      </div>
+      <GlassDialogClose aria-label={t('關閉')} className="setup-close" disabled={locked}>×</GlassDialogClose>
+    </div>
+    <form className="setup-form" onSubmit={e => { e.preventDefault(); void submit(); }}>
+      <div className="setup-scroll" ref={scroller}>
+        <div className="setup-body" key={page}>
+          <Choices {...{page, platform, channels, resume, go, select, choose, draft}} useChannel={attach} />
+          <FormSteps {...{page, platform, kind, fields}} reuse={ch => attach(platform, ch)} />
+          {page === 'attach' && channel && <>
+            {diagnosis.pane}
+            <ChannelRecovery channel={channel}/>
+            {!blocked && <PlatformSetup channel={channel} platform={platform} />}
+          </>}
+          {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified}
+            inspect={onRequest && (request => {onOpenChange(false); onRequest(request);})} />}
+          {offer && done && channel && <BrowserOffer channel={channel} offer={offer}/>}
+          {error && <p className="setup-error" role="alert" id="setup-error" ref={alert}>{error.message}</p>}
+        </div>
+      </div>
+      {(next || page === 'summary' || trail.length > 1 || page === 'check' || blocked) &&
+        <GlassDialogFooter stack={false} className="shrink-0">
+          {backButton && <div className="setup-mobile-back">{backButton}</div>}
+          {page === 'check' || page === 'missing' || blocked ?
+            <GlassDialogClose variant={done ? 'solid' : 'quiet'}>{done ? t('完成') : page === 'check' ? label('skip') : label('later')}</GlassDialogClose> :
+            missing && clients.found === null ? <GlassDialogAction onClick={clients.refresh}>{action}</GlassDialogAction> :
+            (next || page === 'summary') && <GlassDialogClose variant="solid" type="submit"
+              disabled={locked || (!!missing && !clients.found) || (page === 'tunnel' && !portCheck.port) || !!duplicate(page, fields)}>{action}</GlassDialogClose>}
+        </GlassDialogFooter>}
+    </form>
+    </div>
+  </div>;
 }

@@ -1,0 +1,128 @@
+import type { ReactNode } from 'react';
+import { ArrowRight01Icon, ComputerTerminal01Icon, Globe02Icon, Link01Icon } from '@hugeicons/core-free-icons';
+import { HugeiconsIcon } from '@hugeicons/react';
+import type { ChannelKind, ChannelView } from '@/types';
+import { Avatar } from '@/work-admin/Avatar';
+import { nextChannelStep } from '@/components/ChannelRecovery';
+import { FieldLink } from '@/components/ChannelSetup';
+import { matches, names, platforms, resumeStep, title, type Page, type Platform, type SetupDraft } from './flow';
+import { label } from './words';
+
+export function Choice({ name, hint, icon, onClick }: {
+  name: string; hint?: string; icon?: ReactNode; onClick: () => void;
+}) {
+  return <button type="button" className="connection-choice" onClick={onClick}>
+    {icon ? <span className="connection-symbol">{icon}</span> : <span />}
+    <span className="grid min-w-0 gap-1">
+      <strong className="text-[15px] leading-snug font-semibold">{name}</strong>
+      {hint && <span className="muted text-balance text-[13px] leading-snug">{hint}</span>}
+    </span>
+    <HugeiconsIcon icon={ArrowRight01Icon} size={16} className="muted" />
+  </button>;
+}
+
+function symbol(icon: typeof Globe02Icon) {
+  return <HugeiconsIcon icon={icon} size={22} />;
+}
+
+function logo(p: Platform) {
+  if (p === 'other') return symbol(Globe02Icon);
+  if (p === 'desktop') return symbol(ComputerTerminal01Icon);
+  if (p === 'gemini') return <svg width="28" viewBox="0 0 32 32" aria-hidden="true">
+    <path fill="#5585ed" d="M16 0Q18 14 32 16Q18 18 16 32Q14 18 0 16Q14 14 16 0Z" />
+  </svg>;
+  return <Avatar agent={{name: title(p)}} />;
+}
+
+export function Choices({ page, platform, channels, resume, go, select, useChannel, choose, draft }: {
+  draft?: SetupDraft;
+  page: Page; platform: Platform; channels: ChannelView[]; resume?: ChannelView; go: (step: Page) => void;
+  select: (p: Platform) => void; useChannel: (p: Platform, channel: ChannelView) => void;
+  choose: (p: Platform, kind: ChannelKind, step?: Page) => void;
+}) {
+  const saved = resume ? undefined : draft ? { ...draft, channel: undefined } : resumeStep(channels);
+  const reusable = channels.filter(c => matches(c, platform));
+  const pending = reusable.some(nextChannelStep);
+  const cloud = channels.some(c => matches(c, 'other'));
+  const other = <Choice name="Cloudflare" hint={label('remoteHint')} icon={symbol(Globe02Icon)}
+    onClick={() => choose(platform, 'http_cloudflare')} />;
+  const tunnel = <Choice name="OpenAI Tunnel" hint={label('tunnelHint')} icon={logo('chatgpt')}
+    onClick={() => choose('chatgpt', 'stdio_openai_tunnel')} />;
+  const offerTunnel = platform === 'chatgpt' && !channels.some(c => c.kind === 'stdio_openai_tunnel' && matches(c, platform));
+  switch (page) {
+    case 'platform':
+      return <>
+        <p className="muted">{label('platformHint')}</p>
+        {saved && <button type="button" className="setup-draft" onClick={() => saved.channel
+          ? useChannel(saved.p, saved.channel) : choose(saved.p, saved.kind, saved.page)}>
+          {saved.channel ? label('continueChannel', saved.channel.name) + ' · ' +
+            (nextChannelStep(saved.channel) ?? label('verify', title(saved.p))) :
+            label(draft ? 'draft' : 'restartDraft', title(saved.p) + ' · ' +
+              (saved.page === 'id' ? 'Tunnel ID' : saved.page === 'key' ? label('finishKey') :
+                saved.page === 'token' ? label('finishToken') : names[saved.kind]))} ↗
+        </button>}
+        <div className="connection-choices">
+          {platforms.map(p => <Choice key={p} name={title(p)} icon={logo(p)}
+            hint={resume ? undefined : label(p === 'other' ? 'otherHint' : p === 'chatgpt' ? 'chatHint' : cloud ? 'reuseHint' : 'remoteHint')}
+            onClick={() => select(p)} />)}
+        </div>
+      </>;
+    case 'other':
+      return <div className="connection-choices">
+        <Choice name={label('web')} icon={logo('other')} hint={label(cloud ? 'reuseHint' : 'remoteHint')} onClick={() => select('other')} />
+        <Choice name={label('desktop')} icon={logo('desktop')} hint={label('desktopInfo')} onClick={() => select('desktop')} />
+      </div>;
+    case 'reuse':
+      return <>
+        <p className="muted">{pending ? label('reusePending') : label('reuseInfo', title(platform))}</p>
+        <div className="connection-choices">
+          {reusable.map(c => {
+            const step = nextChannelStep(c);
+            const verified = c.setup_checks?.some(row => row.platform === platform);
+            const status = step ?? (verified ? label('pastCheck', title(platform)) : label('notVerified'));
+            const destination = c.kind === 'http_cloudflare' ? c.config.public_url : names[c.kind];
+            return <Choice key={c.channel_id} name={label(step ? 'continueChannel' : 'useExisting', c.name)}
+              hint={c.name === destination ? status : destination + ' · ' + status}
+              icon={symbol(Link01Icon)} onClick={() => useChannel(platform, c)} />;
+          })}
+          {offerTunnel && tunnel}
+        </div>
+        <button type="button" className="setup-link" onClick={() => platform === 'chatgpt' && !offerTunnel ? go('route') :
+          choose(platform, platform === 'desktop' ? 'stdio_local' : 'http_cloudflare')}>{label('new')}</button>
+      </>;
+    case 'route':
+      return <>
+        <div className="setup-recommend">
+          <small>{label('recommended')}</small>
+          {tunnel}
+        </div>
+        <details><summary>{label('otherChoices')}</summary>{other}</details>
+      </>;
+    case 'domain':
+      return <>
+        <p>{label('domainWhy', title(platform))}</p>
+        <div className="connection-choices">
+          <Choice name={label('yes')} onClick={() => go('zone')} />
+          <Choice name={label('no')} onClick={() => go('missing')} />
+          <Choice name={label('unsure')} hint={label('domainCheck')} onClick={() => go('missing')} />
+        </div>
+      </>;
+    case 'missing':
+      return <>
+        <p>{label('domainCheck')}</p>
+        <p className="muted">{label('domainMissing')}</p>
+        <button className="setup-link" type="button" onClick={() => select('chatgpt')}>{label('chatHint')} →</button>
+      </>;
+    case 'zone':
+    case 'activate':
+      return <>
+        <p>{label(page === 'zone' ? 'zoneCheck' : 'zoneHelp')}</p>
+        <FieldLink field="domains" />
+        {page === 'zone' ? <div className="connection-choices">
+          <Choice name={label('active')} onClick={() => go('host')} />
+          <Choice name={label('no') + ' / ' + label('unsure')} onClick={() => go('activate')} />
+        </div> : <p className="muted">{label('pendingZone')}</p>}
+      </>;
+  }
+  return null;
+}

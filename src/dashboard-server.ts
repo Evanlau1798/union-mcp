@@ -1,3 +1,4 @@
+import {previewMode} from './dashboard-preview.js';
 import {pruneNotifications} from './work-events.js';
 import {cleanupAttachments} from './work-attachments.js';
 import {WorkStore} from './work-store.js';
@@ -11,7 +12,7 @@ import {createDashboardRoutes} from './dashboard-routes.js';
 import {readSiteTheme} from './dashboard-preferences.js';
 import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
 import {DashboardUpdateService,type DashboardUpdates} from './dashboard-updates.js';
-import {sendJson,baseSecurityHeaders,signalTrayShutdown} from './dashboard-http.js';
+import {sendJson,streamTutorial,baseSecurityHeaders,signalTrayShutdown} from './dashboard-http.js';
 export {signalTrayShutdown} from './dashboard-http.js';
 import { randomBytes } from 'node:crypto';
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -84,6 +85,7 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 export async function serveDashboard(options: DashboardServerOptions): Promise<DashboardServerHandle> {
+  const preview=previewMode(options);
   const now = options.now ?? Date.now;
   const store = new TelemetryStore({ dbPath: options.dbPath, now });
   const auth = new DashboardAuthManager(options.authPath, { now });
@@ -194,9 +196,11 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     const recentCommands = store.listRecentCommands(25);
     const statuses = new Map(cachedServices?.services.map(item => [item.name, item]) ?? []);
     const secrets = new Map(cachedServices?.channels.map(item => [item.channel_id, item.secret_status]) ?? []);
+    const history = store.checks.history();
     const channelData = {
         channels: store.listChannels().map(ch => ({
           ...ch,
+          ...(ch.managed && { setup_checks: history.get(ch.channel_id) ?? [] }),
           service_names: channels.getServiceNames(ch),
           service_statuses: channels.getServiceNames(ch).flatMap(name => statuses.has(name) ? [statuses.get(name)!] : []),
           secret_status: secrets.get(ch.channel_id) ?? null,
@@ -294,11 +298,12 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       }
     }
     const ext = path.extname(target).toLowerCase();
+    if (ext === '.mp4') return streamTutorial(target, res);
     const mime = MIME_TYPES[ext] ?? 'application/octet-stream';
-    const body = ext === '.html' && !work
-      ? readFileSync(target, 'utf8').replace(/<html\b/i, '<html data-work="off"')
+    const body = ext === '.html' && (preview || !work)
+      ? readFileSync(target, 'utf8').replace(/<html\b/i, `<html${work ? '' : ' data-work="off"'}${preview ? ` data-preview="${preview}"` : ''}`)
       : readFileSync(target);
-    const cache = ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable';
+    const cache = ext === '.html' || reqUrl.pathname.startsWith('/setup/') ? 'no-cache' : 'public, max-age=31536000, immutable';
     res.writeHead(200, {
       'Content-Type': mime,
       'Cache-Control': cache,
@@ -323,7 +328,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   });
   let workRevision=-1;
   const mail=work && new DashboardMail(work.db,path.join(path.dirname(auth.authPath),'mail'));
-  const handleApi=createDashboardRoutes({work,mail,lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
+  const handleApi=createDashboardRoutes({preview,work,mail,lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
     onSystemShutdown: options.onSystemShutdown && (() => { lan.close(lanHandoff); options.onSystemShutdown!(); }),
   }),repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
@@ -333,7 +338,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       try { return await restartDashboardStack(options, store, channels, services, report); }
       catch (error) { restarting = false; throw error; }
     },
-    signalTrayShutdown:()=>signalTrayShutdown(options.trayShutdownEventName),
+    signalTrayShutdown:()=>preview ? Promise.resolve(false) : signalTrayShutdown(options.trayShutdownEventName),
     shutdown:()=>{if(options.onSystemShutdown)options.onSystemShutdown();else void handleClose();}});
 
   async function serve(req: IncomingMessage, res: ServerResponse, remote?: DashboardAuthManager) {
@@ -398,9 +403,9 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     server.listen(options.port, '127.0.0.1', resolve);
   });
   const dispatch=work && new WorkDispatch(work);
-  mail?.start();
+  if(!preview)mail?.start();
   boundPort = (server.address() as AddressInfo).port;
-  if (existsSync(lanHandoff)) void lan.resume(lanHandoff);
+  if (!preview&&existsSync(lanHandoff)) void lan.resume(lanHandoff);
 
   // Initial prune, tray status export, and background timers
   const prune=()=>{

@@ -17,20 +17,20 @@ PowerShell 安裝時，先檢查 https://union-mcp.evanlau1798.com/install 的�
 `irm https://union-mcp.evanlau1798.com/install | iex`
 
 1. 依終端機提示建立控制台管理員帳號。在這台電腦上開啟 http://127.0.0.1:28330 登入。從官網打不開控制台時也能用這個網址。手機上的 127.0.0.1 指向手機本身，請改用電腦上「設定 → 區域網路」顯示的 HTTPS 網址，並依「設定」一節核對憑證。
-2. 在控制台點選「通道 → 新增通道」，只安裝這次連線需要的 Tunnel 用戶端。若控制台提示找不到程式，先核對下載來源，再點選「下載並安裝」。
+2. 在歡迎頁按「開始連線」。之後從「通道 → 新增通道」也能開啟同一套精靈。先選平常使用的平台。畫面列出可沿用的通道時，先試現有連線。ChatGPT 可用免網域的 OpenAI Tunnel。Muse、Gemini、Grok 和其他網頁服務可透過自己網域上的 Cloudflare 連線。
 
 ## 本機 stdio
 
-1. 選「本機 Stdio」，沿用預設名稱或自行取名，再按「建立通道」。
+1. 選「其他平台 → 桌面應用程式」，沿用預設名稱或自行取名，再按「建立通道」。只使用雲端 AI 的人可跳過這一節。
 2. 按「複製設定 JSON」，把產生的 command、args 和 env 分別填入桌面應用程式的 MCP 設定。路徑一律用絕對路徑，每個通道各用一個專屬的狀態資料夾。請勿設定 UNION_MCP_HTTP_CONFIG。
 3. 重新啟動桌面應用程式，確認 tools/list 回傳的清單裡有 context。標準輸出只供 MCP 通訊使用。
 
 ## ChatGPT · OpenAI Tunnel
 
 1. 前往 https://platform.openai.com/settings/organization/tunnels ，核對組織、專案和 ChatGPT 工作區。已有 Secure MCP Tunnel 就沿用。首次設定請建立 Tunnel，並將執行用金鑰的權限限於 Tunnels Read + Use。
-2. 選「ChatGPT 私人通道」並貼上 Tunnel ID。若畫面出現「下載 ChatGPT 外掛 ZIP」，可以先下載，這一步免填金鑰。確認控制台已找到官方用戶端，找不到就按「下載並安裝」。在本機填入金鑰，建立並啟動通道。需要查詢 Antigravity 對話時再開啟三個歷史讀取工具。關閉這個選項後，一般檔案和指令工具仍可使用。
-3. 在「通道」按「連接 ChatGPT」，若有「下載 ChatGPT 外掛 ZIP」就下載。開啟 https://chatgpt.com/plugins ，選「新增 → 上傳外掛程式封存檔」，選取 ZIP 並檢查權限。檔案內有 Tunnel ID，不含金鑰和本機路徑，請只上傳到自己的工作區。
-4. 無法上傳時，選「新增自訂 MCP 伺服器 → Tunnel」，選取同一條 Tunnel。若沒有這個選項，請核對方案與管理員政策。開啟新對話，選取 Union MCP 再驗證工具。
+2. 如果 Workspaces 只顯示編號，開啟「Edit tunnel → ChatGPT workspaces」，核對名稱後按 Cancel。回到 Union 選「ChatGPT → OpenAI Tunnel」，貼上 Tunnel ID，在這台電腦輸入執行用金鑰。未偵測到程式時，按「安裝用戶端並繼續」。核對開機啟動選項後按「建立並啟動」。若先儲存，通道會保持停止，之後可從「通道 → 繼續設定」補上金鑰並啟動。若要讀取 Antigravity 對話，再到確認頁展開「進階設定」啟用三個歷史查詢工具。
+3. 在精靈下載 ChatGPT 外掛 ZIP，前往 https://chatgpt.com/plugins ，選「新增 → 上傳外掛程式封存檔」。直接選 ZIP，不用解壓縮。檢查權限後連接。檔案內有 Tunnel ID，不含金鑰或本機路徑，請只上傳到自己的工作區。
+4. 沒有上傳選項時，改選「新增自訂 MCP 伺服器 → 通道」，選取同一條 Tunnel。在新對話輸入 @ 並選 Union MCP。找不到時，核對目前的工作區、Tunnel 允許的工作區與外掛連線狀態。若沒有權限，請洽工作區管理者。接著送出精靈的測試訊息。
 
 若 `doctor` 顯示 `field command not found`，請保留原來的 Tunnel 和金鑰。安裝修正版後，啟動或重新啟動原本的受管通道即可。自行維護 YAML 時，請將 `command` 放在 `mcp.commands` 清單中 `channel: main` 的項目內。
 
@@ -40,15 +40,15 @@ PowerShell 安裝時，先檢查 https://union-mcp.evanlau1798.com/install 的�
 
 將 `https://mcp.example.com/mcp` 的主機名稱換成受保護的網域，請在用戶端使用包含 `/mcp` 的完整網址。
 
-1. 在自己管理的網域下，為 MCP 指定專用的主機名稱，例如 mcp.example.com。到 Cloudflare Zero Trust 為這個主機名稱建立自架的 Access 應用程式。設定 Allow 原則，只允許自己的電子郵件地址，請勿啟用 Bypass。設定身分提供者，並啟用 MCP 所需的 Access OAuth 整合功能。
-2. 記下 Access 簽發者的完整網址（https://TEAM.cloudflareaccess.com）、應用程式的 AUD 和登入信箱。建立具名的 Cloudflare Tunnel，確認 Access 已啟用，再將公開主機名稱指向 http://127.0.0.1:28329 。請勿使用控制台的 28330 連接埠。
-3. 在主機選「通道 → 新增通道 → HTTP 遠端」。填入名稱、對外網址 `https://mcp.example.com`（不含路徑和結尾斜線）及對應的本機連接埠（本例為 28329）。已有 Tunnel 指向該埠時，開啟「使用現有的外部 Tunnel」，讓原服務繼續運作，免填權杖或啟動第二個 cloudflared。按「下一步」，填允許登入信箱、Issuer 和 AUD，再按「下一步」。
-4. 若由控制台啟動，指定官方 cloudflared.exe。需要瀏覽器操作時，展開「使用 Ego Browser（選填）」並確認偵測到的執行檔。這會讓通道操作已登入的瀏覽器，只對信任的用戶端開啟。開啟「建立後立即啟動」，按「建立通道」。
-5. 在這個 Access 應用程式啟用受管理的 OAuth（Managed OAuth）與動態用戶端註冊（DCR）。保留既有 AUD 和登入原則。匿名 MCP POST 應收到 401，依 resource_metadata 取得的 resource 必須符合完整端點網址。若匿名呼叫成功，立即停用路由。
+1. 選擇平台後，依畫面確認是否有自己的網域。若要移轉 DNS，先核對既有網站和郵件的紀錄。在 Cloudflare「網域 → 概覽」確認狀態為「使用中」（Active）後，選專用的主機名稱，例如 mcp.example.com。到 https://dash.cloudflare.com/?to=/:account/one/access-controls/apps 新增 Self-hosted 應用程式，設定登入方式與 Allow 原則，只允許本人信箱。請勿使用 Bypass。
+2. 回控制台填入主機名稱、允許登入的信箱、Zero Trust 設定中的團隊網址（https://TEAM.cloudflareaccess.com）與 Access 應用程式的 AUD。在 Advanced settings 開啟 Managed OAuth 和動態用戶端註冊（DCR）。保留現有登入限制，稍後只新增平台顯示的完整回呼網址。
+3. 確認主機名稱受到 Access 保護後，將精靈顯示的「本機服務網址」複製到 Cloudflare Tunnel 的服務欄位。若調整了連接埠，要重新複製。請勿指向控制台。這台電腦已有 Tunnel 在運作時，選「沿用執行中的 Tunnel」，不必再提供權杖或啟動另一個程式。
+4. 若交由 Union 啟動 Tunnel，使用偵測到的 cloudflared 或從控制台安裝。只在本機填入 Tunnel Token，按「建立並啟動」。接著複製精靈顯示的完整 /mcp 網址，依畫面在所選平台完成連接。
+5. 受保護的入口應要求登入。匿名 MCP 請求應收到 401 和對應的 resource_metadata。若未登入也能使用工具，請立即停用這條路由並修正 Access。確認後再從已登入的平台送出測試。
 
 ## ChatGPT Dots
 
-先完成 Cloudflare 設定。只用工具時，在受保護的網址後加上 `/mcp`。要讓 Dots 接收訊息，請前往「通道 → Bots」，選取 Dots 並建立連線。使用控制台產生、含 `/bots/` 的完整專屬網址，請勿自行拼接或沿用其他 Bot 的網址。
+只需在 ChatGPT 使用工具時，完成一般 ChatGPT 或 Cloudflare 設定即可。若還想在工作區接收訊息，請到「通道 → Bots → 新增 Bot」選擇現有的 Cloudflare 通道，指定收件者。已有專用 ID 就沿用。請保留原本的 /mcp 連接器，在指定的主動式 Agent 使用控制台顯示的 /bots/ 專屬網址。兩者共用同一條 Tunnel。
 
 `外掛表單` → `複製回呼網址` → `加入 Access 清單` → `切回 DCR`
 
@@ -56,15 +56,16 @@ PowerShell 安裝時，先檢查 https://union-mcp.evanlau1798.com/install 的�
 2. 到 Cloudflare Access → 應用程式，選取對應應用程式，在「其他設定 → 受管理的 OAuth → 允許的重新導向 URI」原樣新增這一筆，儲存。保留既有項目與登入原則，不加萬用字元。
 3. 回到原表單，切回「動態用戶端註冊（DCR）」再建立外掛，透過瀏覽器授權。在 Dots 選取該外掛，依「驗證與排錯」測試工具。
 
-使用 Bot 專屬網址時，請回到電腦核對帳戶與配對要求，確認後設定「訊息接收」。在工作區傳一則私訊，分別查看通知、已讀與回覆。即使使用的版本沒有工作區，仍可使用一般工具。
+在收件者的私人對話中選取專屬連接器，五分鐘內送出控制台提供的一次性認領指令。請勿另存認領碼。回電腦核對要求和帳戶，再確認並設定收件範圍。到工作區傳一則私訊，分別查看送達、已讀與回覆。測試離頁收件時先離開平台，預先等待會消耗平台額度。
 
 ## Muse
 
-1. 完成 Cloudflare 設定。在 Muse Web 核對私人連接器的完整 `redirect_uri`，原樣加入 Access 應用程式的 Managed OAuth 允許清單。保留原有回呼和登入限制，不加萬用字元。
-2. 只用工具時，在受保護的網址後加上 `/mcp`。要接收訊息，請到「通道 → Bots」選取 Muse，為它建立連線，使用控制台產生、含 `/bots/` 的完整專屬網址。若 Muse 沒有獨立的網址欄位，取得明確授權後才能在私人連接器設定對話提供這個網址。請勿傳送憑證。
+1. 完成 Cloudflare 設定後，在 Muse 開啟私人「新副聊天室」。若「設定 → 連接器」只能搜尋，經本人同意後，貼上精靈準備的設定訊息。訊息只需包含受保護的 /mcp 網址和設定要求，切勿附上憑證。
+2. 請 Muse 自動探索 OAuth 設定，先提供本次連接器的完整 `redirect_uri`。在 Cloudflare Access 應用程式的「其他設定 → 受管理的 OAuth」新增該網址，保留原有回呼和登入限制，不加萬用字元。
 3. 使用 Streamable HTTP、OAuth 和動態用戶端註冊（DCR）。核對主機名稱與帳號後在瀏覽器授權，再選取連接器，依「驗證與排錯」測試工具。
+4. 如需主動收件，完成一般連線後再開啟「通道 → Bots」，選擇同一條通道和 Muse，依畫面使用 /bots/ 專用網址。保留原本的一般連接器。
 
-使用 Bot 專屬網址時，請回到電腦核對帳戶與配對要求，確認後設定「訊息接收」。在工作區傳一則私訊，分別查看通知、已讀與回覆。即使使用的版本沒有工作區，仍可使用一般工具。
+在收件者的私人對話中選取專屬連接器，五分鐘內送出控制台提供的一次性認領指令。請勿另存認領碼。回電腦核對要求和帳戶，再確認並設定收件範圍。到工作區傳一則私訊，分別查看送達、已讀與回覆。測試離頁收件時先離開平台，預先等待會消耗平台額度。
 
 ## Gemini
 
@@ -80,7 +81,7 @@ PowerShell 安裝時，先檢查 https://union-mcp.evanlau1798.com/install 的�
 
 ## 驗證與排錯
 
-開啟新的 AI 對話，輸入「請開啟一個 Union MCP 工作階段，列出可用的工具名稱，再關閉這個工作階段。全程不要讀取檔案或寫入任何資料。」接著到控制台的「流量」核對通道和請求時間。即使 Tunnel 已啟動，仍要確認用戶端通過身分驗證，能實際呼叫工具。
+按「取得測試訊息」，在新的平台對話選取 Union MCP，貼上精靈提供的文字並送出一次。平台會用當次驗證碼呼叫 context(action="verify", code=…)。回控制台查看驗證結果和對應的流量紀錄。光看聊天回音或通道在線，還無法確認這次請求有抵達。五分鐘後若已過期，請重新取碼。成功後若出現 Ego Browser 選項，可以略過。只替可信任的通道開啟瀏覽器操作權限。
 
 分享測試結果時，請說明哪些步驟成功，並遮住紀錄中的主機名稱、帳號和其他個人資料。詳細設定請參考 https://github.com/Evanlau1798/union-mcp/blob/main/docs/web-mcp-setup.md
 

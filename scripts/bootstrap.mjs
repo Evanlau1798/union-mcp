@@ -36,12 +36,31 @@ export async function launcherEdit({root,app,plain}){
 }
 
 export function registerProtocol(root){
+  if(existsSync(path.join(root,'data','isolated-preview')))return false;
   const file=path.join(root,product);
   if(!path.isAbsolute(root)||!existsSync(file))throw Error('Launcher unavailable');
   const reg=(sub,...args)=>execFileSync('C:/Windows/System32/reg.exe',['add','HKCU\\Software\\Classes\\union-mcp'+sub,...args,'/f'],options);
   reg('','/ve','/d','URL:Union MCP');
   reg('','/v','URL Protocol','/d','');
   reg('\\shell\\open\\command','/ve','/d','"'+file+'" "%1"');
+}
+
+function previewPort(data){
+  const marker=path.join(data,'isolated-preview'),setup=path.join(data,'onboarding-preview');
+  if(!existsSync(marker)&&!existsSync(setup))return;
+  const value=existsSync(marker)?readFileSync(marker,'utf8').trim():'';
+  const port=Number(value);
+  if(!/^[1-9]\d{3,4}$/.test(value)||port<1024||port>65535||port===28330||
+      (existsSync(setup)&&readFileSync(setup,'utf8').trim()!==value))throw Error('Invalid preview port');
+  return port;
+}
+
+function validatePreview(data,port,config,startup){
+  if(!port)return;
+  const cfg=load(config);
+  if(!same(startup,path.join(data,'union-autostart.json'))||cfg.port!==port||
+      !same(cfg.artifacts_root,data)||Object.keys(cfg).some(k=>!['port','artifacts_root'].includes(k)))
+    throw Error('Invalid preview configuration');
 }
 
 function installed(root){
@@ -52,6 +71,9 @@ function installed(root){
   const dashDir=path.join(data,'dashboard');
   const profile=path.join(dashDir,'start-dashboard.ps1');
   const config=existsSync(profile)?parseProfile(readFileSync(profile,'utf8')).env.UNION_MCP_DASHBOARD_CONFIG:path.join(dashDir,'config.json');
+  const portHint=previewPort(data);
+  if(portHint&&!same(config,path.join(dashDir,'config.json')))throw Error('Invalid preview profile');
+  validatePreview(data,portHint,config,startup);
   const cfg=load(config);
   const auth=cfg.auth_path??path.join(cfg.artifacts_root,'dashboard/auth.json');
   const port=cfg.port??28330;
@@ -67,7 +89,17 @@ export function initialize(root,app){
   const profile=path.join(dash,'start-dashboard.ps1'),node=path.join(app,'node.exe');
   const entry=path.join(app,'dist/dashboard.js'),scripts=path.join(app,'scripts');
   mkdirSync(dash,{recursive:true});mkdirSync(logs,{recursive:true});
-  create(config,{artifacts_root:data,port:28330});
+  // Opt in on a new extraction only. Reruns must leave the main tray and URI handler alone.
+  const preview=path.join(data,'isolated-preview');
+  const requested=process.env.UNION_MCP_PREVIEW_PORT;
+  if(requested!==undefined&&!existsSync(config)){
+    if(!/^\d{4,5}$/.test(requested)||Number(requested)<1024||Number(requested)>65535||Number(requested)===28330)
+      throw Error('Invalid preview port');
+    create(preview,requested);
+  }
+  const isolated=previewPort(data);
+  create(config,{artifacts_root:data,port:isolated??28330});
+  validatePreview(data,isolated,config,startup);
   const {port=28330}=JSON.parse(readFileSync(config,'utf8'));
   if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid dashboard port');
   const url='http://127.0.0.1:'+port;
@@ -78,7 +110,7 @@ export function initialize(root,app){
   const services=[
     {...common('union-dashboard'),executable:node,arguments:[path.join(scripts,'profile.mjs'),profile,entry],identity_arguments:[profile,entry],ready_port:port},
     {...common('union-tray'),executable:path.join(app,'dist/union-tray.exe'),arguments:['--status-file',status,'--config-path',managed,'--dashboard-url',url,'--scripts-dir',scripts,'--service-name','union-dashboard'],identity_arguments:['--status-file',status]},
-  ];
+  ].filter(service=>!isolated||service.name!=='union-tray');
   create(startup,{services});
   create(managed,{services});
   create(path.join(data,'union-update.json'),{portable_root:root,startup_config:startup,targets:[],node_executable:node});

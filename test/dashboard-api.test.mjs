@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +47,27 @@ test('Dashboard server enforces loopback auth/CSRF, manages channels, dispatches
     await handle.close();
     await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
   });
+
+  const clip='0123456789';
+  const assets=path.join(dir,'static-empty','assets');
+  await mkdir(assets,{recursive:true});
+  await writeFile(path.join(assets,'guide-123.mp4'),clip);
+  const movie=handle.url+'/assets/guide-123.mp4';
+  const full=await fetch(movie,{method:'HEAD'});
+  assert.equal(full.headers.get('content-type'),'video/mp4');
+  assert.equal(full.headers.get('accept-ranges'),'bytes');
+  assert.equal(full.headers.get('content-length'),String(clip.length));
+  assert.equal(await full.text(),'');
+  for(const [range,body,offset] of [['bytes=0-1','01',0],['bytes=7-','789',7],['bytes=-4','6789',6],['bytes=6-200','6789',6]]){
+    const part=await fetch(movie,{headers:{range}});
+    assert.equal(part.status,206);
+    assert.equal(part.headers.get('content-range'),'bytes '+offset+'-'+(offset+body.length-1)+'/10');
+    assert.equal(await part.text(),body);
+  }
+  const invalid=await fetch(movie,{headers:{range:'bytes=30-100'}});
+  assert.equal(invalid.status,416);
+  assert.equal(invalid.headers.get('content-range'),'bytes */10');
+  assert.equal(await (await fetch(movie)).text(),clip);
 
   const setup = await (await fetch(handle.url+'/api/auth/me')).json();
   assert.ok(setup.init_command.includes(process.execPath));

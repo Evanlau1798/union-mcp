@@ -8,10 +8,10 @@ import { w } from '../work-admin/labels';
 
 type Props = {
   label: string; compact?: boolean; disabled?: boolean; autoFocus?: boolean;
-  success?: string; className?: string;
+  success?: string; inlineFeedback?: boolean; className?: string;
 } & ({value:string; onCopy?:never} | {value?:never; onCopy:()=>void});
 
-export function CopyButton({value,label,onCopy,compact,success,disabled,autoFocus,className=''}:Props) {
+export function CopyButton({value,label,onCopy,compact,success,inlineFeedback,disabled,autoFocus,className=''}:Props) {
   const [failed,setFailed]=useState(false);
   const [copied, setCopied] = useState(0);
   useEffect(() => {
@@ -29,7 +29,7 @@ export function CopyButton({value,label,onCopy,compact,success,disabled,autoFocu
       await navigator.clipboard.writeText(value);
       setFailed(false);
       // A bottom toast would cover both wizard actions on small screens.
-      if (compact) setCopied(n => n + 1);
+      if (compact || inlineFeedback) setCopied(n => n + 1);
       else toast.success(success ?? w('已複製'));
     } catch {
       setFailed(true);
@@ -45,7 +45,7 @@ export function CopyButton({value,label,onCopy,compact,success,disabled,autoFocu
       </svg> : <HugeiconsIcon icon={Copy01Icon} className="size-3.5 shrink-0 text-[#6E6E73] dark:text-[#98989D]" />}
       <code className="min-w-0 flex-1 text-left whitespace-pre-wrap wrap-anywhere">{compact || onCopy ? label : value}</code>
     </GlassButton>
-    {compact && !onCopy && <span role="status" className="sr-only">{copied > 0 ? success ?? w('已複製') : ''}</span>}
+    {(compact || inlineFeedback) && !onCopy && <span role="status" className="sr-only">{copied > 0 ? success ?? w('已複製') : ''}</span>}
     {failed && <div role="alert" className="basis-full text-xs wrap-anywhere">
       {t('無法存取剪貼簿，請手動選取複製')}
       <p className="select-all whitespace-pre-wrap">{value}</p>

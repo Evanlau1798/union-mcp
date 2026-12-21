@@ -12,6 +12,11 @@ export function installHandling(db:DatabaseSync){
     CREATE TABLE IF NOT EXISTS work_silent(actor TEXT,room TEXT,PRIMARY KEY(actor,room));
     CREATE TABLE IF NOT EXISTS work_mail_tests(msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS work_waiting(actor TEXT PRIMARY KEY,owner TEXT NOT NULL,until INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS work_wait_segments(
+      seq INTEGER PRIMARY KEY,actor TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      started INTEGER NOT NULL,finished INTEGER NOT NULL,source TEXT NOT NULL,
+      outcome TEXT NOT NULL,reply_id INTEGER REFERENCES messages(id) ON DELETE SET NULL);
+    CREATE INDEX IF NOT EXISTS work_wait_history ON work_wait_segments(actor,seq);
     CREATE TABLE IF NOT EXISTS work_handling(
       msg INTEGER,actor TEXT,owner TEXT,previous_owner TEXT,progress_at INTEGER,resumed_at INTEGER,reminded_at INTEGER,
       tools INTEGER NOT NULL DEFAULT 0,uncertain INTEGER NOT NULL DEFAULT 0,worker_pid INTEGER,

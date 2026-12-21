@@ -1,3 +1,4 @@
+import { ConnectionChecks } from './connection-checks.js';
 import type {TransportKind,RequestStatus,RequestRecord,RequestStartInput,RequestFinishInput,RequestFilter,TelemetryStoreOptions} from './telemetry-types.js';
 import {activityCwd} from './dashboard-connections.js';
 import {timelineSummary} from './dashboard-request-summary.js';
@@ -25,6 +26,7 @@ function defaultPidAlive(pid: number): boolean {
 }
 
 export class TelemetryDatabase {
+  readonly checks:ConnectionChecks;
   readonly media:DashboardMedia;
   public readonly dbPath: string;
   protected readonly db: DatabaseSync;
@@ -49,6 +51,7 @@ export class TelemetryDatabase {
       }
     });
     this.db.function('display_redacted',value=>redactStoredPreview(String(value))??'');
+    this.checks=new ConnectionChecks(this.db,this.now);
     this.media=new DashboardMedia(this.db,this.now);
   }
 

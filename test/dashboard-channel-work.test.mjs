@@ -85,8 +85,9 @@ async function fixture(t,work=true){
     const [{url}]=(await api(connections,{action:'create',agent_id})).connections;
     const id=new URL(url).pathname.split('/')[2];
     assert.equal(new URL(url).origin,http.public_url);
-    assert.equal(botRequest(db,id,http.public_url,'verified-fixture')?.confirmed,false);
-    await api(connections,{action:'confirm',agent_id,url});
+    const {claim_code}=await api(connections,{action:'issue_claim',agent_id,url});
+    assert.equal(botRequest(db,id,http.public_url,'verified-fixture','me',claim_code.code)?.claimed,true);
+    await api(connections,{action:'confirm',agent_id,url,claim_id:claim_code.id});
     assert(paired(db,agent_id,id));
     return {agent_id,id,url};
   };
@@ -170,8 +171,9 @@ test('one local decision binds each Bot to its revision, sender, test and activa
   t.mock.method(MailAccounts.prototype,'sender',async()=> 'owner@example.org');
   const other=await f.api('/api/work',{action:'pair',operation_id:crypto.randomUUID(),name:'Dots'});
   const {url}=(await f.api(connections,{action:'create',agent_id:other.agent_id})).connections.find(c=>c.agent_id===other.agent_id);
-  botRequest(db,new URL(url).pathname.split('/')[2],http.public_url,'other');
-  await f.api(connections,{action:'confirm',agent_id:other.agent_id,url});
+  const {claim_code}=await f.api(connections,{action:'issue_claim',agent_id:other.agent_id,url});
+  botRequest(db,new URL(url).pathname.split('/')[2],http.public_url,'other','me',claim_code.code);
+  await f.api(connections,{action:'confirm',agent_id:other.agent_id,url,claim_id:claim_code.id});
   const batch=async()=>{
     const {revisions}=await f.api(path);
     return {action:'setup',items:[bot,other].map(({agent_id},i)=>({

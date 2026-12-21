@@ -84,7 +84,7 @@ Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP
 
 ### 2.4 Connect in ChatGPT Web
 
-**Dashboard shortcut.** Choose **Private ChatGPT connection** and paste the Tunnel ID to download `union-mcp.zip` before installing the client or entering a key. For an existing channel, choose **Channels → Connect ChatGPT**. The download appears for supported IDs. Start the channel before connecting in ChatGPT. Open [ChatGPT Plugins](https://chatgpt.com/plugins) in the matching workspace and choose **Add → Upload plugin archive**. Review access before accepting. The ZIP is generated in your browser and contains `plugin.json`, `mcp.json` and the Union icon. It includes the Tunnel ID. Keep it private. The runtime API key, local paths and provider preferences stay on the PC.
+**Dashboard shortcut.** Choose **Get started** or **Channels → Add channel**, then **ChatGPT → OpenAI Tunnel**. Paste the Tunnel ID. Advanced settings lets you download `union-mcp.zip` early. You can also download it after starting the channel or by continuing setup on an existing channel. Open [ChatGPT Plugins](https://chatgpt.com/plugins) in the matching workspace and choose **Add → Upload plugin archive**. Review access before accepting. The ZIP is generated in your browser and contains `plugin.json`, `mcp.json` and the Union icon. It includes the Tunnel ID. Keep it private. The runtime API key, local paths and provider preferences stay on the PC.
 
 **Manual connection.** Use these steps if your workspace or Tunnel ID does not support archive import.
 

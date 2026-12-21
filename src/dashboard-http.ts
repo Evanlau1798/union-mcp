@@ -1,3 +1,5 @@
+import {createReadStream, statSync} from 'node:fs';
+import {pipeline} from 'node:stream';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import type {IncomingMessage,ServerResponse} from 'node:http';
@@ -65,4 +67,30 @@ export async function readJsonBody(req: IncomingMessage,limit=MAX_BODY_BYTES): P
   } catch {
     throw new UnionError('INVALID_ARGUMENT', 'Request body must be valid JSON.');
   }
+}
+
+// Safari probes the first two bytes before it will play an inline tutorial.
+export function streamTutorial(file: string, res: ServerResponse): void {
+  const { size } = statSync(file);
+  const headers:Record<string,string> = {
+    ...baseSecurityHeaders(), 'Content-Type':'video/mp4', 'Accept-Ranges':'bytes',
+    'Cache-Control':'public, max-age=31536000, immutable',
+  };
+  let start=0, end=size-1;
+  const range=res.req.method==='GET' && /^bytes=(\d*)-(\d*)$/.exec(res.req.headers.range ?? '');
+  if (range && (range[1] || range[2])) {
+    if (!range[1]) start=Math.max(0,size-Number(range[2]));
+    else {
+      start=Number(range[1]);
+      if (range[2]) end=Math.min(end,Number(range[2]));
+    }
+    if (start>end) {
+      res.writeHead(416,{...headers,'Content-Range':'bytes */'+size}).end();
+      return;
+    }
+    headers['Content-Range']='bytes '+start+'-'+end+'/'+size;
+  }
+  res.writeHead(headers['Content-Range'] ? 206 : 200,{...headers,'Content-Length':end-start+1});
+  if (res.req.method==='HEAD'||!size) { res.end(); return; }
+  pipeline(createReadStream(file,{start,end}),res,err=>{ if (err) res.destroy(); });
 }

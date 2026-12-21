@@ -3,7 +3,7 @@
 .work-admin { container-type: inline-size; }
 .work-admin summary { cursor: pointer; }
 .work-admin .settings-group { border-radius: 16px; background: var(--wash); }
-.work-admin .settings-group label span + span,
+.work-admin label[for] > span + span,
 .work-admin [role=radio][aria-checked=false] { color: var(--muted); }
 .work-admin [role=radio] { min-width: 0; height: auto; min-height: 32px; white-space: normal; overflow-wrap: anywhere; }
 .work-admin .bot-tabs [role=radio] { padding-inline: 3px; text-align: center; }

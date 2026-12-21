@@ -1,3 +1,4 @@
+import {initConnections} from './work-inbox-schema.js';
 import {installRoomAvatars,attachRoomAvatars} from './work-room-avatar.js';
 import {installReceipts,attachReceipts} from './work-receipts.js';
 import {discussion,installDiscussion} from './work-discussion.js';
@@ -76,6 +77,7 @@ export class WorkData {
       CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY REFERENCES agents(id),bio TEXT NOT NULL,avatar TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tool_details(msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,detail TEXT NOT NULL);
     `);
+    initConnections(this.db);
     installReceipts(this.db);
     installDiscussion(this.db);
     installRoomAvatars(this.db);
@@ -100,7 +102,8 @@ export class WorkData {
     check(this.get('SELECT id FROM agents WHERE id=? AND NOT archived',actor),'Agent unavailable.');
   }
   authenticate(token:string){
-    const a=this.get('SELECT id,last_seen FROM agents WHERE secret=? AND NOT archived',hash(str(token)));
+    const a=this.get(`SELECT id,last_seen FROM agents WHERE secret=? AND NOT archived
+      AND NOT EXISTS (SELECT 1 FROM work_channel_only WHERE actor=agents.id)`,hash(str(token)));
     check(a,'Agent pairing required.');
     if(!this.db.isTransaction&&Date.now()-Number(a.last_seen)>10000)this.tx(()=>this.run('UPDATE agents SET last_seen=? WHERE id=?',Date.now(),String(a.id)));
     return String(a.id);
@@ -167,7 +170,8 @@ export class WorkData {
     this.run("UPDATE messages SET state=? WHERE id=? AND state!='adopted'",state,id);
     return {message_id:id};
   }
-  async wait(actor:string,input:Row,signal?:AbortSignal,guard?:()=>void,receiver?:Receiver):Promise<Row>{
+  async wait(actor:string,input:Row,signal?:AbortSignal,guard?:()=>void,receiver?:Receiver,
+    trace:{source:'wait'|'open'|'reply';replyId?:number;permitted?:()=>boolean}={source:'wait'}):Promise<Row>{
     const duration=num(input.wait_ms??0,actor==='user'?30000:inboxWaitMax);
     const deadline=performance.now()+duration;
     const until=input.standby_until===undefined?undefined:num(input.standby_until,8640000000000000);
@@ -184,10 +188,15 @@ export class WorkData {
         return {messages:[],cursor:after,already_waiting:true};
       this.waitOwners.add(owner);
     }
+    let outcome='interrupted';
     try{
       for(;;){
         signal?.throwIfAborted();
         guard?.();
+        if(trace.permitted&&!trace.permitted()){
+          outcome='stopped';
+          return {messages:[],cursor:after,standby_ended:true};
+        }
         const remaining=Math.min(deadline-performance.now(),until===undefined?Infinity:until-Date.now());
         const current=this.revision();
         if(receiver||rev!==current||remaining<=0){
@@ -198,7 +207,10 @@ export class WorkData {
             if(until!==undefined&&(agent?.until!==until||agent.interval_min||!agent.wake_at||Number(agent.wake_at)>Date.now()||Date.now()>=until))
               return {messages:[],cursor:after,standby_ended:true};
             const out=this.pending(actor,after,false,undefined,receiver);
-            if(out.messages.length||remaining<=0)return out;
+            if(out.messages.length||remaining<=0){
+              outcome=out.messages.length?'available':'idle';
+              return out;
+            }
             rev=current;
           }finally{this.db.exec('COMMIT')}
         }
@@ -208,6 +220,13 @@ export class WorkData {
       if(owner&&this.db.isOpen){
         this.run('DELETE FROM work_waiting WHERE actor=? AND owner=? AND until=?',actor,owner,end);
         this.waitOwners.delete(owner);
+        // Keep only bounded timing evidence, never message text, tokens or URLs.
+        try {
+          this.run(`INSERT INTO work_wait_segments(actor,started,finished,source,outcome,reply_id)
+            VALUES(?,?,?,?,?,?)`,actor,now,Date.now(),trace.source,outcome,trace.replyId??null);
+          this.run(`DELETE FROM work_wait_segments WHERE actor=? AND seq<=(
+            SELECT seq FROM work_wait_segments WHERE actor=? ORDER BY seq DESC LIMIT 1 OFFSET 1024)`,actor,actor);
+        } catch { /* Metrics must not affect an already committed reply. */ }
       }
     }
   }
@@ -281,7 +300,10 @@ export class WorkData {
     if(actor==='user')attachReceipts(this.db,messages);
     const peers=new Set(rooms.flatMap(r=>r.members));
     const agents=this.all(`SELECT id,name,platform,parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status,
-      coalesce(bio,'') bio ${actor==='user'?",scope,coalesce(avatar,'') avatar":''} FROM agents LEFT JOIN profiles USING(id)`)
+      coalesce(bio,'') bio ${actor==='user'?`,scope,coalesce(avatar,'') avatar,
+      EXISTS(SELECT 1 FROM work_channel_only WHERE actor=agents.id) channel_only,
+      EXISTS(SELECT 1 FROM work_connections WHERE actor=agents.id) has_connection`:''}
+      FROM agents LEFT JOIN profiles USING(id)`)
       .filter(a=>actor==='user'||a.id===actor||peers.has(a.id))
       .map(a=>actor==='user'||a.id===actor ? {...a,keep:!!a.keep,archived:!!a.archived}
         : {id:a.id,name:a.name,platform:a.platform,bio:a.bio,archived:!!a.archived});

@@ -2,7 +2,7 @@ import { t, applyLanguage, languageState, useLanguage } from '@/i18n';
 import { GlassAppearance } from './components/liquid-glass/appearance';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { sweepAction } from './components/liquid-glass/glass-action-button';
 import { api, ApiError } from './api';
@@ -25,8 +25,9 @@ import { pendingRestart, restartResult } from './useRestart';
 import { useKeyboardViewport } from './useKeyboardViewport';
 import { useTheme } from './theme';
 import { WorkView } from './work/WorkView';
-import { workEnabled } from './features';
-import type { AuthState, ChannelKind, OverviewSnapshot } from './types';
+import { onboardingPreview, workEnabled } from './features';
+import { label as onboarding } from './onboarding/words';
+import type { AuthState, ChannelView, OverviewSnapshot } from './types';
 
 export function App() {
   useKeyboardViewport();
@@ -44,8 +45,13 @@ export function App() {
   const navigation = useDashboardNavigation(!!snapshot && !!auth?.authenticated);
   const { navigate: handleTabChange, clearVisits, entry: { visit: { tab } } } = navigation;
   const page = useSlide(tabs.indexOf(tab));
-  const [adding, setAdding] = useState<ChannelKind | 'choose'>();
-  const [showBots, setShowBots] = useState(false);
+  const [adding, setAdding] = useState<ChannelView | 'choose' | 'first'>();
+  const setupTrigger = useRef<HTMLElement | null>(null);
+  function openSetup(entry: NonNullable<typeof adding>) {
+    const current = document.activeElement;
+    setupTrigger.current = current instanceof HTMLElement && current !== document.body ? current : null;
+    setAdding(entry);
+  }
 
   useEffect(() => {
     if (!auth?.authenticated) {
@@ -63,7 +69,6 @@ export function App() {
     setLoggingOut(false);
     clearVisits();
     setAdding(undefined);
-    setShowBots(false);
     setSnapshot(null);
     setConnected(false);
     setAuth(prev => (prev ? { ...prev, authenticated: false, username: undefined, csrf_token: undefined } : null));
@@ -330,10 +335,10 @@ export function App() {
             </div>
             <div>
               <h1 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                {t('Dashboard 與工作列圖示已安全停機')}
+                {onboardingPreview ? onboarding('previewStopped') : t('Dashboard 與工作列圖示已安全停機')}
               </h1>
               <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                {t('所有運作中的 MCP 通道未受影響。您現在可以關閉此瀏覽器分頁；日後若需重新開啟，請點選 Windows 開始功能表的「Union MCP」。')}
+                {onboardingPreview ? onboarding('previewOpen') : t('所有運作中的 MCP 通道未受影響。您現在可以關閉此瀏覽器分頁；日後若需重新開啟，請點選 Windows 開始功能表的「Union MCP」。')}
               </p>
             </div>
             <GlassButton size="md" material="clear" icon={<HugeiconsIcon icon={RefreshIcon} />} onClick={() => void loadAuth()}>
@@ -352,7 +357,7 @@ export function App() {
                 {t('無法連線至本機 Dashboard 服務')}
               </h1>
               <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                {connectionError} {t('若已執行維護停機，可透過 Windows 開始功能表「Union MCP」重新啟動。')}
+                {connectionError} {onboardingPreview ? onboarding('previewOpen') : t('若已執行維護停機，可透過 Windows 開始功能表「Union MCP」重新啟動。')}
               </p>
             </div>
             <GlassButton
@@ -392,7 +397,7 @@ export function App() {
             freezeReason={snapshot?.control_state.freeze_reason}
             connected={connected}
             onUnfreeze={() => handleToggleFreeze(false)}
-            onOpenAddChannel={() => setAdding('choose')}
+            onOpenAddChannel={() => openSetup('choose')}
             onLogout={handleLogout}
           />
 
@@ -421,8 +426,7 @@ export function App() {
                   onOpenTraffic={() => handleTabChange('traffic')}
                   onTool={tool => handleTabChange('traffic', {tool})}
                   onOpenChannels={() => handleTabChange('channels')}
-                  onConnect={setAdding}
-                  onBots={() => { setShowBots(true); handleTabChange('channels'); }}
+                  onConnect={() => openSetup('first')}
                   onOpenSessions={() => handleTabChange('sessions')}
                 />
               </TablePage>
@@ -441,8 +445,7 @@ export function App() {
                     instances={snapshot.instances}
                     onNavigate={(channel,tab) => handleTabChange(tab, {channel})}
                     onPause={handleTogglePause}
-                    onOpenAdd={kind => setAdding(kind ?? 'choose')}
-                    showBots={showBots} onBotsShown={() => setShowBots(false)}
+                    onOpenAdd={channel => openSetup(channel ?? 'choose')}
                     onImportAutostart={handleImportAutostart}
                     onEditChannel={handleEditChannel}
                     onServiceAction={handleServiceAction}
@@ -472,9 +475,11 @@ export function App() {
             </div>
           </main>
           <AddChannelDialog
-            open={!!adding} initialKind={adding === 'choose' ? undefined : adding}
+            open={!!adding} first={adding === 'first'} resume={typeof adding === 'object' ? adding : undefined}
             channels={snapshot?.channels ?? []}
             onOpenChange={open => { if (!open) setAdding(undefined); }}
+            finalFocus={() => setupTrigger.current?.isConnected ? setupTrigger.current : null}
+            onRequest={request => handleTabChange('traffic', {request})}
             onCreated={() => {
               void refreshOverview();
             }}

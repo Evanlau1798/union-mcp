@@ -10,7 +10,8 @@ import { UnionHost } from '../dist/host.js';
 import { WorkStore } from '../dist/work-store.js';
 import { wakeAllowed } from '../dist/work-recovery.js';
 import { issueEventTicket } from '../dist/work-events.js';
-import { botRequest, changeConnection, connections } from '../dist/work-connections.js';
+import { claimInbox, confirmEventClient } from './work-event-fixture.mjs';
+import { changeConnection } from '../dist/work-connections.js';
 test('a dashboard discussion routes exactly six alternating, acknowledged group replies', async t => {
   const { send, agent_id, peer, room_id, store, db, open } = await fixture(t);
   const bots = [agent_id, peer.agent_id];
@@ -221,7 +222,6 @@ test('open can wait for a delivery without a second lookup and closes on abort o
   assert(revoke());
   await assert.rejects(revoked,{code:'WORK_AUTH'});
 });
-
 async function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'work-inbox-'));
   const previous = process.env.UNION_MCP_WORK_DB;
@@ -326,15 +326,10 @@ test('ignored acknowledgement is private, durable and terminal for only the addr
   assert.equal((await user('snapshot')).messages[0].receipts.length, 1);
   assert.equal(db.prepare('SELECT 1 FROM work_ignored WHERE msg=?').get(message_id), undefined);
 });
-
 function connection({ db, agent_id }) {
   const origin = 'https://union.example.invalid';
-  const change = (action, url) => changeConnection(db, origin, { action, agent_id, url });
-  assert(change('create'));
-  const [{ url }] = connections(db);
-  const id = new URL(url).pathname.split('/')[2];
-  const bot = botRequest(db, id, origin, 'local-fixture');
-  return { bot, id, confirm: () => change('confirm', url), revoke: () => change('revoke', url) };
+  const {bot,id,confirm,url}=claimInbox(db,agent_id,origin,'local-fixture');
+  return {bot,id,confirm,revoke:()=>changeConnection(db,origin,{action:'revoke',agent_id,url})};
 }
 test('Bot binding has no token, checks the paired actor and stops an outstanding wait on revocation', async t => {
   const env = await fixture(t);
@@ -424,6 +419,7 @@ test('get respects per-recipient state, acknowledgement rollback and identical r
 });
 test('only successful inbox results record retrieval, independently of read state and replies', async t => {
   const { db, agent_id, host, open, get, send, room_id } = await fixture(t);
+  confirmEventClient(db,agent_id);
   issueEventTicket(db, agent_id);
   db.prepare("UPDATE work_event_links SET id=?,position=0 WHERE actor=? AND kind='work.mentioned'").run(randomUUID(), agent_id);
   const log = id => db.prepare('SELECT read_at,reply_at FROM work_event_logs WHERE actor=? AND msg=?').get(agent_id, id);
@@ -482,6 +478,7 @@ test('an exact wake code that resembles a JSON exponent survives an acknowledged
 test('a mentioned recipient gets one matching notification per room and message', async t => {
   const { db, user, send, agent_id, peer, room_id } = await fixture(t);
   const { room_id: second } = await user('room', { name: 'second', members: [agent_id] });
+  confirmEventClient(db,agent_id);
   const mentioned = 'work.mentioned', created = 'work.message_created';
   db.prepare('INSERT OR REPLACE INTO work_event_preferences VALUES(?,?)').run(agent_id, JSON.stringify([mentioned, created]));
   issueEventTicket(db, agent_id);

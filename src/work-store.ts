@@ -1,3 +1,4 @@
+import {reserveInbox} from './work-inbox-schema.js';
 import { removeChat } from './work-delete.js';
 import {routeDiscussion} from './work-discussion.js';
 import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './work-attachments.js';
@@ -77,7 +78,8 @@ export class WorkStore extends WorkDevelopment {
         check(old.digest===digest,'Operation ID reused with different input.');
         const value=JSON.parse(String(old.result));
         if(value.room_id)this.room(actor,value.room_id,false);
-        return value;
+        // Retries can retrieve the published reply, never a new delivery.
+        return action==='send'&&input.reply_wait_ms!==undefined ? {...value,replayed:true} : value;
       }
       if(owner!==undefined)checkOwner(this.db,actor,owner,input);
       if(authorizeHome){
@@ -196,8 +198,15 @@ export class WorkStore extends WorkDevelopment {
         this.run(`UPDATE delivery SET actor=? WHERE actor=? AND state='stored'
           AND msg IN (SELECT id FROM messages WHERE task_id=? AND kind IN ('plan','steer','stop'))`,id,String(t.agent_id),task);
       }
-      const platform=clean(i.platform||'Agent',64);
+      const origin=i.origin===undefined?undefined:str(i.origin,512);
+      check(!origin||user&&!task);
+      // A label supplied by a token client is not evidence of a platform identity.
+      const platform=origin?clean(i.platform||'Agent',64):'Work client';
       this.run('INSERT INTO agents(id,name,platform,parent_id,secret,scope) VALUES(?,?,?,?,?,?)',id,clean(i.name||platform,80),platform,parent,hash(token),task);
+      if(origin){
+        reserveInbox(this.db,id,origin);
+        return {agent_id:id};
+      }
       return {agent_id:id,token};
     }
     if(['rotate','archive_agent','profile','rename','wake','wake_report'].includes(action)){
@@ -206,6 +215,7 @@ export class WorkStore extends WorkDevelopment {
       check(this.get('SELECT id FROM agents WHERE id=?',id));
       check(user||((action==='rename'||action==='profile'||action==='wake_report')&&id===actor));
       if(action==='rotate'){
+        check(!this.get('SELECT 1 FROM work_channel_only WHERE actor=?',id));
         const token=tokens();
         this.run('UPDATE agents SET secret=? WHERE id=?',hash(token),id);
         return {agent_id:id,token};

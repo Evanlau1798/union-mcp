@@ -40,6 +40,8 @@ function onPath(names:string[]) {
 }
 
 export function findEgo() {
+  const configured=process.env.UNION_EGO_BROWSER_EXECUTABLE;
+  let uncertain=!!configured;
   const name='ego-browser.exe';
   const active=path.join(homedir(),'.local','share','ego','active_version_dir');
   const standard=path.join(active,name);
@@ -48,12 +50,42 @@ export function findEgo() {
     try {
       // Ego updates its CLI by switching the active_version_dir junction.
       if(file===standard && local(path.dirname(active)) && lstatSync(active).isSymbolicLink()){
-        if(!local(path.join(readlinkSync(active),name)))continue;
-      } else if(!local(file))continue;
-      if(lstatSync(file).isFile())return file;
-    } catch { /* Missing or inaccessible candidate. */ }
+        if(!local(path.join(readlinkSync(active),name))){uncertain=true;continue;}
+       } else if(!local(file)){uncertain=true;continue;}
+      if(lstatSync(file).isFile())return {ego:file,ego_status:'installed' as const};
+      uncertain=true;
+    } catch(error) {
+      if((error as NodeJS.ErrnoException).code!=='ENOENT')uncertain=true;
+    }
   }
-  return null;
+  try {
+    lstatSync(path.dirname(active));
+    uncertain=true;
+  } catch(error) {
+    if((error as NodeJS.ErrnoException).code!=='ENOENT')uncertain=true;
+  }
+  return {ego:null,ego_status:uncertain?'unknown' as const:'missing' as const};
+}
+
+// A client hint only. Never start an application or read its account configuration.
+export function desktopClients(){
+  const apps:string[]=[];
+  const app=process.env.LOCALAPPDATA, programs=process.env.ProgramFiles;
+  const candidates=[
+    ['Cursor','Cursor.exe',[app&&path.join(app,'Programs','cursor'),programs&&path.join(programs,'cursor')]],
+    ['Claude Desktop','Claude.exe',[app&&path.join(app,'AnthropicClaude'),app&&path.join(app,'Claude')]],
+  ] as const;
+  for(const [name,exe,folders] of candidates){
+    const files=folders.filter((dir):dir is string=>!!dir).map(dir=>path.join(dir,exe));
+    if([...files,...onPath([exe])].some(file=>{
+      try {return local(file)&&lstatSync(file).isFile();} catch {return false;}
+    }))apps.push(name);
+  }
+  return apps;
+}
+
+export function verifiedOpenAIClient(file:string){
+  return local(file) && lstatSync(file).isFile() && hashFileStreaming(file)===binaryDigest('openai');
 }
 
 export function findTunnel(root:string, client:Client, known:string[]) {

@@ -30,7 +30,7 @@ export function Avatar({ agent }: { agent: Identity | undefined }) {
   const custom = agent?.avatar;
   const useCustom = localImage(custom) && custom !== failedCustom;
   // Pairing defaults to Dots even when a different bot name was entered.
-  const src = useCustom ? custom : brand(agent?.name) ?? brand(agent?.platform);
+  const src = useCustom ? custom : agent?.platform === 'Work client' ? undefined : brand(agent?.name) ?? brand(agent?.platform);
   return (
     <span aria-hidden="true" className="wk-avatar grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-(--wash) font-semibold text-(--accent)">
       {src && src !== failedBrand

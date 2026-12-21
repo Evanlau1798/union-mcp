@@ -88,7 +88,7 @@ export default {
   "透過 OpenAI Tunnel 連接 ChatGPT。": ["Connect ChatGPT via OpenAI Tunnel.","透过 OpenAI Tunnel 连接 ChatGPT。","OpenAI Tunnel 経由で ChatGPT に接続します。"],
   "產生 Claude Desktop、Cursor 等客戶端的設定檔。": ["Generate settings for Claude Desktop, Cursor and other clients.","产生 Claude Desktop、Cursor 等客户端的配置文件。","Claude Desktop や Cursor などのクライアント用設定を作成します。"],
   "已安裝並驗證用戶端": ["Client installed and verified","已安装并验证用户端","クライアントをインストールし、検証しました"],
-  "安裝失敗，請手動指定用戶端路徑": ["Installation failed. Enter the client path manually.","安装失败，请手动指定用户端路径","インストールできません。クライアントのパスを指定してください"],
+  "安裝失敗，請檢查網路後重試，或展開進階設定選用現有程式。": ["Installation failed. Check your connection and try again, or use an existing client in advanced settings.","安装失败，请检查网络后重试，或展开高级设置使用现有程序。","インストールできませんでした。接続を確認して再試行するか、詳細設定でインストール済みのクライアントを指定してください。"],
   "已複製客戶端 MCP 設定 JSON": ["MCP client configuration copied","已复制客户端 MCP 设置 JSON","クライアントの MCP 設定 JSON をコピーしました"],
   "無法存取剪貼簿，請手動選取複製": ["Clipboard unavailable. Select and copy manually.","无法访问剪贴板，请手动选取复制","クリップボードを使用できません。選択してコピーしてください"],
   "已建立通道 {0}": ["Created channel {0}","已建立通道 {0}","チャンネル {0} を作成しました"],

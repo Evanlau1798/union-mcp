@@ -5,7 +5,7 @@ import {check,str,num,type Row} from './work-data.js';
 import type {WorkStore} from './work-store.js';
 import {preferences} from './work-sharing.js';
 import {activeEvents,issueEventTicket,revokeEventTickets} from './work-events.js';
-import {activeAgent,eventMonitor,install,names as events} from './work-events-monitor.js';
+import {activeAgent,allowsTicket,eligible,eventMonitor,install,names as events} from './work-events-monitor.js';
 import {mute,wakeAllowed} from './work-recovery.js';
 import {remindWake,changeDevice,changeWake,readyWake,wakeState,wakeTestEnabled,workSource} from './work-wake.js';
 
@@ -15,7 +15,7 @@ export function roomReceivers({db}:WorkStore,room:string){
   const record=db.prepare("SELECT kind FROM rooms WHERE id=? AND kind IN ('dm','group') AND NOT archived").get(room);
   if(!record)return;
   install(db);
-  const source=workSource(db),now=Date.now();
+  const now=Date.now();
   const event=record.kind==='dm'?'work.direct_message':'work.mentioned';
   const members=db.prepare(`SELECT a.id,a.last_seen,w.until,
     EXISTS(SELECT 1 FROM work_silent WHERE actor=a.id AND room='') paused,
@@ -27,13 +27,46 @@ export function roomReceivers({db}:WorkStore,room:string){
     if(row.paused||row.muted)return [id,row.paused?'paused':'muted'];
     if(Number(row.until)>now)return [id,'waiting'];
     if(activeEvents(db,id,room).includes(event))return [id,'subscribed'];
-    const {paired,wake}=wakeState(db,id,source);
+    const {paired,wake}=wakeState(db,id);
     if(wake?.connected && wake.events.includes(event))return [id,'subscribed'];
     return [id,paired||row.last_seen?'unconfirmed':'unpaired'];
   }));
 }
 
-export async function workSettings(store:WorkStore,path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(b:unknown)=>boolean){
+// The welcome screen needs one short label per Bot, even before the first DM.
+// A subscription limited to another room never counts as private delivery here.
+export function directReceivers({db}:WorkStore) {
+  install(db);
+  const now=Date.now();
+  const subscriptions=new Map<string,Set<string|null>>();
+  for(const row of db.prepare(`SELECT s.actor,s.room ${eligible} AND s.kind='work.direct_message'`).all(now)){
+    const key=String(row.actor);
+    const rooms=subscriptions.get(key)??new Set<string|null>();
+    rooms.add(row.room===null?null:String(row.room));
+    subscriptions.set(key,rooms);
+  }
+  const bots=db.prepare(`SELECT a.id,c.paired_at,r.id dm,w.until,
+    EXISTS(SELECT 1 FROM work_silent z WHERE z.actor=a.id AND z.room IN ('',r.id)) paused
+    FROM agents a LEFT JOIN work_connections c ON c.actor=a.id
+    LEFT JOIN rooms r ON r.dm=CASE WHEN a.id<'user' THEN a.id||':user' ELSE 'user:'||a.id END
+    LEFT JOIN work_waiting w ON w.actor=a.id
+    WHERE ${activeAgent} AND (a.platform<>'Work client' OR c.id IS NOT NULL
+      OR EXISTS(SELECT 1 FROM work_channel_only ch WHERE ch.actor=a.id))`).all();
+  return Object.fromEntries(bots.map(row=>{
+    const actor=String(row.id);
+    if(row.paused)return [actor,'paused'];
+    if(Number(row.until)>now)return [actor,'waiting'];
+    if(!row.paired_at)return [actor,'unpaired'];
+    const {paired,wake,device}=wakeState(db,actor);
+    if(!paired)return [actor,'unavailable'];
+    const links=subscriptions.get(actor);
+    if(links?.has(null)||links?.has(String(row.dm))||wake?.connected&&wake.events.includes('work.direct_message'))return [actor,'subscribed'];
+    if(device&&'paired_at' in device&&!device.connected)return [actor,'offline'];
+    return [actor,'inactive'];
+  }));
+}
+
+export async function workSettings(store:WorkStore,path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(b:unknown)=>boolean,selected?:string){
   const db=store.db;
   if(path==='/api/work/preferences'&&['GET','PUT'].includes(req.method!)){
     if(req.method==='PUT'){
@@ -54,7 +87,8 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
   const direct=(actor:string)=>dm.get(['user',actor].sort().join(':'));
   let ticket={};
   const i=req.method==='POST'?await readJsonBody(req) as Row:undefined;
-  const listener=local?await readyWake(db):undefined;
+  const target=i?str(i.agent_id):selected;
+  const listener=local?await readyWake(db,target):undefined;
   const remindable=`WHERE actor=? AND msg=? AND manual=0 AND notified AND EXISTS (
     SELECT 1 FROM work_event_links s WHERE s.actor=q.actor AND s.kind=q.kind AND s.expires>?
       AND s.owner=q.owner AND s.ticket LIKE 'auto:%' AND (s.room IS NULL OR s.room=q.room)
@@ -111,14 +145,17 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
       }finally{if(db.isTransaction)db.exec('ROLLBACK')}
     }
   }else if(req.method!=='GET')return false;
-  const source=workSource(db);
+  const source=workSource(db,target);
   const subscriptions=db.prepare(`SELECT a.id,a.name,p.events,w.until waiting_until,
+    ${allowsTicket} manual_ticket,
     (SELECT max(rd.read_at) FROM work_reads rd WHERE rd.actor=a.id) last_read_at
     FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
     LEFT JOIN work_waiting w ON w.actor=a.id AND w.until>?
     WHERE ${activeAgent}`).all(Date.now()).map(r=>{
     const agent_id=String(r.id),active_events=activeEvents(db,agent_id),room=direct(agent_id);
-    const state=wakeState(db,agent_id,source);
+    const route=workSource(db,agent_id);
+    const state=wakeState(db,agent_id,route);
+    const available=listener&&route.wake?.publicUrl===listener.publicUrl;
     const can_test=!room?.archived&&active_events.includes(events[1])&&
       (room?activeEvents(db,agent_id,String(room.id)).includes(events[1]):
         !!db.prepare('SELECT 1 FROM work_event_links WHERE actor=? AND kind=? AND id IS NOT NULL AND room IS NULL AND expires>?')
@@ -129,11 +166,11 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
       const msg=Number(row.message_id),now=Date.now();
       const can_remind=wakeAllowed(db,agent_id,msg,now)&&!!(
         db.prepare('SELECT 1 FROM work_recovery AS q '+remindable).get(agent_id,msg,now)||
-        (listener&&remindWake(db,agent_id,msg,true)));
+        (available&&remindWake(db,agent_id,msg,true)));
       return {...row,can_remind};
     });
-    return {agent_id,name:r.name,...state,pending_inbox:store.hasPendingMessage(agent_id),
-      dm_archived:!!room?.archived,can_test:can_test||!!(listener&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
+    return {agent_id,name:r.name,manual_ticket:!!r.manual_ticket&&state.paired,...state,pending_inbox:store.hasPendingMessage(agent_id),
+      dm_archived:!!room?.archived,can_test:can_test||!!(available&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
       waiting_until:r.waiting_until,last_read_at:r.last_read_at,active:!!active_events.length,active_events,...history,logs};
   });
   // Offer a shortcut only on the host and only for the origin Work actually uses.

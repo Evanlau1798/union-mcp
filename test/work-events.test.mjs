@@ -1,3 +1,4 @@
+import {confirmEventClient} from './work-event-fixture.mjs';
 import './enable-work.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -172,6 +173,7 @@ async function setup(t) {
   const { db } = store;
   const user = input => store.call('user', { ...input, operation_id: randomUUID() });
   const { agent_id: actor } = await user({ action: 'pair', name: 'Synthetic' });
+  confirmEventClient(db,actor);
   const { room_id: room } = await user({ action: 'room', peer_id: actor });
   const fake = transport(t);
   const events = await import('../dist/work-events.js');
@@ -437,6 +439,7 @@ test('one dashboard ticket pairs the selected events over authenticated HTTP and
   let call;
   try {
     const { agent_id } = await store.call('user', { action: 'pair', name: 'Test', operation_id: randomUUID() });
+    confirmEventClient(store.db,agent_id);
     const settings = async data => {
       let result;
       const req = Object.assign(Readable.from([JSON.stringify({ agent_id, ...data })]), { method: 'POST' });

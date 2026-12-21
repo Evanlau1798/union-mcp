@@ -2,7 +2,7 @@
 
 This guide is written for coding agents (Claude Code, Codex, Cursor, Antigravity, and similar tools) tasked with installing, building, verifying, and configuring Union MCP on a user's Windows machine.
 
-Start with local stdio on the Windows PC the user wants to access, including when arriving from a directory such as Glama. Complete the Stage 1 read-only connection check against the cloned repository's `package.json` first. ChatGPT and Gemini can then connect to that locally running instance through the optional authenticated web-access setup in Stage 3.
+Ask which platform the user wants to connect. For a packaged installation, use the [platform wizard](connect.md#installation) to connect that platform directly. A web client needs no desktop AI app. Choose local stdio for a desktop client or a source build check. When testing a source build, complete the Stage 1 read-only check against the cloned repository's `package.json`.
 
 For the [Windows ZIP](connect.md#installation), extract the entire package and start **Union MCP.exe** from the extracted folder. Skip the source build.
 
@@ -118,7 +118,7 @@ Verify paired env vars: setting only one half of a pair or an empty string cause
 
 For an authorized cloud connection, follow [Cloudflare setup](connect.md#cloudflare-tunnel) and the client steps for [ChatGPT Dots](connect.md#chatgpt-dots), [Muse](connect.md#muse) or [Gemini](connect.md#gemini). Use the general HTTPS endpoint ending in `/mcp` for ordinary tools. For Work, have the owner paste the entire bot-specific `/bots/…/mcp` URL from Channels → Bots into the destination and confirm the matching request locally. Keep the URL out of public logs. Keep the dashboard private. Verify the connection with the [read-only check](connect.md#verification-and-cleanup).
 
-If the dashboard offers **Connect ChatGPT**, [use the generated plugin ZIP](web-mcp-setup.md#24-connect-in-chatgpt-web) for a private OpenAI Tunnel. Keep the API key and the Antigravity history preference on the PC. Cloudflare connections still require their own OAuth flow.
+For **ChatGPT → OpenAI Tunnel**, [use the generated plugin ZIP](web-mcp-setup.md#24-connect-in-chatgpt-web) for a private OpenAI Tunnel. Keep the API key and the Antigravity history preference on the PC. Cloudflare connections still require their own OAuth flow.
 
 The following branches cover manual setup from source.
 

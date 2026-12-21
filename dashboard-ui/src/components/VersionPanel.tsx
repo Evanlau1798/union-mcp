@@ -1,3 +1,4 @@
+import { onboardingPreview } from '@/features';
 import { t } from '@/i18n';
 import { useState } from 'react';
 import { useServiceUpdate } from '@/useServiceUpdate';
@@ -109,9 +110,9 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
               ? t('尚無正式 Release')
               : checks[version.check.status]
             : t('目前無法確認更新')}
-          {!error && version?.can_install && version.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
+          {!error && !onboardingPreview && version?.can_install && version.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
         </p>
-        {version?.can_install && !busy && (!error || open) && (
+        {!onboardingPreview && version?.can_install && !busy && (!error || open) && (
           <GlassButton
             size="sm"
             material="tinted"

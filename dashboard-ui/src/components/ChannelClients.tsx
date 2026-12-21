@@ -71,7 +71,7 @@ export function EgoStatus({ clients }: { clients: Clients }) {
 
 type PathProps = { clients: Clients; value: string; onChange: (path: string) => void; disabled: boolean };
 
-export function TunnelClient({ client, clients, value, onChange, disabled }: PathProps & { client: Tunnel }) {
+export function TunnelClient({ client, clients, value, onChange, disabled, installHint }: PathProps & { client: Tunnel; installHint?: string }) {
   const { found, installing, failed, install } = clients;
   const detected = found?.[client];
   const label = client === 'cloudflared' ? t('cloudflared 執行檔路徑') : t('OpenAI Tunnel 執行檔路徑');
@@ -79,17 +79,17 @@ export function TunnelClient({ client, clients, value, onChange, disabled }: Pat
   return (
     <div className="min-w-0 space-y-2 text-xs [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span role="status">{client === 'cloudflared' ? 'cloudflared' : 'OpenAI Tunnel'} · {
+        <span role="status">{client === 'cloudflared' ? 'cloudflared' : 'OpenAI Tunnel Client'} · {
           specified && specified !== detected ? c('specified') : found === undefined ? t('檢查中...') :
           found === null ? c('unavailable') : detected ? c('detected') : c('missing')
         }</span>
-        {found && !detected &&
+        {found && !detected && !installHint &&
           <GlassButton type="button" size="sm" disabled={installing || disabled} onClick={() => install(client, onChange)}>
             {installing ? t('正在安裝…') : t('下載並安裝')}
           </GlassButton>}
       </div>
-      {found && !detected && !specified && <p className="muted">{c('choose')}</p>}
-      {failed === client && <p role="alert">{t('安裝失敗，請手動指定用戶端路徑')}</p>}
+      {found && !detected && !specified && <p className="muted">{installHint ?? c('choose')}</p>}
+      {failed === client && <p role="alert">{t('安裝失敗，請檢查網路後重試，或展開進階設定選用現有程式。')}</p>}
       <details className="space-y-2">
         <summary className="cursor-pointer">{c('advanced')}</summary>
         <label className="block space-y-1">

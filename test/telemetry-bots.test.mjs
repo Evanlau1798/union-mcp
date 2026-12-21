@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path';
 import { HostObserver } from '../dist/host-observer.js';
 import { UnionHost } from '../dist/host.js';
 import { WorkStore } from '../dist/work-store.js';
-import { changeConnection, botRequest, connections } from '../dist/work-connections.js';
+import { confirmEventClient } from './work-event-fixture.mjs';
+import { botRequest } from '../dist/work-connections.js';
 import { TelemetryStore } from '../dist/telemetry-store.js';
 import { createDashboardRoutes } from '../dist/dashboard-routes.js';
 import { buildConnectionView, mergeActivities } from '../dist/dashboard-connections.js';
@@ -26,11 +27,7 @@ async function fixture(t) {
   observer.start();
   const {agent_id,token} = await work.call('user',{operation_id:randomUUID(),action:'pair',name:'Sample Bot'});
   const origin = 'https://union.example.invalid';
-  changeConnection(work.db,origin,{action:'create',agent_id});
-  const [{url}] = connections(work.db);
-  const id = new URL(url).pathname.split('/')[2];
-  botRequest(work.db,id,origin,'sample');
-  assert(changeConnection(work.db,origin,{action:'confirm',agent_id,url}));
+  const {id}=confirmEventClient(work.db,agent_id,origin,'sample');
   const child = new UnionHost({...opts,stateDirectory:join(cwd,'child')},botRequest(work.db,id,origin,'sample'));
   host.attachBot(child);
   t.after(async()=>{

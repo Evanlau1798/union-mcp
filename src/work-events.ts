@@ -9,7 +9,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { check, hash } from './work-data.js';
 import { dpapi } from './dashboard-media.js';
 import { post, verifyCallback, type Target } from './work-events-webhook.js';
-import { activeAgent, descriptions, eligible, install, membership, names, selected } from './work-events-monitor.js';
+import { eventAgent, authorizedEvent, allowsTicket, descriptions, eligible, install, membership, names, selected } from './work-events-monitor.js';
 export { activeEvents } from './work-events-monitor.js';
 const events = Object.entries(descriptions).map(([name, description]) => ({
   name, description, delivery: ['webhook'],
@@ -47,7 +47,7 @@ export function issueEventTicket(db: DatabaseSync, actor: string, selection?: re
   // Existing standalone tickets without a dashboard selection only authorize the original three events.
   const allowed = selection ?? (db.prepare('SELECT 1 FROM work_event_preferences WHERE actor=?').get(actor) ? names : names.slice(0, 3));
   check(db.prepare(`INSERT INTO work_event_links(ticket,actor,expires,kind)
-    SELECT ?,a.id,?,value FROM agents a,json_each(?) WHERE a.id=? AND ${activeAgent}`)
+    SELECT ?,a.id,?,value FROM agents a,json_each(?) WHERE a.id=? AND ${eventAgent} AND ${allowsTicket}`)
     .run(hash(ticket), expires_at, JSON.stringify(allowed), actor).changes);
   return { ticket, expires_at };
 }
@@ -107,10 +107,10 @@ export class WorkEvents {
   }
 
   epoch(actor: string) {
-    const find = () => this.db.prepare('SELECT epoch FROM work_event_epochs WHERE actor=?').get(actor)?.epoch;
+    const find = () => this.db.prepare(`SELECT epoch FROM work_event_epochs e JOIN agents a ON a.id=e.actor WHERE a.id=? AND ${eventAgent}`).get(actor)?.epoch;
     const epoch = find();
     if (epoch) return String(epoch);
-    this.db.prepare(`INSERT OR IGNORE INTO work_event_epochs SELECT a.id,? FROM agents a WHERE a.id=? AND ${activeAgent}`)
+    this.db.prepare(`INSERT OR IGNORE INTO work_event_epochs SELECT a.id,? FROM agents a WHERE a.id=? AND ${eventAgent}`)
       .run(randomUUID(), actor);
     return String(find() ?? '');
   }
@@ -182,7 +182,7 @@ export class WorkEvents {
       this.db.prepare(`INSERT OR IGNORE INTO work_event_links(ticket,actor,expires,kind,owner,room,version)
         SELECT ?,a.id,?,?,?,?,? FROM agents a JOIN work_event_epochs e ON e.actor=a.id
         LEFT JOIN work_event_preferences p ON p.actor=a.id
-        WHERE a.id=? AND e.epoch=? AND ${activeAgent} AND ? IN (${selected})
+        WHERE a.id=? AND e.epoch=? AND ${eventAgent} AND ? IN (${selected})
         AND (? IS NULL OR EXISTS (${membership()}))
         AND (SELECT count(*) FROM work_event_links WHERE actor=a.id AND expires>?)<128`)
         .run(ticket, now + 300000, name, this.owner, room, randomInt(2 ** 46), actor, epoch, name, room, room, now);
@@ -190,7 +190,7 @@ export class WorkEvents {
     const read = () => this.db.prepare(`SELECT s.* FROM work_event_links s JOIN agents a ON a.id=s.actor
       LEFT JOIN work_event_preferences p ON p.actor=a.id
       WHERE s.ticket=? AND s.kind=? AND (s.owner IS NULL OR s.owner=?) AND s.expires>?
-      AND ${activeAgent} AND s.kind IN (${selected})
+      AND ${authorizedEvent} AND s.kind IN (${selected})
       AND (? IS NULL OR EXISTS (${membership()}))`).get(ticket, name, this.owner, Date.now(), room, room);
     const row = read();
     if (!row) throw invalid();
@@ -220,7 +220,7 @@ export class WorkEvents {
       position=coalesce(position,coalesce((SELECT seq FROM sqlite_sequence WHERE name='work_notifications'),0))
       WHERE ticket=? AND kind=? AND (owner IS NULL OR owner=?) AND version=? AND expires>? AND EXISTS (
         SELECT 1 FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
-        WHERE a.id=s.actor AND ${activeAgent} AND s.kind IN (${selected}) AND (? IS NULL OR EXISTS (${membership()})))`)
+        WHERE a.id=s.actor AND ${authorizedEvent} AND s.kind IN (${selected}) AND (? IS NULL OR EXISTS (${membership()})))`)
       .run(id, this.owner, tag, room, expires, verified, sealed, ticket, name, this.owner, row.version, Date.now(), room, room);
     if (!result.changes) throw invalid();
     return { id, refreshBefore: new Date(expires).toISOString(), cursor: null, truncated: false };

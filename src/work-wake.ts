@@ -3,7 +3,7 @@ import { createServer, request } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { check,hash } from './work-data.js';
-import { connections,workOrigin } from './work-connections.js';
+import { connections,linkedOrigin,workOrigin } from './work-connections.js';
 import { revokeEventTickets } from './work-events.js';
 import { install, membership, selected } from './work-events-monitor.js';
 import { enabled, wakeAllowed } from './work-recovery.js';
@@ -101,10 +101,14 @@ export function invalidateWorkSource(db:DatabaseSync,origin:string,wakeOnly:bool
   }finally{if(db.isTransaction)db.exec('ROLLBACK')}
 }
 
-export function workSource(db:DatabaseSync){
+export function workSource(db:DatabaseSync,actor?:string,selected?:string){
   const env=process.env;
   const override=workOrigin();
-  const channel=managedWorkSource.get(db)?.(override);
+  const lookup=managedWorkSource.get(db);
+  const locked=env.UNION_MCP_WORK_ORIGIN!==undefined;
+  const preferred=locked?override:selected??linkedOrigin(db,actor);
+  const channel=lookup?.(preferred);
+  if(selected!==undefined&&selected!==(locked?override:channel?.public_url))return {origin:undefined,wake:undefined};
   if(channel?.restart_required)return {origin:undefined,wake:undefined,restart_required:true};
   const origin=env.UNION_MCP_WORK_ORIGIN!==undefined?override:channel?.public_url;
   const explicit=env.UNION_MCP_WORK_WAKE_ORIGIN!==undefined||env.UNION_MCP_WORK_WAKE_PORT!==undefined;
@@ -125,8 +129,8 @@ export function wakeEndpoint(origin:unknown,port:unknown,publicUrl:string) {
 }
 
 // Match the bound process against this Work database, even after a crash or port reuse.
-export async function readyWake(db:DatabaseSync) {
-  const config=workSource(db).wake;
+export async function readyWake(db:DatabaseSync,actor?:string) {
+  const config=workSource(db,actor).wake;
   if(!config)return;
   setup(db);
   const row=db.prepare('SELECT instance FROM work_wake_listener WHERE port=? AND origin=?')
@@ -140,11 +144,11 @@ export async function readyWake(db:DatabaseSync) {
     });
     probe.on('error',()=>resolve(false)).end();
   });
-  const current=workSource(db).wake;
+  const current=workSource(db,actor).wake;
   return ok&&current?.origin===config.origin&&current.port===config.port&&current.publicUrl===config.publicUrl?config:undefined;
 }
 
-export function wakeState(db:DatabaseSync,actor:string,source=workSource(db)) {
+export function wakeState(db:DatabaseSync,actor:string,source=workSource(db,actor)) {
   setup(db);
   const now=Date.now();
   const {origin,wake}=source;
@@ -240,7 +244,7 @@ const pending=`FROM work_wake_pending q JOIN work_wake w ON w.actor=q.actor JOIN
 
 export function remindWake(db:DatabaseSync,actor:string,msg:number,checkOnly=false):boolean{
   setup(db);
-  const origin=workSource(db).wake?.origin;
+  const origin=workSource(db,actor).wake?.origin;
   if(!origin)return false;
   const now=Date.now();
   if(!wakeAllowed(db,actor,msg,now))return false;

@@ -1,3 +1,4 @@
+import {confirmEventClient} from './work-event-fixture.mjs';
 import './enable-work.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,6 +61,8 @@ async function fixture(t) {
   const user = (action, data) => store.call('user', { action, ...data, operation_id: randomUUID() });
   const { agent_id: actor } = await user('pair', { name: 'Bot' });
   const { agent_id: other } = await user('pair', { name: 'Other' });
+  confirmEventClient(store.db,actor);
+  confirmEventClient(store.db,other);
   const { room_id: room } = await user('room', { peer_id: actor });
   const fake = { status: 200, calls: [], now: Date.now() };
   t.mock.method(Date, 'now', () => fake.now);

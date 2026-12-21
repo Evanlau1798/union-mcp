@@ -28,7 +28,7 @@ function failure(reason: string) {
 export type Target = { id: string; url: string; secret: string; previous?: string; until?: number };
 type Reply = { status: number; challenge?: string };
 
-function resolveDestination(host: string, signal: AbortSignal): Promise<string> {
+export function resolveDestination(host: string, signal: AbortSignal): Promise<string> {
   if (isIP(host)) return Promise.resolve(host);
   return new Promise((resolve, reject) => {
     const aborted = () => reject(signal.reason);
@@ -40,7 +40,7 @@ function resolveDestination(host: string, signal: AbortSignal): Promise<string> 
   });
 }
 
-function destination(raw: string) {
+export function destination(raw: string) {
   if (!/^https:\/\/[^/?#@\\]+(?:[/?]|$)/i.test(raw) || /[\x00-\x20\\#]/.test(raw) || !URL.canParse(raw))
     throw failure('invalid_url');
   const url = new URL(raw);

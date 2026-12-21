@@ -1,5 +1,7 @@
 import { t } from '@/i18n';
-import { workEnabled } from '@/features';
+import { label as onboarding } from '@/onboarding/words';
+import { validTunnelCredential } from '../../../src/tunnel-credential';
+import { onboardingPreview, workEnabled } from '@/features';
 import { channelText as c } from './channelCopy';
 import { clientPath, EgoProvider, TunnelClient, useClients } from './ChannelClients';
 import { normalizeIssuer, FieldLink, SetupHelp, emptyWake, HttpHint, usesExternalTunnel, WakeFields, wakeFields } from './ChannelSetup';
@@ -159,7 +161,13 @@ export function ChannelEditor({
         const updated = { ...providers, ego_browser_executable: clientPath(providers.ego_browser_executable ?? '') };
         patch.providers = Object.fromEntries(Object.entries(updated).filter(([, v]) => v.trim()));
       }
-      if (secret && !external) patch[channel.kind === 'http_cloudflare' ? 'cloudflare_tunnel_token' : 'openai_api_key'] = secret;
+      if (secret && !external) {
+        if (!validTunnelCredential(secret)) {
+          setError(onboarding(http ? 'noRawToken' : 'invalidKey'));
+          return;
+        }
+        patch[http ? 'cloudflare_tunnel_token' : 'openai_api_key'] = secret.trim();
+      }
     }
     setSaving(true);
     setError('');
@@ -314,7 +322,7 @@ export function ChannelEditor({
                     input(http ? 'cloudflare_tunnel_token' : 'openai_api_key', t('新憑證（留白表示保留，僅寫入加密檔案）'), secret, setSecret, 'password')}
                   {channel.service_names.length > 0 && (
                     <Switch
-                      label={t('開機自動啟動')}
+                      label={onboardingPreview ? onboarding('previewStart') : t('開機自動啟動')}
                       size="sm"
                       checked={autostart}
                       onChange={(checked) => {

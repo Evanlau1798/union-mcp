@@ -54,10 +54,10 @@ const copy = {
     'Zero Trust → Settings → Team name and domain からチームドメインをコピーして貼り付けます。',
   ],
   audience: [
-    '到 Zero Trust → Access controls → Applications，編輯此主機的應用程式，在 Additional settings 複製 Application Audience (AUD) Tag。',
+    '到 Zero Trust → Access controls → Applications，編輯此主機的應用程式，在「其他設定」（Additional settings）複製 Application Audience (AUD) Tag。',
     'Go to Zero Trust → Access controls → Applications. Edit the app for this hostname and copy the Application Audience (AUD) Tag from Additional settings.',
-    '到 Zero Trust → Access controls → Applications，编辑此主机的应用，在 Additional settings 复制 Application Audience (AUD) Tag。',
-    'Zero Trust → Access controls → Applications で対象ホストのアプリを編集し、Additional settings から Application Audience (AUD) Tag をコピーします。',
+    '到 Zero Trust → Access controls → Applications，编辑此主机的应用，在“其他设置”（Additional settings）复制 Application Audience (AUD) Tag。',
+    'Zero Trust → Access controls → Applications で対象ホストのアプリを編集し、「その他の設定」（Additional settings）から Application Audience (AUD) Tag をコピーします。',
   ],
   external: ['使用現有的外部 Tunnel', 'Use an existing external tunnel', '使用现有的外部 Tunnel', '既存の外部 Tunnel を使う'],
   externalHelp: [

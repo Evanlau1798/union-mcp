@@ -29,6 +29,7 @@ test('channel detection finds the configured Ego CLI, the onboarding junction an
   writeFileSync(path.join(bin,'tunnel-client.exe'),'not a pinned release');
   writeFileSync(path.join(bin,'cloudflared.exe'),'not a pinned release');
   assert.equal(manager.tunnelClients().ego,cli);
+  assert.equal(manager.tunnelClients().ego_status,'installed');
   assert.notEqual(manager.tunnelClients().openai,path.join(bin,'tunnel-client.exe'));
   assert.notEqual(manager.tunnelClients().cloudflared,path.join(bin,'cloudflared.exe'));
   symlinkSync(bin,active,'junction');
@@ -40,6 +41,13 @@ test('channel detection finds the configured Ego CLI, the onboarding junction an
   rmSync(cli);
   mkdirSync(cli);
   assert.equal(manager.tunnelClients().ego,null);
+  assert.equal(manager.tunnelClients().ego_status,'unknown','bad path or incomplete installation should not cause an install prompt');
+  rmSync(cli,{recursive:true});
+  rmSync(home,{recursive:true});
+  delete process.env.UNION_EGO_BROWSER_EXECUTABLE;
+  assert.equal(manager.tunnelClients().ego_status,'missing');
+  process.env.UNION_EGO_BROWSER_EXECUTABLE=path.join(root,'missing','ego-browser.exe');
+  assert.equal(manager.tunnelClients().ego_status,'unknown');
 });
 
 test('tunnel installer rejects unknown sources and tampered packages before writing an executable',async t=>{

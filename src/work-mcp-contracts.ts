@@ -26,6 +26,7 @@ export function wakeInstruction(at:number|null, until:number|null, interval:numb
   if (!at) return 'Cancel only your Union MCP Work inbox schedule and confirm cancellation via wake_report.';
   const handle = ' Only handle authorized deliveries. Verify sender, room and message ID. ' +
     'For a reply use message.send with reply_to and ack_reply=true. For longer replies signal inbox.typing(active=true) if supported. ' +
+    'For one eligible message, copy the returned reply_wait_ms to message.send if within the deadline. Handle result.inbox before another wait. ' +
     'Keep one main inbox across rooms. Child tasks use their assigned work_task_id only. Do not overlap checks. ' +
     'Stop waiting on already_waiting. Close your context with task_close when done.';
   if (until && !interval) {
@@ -81,7 +82,7 @@ export const workTools = {
   },
   message: {
     ...effects,
-    description: 'Send replies in the same context that claimed the message. Use action=send, context_id, operation_id (UUID), room_id, text, reply_to (numeric message ID) and ack_reply=true. Open a Work DM, retrieve an image by image_id, send authorized messages and images or set a group avatar (room_avatar) when explicitly requested. Group posts notify other members. To address a specific Bot, including a requested handoff, pass its ID from delivery.members in mentions. For an authorized delivery.discussion turn send only text with reply_to and ack_reply=true, without mentions. Union selects the next speaker. Check recipients before sharing.',
+    description: 'Send replies in the same context that claimed the message. Use action=send, context_id, operation_id (UUID), room_id, text, reply_to (numeric message ID) and ack_reply=true. Open a Work DM, retrieve an image by image_id, send authorized messages and images or set a group avatar (room_avatar) when explicitly requested. Group posts notify other members. To address a specific Bot, including a requested handoff, pass its ID from delivery.members in mentions. For an authorized delivery.discussion turn send only text with reply_to and ack_reply=true, without mentions. Union selects the next speaker. When the inbox page includes reply_wait_ms and you are handling one message, set reply_wait_ms on the reply to publish immediately and receive the next inbox page. Process result.inbox before another wait. Check recipients before sharing.',
     schema: z.union([
       z.strictObject({ ...change, action: z.literal('room'), peer_id: id }),
       z.strictObject({ ...change, action: z.literal('room_avatar'), room_id: z.uuid(),
@@ -89,6 +90,7 @@ export const workTools = {
       z.strictObject({ context_id, action: z.literal('image'), image_id: id }),
       z.strictObject({ ...change, action: z.literal('send'), room_id: id, text, mentions: members.optional(),
         reply_to: sequence.optional(), ack_reply: z.boolean().optional().describe('Mark reply_to read atomically with one reply per delivery to you. Retry with the same operation_id. Omit for follow-ups.'),
+        reply_wait_ms: sequence.min(1).max(20000).optional().describe('Only for an authorized main inbox reply with ack_reply=true. The reply is sent immediately, before waiting.'),
         task_id: id.optional(), image }),
     ]),
   },

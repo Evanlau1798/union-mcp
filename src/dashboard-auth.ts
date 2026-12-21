@@ -1,4 +1,4 @@
-import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage } from 'node:http';
 import path from 'node:path';
@@ -163,6 +163,7 @@ type AuthFailure={ok:false;status:number;code:string;message:string;retryAfterMs
 type AuthFailureState={failedAttempts:number;lockedUntil:number;expiresAt:number};
 
 export class DashboardAuthManager {
+  private readonly cookieName: string;
   private readonly sessions = new Map<string, DashboardSession>();
   private readonly loginFailures = new Map<string, AuthFailureState>();
   private readonly reauthFailures = new Map<string, AuthFailureState>();
@@ -170,6 +171,10 @@ export class DashboardAuthManager {
 
   constructor(readonly authPath: string, options: { now?: () => number } = {}) {
     this.now = options.now ?? Date.now;
+    // Cookies ignore port numbers. Opt-in test installations must not log out the installed dashboard.
+    this.cookieName = existsSync(path.resolve(authPath, '../../isolated-preview'))
+      ? 'union_lab_' + createHash('sha256').update(path.resolve(authPath)).digest('hex').slice(0, 16)
+      : SESSION_COOKIE_NAME;
   }
 
   isConfigured(): boolean {
@@ -320,7 +325,7 @@ export class DashboardAuthManager {
     return {
       ok: true,
       session,
-      setCookie: `${SESSION_COOKIE_NAME}=${session.sessionId}; HttpOnly; SameSite=Strict; Path=/`,
+      setCookie: `${this.cookieName}=${session.sessionId}; HttpOnly; SameSite=Strict; Path=/`,
     };
   }
 
@@ -332,7 +337,7 @@ export class DashboardAuthManager {
   getSession(req: IncomingMessage): DashboardSession | null {
     this.sweepSessions();
     const cookies = parseCookies(req.headers.cookie);
-    const id = cookies[SESSION_COOKIE_NAME];
+    const id = cookies[this.cookieName];
     if (!id) return null;
     const session = this.sessions.get(id);
     if (!session) return null;
@@ -347,9 +352,9 @@ export class DashboardAuthManager {
 
   logout(req: IncomingMessage): string {
     const cookies = parseCookies(req.headers.cookie);
-    const id = cookies[SESSION_COOKIE_NAME];
+    const id = cookies[this.cookieName];
     if (id) this.sessions.delete(id);
-    return `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
+    return `${this.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
   }
 
   private sweepSessions(): void {

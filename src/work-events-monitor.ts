@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import {initConnections} from './work-inbox-schema.js';
 import {installRecovery,deliveryStatus,enabled} from './work-recovery.js';
 
 export const descriptions = {
@@ -13,6 +14,12 @@ export const descriptions = {
 export const names = Object.keys(descriptions);
 const installed = new WeakSet<DatabaseSync>();
 export const activeAgent = "a.archived=0 AND a.secret IS NOT NULL AND a.scope IS NULL AND a.id NOT IN ('user','codex')";
+// A stored label, an unused claim or a rotated token cannot authorize a callback.
+export const eventAgent = `${activeAgent} AND EXISTS (
+  SELECT 1 FROM work_connections c WHERE c.actor=a.id AND c.paired_at IS NOT NULL AND c.proof IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM work_claims k WHERE k.id=c.id))`;
+export const allowsTicket = 'NOT EXISTS (SELECT 1 FROM work_channel_only ch WHERE ch.actor=a.id)';
+export const authorizedEvent = `${eventAgent} AND (s.ticket LIKE 'auto:%' OR ${allowsTicket})`;
 export const membership = (room = '?') => `SELECT 1 FROM members m JOIN rooms r ON r.id=m.room
   WHERE m.actor=a.id AND m.room=${room} AND NOT r.archived`;
 export const selected = `SELECT value FROM json_each(CASE WHEN p.actor IS NULL THEN '${JSON.stringify(names.slice(0, 4))}'
@@ -20,6 +27,7 @@ export const selected = `SELECT value FROM json_each(CASE WHEN p.actor IS NULL T
 
 export function install(db: DatabaseSync) {
   if (installed.has(db)) return;
+  initConnections(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_event_links(
       ticket TEXT NOT NULL, actor TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE, expires INTEGER NOT NULL,
@@ -91,7 +99,7 @@ export function install(db: DatabaseSync) {
 
 export const eligible = `FROM work_event_links s JOIN agents a ON a.id=s.actor
   LEFT JOIN work_event_preferences p ON p.actor=a.id
-  WHERE ${activeAgent} AND s.id IS NOT NULL AND s.expires>? AND s.kind IN (${selected})
+  WHERE ${authorizedEvent} AND s.id IS NOT NULL AND s.expires>? AND s.kind IN (${selected})
   AND (s.room IS NULL OR EXISTS (${membership('s.room')}))`;
 
 export function activeEvents(db: DatabaseSync, actor: string, roomId?: string): string[] {

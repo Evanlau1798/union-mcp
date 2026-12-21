@@ -3,10 +3,27 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { LaptopIcon, UserGroupIcon } from '@hugeicons/core-free-icons';
 import { d } from '../develop/labels';
 import { Avatar } from '../work-admin/Avatar';
+import { useCatalog } from '../work-admin/BotConnection';
+import { w as info } from '../work-admin/labels';
+import { inboxLabel } from '../work-admin/inboxWords';
 import { WorkAdmin } from '../work-admin/WorkAdmin';
 import { botNames, type Agent, type Change, type Room } from './data';
 import { w } from './words';
 import { DrawerButton } from './Navigation';
+
+type PrivateStatus = 'paused' | 'waiting' | 'unpaired' | 'unavailable' | 'subscribed' | 'offline' | 'inactive';
+type Availability = {receivers: Record<string,PrivateStatus>};
+function statusLabel(status:PrivateStatus) {
+  switch(status) {
+    case 'paused': return info('通知已暫停');
+    case 'waiting': return info('等待收件中');
+    case 'unpaired': return info('尚未配對');
+    case 'offline': return info('離線');
+    case 'unavailable': return inboxLabel('unavailable');
+    case 'subscribed': return inboxLabel('dmReady');
+    case 'inactive': return inboxLabel('dmInactive');
+  }
+}
 
 export function Welcome({first,agents,rooms,change,enter,back,local,group,reload}:{
   first:boolean; agents:Agent[]; rooms:Room[]; change:Change; enter:(room:string)=>void;
@@ -17,6 +34,9 @@ export function Welcome({first,agents,rooms,change,enter,back,local,group,reload
   useEffect(()=>{ mounted.current=true; return ()=>{mounted.current=false;}; },[]);
   const bots = agents.filter(a=>!a.archived && !a.scope && a.id!=='codex' && a.id!=='user');
   const names = botNames(agents);
+  const [revision, refresh] = useState(0);
+  const {data}=useCatalog<Availability>('/api/work/events?summary=dm',setBusy,bots.length ? 20000 : 0,revision);
+  const changed = () => { refresh(n=>n+1); reload(); };
   async function message(peer:string, dm?:Room) {
     if (busy) return;
     if (dm) return enter(dm.id);
@@ -29,7 +49,7 @@ export function Welcome({first,agents,rooms,change,enter,back,local,group,reload
   return <section className="wk-chat">
     {first ? <div className="wk-header">
       <h1>{w('工作區')}</h1>
-      <WorkAdmin onChange={reload}/>
+      <WorkAdmin onChange={changed}/>
     </div> : <div className="wk-header wk-welcome-mobile">
       <DrawerButton open={back}/>
       <h2>{d('新對話')}</h2>
@@ -48,13 +68,16 @@ export function Welcome({first,agents,rooms,change,enter,back,local,group,reload
             <span>{w('新增群組')}<small>{w('群組說明')}</small></span>
           </button>
         </div>
-        <div className="wk-tools"><h3 className="grow">{w('私訊')}</h3><WorkAdmin pair onChange={reload}/></div>
+        <div className="wk-tools"><h3 className="grow">{w('私訊')}</h3><WorkAdmin pair onChange={changed}/></div>
         {bots.length ? <div className="wk-choices">
           {bots.map(a=>{
             const dm=rooms.find(r=>r.kind==='dm' && r.members.includes(a.id));
+            const status=!dm?.archived && data?.receivers?.[a.id];
             return <button key={a.id} disabled={busy} onClick={()=>message(a.id,dm)}>
               <Avatar agent={a}/>
-              <span>{names.get(a.id)}{a.name!==a.platform && <small>{a.platform}</small>}</span>
+              <span>{names.get(a.id)}<small>
+                {[a.name!==a.platform && a.platform,status && statusLabel(status)].filter(Boolean).join(' · ')}
+              </small></span>
               {dm?.archived && <small className="ml-auto shrink-0">{w('已封存')}</small>}
             </button>;
           })}

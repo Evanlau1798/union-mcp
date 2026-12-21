@@ -1,3 +1,5 @@
+import {previewAllows,type Preview} from './dashboard-preview.js';
+import {serveConnectionCheck} from './dashboard-check.js';
 import type {WorkStore} from './work-store.js';
 import {serveWork} from './dashboard-work.js';
 import type {DashboardMail} from './dashboard-mail.js';
@@ -48,7 +50,7 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+type Dependencies={preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
@@ -97,7 +99,6 @@ export function createDashboardRoutes(deps:Dependencies){
       });
       return;
     }
-
     if (pathname === '/api/auth/login' && method === 'POST') {
       const headerCheck = verifyMutationHeaders(req, boundPort, undefined, httpsHost);
       if (!headerCheck.ok) {
@@ -136,11 +137,8 @@ export function createDashboardRoutes(deps:Dependencies){
       }
     }
 
-    if(process.env.UNION_MCP_WORK_PREVIEW==='1' && isMutation &&
-      !['/api/work','/api/work/projects','/api/work/directories','/api/work/attachments','/api/work/events',
-        '/api/work/connections','/api/work/preferences','/api/work/attachment-policy','/api/auth/logout','/api/language','/api/site-theme',
-        '/api/monitoring','/api/monitoring/clear','/api/version/check'].includes(pathname)){
-      sendJson(res,403,{code:'PREVIEW_ONLY',message:'Service changes are disabled in Work preview.'});
+    if(isMutation&&!previewAllows(deps.preview,pathname,method)){
+      sendJson(res,403,{code:'PREVIEW_ONLY',message:'This operation is unavailable in the preview.'});
       return;
     }
     if (pathname === '/api/language' && (method === 'GET' || method === 'PUT')) {
@@ -167,7 +165,7 @@ export function createDashboardRoutes(deps:Dependencies){
       if(!result.ok){sendJson(res,result.status,{code:result.code,message:result.status===429?'密碼驗證失敗過多，請稍後重試。':'密碼不正確，未套用修改。'});return false;}
       return true;
     };
-    if (pathname.startsWith('/api/work/mail') && await deps.mail?.serve(pathname,req,res,!remote,confirmPassword,
+    if (pathname.startsWith('/api/work/mail') && await deps.mail?.serve(pathname,req,res,!remote&&!deps.preview,confirmPassword,
       session,()=>auth.isActive(session))) return;
     if (deps.work && pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword)) return;
     if (pathname === '/api/lan') {
@@ -205,13 +203,14 @@ export function createDashboardRoutes(deps:Dependencies){
       if(lifecycleBusy||channelBusy){sendJson(res,409,{code:'CHANNEL_BUSY',message:'通道設定正在儲存，請稍後更新。'});return;}
       sendJson(res,202,await deps.updates.install(body.expected_commit, body.request_id));return;
     }
-
+    if (pathname==='/api/connection-check' && method==='POST') return serveConnectionCheck(req,res,auth,session,store,channels,
+      async work=>{const result=await mutateChannel(work);deps.invalidateServices();deps.broadcast();return result;},deps.work,!remote);
     if (pathname === '/api/auth/logout' && method === 'POST') {
+      store.checks.cancel(session.sessionId);
       const clearCookie = auth.logout(req);
       sendJson(res, 200, { authenticated: false }, { 'Set-Cookie': cookie(clearCookie) });
       return;
     }
-
     if (pathname === '/api/stream' && method === 'GET') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
@@ -227,7 +226,6 @@ export function createDashboardRoutes(deps:Dependencies){
       res.write(`event: snapshot\ndata: ${JSON.stringify({ ...overview, recent_requests: recentRequests })}\n\n`);
       return;
     }
-
     if (pathname === '/api/overview' && method === 'GET') {
       const overview = await deps.overview();
       sendJson(res, 200, overview);
@@ -297,7 +295,6 @@ export function createDashboardRoutes(deps:Dependencies){
       sendJson(res, 200, sanitizeRequestPreviews(item));
       return;
     }
-
     if (pathname === '/api/control/freeze' && method === 'POST') {
       const body = freezeSchema.parse(await readJsonBody(req));
       const state = store.setGlobalFreeze(body.frozen, body.reason);
@@ -356,7 +353,6 @@ export function createDashboardRoutes(deps:Dependencies){
       deps.broadcast();
       return;
     }
-
     if (pathname === '/api/downstream/disconnect' && method === 'POST') {
       const body = disconnectMcpSchema.parse(await readJsonBody(req));
       const cmd = store.enqueueCommand(body.backend_instance, 'disconnect_mcp', {
@@ -376,7 +372,6 @@ export function createDashboardRoutes(deps:Dependencies){
       deps.broadcast();
       return;
     }
-
     if (pathname === '/api/system/restart' && method === 'GET') {
       sendJson(res, 200, {restart, boot_id, now: Date.now()});
       return;
@@ -415,7 +410,6 @@ export function createDashboardRoutes(deps:Dependencies){
       sendJson(res, 202, result);
       return;
     }
-
     if (pathname === '/api/system/shutdown' && method === 'POST') {
       if (lifecycleBusy || channelBusy || deps.updates.read().job?.status === 'running') throw new UnionError('CHANNEL_BUSY', '控制台正在處理其他操作。');
       lifecycleBusy = true;
@@ -427,7 +421,6 @@ export function createDashboardRoutes(deps:Dependencies){
       timer.unref?.();
       return;
     }
-
     if (pathname === '/api/tunnel-clients') {
       if (remote) { sendJson(res,403,{code:'LOCAL_ONLY',message:'請在主機安裝用戶端。'});return; }
       if (method === 'GET') { sendJson(res,200,channels.tunnelClients());return; }
@@ -443,7 +436,6 @@ export function createDashboardRoutes(deps:Dependencies){
       sendJson(res, 200, {channels:overview.channels,services:overview.services});
       return;
     }
-
     if (pathname === '/api/channels' && method === 'POST') {
       const {password:_,...input}=z.record(z.string(),z.unknown()).parse(await readJsonBody(req));
       const created = await mutateChannel(()=>channels.createChannel(input));
@@ -452,7 +444,6 @@ export function createDashboardRoutes(deps:Dependencies){
       deps.broadcast();
       return;
     }
-
     if (pathname === '/api/channels/import-autostart' && method === 'POST') {
       const imported = await mutateChannel(()=>channels.importFromAutostart());
       deps.invalidateServices();

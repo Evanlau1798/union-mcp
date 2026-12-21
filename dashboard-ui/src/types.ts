@@ -24,6 +24,7 @@ export type SecretStatus = {
 };
 
 export type ChannelView = {
+  setup_checks?: {platform: string; verified_at: number}[];
   channel_id: string;
   name: string;
   kind: ChannelKind;

@@ -9,31 +9,27 @@ import {
 } from '@/components/liquid-glass/glass-dialog';
 import { w } from './labels';
 import { pairText as say } from './pairCopy';
-import { AgentEditor, Agents, AgentStatus, Pair, chip, type Snapshot, type Change } from './AgentForms';
+import { InboxSetup } from './InboxSetup';
+import { inboxLabel } from './inboxWords';
+import { AgentEditor, Agents, AgentStatus, chip, type Snapshot, type Change } from './AgentForms';
 import { eligible, EventSubscriptions, eventsUrl, type Catalog } from './EventSubscriptions';
 import { BotConnection, useCatalog, type Connections } from './BotConnection';
 import './admin.css';
 
 type Target = { id: string; section: 'connect' | 'messages'; label: string; toggle: (open: boolean) => void };
 type Props = { inline: true; onChange?: never; pair?: never; startPair?: boolean; onPairShown?: () => void } | { inline?: false; onChange: () => void; pair?: boolean; target?: Target; selectCreated?: (id: string) => void };
-type Receipt = { pending?: boolean; agent_id?: string; token?: string; instruction?: string; setup?: boolean };
+type Receipt = { pending?: boolean; agent_id?: string; token?: string; instruction?: string };
 type Operation = Parameters<Change>[0] & { operation_id: string };
 
 function Output({ result, done }: { result: Receipt; done: () => void }) {
   const [message, setMessage] = useState('');
-  const [visible, reveal] = useState(false);
   const [copying, setCopying] = useState(false);
   const value = result.token || result.instruction!;
-  if (result.setup && !visible) return <details className="text-xs">
-    <summary className="cursor-pointer py-3">{say('legacy')}</summary>
-    <p className="muted">{w('僅供舊版或 stdio 使用，可複製一次。關閉視窗後無法再查看，勿貼到聊天中。')}</p>
-    <GlassButton {...chip} className="chip link mt-2" onClick={() => reveal(true)}>{w('手動權杖')}</GlassButton>
-  </details>;
   async function copy() {
     setCopying(true);
     try {
       await navigator.clipboard.writeText(value);
-      if (result.setup) {
+      if (result.token) {
         toast.success(w('已複製'));
         done();
         return;
@@ -87,13 +83,14 @@ function Panel(props: Props & {
   const [data, setData] = useState<Snapshot>();
   const { inline, onChange, busy, setBusy, pair, result, show } = props;
   const target = inline ? undefined : props.target;
+  const [selected, setSelected] = useState<{id:string;origin:string}>();
   const [editing, edit] = useState<string | undefined>(target?.id ?? (pair || (inline && props.startPair) ? 'new' : undefined));
   const notifyOpen = inline && props.startPair && props.onPairShown;
   useEffect(() => { if (notifyOpen) { edit('new'); notifyOpen(); } }, [notifyOpen]);
   const [view, setView] = useState<'profile' | 'connect' | 'messages'>(target?.section ?? 'connect');
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState('');
-  const [retry, setRetry] = useState<Operation>();
+  const [retry, setRetry] = useState<{op: Operation; origin?: string}>();
   const [revision, reload] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const posting = useRef(false);
@@ -127,7 +124,7 @@ function Panel(props: Props & {
     return () => { controller.abort(); clearInterval(timer); };
   }, [revision]);
 
-  async function submit(op: Operation) {
+  async function submit(op: Operation, origin?:string) {
     if (posting.current) return;
     posting.current = true;
     setBusy(true);
@@ -136,14 +133,17 @@ function Panel(props: Props & {
     show(undefined);
     try {
       const receipt = await request<Receipt>('/api/work', {
-        method: 'POST', body: JSON.stringify(op), signal: AbortSignal.timeout(15000),
+        method: 'POST', body: JSON.stringify(origin ? { ...op, origin } : op), signal: AbortSignal.timeout(15000),
       });
       if (op.action === 'pair' && !receipt.pending && receipt.agent_id) {
-        if (!props.inline && !op.task_id) props.selectCreated?.(receipt.agent_id);
-        setView(op.task_id ? 'profile' : 'connect');
-        edit(receipt.agent_id);
-        if (receipt.token) show({ ...receipt, setup: !op.task_id });
+        const id = receipt.agent_id;
+        if (!props.inline && !op.task_id) props.selectCreated?.(id);
+        if (origin && !op.task_id) {
+          setSelected({id,origin});
+        } else if (receipt.token) show(receipt);
         else setError(w('無法再次顯示權杖，請重發。'));
+        setView(op.task_id || !origin ? 'profile' : 'connect');
+        edit(id);
       } else if (receipt.pending || receipt.token || receipt.instruction) show(receipt);
       else if (op.action === 'profile') toast.success(t('已儲存。'));
       else if (op.action === 'pair' || op.action === 'rotate' || (receipt.agent_id && op.action === 'approve'))
@@ -156,7 +156,7 @@ function Panel(props: Props & {
         refresh();
       } else {
         setError(w('無法確認操作結果'));
-        setRetry(op);
+        setRetry({op, origin});
       }
       return;
     } finally {
@@ -170,26 +170,21 @@ function Panel(props: Props & {
     if (!locked) void submit({ ...input, operation_id: crypto.randomUUID() });
   };
   const agent = data?.agents.find(a => a.id === editing);
-  const events = useCatalog<Catalog>(eventsUrl, setBusy,
+  const events = useCatalog<Catalog>(eventsUrl + (agent ? '?agent_id=' + encodeURIComponent(agent.id) : ''), setBusy,
     (editing ? agent && eligible(agent) && view === 'profile' : data?.agents.some(eligible)) ? 10000 : 0, revision);
   const subscription = events.data?.subscriptions.find(s => s.agent_id === editing);
   const { data: links } = useCatalog<Connections>('/api/work/connections', setBusy,
     !editing && data?.agents.some(eligible) ? 10000 : 0, revision);
   const recovering = new Set(links?.local && !links.restart_required ? links.connections.filter(c =>
-    c.recovery && c.recovery.expires_at > Date.now() && c.url.startsWith(links.origin + '/')).map(c => c.agent_id) : []);
-  const setup = result?.setup && result.agent_id === editing;
-  function finishSetup() {
-    show(current => current === result ? undefined : current);
-    if (!agent) edit(current => current === editing ? (pair ? 'new' : undefined) : current);
-  }
-  const output = !setup && (result?.token || result?.instruction) ? result : undefined;
+    c.recovery && c.recovery.expires_at > Date.now()).map(c => c.agent_id) : []);
+  const output = (result?.token || result?.instruction) ? result : undefined;
   const section = agent && eligible(agent) ? view : 'profile';
   const feedback = output ? <Output result={output} done={() => show(undefined)} /> : <>
     {result?.pending && <p role="status" className="mb-3">{w('等待核准')}</p>}
     {error && <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 wrap-anywhere">
       <span className="text-red-700 dark:text-red-300">{error}</span>
       {retry && <>
-        <GlassButton {...chip} onClick={() => void submit(retry)}>{t('重試')}</GlassButton>
+        <GlassButton {...chip} onClick={() => void submit(retry.op, retry.origin)}>{t('重試')}</GlassButton>
         <GlassButton {...chip} onClick={() => { setError(''); setRetry(undefined); refresh(); }}>{t('取消')}</GlassButton>
       </>}
     </div>}
@@ -201,7 +196,7 @@ function Panel(props: Props & {
   const loading = !failed && <p role="status">{t('載入中…')}</p>;
   const editor = <>
     <div className="flex items-center justify-between gap-2">
-      <GlassDialogTitle className="line-clamp-2 min-w-0 wrap-anywhere">{agent?.name ?? (target ? 'Bot' : w('新增 Bot'))}</GlassDialogTitle>
+      <GlassDialogTitle className="line-clamp-2 min-w-0 wrap-anywhere">{agent?.name ?? (target ? 'Bot' : inboxLabel('start'))}</GlassDialogTitle>
       {close}
     </div>
     <div className="work-admin flex min-h-0 flex-col gap-3 p-1 text-sm">
@@ -217,17 +212,17 @@ function Panel(props: Props & {
         {feedback}
         {target && data && !agent && !syncing && <p role="status">{w('請重新整理並確認目前的連線。')}</p>}
         {(!data || (syncing && !agent && !output)) && loading}
-        {setup && !agent && !syncing && <Output result={result} done={finishSetup} />}
         {data && <fieldset hidden={!!output} disabled={locked} aria-busy={busy || syncing}
           className="grid min-w-0 grid-cols-1 gap-3">
-          {editing === 'new' && <>
-            <p className="muted text-sm leading-relaxed">{say('permissions')}</p>
-            <Pair data={data} change={change} selectCreated={!props.inline && !!props.selectCreated} />
-          </>}
+          {editing === 'new' && <InboxSetup data={data}
+            change={(op,origin) => {if(!locked)void submit({...op,operation_id:crypto.randomUUID()},origin);}}
+            selectCreated={!props.inline && !!props.selectCreated} resume={id => {
+              if (!props.inline) props.selectCreated?.(id);
+              setView('connect');edit(id);
+            }} />}
           {agent && <>
-            {section === 'connect' && <BotConnection key={agent.id} id={agent.id} platform={agent.platform} setBusy={setBusy} receive={() => setView('messages')}>
-              {setup && <Output result={result} done={finishSetup} />}
-            </BotConnection>}
+            {section === 'connect' && <BotConnection key={agent.id} id={agent.id} preferred={selected?.id===agent.id?selected.origin:undefined} platform={agent.platform} setBusy={setBusy} receive={() => setView('messages')}
+              manual={!agent.channel_only} changed={() => { reload(n => n + 1); onChange?.(); }} />}
             {section === 'messages' &&
               <EventSubscriptions key={agent.id} id={agent.id} platform={agent.platform} setBusy={setBusy} onChange={onChange} />}
             <div hidden={section !== 'profile'} className="grid min-w-0 grid-cols-1 gap-3">
@@ -279,7 +274,7 @@ function Panel(props: Props & {
     </div>
     {editing && <GlassDialog open onOpenChange={next => {
       if (!next && !busy && !output) {
-        if (setup) show(undefined);
+        setSelected(undefined);
         edit(undefined);
       }
     }}>
@@ -299,7 +294,7 @@ export function WorkAdmin(props: Props) {
   if (props.inline) return <section aria-label="Bots" className="grid min-w-0 grid-cols-1 gap-5">{panel}</section>;
   return (
     <GlassDialog open={open} onOpenChange={next => {
-      if (busy || (result?.token && !result.setup) || result?.instruction) return;
+      if (busy || result?.token || result?.instruction) return;
       if (!next) show(undefined);
       setOpen(next);
       props.target?.toggle(next);

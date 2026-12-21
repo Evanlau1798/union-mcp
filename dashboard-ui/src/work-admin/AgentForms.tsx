@@ -8,11 +8,13 @@ import { Avatar, makeAvatar } from './Avatar';
 import type { Subscription } from './EventSubscriptions';
 import { DeliverySummary } from './Delivery';
 import { w } from './labels';
-import { pairText } from './pairCopy';
+import { inboxLabel as text } from './inboxWords';
 
 type Agent = {
   id: string; name: string; platform: string; parent_id: string | null;
   bio?: string | null; avatar?: string | null; scope?: string | null;
+  channel_only?: number;
+  has_connection?: number;
   archived: boolean; keep: boolean; last_seen: number;
   wake_at: number | null; interval_min: number; until: number | null; wake_status: string;
 };
@@ -33,6 +35,7 @@ export function isDots(value: string) {
   return /^(chatgpt[ _-]*)?dots$/i.test(value?.trim());
 }
 export function platformLabel(value: string) {
+  if (value === 'Work client') return text('client');
   if (!/^(grok[ _-]*bot|claude[ _-]*duet)$/i.test(value?.trim())) return value;
   return languageState().resolved === 'en' ? value + ' (' + w('實驗性') + ')' : value + '（' + w('實驗性') + '）';
 }
@@ -41,12 +44,14 @@ const option = (a: Agent, name = a.name) => ({
   value: a.id, label: [name, a.name !== a.platform && platformLabel(a.platform), a.archived && w('已封存')].filter(Boolean).join(' · '),
 });
 
-export function Pair({ data, change, selectCreated }: { data: Snapshot; change: Change; selectCreated?: boolean }) {
+export function Pair({ data, change, selectCreated, linked, resume }: {
+  data: Snapshot; change: Change; selectCreated?: boolean; linked:boolean; resume:(id:string)=>void;
+}) {
   const [choice, select] = useState(platforms[0]);
   const [custom, setCustom] = useState('');
   const [editedName, setName] = useState<string>();
-  const platform = choice === 'custom' ? custom : choice;
-  const name = editedName ?? platform;
+  const platform = !linked ? 'Work client' : choice === 'custom' ? custom : choice;
+  const name = editedName ?? (linked ? platform : '');
   const [parent, setParent] = useState('-');
   const [task, setTask] = useState('-');
   const names = botNames(data.agents);
@@ -54,7 +59,9 @@ export function Pair({ data, change, selectCreated }: { data: Snapshot; change: 
   const groups = new Set(data.rooms.filter(r => r.kind === 'group' && !r.archived).map(r => r.id));
   const tasks = data.tasks.filter(item => !item.native && ['queued', 'running', 'waiting'].includes(item.status)
     && groups.has(item.room_id) && (parent === '-' || item.agent_id === parent));
-  const valid = name.trim() && platform.trim() && (parent === '-' || agents.some(a => a.id === parent))
+  const prior = linked && task === '-' && agents.find(a => !a.scope && a.name.trim().toLowerCase() === name.trim().toLowerCase()
+    && (a.platform.toLowerCase() === platform.trim().toLowerCase() || isDots(a.platform) && isDots(platform)));
+  const valid = !prior && name.trim() && platform.trim() && !(linked && platform.trim() === 'Work client') && (parent === '-' || agents.some(a => a.id === parent))
     && (task === '-' || tasks.some(item => item.id === task));
 
   return (
@@ -63,21 +70,25 @@ export function Pair({ data, change, selectCreated }: { data: Snapshot; change: 
       if (valid) change({ action: 'pair', name: name.trim(), platform: platform.trim(),
         parent_id: parent === '-' ? undefined : parent, task_id: task === '-' ? undefined : task });
     }}>
-      <GlassSelect tempo="quick" label={w('平台')} value={choice}
+      {linked && <GlassSelect tempo="quick" label={w('平台')} value={choice}
         options={[...platforms.map(value => ({ value, label: platformLabel(value) })), { value: 'custom', label: w('自訂') }]}
         onValueChange={value => {
           if (!value) return;
           if (!editedName?.trim()) setName(undefined);
           select(value);
-        }} />
-      {task === '-' && platforms.includes(choice) && <p className="muted text-sm leading-relaxed">{pairText('beforePairing')}</p>}
-      {choice === 'custom' && <label className="grid gap-2">{w('自訂平台')}
+        }} />}
+      {linked && task === '-' && <p className="muted text-sm leading-relaxed">{text('private')}</p>}
+      {linked && choice === 'custom' && <label className="grid gap-2">{w('自訂平台')}
         <GlassInput {...input} required maxLength={64} value={custom} onValueChange={setCustom} />
       </label>}
-      <label className="grid gap-2">{w('Bot 名稱')}
+      <label className="grid gap-2">{linked ? w('Bot 名稱') : text('clientName')}
         <GlassInput {...input} required maxLength={80} value={name} onValueChange={setName} />
       </label>
-      {!!(agents.length || tasks.length || parent !== '-' || task !== '-') && <details>
+      {prior && <div className="grid justify-items-start gap-2 rounded-2xl bg-(--wash) p-3" role="status">
+        <p>{text('existing')}</p>
+        <GlassButton {...chip} type="button" onClick={() => resume(prior.id)}>{text('resume',prior.name)}</GlassButton>
+      </div>}
+      {!linked && !!(agents.length || tasks.length || parent !== '-' || task !== '-') && <details>
         <summary>{w('進階選項')}</summary>
         <div className="mt-2 grid min-w-0 grid-cols-1 gap-3">
           {!!(agents.length || parent !== '-') && <GlassSelect tempo="quick" label={w('上層 Bot')} options={[none(), ...agents.map(a => option(a,names.get(a.id)))]}
@@ -87,7 +98,7 @@ export function Pair({ data, change, selectCreated }: { data: Snapshot; change: 
         </div>
       </details>}
       {task !== '-' && <p className="muted text-xs">{w('新 Bot 將接手此任務並加入對話。')} {w('配對後請私下複製權杖，勿貼到對話中。')}</p>}
-      <GlassButton {...chip} className="chip primary justify-self-end" type="submit" disabled={!valid}>{selectCreated && task === '-' ? w('新增並勾選') : w('新增 Bot')}</GlassButton>
+      <GlassButton {...chip} className="chip primary justify-self-end" type="submit" disabled={!valid}>{!linked ? text('createToken') : selectCreated ? w('新增並勾選') : text('issue')}</GlassButton>
     </form>
   );
 }
@@ -264,11 +275,11 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
           onChange={keep => change({ ...archive, keep })} />
       </div>
       <div className="flex flex-wrap justify-end gap-2">
-        {!agent.archived && !rotate && <GlassButton {...chip} onClick={() => setRotate(true)}>{w('重新配對')}</GlassButton>}
+        {!agent.channel_only && !agent.archived && !rotate && <GlassButton {...chip} onClick={() => setRotate(true)}>{w('重新配對')}</GlassButton>}
         <GlassButton {...chip} className={agent.archived ? 'chip link' : 'chip danger'}
           onClick={() => change({ ...archive, archived: !agent.archived })}>{agent.archived ? w('還原') : w('封存')}</GlassButton>
       </div>
-      {rotate && !agent.archived && <div className="space-y-2">
+      {!agent.channel_only && rotate && !agent.archived && <div className="space-y-2">
         <p role="alert">{w('重發後，原權杖立即失效。')} {agent.scope == null && w('原網址和事件訂閱將立即失效。')}</p>
         <div className="flex justify-end gap-2">
           <GlassButton {...chip} onClick={() => setRotate(false)}>{t('取消')}</GlassButton>
@@ -283,8 +294,13 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
   );
 }
 
+export function manualOnly(agent:Agent) {
+  return agent.platform === 'Work client' && !agent.channel_only && !agent.has_connection;
+}
+
 export function AgentStatus({ agent, item }: { agent: Agent; item?: Subscription }) {
   const status = agent.archived ? w('已封存') : agent.id === 'codex' ? w('這部電腦') : agent.scope != null ? w('限此任務')
+    : manualOnly(agent) ? text('token')
     : item?.paired ? w('已配對') : item ? w('尚未配對') : t('未知');
   return <span className="flex flex-wrap gap-x-2 gap-y-1 text-xs wrap-anywhere">
     <span>{status}</span>

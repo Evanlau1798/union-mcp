@@ -1,8 +1,10 @@
-import { ChannelChoices, ChannelCopy, ResumeConnection, channelHealth } from './ConnectionGuide';
+import { platformNames, title, type Platform } from '@/onboarding/flow';
+import { label } from '@/onboarding/words';
+import { ChannelCopy, clientSettings, channelHealth } from './ConnectionGuide';
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
 import { WorkAdmin } from '@/work-admin/WorkAdmin';
-import { workEnabled } from '@/features';
+import { onboardingPreview, workEnabled } from '@/features';
 import { usesExternalTunnel } from './ChannelSetup';
 import { ChannelEditor } from './ChannelEditor';
 import { channelColor } from '@/request-display';
@@ -21,14 +23,12 @@ import {
   GlassDialogTitle,
 } from '@/components/liquid-glass/glass-dialog';
 import { toast } from '@/components/liquid-glass/glass-toast';
-import type { ChannelKind, ChannelView, InstanceView } from '@/types';
+import type { ChannelView, InstanceView } from '@/types';
 
 type Props = {
   channels: ChannelView[];
   instances: InstanceView[];
-  onOpenAdd: (kind?: ChannelKind) => void;
-  showBots: boolean;
-  onBotsShown: () => void;
+  onOpenAdd: (channel?: ChannelView) => void;
   onImportAutostart: () => Promise<void>;
   onEditChannel: (id: string, patch: Record<string, unknown>) => Promise<void>;
   onServiceAction: (channelId: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
@@ -52,7 +52,7 @@ export function ChannelsView(props: Props) {
         ? 'mx-auto grid max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
         : 'mx-auto max-w-6xl'}>
         <ChannelList {...props} />
-        {workEnabled && <WorkAdmin inline startPair={props.showBots} onPairShown={props.onBotsShown} />}
+        {workEnabled && <WorkAdmin inline />}
       </div>
     </div>
   );
@@ -116,7 +116,7 @@ function ChannelList({
             <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">{channels.length} {t('個')}</span>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <GlassButton
+            {!onboardingPreview && <GlassButton
               size="sm"
               pull={false}
               material="tinted"
@@ -127,7 +127,7 @@ function ChannelList({
             >
               <HugeiconsIcon icon={Download01Icon} className="size-3.5 text-[#6E6E73] dark:text-[#98989D]" />
               {t('匯入自啟動')}
-            </GlassButton>
+            </GlassButton>}
             <GlassButton
               size="sm"
               material="tinted"
@@ -142,9 +142,7 @@ function ChannelList({
 
         <section className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
           {channels.length === 0 ? (
-            <div className="px-3 py-1 sm:px-4">
-              <ChannelChoices start={onOpenAdd} />
-            </div>
+            <p className="muted px-4 py-6 text-sm">{label('intro')}</p>
           ) : (
             channels.map((ch) => {
               const hasServices = ch.service_names.length > 0;
@@ -181,6 +179,13 @@ function ChannelList({
                         <span>{health.label}</span>
                         {metaParts.join(' · ')}
                       </span>
+                      {ch.managed && ch.setup_checks && <span className="muted col-start-2 flex flex-wrap gap-x-2 text-xs">
+                        {ch.setup_checks.length ? ch.setup_checks.map(({platform:p,verified_at}) =>
+                          Object.hasOwn(platformNames,p) && <time key={p} dateTime={new Date(verified_at).toISOString()}
+                            title={new Date(verified_at).toLocaleString(document.documentElement.lang || undefined)}>
+                            {label('pastCheck',title(p as Platform))}
+                          </time>) : label('notVerified')}
+                      </span>}
                       {ch.paused ? (
                         <GlassButton
                           size="sm"
@@ -198,7 +203,10 @@ function ChannelList({
                   </div>
 
                   <div className="channel-actions flex min-w-0 flex-wrap items-center justify-end gap-2">
-                    <ResumeConnection channel={ch} />
+                    {ch.managed && (ch.config.tunnel_id || clientSettings(ch)) ? (
+                      <GlassButton size="sm" pull={false} material="tinted" className="chip link" aria-haspopup="dialog"
+                        onClick={() => onOpenAdd(ch)}>{label(ch.setup_checks?.length ? 'checkAgain' : 'resume')}</GlassButton>
+                    ) : null}
                     <ChannelCopy channel={ch} />
                     <GlassButton
                       size="sm"
@@ -346,7 +354,7 @@ function ChannelList({
           </GlassDialogIcon>
           <GlassDialogTitle>{t('移除通道「{0}」？', deleteTarget?.name ?? '')}</GlassDialogTitle>
           <GlassDialogDescription>
-            {t('此操作會停止該通道對應的背景服務（如有）、將其移出開機自啟動設定，並從控制台清單刪除。')}
+            {onboardingPreview ? label('previewRemove') : t('此操作會停止該通道對應的背景服務（如有）、將其移出開機自啟動設定，並從控制台清單刪除。')}
           </GlassDialogDescription>
           <GlassDialogFooter>
             <GlassDialogClose>{t('取消')}</GlassDialogClose>

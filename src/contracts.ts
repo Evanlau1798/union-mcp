@@ -16,6 +16,9 @@ const openContext = z.strictObject({
   for_tools: z.array(id).min(1).max(catalogSize).optional().describe('Exact tools planned for this task. Bundle their static guides and required rules.'),
   include_guides: z.array(id).max(16).optional().describe('Bundle full required documents plus these guide IDs. Use [] for rules only or ["guide:browser"] for Ego.'),
 });
+const verifyContext = z.strictObject({
+  action:z.literal('verify'), code:z.string().regex(/^[A-Z2-9]{3}-[A-Z2-9]{2}$/).describe('One-time dashboard connection code.'),
+});
 const contextSchema = z.union([
   openContext,
   openContext.extend({ mode: z.literal('work'), work_token: id.describe('Private Work pairing token.'),
@@ -28,7 +31,9 @@ const contextSchema = z.union([
 ]);
 export const botContextSchema=z.union([
   contextSchema.options[1].omit({mode:true,work_token:true}).partial({cwd:true}),
-  ...contextSchema.options.slice(2),
+  ...contextSchema.options.slice(2), verifyContext,
+  z.strictObject({action:z.literal('claim'),code:z.string().regex(/^UBOT-[A-F0-9]{4}(-[A-F0-9]{4}){2}$/)
+    .describe('Short-lived pairing code for this private connector only. Never echo or persist it.')}),
 ]);
 const docSource = z.object({ kind: z.literal('document'), doc_id: id }).strict();
 const fileSource = z.object({ kind: z.literal('file'), path: nativePath }).strict();
@@ -200,10 +205,10 @@ export const toolDefinitions = {
   browser_use: browserTool,
   computer_use: desktopTool,
   context: {
-    description: 'Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone.' +
+    description: 'For a connection test only use context(action="verify",code="XXX-XX") with the exact dashboard code. No cwd or task needed. Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone.' +
       (workCatalog ? ' For optional Work collaboration use mode="work" and work_token to receive guide:work and a private snapshot. To check new messages in one call add inbox_after:0.' : '') +
       ' Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
-    schema: workCatalog ? contextSchema : z.union([openContext, contextSchema.options[2], contextSchema.options[3]]),
+    schema: workCatalog ? z.union([...contextSchema.options,verifyContext]) : z.union([openContext, contextSchema.options[2], contextSchema.options[3],verifyContext]),
     readOnly: false,
     destructive: false,
   },

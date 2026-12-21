@@ -165,6 +165,7 @@ export class HostObserver {
     }
   }
 
+  get checks(){return this.store.checks;}
   setHttpInFlight(count: number): void {
     this.httpInFlight = Math.max(0, count);
     this.syncSnapshot();

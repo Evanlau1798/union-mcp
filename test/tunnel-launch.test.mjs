@@ -39,13 +39,29 @@ async function channel(t){
   return {root,app,manager,store,config,profile,service,secrets,calls,read:()=>readFileSync(config,'utf8')};
 }
 
+test('creating or resuming a channel rejects admin keys and copied commands before storing anything',async t=>{
+  const f=await channel(t);
+  const create={kind:'stdio_openai_tunnel',name:'Second',slug:'second',tunnel_id:'tunnel_'+'b'.repeat(32),
+    openai_tunnel_executable:path.join(f.root,'openai-tunnel-client.exe')};
+  for(const key of ['sk-admin-synthetic','  SK-ADMIN-synthetic  ','$env:OPENAI_API_KEY="sk-admin-synthetic"',
+    'openai-tunnel-client.exe run','"sk-admin-synthetic"','secret\nsecond','  ']){
+    const rejected=e=>e.name==='ZodError'&&!e.message.includes('synthetic');
+    await assert.rejects(f.manager.createChannel({...create,openai_api_key:key}),rejected);
+    await assert.rejects(f.manager.updateChannel('openai',{openai_api_key:key}),rejected);
+  }
+  assert.equal(f.store.getChannel('second')==null,true);
+  assert.deepEqual(f.secrets,[secret]);
+  await f.manager.updateChannel('openai',{openai_api_key:'  sk-proj-valid\r\n'});
+  assert.deepEqual(f.secrets,[secret,'sk-proj-valid']);
+});
+
 test('another managed channel cannot accidentally take the same main binding',async t=>{
   const f=await channel(t);
   const specification={kind:'stdio_openai_tunnel',slug:'other',name:'Other',
     openai_tunnel_executable:path.join(f.root,'openai-tunnel-client.exe')};
   const duplicate={code:'TUNNEL_IN_USE'};
   await assert.rejects(f.manager.createChannel({...specification,tunnel_id:tunnelId,
-    openai_api_key:'must not replace the key',start_immediately:true}),duplicate);
+    openai_api_key:'must-not-replace-the-key',start_immediately:true}),duplicate);
   assert.equal(f.secrets.length,1);
   assert.equal(f.store.getChannel('other')==null,true);
   const second='tunnel_'+'b'.repeat(32);

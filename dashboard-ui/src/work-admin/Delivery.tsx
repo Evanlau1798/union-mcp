@@ -4,6 +4,7 @@ import { GlassButton } from '@/components/liquid-glass';
 import { chip } from './AgentForms';
 import type { Subscription } from './EventSubscriptions';
 import { pairText as say } from './pairCopy';
+import { inboxLabel as text } from './inboxWords';
 import { w } from './labels';
 
 const states = {
@@ -46,17 +47,18 @@ export function DeliverySummary({ item, compact }: { item: Subscription; compact
   const { resolved } = useLanguage();
   const waiting = useBefore(item.waiting_until);
   const receiving = item.active_events.length || item.wake?.connected || item.device?.connected;
+  const inactive = item.paired && !item.wake && !item.device && !receiving && !waiting;
   const last = item.last_read_at ?? Math.max(0, ...item.logs.map(l => l.read_at ?? 0));
   const latest = item.logs[0];
   const replied = Math.max(0, ...item.logs.map(l => l.reply_at ?? 0));
   return <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
     {item.paused && <strong>{w('通知已暫停')}</strong>}
-    {!item.paused && <strong>{w(waiting ? '等待收件中' : receiving ? '可接收事件' : '收件尚未確認')}</strong>}
+    {!item.paused && <strong>{inactive ? text('off') : w(waiting ? '等待收件中' : receiving ? '可接收事件' : '收件尚未確認')}</strong>}
     {last > 0 && <span>{w('上次查收')} · {new Date(last).toLocaleString(resolved)}</span>}
     {replied > 0 && <span>{say('latest')} · {new Date(replied).toLocaleString(resolved)}</span>}
     {item.device && <span>{w('裝置')} · {w(item.device.connected ? '連線中' : item.device.paired_at ? '離線' : '等待配對')}</span>}
     {!item.device && item.wake && <span>WSS · {w(item.wake.connected ? '連線中' : '等待 Muse 連線')}</span>}
-    {!compact && !item.device && !item.wake && !item.active_events.length && <span>{w(item.events.length ? '等待訂閱' : '未啟用')}</span>}
+    {!compact && !inactive && !item.device && !item.wake && !item.active_events.length && <span>{w(item.events.length ? '等待訂閱' : '未啟用')}</span>}
     {latest && <span>{w('最近投遞')} · {state(latest)}</span>}
     {!!item.delayed && <strong className="text-amber-800 dark:text-amber-300">{w('已延遲')} · {item.delayed}</strong>}
     {!!item.expires_at && <Expiry key={item.expires_at} at={item.expires_at} ttl={item.ttl_ms} />}

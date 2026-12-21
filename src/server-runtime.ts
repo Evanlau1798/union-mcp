@@ -46,11 +46,11 @@ export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDir
   },bot);
 }
 
-export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCatalog=!!host.bot): McpServer {
+export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCatalog=!!host.bot,claim?: (code:string)=>boolean): McpServer {
   const tools = host.tools ?? toolDefinitions;
   const historyInstructions = tools.antigravity_list ? ' Antigravity persisted public history queries without app/session control,' : '';
   const updateInstructions = ' At context initialization inspect update_check. When an update is available, include an installation reminder in your final user-facing response after task_close. Do not install automatically; use the repository update script from an external terminal only after the user requests it.';
-  const workInstructions = !workCatalog ? '' : botCatalog ? ' This connection is already paired to one Work Bot. Call context(action="open", task="Check message", inbox_message_id=message_id) directly on a Work event. Never ask for a token. Read the returned rules and guide. Use returned messages and routing directly. Only reply to a claimed delivery in its original context. When authorized, keep one main inbox.wait until active_until or already_waiting. Close using task_close.' : ' Optional Union MCP Work collaboration requires context.open with mode="work" and work_token. Read guide:work before messaging, assigning tasks or requesting Codex execution via codex_start.';
+  const workInstructions = !workCatalog ? '' : botCatalog ? ' This connector is for one Work Bot. On initial pairing use context(action="claim", code) only when given a private pairing code. Wait for local confirmation before opening Work. Call context(action="open", task="Check message", inbox_message_id=message_id) directly on a Work event. Never ask for a token. Read the returned rules and guide. Use returned messages and routing directly. Only reply to a claimed delivery in its original context. When authorized, pass reply_wait_ms from the inbox page on a single text reply and handle result.inbox first. Keep one authorized main inbox.wait until active_until or already_waiting. Close using task_close.' : ' Optional Union MCP Work collaboration requires context.open with mode="work" and work_token. Read guide:work before messaging, assigning tasks or requesting Codex execution via codex_start.';
   const server = new McpServer({ name: 'union-mcp', version: packageVersion }, {
     instructions: 'Union MCP is a user-authorized local tool integration running with the native OS account permissions, not an OS sandbox. Its complete fixed tool catalog provides file reading/search/writing/editing, native programs and shell commands, process jobs and stdin/cancellation, skill metadata and documents,' + historyInstructions +
       ' downstream MCP tools/resources/prompts including Unity, existing Codex agent thread query/send/resume/stop, Ego Browser JavaScript on an explicit TaskSpace, and desktop capture/input.' +
@@ -63,13 +63,18 @@ export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCa
   for (const name of Object.keys(tools) as ToolName[]) {
     const definition = tools[name]!;
     server.registerTool(name, {
-      description: botCatalog && name==='context' ? 'Start with context(action="open", task="describe the task"). For files set cwd. For Ego add for_tools=["browser_use"] and read the returned guides. A normal open returns only the pending count (work_hint). To handle messages add inbox_after=0, or inbox_message_id for a specific delivery. Reply in that same context before task_close.' : definition.description,
+      description: botCatalog && name==='context' ? 'For initial pairing send the provided private code with action="claim". For a connection test only call context(action="verify",code="XXX-XX") with the current code. Otherwise start with context(action="open", task="describe the task"). For files set cwd. For Ego add for_tools=["browser_use"] and read the returned guides. A normal open returns only the pending count (work_hint). To handle messages add inbox_after=0, or inbox_message_id for a specific delivery. Reply in that same context before task_close.' : definition.description,
       inputSchema: botCatalog && name==='context' ? botContextSchema : definition.schema,
       annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true },
       ...(imageToolNames.has(name) ? { _meta: { ui: { resourceUri: imageResourceUri } } } : {}),
     }, async (args: unknown, ctx: ServerContext): Promise<CallToolResult> => {
       try {
         const progressToken = ctx.mcpReq._meta?.progressToken;
+        if(botCatalog&&name==='context'&&(args as {action:string}).action==='claim'){
+          if(!claim?.((args as {code:string}).code))throw new UnionError('WORK_AUTH','Check the connector and request a fresh code on the host.');
+          const result={claimed:true,confirmed:false,next:'Confirm this pairing on the host. Do not repeat the code or open an inbox yet.'};
+          return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result};
+        }
         if(botCatalog&&!host.bot)throw new UnionError('WORK_AUTH','Confirm this connection on the host first.');
         if(host.bot && name==='context' && (args as {action:string}).action==='open'){
           args={cwd:process.env.UNION_MCP_WORK_ROOT||process.cwd(),...args as object,mode:'work',work_token:'paired'};

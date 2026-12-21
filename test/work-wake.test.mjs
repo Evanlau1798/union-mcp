@@ -10,10 +10,11 @@ import { createServer as httpServer } from 'node:http';
 import { Readable } from 'node:stream';
 import WebSocket from 'ws';
 import { WorkStore } from '../dist/work-store.js';
-import { changeConnection, connections, botRequest } from '../dist/work-connections.js';
+import { pairInbox, confirmEventClient } from './work-event-fixture.mjs';
+import { changeConnection } from '../dist/work-connections.js';
 import { serveWork } from '../dist/dashboard-work.js';
 import { pruneNotifications } from '../dist/work-events.js';
-async function fixture(t) {
+async function fixture(t,{legacy=false}={}) {
   const store=new WorkStore(':memory:');
   const db=store.db;
   const origin='https://mcp.example.invalid';
@@ -40,10 +41,7 @@ async function fixture(t) {
     },local,()=>true);
     return {status,...result};
   };
-  assert(changeConnection(db,origin,{agent_id,action:'create'}));
-  const [{url}]=connections(db);
-  botRequest(db,new URL(url).pathname.split('/')[2],origin,'subject');
-  assert(changeConnection(db,origin,{agent_id,url,action:'confirm'}));
+  const {url}=(legacy?confirmEventClient:pairInbox)(db,agent_id,origin,'subject');
   const arm=async()=>{
     const result=await settings('arm');
     assert.equal(result.wake_url,'wss://wake.example.invalid/event');
@@ -99,7 +97,7 @@ test('WebSocket wake is local opt-in, single-recipient, durable through a gap, a
 });
 
 test('a reconnected receiver skips acknowledged mail and identifies socket deliveries in the dashboard', {timeout:10000},async t=>{
-  const {arm,start,stop,dial,settings,send,user,call,room_id,agent_id,db}=await fixture(t);
+  const {arm,start,stop,dial,settings,send,user,call,room_id,agent_id,db}=await fixture(t,{legacy:true});
   await start();
   const key=await arm();
   const client=dial(key);
@@ -301,7 +299,7 @@ test('one-time device proof, session renewal, offline backlog and revocation',{t
 });
 
 test('device expiry, exclusive pairing and immediate preference and identity invalidation',{timeout:7500},async t=>{
-  const {start,device,agent_id,db,settings,user,dial}=await fixture(t);
+  const {start,device,agent_id,db,settings,user,dial}=await fixture(t,{legacy:true});
   let now=Date.now();
   t.mock.method(Date,'now',()=>now);
   await start();

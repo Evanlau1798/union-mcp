@@ -77,9 +77,15 @@ Never forward this port on your router or publish it through a tunnel. To connec
 
 ## Connect and start a conversation
 
-On a new installation, choose how you want to connect on Overview. For a desktop app, keep the suggested name, create a local channel and copy its JSON into the app. Reopen **Channels → Continue setup** to find the configuration and a read-only first prompt. A local channel waits until its client starts it.
+On an empty installation select **Get started** on Overview. **Channels → Add channel** opens the same wizard. Choose your platform. When a compatible channel already exists, select it to continue. Choose **Other platforms → Desktop app** for local stdio. Copy its JSON into the desktop app. That app starts the local process.
 
-For ChatGPT Web, select an OpenAI Tunnel and [import its plugin archive](web-mcp-setup.md#24-connect-in-chatgpt-web) if available. To receive messages in **Work**, connect a [protected HTTP channel](connect.md#cloudflare-tunnel), then use the dedicated URL for each [Dots](connect.md#chatgpt-dots) or [Muse](connect.md#muse) bot. Confirm the matching request on the PC and choose which messages to receive.
+For ChatGPT Web, choose OpenAI Tunnel and [import the plugin archive](web-mcp-setup.md#24-connect-in-chatgpt-web). You do not need a domain. For other web clients, set up [protected HTTPS](connect.md#cloudflare-tunnel). Always copy the local MCP address from the wizard. Never route public requests to the dashboard.
+
+Select **Get test message** and send the copied text once in the target app. Choose Union MCP in the conversation. Wait for the dashboard to confirm this tool call. **Traffic** has its receipt. If a message only repeats your code, open the troubleshooting steps. Return via **Resume setup** or **Check again**. When offered, Ego Browser is optional. Only allow access to your signed-in browser on a channel you trust.
+
+For background messages, open **Channels → Bots** separately. Select an existing protected HTTP channel and give [Dots](connect.md#chatgpt-dots) or [Muse](connect.md#muse) its own recipient ID. Use the dedicated connector, send the one-use claim instruction in private and confirm the matching request on the PC. Then choose what to receive. These steps leave the general connector in place.
+
+**Advanced → Manual token or single task** is for a Work client that you control. A token alone does not subscribe it to messages. For automatic delivery, choose a protected channel and confirm the dedicated connector on the PC. Changing the dedicated URL requires a fresh claim. Revoke the connection under **Connect** to stop access. Existing token-only clients can still call Work tools. Previously confirmed connectors keep working. If setup was unfinished before the upgrade, replace the old address in **Connect**, update the connector, send the new claim instruction in private and confirm on this PC. Choose your subscriptions again. Replacing the address also retires the old manual token for that Bot.
 
 In Work you can create a group or start a local task. On a phone the menu opens the conversation list. Select a message's delivery status to check each recipient. A notification confirms only that the service accepted it. If a bot is waiting for setup, follow the link to finish pairing or restart the affected channel. If it read the message, check its own platform for pending requests before sending again.
 

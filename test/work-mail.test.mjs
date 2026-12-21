@@ -1,3 +1,4 @@
+import {confirmEventClient,pairInbox} from './work-event-fixture.mjs';
 import './enable-work.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -7,13 +8,12 @@ import {join} from 'node:path';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {UnionHost} from '../dist/host.js';
-import {connections,botRequest,changeConnection} from '../dist/work-connections.js';
+import {changeConnection} from '../dist/work-connections.js';
 import {WorkStore} from '../dist/work-store.js';
 import {recordRetrieval} from '../dist/work-receipts.js';
 import {initMail,changeMail,tickMail,removeMailAccount,mailSettings} from '../dist/work-mail.js';
 import {handling,markReminder} from '../dist/work-handling.js';
 import {mute} from '../dist/work-recovery.js';
-
 async function setup(t,file=':memory:'){
   const store=new WorkStore(file),db=store.db;
   t.after(()=>{if(db.isOpen)store.close()});
@@ -179,9 +179,9 @@ test('disabling the route during a read reminder returns the claim to the remain
 
 test('a one-shot wake closing after dispatch still gives the bot its configured pickup window',async t=>{
   const {db,agent_id,room_id,enable,post,advance,tick,state,sent}=await setup(t);
+  pairInbox(db,agent_id,'https://union.example.invalid');
   await enable();
   const {wakeState}=await import('../dist/work-wake.js');
-  changeConnection(db,'https://union.example.invalid',{action:'create',agent_id});
   wakeState(db,agent_id);
   db.prepare(`INSERT INTO work_wake(actor,expires,kinds) VALUES(?,?,'["work.direct_message"]')`)
     .run(agent_id,Date.now()+600000);
@@ -215,10 +215,7 @@ test('a live Muse receiver blocks only read recovery and its loss allows one fal
     t.after(()=>{if(prior===undefined)delete process.env[name];else process.env[name]=prior});
   }
   const {wakeState}=await import('../dist/work-wake.js');
-  assert.ok(changeConnection(db,origin,{action:'create',agent_id}));
-  const [{url}]=connections(db);
-  botRequest(db,new URL(url).pathname.split('/')[2],origin,'proof');
-  assert.ok(changeConnection(db,origin,{action:'confirm',agent_id,url}));
+  pairInbox(db,agent_id,origin,'proof');
   await enable();
   wakeState(db,agent_id);
   const now=Date.now();
@@ -242,6 +239,7 @@ test('a live Muse receiver blocks only read recovery and its loss allows one fal
 
 test('only a stalled addressed read without native transport gets one shared reminder',async t=>{
   const {db,post,enable,advance,tick,sent,agent_id,room_id}=await setup(t);
+  confirmEventClient(db,agent_id);
   await enable();
   const msg=await post();
   recordRetrieval(db,agent_id,[msg]);
@@ -446,6 +444,7 @@ test('a synthetic reply that creates its own read receipt does not prove a prior
 
 test('a native subscription created during dispatch cancels the email resume without losing ownership',async t=>{
   const {agent_id,db,enable,post,room_id,advance,tick,route}=await setup(t);
+  confirmEventClient(db,agent_id);
   await enable();
   const msg=await post();
   recordRetrieval(db,agent_id,[msg]);
@@ -473,10 +472,7 @@ test('a paired MCP host must read the real Union test and send both halves befor
     rmSync(cwd,{recursive:true,force:true,maxRetries:3});
   });
   const origin='https://example.invalid';
-  assert.ok(changeConnection(db,origin,{action:'create',agent_id}));
-  const [{url}]=connections(db);
-  const bot=botRequest(db,new URL(url).pathname.split('/')[2],origin,'proof');
-  assert.ok(changeConnection(db,origin,{action:'confirm',agent_id,url}));
+  const {url,bot}=pairInbox(db,agent_id,origin,'proof');
   await change('test',input);
   const [{message_id,code}]=sent;
   const scheduled=await host.work.open({action:'open',task:'Scheduled inbox',mode:'work',cwd,inbox_after:0},undefined,bot);

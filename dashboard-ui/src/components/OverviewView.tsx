@@ -1,5 +1,6 @@
 import { t, translateLabel } from '@/i18n';
-import { channelHealth, FirstConnection, type StartChannel } from './ConnectionGuide';
+import { useState } from 'react';
+import { channelHealth, FirstConnection } from './ConnectionGuide';
 import { GlassButton } from './liquid-glass';
 import { channelColor,failed,isSlow,toolLabel,formatTime, requestStatus } from '@/request-display';
 import { describeRequest } from '../../../src/dashboard-request-summary';
@@ -22,8 +23,7 @@ type Props = {
   onTool:(name:string)=>void;
   onOpenTraffic: () => void;
   onOpenChannels: () => void;
-  onConnect: StartChannel;
-  onBots: () => void;
+  onConnect: () => void;
   onOpenSessions: () => void;
 };
 
@@ -38,12 +38,18 @@ export function OverviewView({
   snapshot,
   onSelectRequest,
   onOpenTraffic,onTool,
-  onOpenChannels, onConnect, onBots,
+  onOpenChannels, onConnect,
   onOpenSessions,
 }: Props) {
   const { summary, channels, instances, active_contexts, active_jobs } = snapshot;
-  if (!channels.length && !summary.total_requests && !active_contexts.length && !active_jobs.length) {
-    return <FirstConnection manage={onOpenChannels} start={onConnect} bots={onBots} />;
+  const [later, setLater] = useState(() => {
+    try { return localStorage.getItem('union-skip-welcome') === '1'; } catch { return false; }
+  });
+  if (!later && !channels.length && !summary.total_requests && !active_contexts.length && !active_jobs.length) {
+    return <FirstConnection start={onConnect} later={() => {
+      setLater(true);
+      try { localStorage.setItem('union-skip-welcome', '1'); } catch { /* Private mode. */ }
+    }} />;
   }
   const recent = (snapshot.recent_requests ?? []).slice(0, 40).map(r=>({...r,channel_name:channels.find(c=>c.channel_id===r.channel_id)?.name??r.channel_name}));
 

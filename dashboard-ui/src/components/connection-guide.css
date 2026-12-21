@@ -1,11 +1,21 @@
 .intro-connect.panel {
   display: grid;
-  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
-  gap: clamp(1.5rem, 4vw, 4.5rem);
-  align-items: center;
+  text-align: center;
+  gap: 1rem;
+  justify-items: center;
   padding: clamp(1.25rem, 4vw, 3rem);
   border-radius: 28px;
   background: radial-gradient(ellipse at top left, light-dark(#e4f1ff, #192b43), transparent 72%), var(--panel);
+}
+.intro-mark {
+  display: grid;
+  place-items: center;
+  margin-block: .75rem;
+  width: 5.5rem;
+  aspect-ratio: 1;
+  border-radius: 29%;
+  box-shadow: 0 8px 32px #285da018, inset 0 1px 1px #ffffff65;
+  background: linear-gradient(145deg, light-dark(#ffffffbf,#547496a6),light-dark(#ffffff60,#2f3947aa));
 }
 .connection-choices {
   min-width: 0;
@@ -45,10 +55,7 @@
 .connection-choice:nth-child(2) .connection-symbol { color: light-dark(#00746b,#6cdece); }
 .connection-choice:nth-child(3) .connection-symbol { color: light-dark(#7049ba,#c8abff); }
 .connection-choice:nth-child(4) .connection-symbol { color: light-dark(#a45015,#ffb583); }
-@media (max-width: 767px) {
-  .intro-connect.panel { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.4rem 1rem .65rem; }
-  .intro-connect > :first-child { padding-inline: .25rem; }
-}
+
 @media (max-width: 480px) {
   .connection-choice { gap: .65rem; padding: .875rem .25rem; }
   .connection-symbol { width: 2.25rem; }

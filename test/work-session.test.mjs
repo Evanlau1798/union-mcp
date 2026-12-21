@@ -10,6 +10,7 @@ import { UnionHost } from '../dist/host.js';
 import { HostObserver } from '../dist/host-observer.js';
 import { TelemetryStore } from '../dist/telemetry-store.js';
 import { WorkStore } from '../dist/work-store.js';
+import { claimInbox, pairInbox } from './work-event-fixture.mjs';
 import { botRequest, changeConnection, connections } from '../dist/work-connections.js';
 import { describeRequest } from '../dist/dashboard-request-summary.js';
 
@@ -21,10 +22,7 @@ async function fixture(t) {
   const {agent_id} = await user('pair',{name:'Test'});
   const {room_id} = await user('room',{peer_id:agent_id});
   const origin='https://test.invalid';
-  assert(changeConnection(store.db,origin,{action:'create',agent_id}));
-  const [{url}] = connections(store.db);
-  const bot = botRequest(store.db,new URL(url).pathname.split('/')[2],origin,'sample','test-account');
-  assert(changeConnection(store.db,origin,{action:'confirm',agent_id,url}));
+  const {url,bot}=pairInbox(store.db,agent_id,origin,'sample','test-account');
   const host = new UnionHost({harnessDirectory:fileURLToPath(new URL('../harness/',import.meta.url)),stateDirectory:join(cwd,'state')},bot);
   const dbPath = join(cwd,'observations.sqlite');
   const observer = new HostObserver(host,{dbPath,channelId:'test',transport:'stdio',pollIntervalMs:0});
@@ -135,7 +133,7 @@ for(const action of ['rotate','recover'])test('a replacement connection cannot r
     assert(changeConnection(db,origin,{action,agent_id,url}));
     const next=connections(db)[0].url;
     assert.equal(request(next).confirmed,false);
-    assert(changeConnection(db,origin,{action:'confirm',agent_id,url:next}));
+    assert(claimInbox(db,agent_id,origin,'replacement','test-account',next).confirm());
   }
   const next=request(connections(db)[0].url);
   assert.equal(next.confirmed,true);

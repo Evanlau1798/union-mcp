@@ -1,3 +1,4 @@
+import { label as setup } from '@/onboarding/words';
 import { t, useLanguage } from '@/i18n';
 import { settingsLabels } from './settingsLabels';
 import './SettingsView.css';
@@ -7,7 +8,7 @@ import { RestartControl } from './RestartControl';
 import { LanAccess } from './LanAccess';
 import { Preferences } from './Preferences';
 import { WorkSettings } from '@/work-admin/WorkSettings';
-import { workEnabled } from '@/features';
+import { onboardingPreview, workEnabled } from '@/features';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
@@ -135,6 +136,7 @@ export function SettingsView({
         </nav>
       </div>
       <div className="page-scroll settings-pane" ref={pane}>
+        {onboardingPreview && <p className="px-1 text-sm text-neutral-600 dark:text-neutral-300">{setup('previewNotice')}</p>}
         <section hidden={group !== 'features'}>
           <h2 className="px-1">{t('外觀')}</h2>
           <div className={GROUP_CARD}>
@@ -158,10 +160,10 @@ export function SettingsView({
           <Preferences initial={snapshot.monitoring} images={group==='images'} saveNote={saveNote} />
         </section>
         {workEnabled && <section hidden={group !== 'work'}>
-          <WorkSettings active={group === 'work'} />
+          <WorkSettings active={group === 'work' && !onboardingPreview} />
         </section>}
         <section hidden={group !== 'features'}>
-          <LanAccess />
+          {!onboardingPreview && <LanAccess />}
           <h2 className="mt-3 px-1">{t('帳號與安全')}</h2>
           <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
@@ -254,7 +256,7 @@ export function SettingsView({
                 </GlassButton>
               </div>
 
-              <RestartControl disabled={busyKey !== null} />
+              {!onboardingPreview && <RestartControl disabled={busyKey !== null} />}
               <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                 <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{t('維護停機')}</span>
                 <GlassButton size="sm" pull={false} material="tinted"
@@ -265,8 +267,8 @@ export function SettingsView({
                     void runWithConfirm(
                       'system-shutdown',
                       {
-                        title: t('關閉工作列圖示與 Dashboard？'),
-                        description: t('運作中的 MCP 通道不受影響；之後可點擊 Windows 開始功能表「Union MCP」一鍵重開。'),
+                        title: onboardingPreview ? t('關閉控制台') : t('關閉工作列圖示與 Dashboard？'),
+                        description: onboardingPreview ? setup('previewClose') : t('運作中的 MCP 通道不受影響；之後可點擊 Windows 開始功能表「Union MCP」一鍵重開。'),
                         confirmLabel: t('確認停機'),
                         destructive: true,
                       },

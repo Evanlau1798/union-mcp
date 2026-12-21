@@ -148,19 +148,22 @@ export class WorkMcp {
     recordEventRead(this.store!.db, actor, ids);
   }
 
-  private collect(binding:WorkBinding, input:Row, signal?:AbortSignal, ready?:(page:Row)=>void) {
+  private collect(binding:WorkBinding, input:Row, signal?:AbortSignal, ready?:(page:Row)=>void, permitted?:()=>boolean) {
     const store=this.store!,db=store.db;
     const receiver=binding.receiver??=receiverFor(binding);
     db.exec('BEGIN IMMEDIATE');
     try {
       signal?.throwIfAborted();
       const actor=this.authenticate(binding);
+      if(permitted && !permitted()) return {standby_ended:true};
       const page=store.deliveryView(actor,input,!ready,receiver);
       if(receiver.task && !page.tasks.some(t=>t.id===receiver.task)) throw authError();
       // An exact task notification narrows subsequent waits even without an explicit work_task_id.
       const linked=page.messages[0]?.task_id;
       if(ready && receiver.exact && receiver.catchUp && typeof linked==='string')receiver.task??=linked;
       ready?.(page);
+      if (!receiver.task && receiver.connection && 'wait_ms' in page && Number(page.wait_ms)>0 &&
+          this.links?.replyWaiting(db,actor)) Object.assign(page,{reply_wait_ms:page.wait_ms});
       const ids=page.messages.map(m=>Number(m.id));
       take(db,actor,receiver.owner,ids);
       this.received(actor,page);
@@ -205,14 +208,18 @@ export class WorkMcp {
     const binding: WorkBinding = { actor, token, connection, generation };
     if(inbox_after!==undefined||inbox_message_id!==undefined)
       binding.receiver={...receiverFor(binding),task:scope??request.work_task_id,exact:inbox_message_id!==undefined};
-    let alreadyWaiting=false;
     if (inbox_wait_ms !== undefined) {
       if (inbox_after === undefined || inbox_message_id !== undefined)
         throw new UnionError('INVALID_ARGUMENT', 'Use inbox_wait_ms with inbox_after only.');
       const validate = () => this.authenticate({ token, actor, connection, generation });
-      const poll=await this.store.wait(actor, { after: inbox_after, wait_ms: inbox_wait_ms }, signal, bot ? validate : undefined,binding.receiver);
-      alreadyWaiting=!!poll.already_waiting;
+      const poll=await this.store.wait(actor, { after: inbox_after, wait_ms: inbox_wait_ms }, signal, bot ? validate : undefined,binding.receiver,{source:'open'});
       validate();
+      if (poll.already_waiting) {
+        signal?.throwIfAborted();
+        const work_hint=this.store.hint(actor);
+        const context=this.state.context(request,binding);
+        return {...context,work:{me:actor,...poll},work_hint};
+      }
     }
     if(binding.receiver){
       let opened!:Row;
@@ -225,7 +232,7 @@ export class WorkMcp {
       });
       const work_hint = this.store.hint(actor,binding.receiver.task);
       if (bot) this.links!.recordFirstOpen(this.store.db,bot.id,generation);
-      return {...opened,work:alreadyWaiting?{...work,already_waiting:true}:work,work_hint};
+      return {...opened,work,work_hint};
     }
     // Opening an ordinary tool session must not read private chats, take a delivery
     // or associate an unrelated file operation with the Bot's only active task.
@@ -262,20 +269,7 @@ export class WorkMcp {
     }
     this.state.docs.assertReady(context, this.state.docs.synchronize(context, target));
     if(input.action==='get')return this.collect(binding,input,signal);
-    if (input.action === 'wait') {
-      const guard = () => {
-        if (signal?.aborted) throw new UnionError('WORK_CANCELLED', 'Inbox wait cancelled.');
-        if (!this.store || this.path !== process.env.UNION_MCP_WORK_DB) throw disabled();
-        if (this.state.contexts.get(context_id) !== context) throw new UnionError('SCOPE_CHANGED', 'Work scope changed during the inbox wait.');
-        // getContext renews active contexts. Only ask it to classify a closed or expired context.
-        if (context.state !== 'active' || this.state.now() >= context.expiresAt) this.state.getContext(context_id);
-        if (binding.connection !== undefined) this.authenticate(binding);
-      };
-      binding.receiver??=receiverFor(binding);
-      const result = await this.store.wait(actor, input, signal, guard,binding.receiver).finally(guard);
-      if(result.standby_ended||result.already_waiting)return result;
-      return this.collect(binding,input,signal);
-    }
+    if (input.action === 'wait') return this.wait(context,binding,input,signal);
     if (input.action === 'delegate' && input.task_id !== binding.taskId) {
       throw new UnionError('INVALID_ARGUMENT', 'Open the parent task context before delegating.');
     }
@@ -311,9 +305,35 @@ export class WorkMcp {
     if (input.action === 'send' && input.ack_reply && result.message_id &&
         binding.receiver?.catchUp && !binding.receiver.task && !binding.taskId) {
       const window = standby(this.store.db, actor);
-      if (window.wait_ms > 0) return { ...result, standby: { action: 'wait', after: 0, ...window } };
+      if (window.wait_ms > 0) {
+        const wait = input.reply_wait_ms;
+        if (wait && !result.replayed && !input.task_id && !input.image && input.reply_to &&
+            this.links?.replyWaiting(this.store.db,actor)){
+          const inbox=await this.wait(context,binding,{after:0,wait_ms:Math.min(wait,window.wait_ms)},signal,Number(result.message_id));
+          return inbox.standby_ended ? result : {...result,inbox};
+        }
+        return { ...result, standby: { action: 'wait', after: 0, ...window } };
+      }
     }
     return result;
+  }
+
+  private async wait(context:ContextState,binding:WorkBinding,input:Row,signal?:AbortSignal,replyId?:number):Promise<Row>{
+    const guard=()=>{
+      if (signal?.aborted) throw new UnionError('WORK_CANCELLED', 'Inbox wait cancelled.');
+      if (!this.store || this.path !== process.env.UNION_MCP_WORK_DB) throw disabled();
+      if (this.state.contexts.get(context.id) !== context) throw new UnionError('SCOPE_CHANGED', 'Work scope changed during the inbox wait.');
+      if (context.state !== 'active' || this.state.now() >= context.expiresAt) this.state.getContext(context.id);
+      if (binding.connection !== undefined) this.authenticate(binding);
+    };
+    const receiver=binding.receiver??=receiverFor(binding);
+    const permitted=()=>!!this.links?.replyWaiting(this.store!.db,binding.actor)&&
+      !this.store!.db.prepare("SELECT 1 FROM work_silent WHERE actor=? AND room=''").get(binding.actor);
+    const result=await this.store!.wait(binding.actor,input,signal,guard,receiver,replyId?
+      {source:'reply',replyId,permitted}:undefined).finally(guard);
+    if(result.standby_ended||result.already_waiting)return result;
+    if(replyId&&!permitted())return {standby_ended:true};
+    return this.collect(binding,input,signal,undefined,replyId?permitted:undefined);
   }
 
   async finish(binding: WorkBinding, tool: ToolName | undefined, data?: Row, args?: Row): Promise<Row | undefined> {

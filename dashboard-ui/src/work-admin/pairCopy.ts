@@ -31,7 +31,12 @@ const messages = {
   openMuse: ['開啟 Muse','Open Muse','打开 Muse','Muse を開く'],
   openChatGPT: ['開啟 ChatGPT','Open ChatGPT','打开 ChatGPT','ChatGPT を開く'],
   advanced: ['管理連結','Manage link','管理链接','リンクを管理'],
-  confirm: ['使用你的 AI 平台連接下方網址，再回到這裡確認要求。','Connect to the URL below from your AI platform, then return to confirm the request.','在 AI 平台连接下方网址，然后回到这里确认请求。','AI プラットフォームで下の URL に接続し、ここに戻ってリクエストを確認してください。'],
+  confirm: [
+    "在平台新增這個網址並登入，再回到這裡取得認領指令。",
+    "Add this URL on the platform, sign in, then return here to get the pairing prompt.",
+    "在平台添加此网址并登录，再回到这里获取认领指令。",
+    "この URL を追加してログインしたら、ここに戻って確認用の指示を取得してください。",
+  ],
   purpose: ['新增 Bot 後，在工作區傳私訊或邀請它加入群組。','Add a bot to message it directly or invite it to a group in the workspace.','添加 Bot 后，在工作区发送私信或邀请它加入群组。','Bot を追加するとワークスペースで個別にやり取りしたり、グループに招待したりできます。'],
   permissions: [
     '連線後，Bot 可使用這台電腦的工具。請只連接信任的平台。',
@@ -75,16 +80,16 @@ const messages = {
     'ローカルの管理画面で Cloudflare チャンネルを確認してください。既存の接続を優先し、必要な場合のみ作成します。設定変更や起動の前に私の許可を取り、ログイン制限を維持し、管理画面は公開しないでください。',
   ],
   dotsConnect: [
-    '在 ChatGPT「外掛程式」新增自訂 MCP 伺服器，先貼上完整網址。授權後若外掛詳情的「應用程式」仍有「連接」，請按下並完成授權，再回來確認。',
-    'In ChatGPT Plugins, add a custom MCP server and paste the full URL first. After authorization, check Apps in the plugin details. If Connect is still visible, select it and finish signing in, then return here.',
-    '在 ChatGPT“插件”中添加自定义 MCP 服务器，先粘贴完整网址。授权后若插件详情的“应用”仍有“连接”，请点击并完成授权，再回来确认。',
-    'ChatGPT のプラグインでカスタム MCP サーバーを追加し、先に完全な URL を入力します。認可後、詳細画面のアプリに「接続」があれば選択し、認可を済ませてからここに戻ります。',
+    "在 ChatGPT「外掛程式」新增自訂 MCP 伺服器，貼上完整網址。若「應用程式」仍顯示「連接」，請點選並完成授權。再回到這裡取得認領指令。",
+    "In ChatGPT Plugins, add a custom MCP server using the full URL. If Apps still shows Connect, select it and finish signing in. Return here to get the pairing prompt.",
+    "在 ChatGPT“插件”中添加自定义 MCP 服务器，粘贴完整网址。如果“应用”里仍显示“连接”，请点击并完成授权。再回到这里获取认领指令。",
+    "ChatGPT のプラグインでカスタム MCP サーバーを追加し、URL 全体を貼り付けます。アプリに「接続」があれば選んで認可し、ここに戻って確認用の指示を取得してください。",
   ],
   museConnect: [
-    '在 Muse 開啟新的私人對話，請它新增 MCP 連接器。核對網址後按「連結」，授權後回來確認。',
-    'Open a new private chat in Muse and ask it to add an MCP connector. Check the URL, select Connect, authorize it and return here to confirm.',
-    '在 Muse 打开新的私人对话，让它添加 MCP 连接器。核对网址后点击“连接”，授权后回来确认。',
-    'Muse の新しい非公開チャットで MCP コネクタの追加を依頼します。URL を確認して「接続」を選び、認可後にここで承認してください。',
+    "在 Muse 的私人對話請它新增 MCP 連接器。核對網址後按「連結」，完成授權，再回到這裡取得認領指令。",
+    "Ask Muse to add an MCP connector in a private chat. Check the URL, select Connect and authorize it. Return here to get the pairing prompt.",
+    "在 Muse 的私人对话中请它添加 MCP 连接器。核对网址后点击“连接”，完成授权，再回到这里获取认领指令。",
+    "Muse の非公開チャットで MCP コネクタの追加を依頼します。URL を確認して「接続」を選び、認可後にここで確認用の指示を取得してください。",
   ],
   callback: [
     '在 Cloudflare Access 的 Managed OAuth 重新導向清單核對完整回呼網址。只加入缺少的網址，保留其他項目。',
@@ -114,10 +119,10 @@ const messages = {
     'ペアリング後、次の確認用の指示を接続したサービスに貼り付けるよう案内してください。',
   ],
   trial: [
-    '在平台選取這個連接器，貼上試用指令檢查連線。這一步不會讀取訊息。自動收件可稍後設定。',
-    'Select this connector and paste the test prompt to check the connection without reading messages. You can set up automatic delivery later.',
-    '在平台选择这个连接器，粘贴试用指令检查连接。这一步不会读取消息。稍后可设置自动收信。',
-    'サービス側でこのコネクタを選び、確認用の指示を貼り付けます。メッセージは読みません。自動受信は後から設定できます。',
+    "在平台選取這個連接器，貼上試用指令。這只會測試連線，不會讀取訊息。",
+    "Select this connector on the platform and paste the test prompt. This checks the connection without reading messages.",
+    "在平台选择这个连接器，粘贴试用指令。只测试连接，不会读取消息。",
+    "接続先でこのコネクタを選び、確認用の指示を貼り付けます。接続のみを確認し、メッセージは読みません。",
   ],
 } as const;
 export function pairText(key: keyof typeof messages) {

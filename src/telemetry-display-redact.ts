@@ -23,7 +23,7 @@ export function redactCliString(value:string):string{
   return standalone&&standalone[2]===undefined&&standalone[0]===value.trim()?value:'[REDACTED_SENSITIVE_COMMAND]';
  }
  if(/-----BEGIN (?:[A-Z ]* )?PRIVATE KEY-----/.test(value))return '[REDACTED_KEY]';
- return value.replace(/(?:uwake|upair)_[a-f0-9]{64}/gi,'[REDACTED_KEY]');
+ return value.replace(/(?:uwake|upair)_[a-f0-9]{64}|UBOT(?:-[a-f0-9]{4}){3}/gi,'[REDACTED_KEY]');
 }
 function clean(value:unknown,depth=0):unknown{
  if(depth>=8)return '[MAX_DEPTH]';

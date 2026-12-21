@@ -54,3 +54,38 @@ test('parallel first-use setup never overwrites an existing account',async t=>{
   assert.throws(()=>writeAuthFile(file,'later','password123',Date.now(),true),{code:'EEXIST'});
   assert.equal(readAuthFile(file).username,'first');
 });
+
+test('an isolated preview keeps its port without taking over the installed dashboard or tray',async t=>{
+  const {mkdtempSync,readFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const path=await import('node:path');
+  const {initialize,registerProtocol}=await import('../scripts/bootstrap.mjs');
+  const root=mkdtempSync(path.join(tmpdir(),'union-ux-preview-'));
+  const previous=process.env.UNION_MCP_PREVIEW_PORT;
+  t.after(()=>{
+    if(previous===undefined)delete process.env.UNION_MCP_PREVIEW_PORT;
+    else process.env.UNION_MCP_PREVIEW_PORT=previous;
+    rmSync(root,{recursive:true,force:true});
+  });
+  process.env.UNION_MCP_PREVIEW_PORT='55871';
+  const app=path.join(root,'runtime');
+  const current=initialize(root,app);
+  assert.equal(current.url,'http://127.0.0.1:55871');
+  assert.deepEqual(JSON.parse(readFileSync(current.startup)).services.map(s=>s.name),['union-dashboard']);
+  const {writeAuthFile,DashboardAuthManager,SESSION_COOKIE_NAME}=await import('../dist/dashboard-auth.js');
+  const password=crypto.randomUUID();
+  writeAuthFile(current.auth,'preview',password);
+  const manager=new DashboardAuthManager(current.auth);
+  const login=manager.login('preview',password);
+  const key=login.setCookie.split('=')[0];
+  assert.notEqual(key,SESSION_COOKIE_NAME,'a second port shares the browser cookie jar with the main installation');
+  const req={headers:{cookie:SESSION_COOKIE_NAME+'=other; '+login.setCookie.split(';')[0]}};
+  assert.equal(manager.getSession(req).sessionId,login.session.sessionId);
+  assert.ok(manager.logout(req).startsWith(key+'=;'));
+  assert.equal(manager.getSession(req),null);
+  delete process.env.UNION_MCP_PREVIEW_PORT;
+  assert.equal(initialize(root,app).url,current.url);
+  assert.equal(registerProtocol(root),false,'preview skips registration even if the launcher is missing');
+  process.env.UNION_MCP_PREVIEW_PORT='invalid';
+  assert.throws(()=>initialize(path.join(root,'another'),app),/preview/i);
+});

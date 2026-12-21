@@ -1,8 +1,8 @@
-import {changeConnection,connections} from './work-connections.js';
+import {changeConnection,connections,issueClaim} from './work-connections.js';
 import {workSource} from './work-wake.js';
 import {serveAttachments} from './work-attachments.js';
 import {preferences} from './work-sharing.js';
-import {roomReceivers,workSettings} from './dashboard-work-settings.js';
+import {directReceivers,roomReceivers,workSettings} from './dashboard-work-settings.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
 import { sendJson, readJsonBody, baseSecurityHeaders } from './dashboard-http.js';
@@ -21,12 +21,24 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
   }
   if(pathname==='/api/work/connections'&&(method==='GET'||method==='POST')){
     const input=method==='POST'?z.record(z.string(),z.unknown()).parse(await readJsonBody(req)):undefined;
-    const source=local?workSource(work.db):undefined;
+    for (const field of ['agent_id','origin']) {
+      const values=url.searchParams.getAll(field);
+      if(values.length>1 || values.length && input?.[field]!==undefined && input[field]!==values[0]){
+        sendJson(res,400,{code:'WORK_INVALID'});return true;
+      }
+    }
+    const agent=input?.agent_id??url.searchParams.get('agent_id');
+    const selected=input?.origin??url.searchParams.get('origin');
+    const source=local?workSource(work.db,typeof agent==='string'?agent:undefined,
+      selected===null?undefined:typeof selected==='string'?selected:''):undefined;
     const origin=source?.origin;
-    if(input&&(!origin||!changeConnection(work.db,origin,input))){
+    const issuing=input?.action==='issue_claim';
+    const claim_code=issuing&&origin&&typeof agent==='string'&&typeof input?.url==='string'?
+      issueClaim(work.db,origin,agent,input.url):undefined;
+    if(input&&(!origin||selected!==null&&selected!==origin||!(issuing?claim_code:changeConnection(work.db,origin,input)))){
       sendJson(res,400,{code:'WORK_INVALID'});return true;
     }
-    sendJson(res,200,{local,origin,restart_required:source?.restart_required,connections:origin?connections(work.db):[]});
+    sendJson(res,200,{local,origin,claim_code,restart_required:source?.restart_required,connections:origin?connections(work.db):[]});
     return true;
   }
   if(pathname==='/api/work/models' && method==='GET'){
@@ -41,7 +53,11 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
     else sendJson(res,404,{code:'NOT_FOUND'});
     return true;
   }
-  if(await workSettings(work,pathname,req,res,local,confirmPassword))return true;
+  if(pathname==='/api/work/events' && method==='GET' && url.searchParams.get('summary')==='dm'){
+    sendJson(res,200,{receivers:directReceivers(work)});
+    return true;
+  }
+  if(await workSettings(work,pathname,req,res,local,confirmPassword,url.searchParams.get("agent_id")??undefined))return true;
   async function browse(path:unknown){
     const data=await directories(path);
     sendJson(res,data?200:400,data??{code:'INVALID_PROJECT'});
@@ -74,6 +90,17 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
   if (pathname === '/api/work' && (method==='GET'||method==='POST')){
     const input:Record<string,unknown>=method==='GET'?{action:'snapshot'}:z.record(z.string(),z.unknown()).parse(await readJsonBody(req,3*1024*1024));
     if(typeof input.action==='string')input.action=input.action.trim();
+    if(input.action==='pair'){
+      const origin=input.origin;
+      if(origin!==undefined){
+        if(!local){sendJson(res,403,{code:'LOCAL_ONLY'});return true}
+        if(input.task_id!==undefined||typeof origin!=='string'||workSource(work.db,undefined,origin).origin!==origin){
+          sendJson(res,400,{code:'WORK_INVALID'});return true;
+        }
+      }else if(input.platform!==undefined&&input.platform!=='Work client'){
+        sendJson(res,400,{code:'WORK_INVALID'});return true;
+      }
+    }
     if(input.access!==undefined && (input.action!=='develop'||(input.access!=='project'&&input.access!=='full'))){
       sendJson(res,400,{code:'INVALID_ACCESS'});return true;
     }

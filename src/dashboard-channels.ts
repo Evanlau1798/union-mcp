@@ -1,3 +1,5 @@
+import {checkNewPorts} from './connection-ports.js';
+import {openAIProfile} from './connection-diagnostics.js';
 import {repairTunnelYaml,tunnelCommand,tunnelYaml} from './tunnel-command.js';
 import { findEgo, findTunnel, installTunnel } from './dashboard-tunnels.js';
 import {existsSync,mkdirSync,readFileSync} from 'node:fs';
@@ -16,7 +18,7 @@ export {createChannelSchema,updateChannelSchema,type CreateChannelInput,type Upd
 export class DashboardChannelManager extends DashboardChannelFiles {
   tunnelClients() {
     const known = [this.autostartPath,this.managedServicesPath].flatMap(file=>readAutostartFile(file).services.map(entry=>entry.executable));
-    return {ego:findEgo(),cloudflared:findTunnel(this.artifactsRoot,'cloudflared',known),openai:findTunnel(this.artifactsRoot,'openai',known)};
+    return {...findEgo(),cloudflared:findTunnel(this.artifactsRoot,'cloudflared',known),openai:findTunnel(this.artifactsRoot,'openai',known)};
   }
 
   installTunnel(client:'cloudflared'|'openai') {
@@ -122,6 +124,10 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     return tunnelCommand([this.nodeExecutable,path.join(this.repoRoot,'scripts/profile.mjs'),profile,this.serverEntry]);
   }
 
+  checkProfile(channel:ChannelRecord) {
+    return openAIProfile(channel,file=>this.ownedFile(file,channel.channel_id),file=>this.stdioCommand(file));
+  }
+
   private repairOpenAI(channel:ChannelRecord) {
     if(!channel.managed||channel.kind!=='stdio_openai_tunnel')return;
     const {tunnel_id,launcher_path,tunnel_config_path}=channel.config;
@@ -168,6 +174,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     const openaiTunnelIdentity = input.kind === 'stdio_openai_tunnel'
       ? this.pinLocalExecutable(input.openai_tunnel_executable) : undefined;
 
+    if (input.kind === 'http_cloudflare') await checkNewPorts(input);
     const channelDir = path.join(this.artifactsRoot, 'channels', slug);
     const stateDir = path.join(channelDir, 'state');
     const logsDir = path.join(channelDir, 'logs');

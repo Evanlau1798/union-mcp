@@ -83,13 +83,17 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         return;
       }
       let target=host, actor:string|undefined,guard:(()=>boolean)|undefined;
+      let claim:((code:string)=>boolean)|undefined;
       if(id && events){
-        const bot=botRequest(events.db,id,config.public_url,connectorProof(incoming.headers['cf-access-jwt-assertion'] as string,config),accessOwner(config));
+        const proof=connectorProof(incoming.headers['cf-access-jwt-assertion'] as string,config),owner=accessOwner(config);
+        const bot=botRequest(events.db,id,config.public_url,proof,owner);
+        if(bot?.claimable&&body?.method==='tools/call'&&body.params?.name==='context'&&body.params?.arguments?.action==='claim')
+          claim=code=>!!botRequest(events.db,id,config.public_url,proof,owner,code)?.claimed;
         if(rpc.hasSubscribers){
           const start=Date.now(), method=body?.method,tool=method==='tools/call'?body?.params?.name:undefined;
           outgoing.once('finish',()=>rpc.publish({start,ms:Date.now()-start,actor:bot?.actor,method,tool,status:outgoing.statusCode}));
         }
-        if(!bot||(!bot.confirmed&&!['initialize','notifications/initialized','server/discover','tools/list','events/list','ping'].includes(body?.method))){
+        if(!bot||(!bot.confirmed&&!claim&&!['initialize','notifications/initialized','server/discover','tools/list','events/list','ping'].includes(body?.method))){
           if(bot)connectionIssue(events.db,id,'PAIRING_REQUIRED');
           outgoing.writeHead(403).end();return;
         }
@@ -116,7 +120,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         maxRequestBodySize: 8 * 1024 * 1024,
       });
       active.set(abort, connection);
-      const mcp = createServer(target,abort.signal,!!actor);
+      const mcp = createServer(target,abort.signal,!!actor,claim);
       events?.register(mcp,abort.signal,actor,guard);
       await mcp.connect(connection);
       if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}

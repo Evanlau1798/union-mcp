@@ -242,7 +242,7 @@ export const api = {
     });
   },
 
-  tunnelClients:()=>request<{openai:string|null;cloudflared:string|null;ego?:string|null}>('/api/tunnel-clients'),
+  tunnelClients:()=>request<{openai:string|null;cloudflared:string|null;ego?:string|null;ego_status?:'installed'|'missing'|'unknown'}>('/api/tunnel-clients'),
   installTunnel:(client:string)=>request<{path:string}>('/api/tunnel-clients',{method:'POST',body:JSON.stringify({client})}),
   createChannel(payload: Record<string, unknown>): Promise<{ channel: ChannelView }> {
     return request('/api/channels', {

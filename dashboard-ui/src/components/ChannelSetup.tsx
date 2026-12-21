@@ -1,3 +1,5 @@
+import { useState, type ReactNode } from 'react';
+import { label } from '@/onboarding/words';
 import { CopyButton } from './CopyButton';
 import { languageState, t } from '@/i18n';
 import type { ChannelKind, ChannelView } from '@/types';
@@ -16,35 +18,57 @@ export function usesExternalTunnel(channel: ChannelView) {
     !channel.service_names.some(name => name === 'cloudflare' || name.startsWith('cloudflare-tunnel'));
 }
 
-const cf = 'https://one.dash.cloudflare.com/?to=/:account/';
-const links: Record<string, [() => string, string]> = {
-  public_url: [() => 'Cloudflare Tunnels', 'https://dash.cloudflare.com/?to=/:account/tunnels'],
-  issuer: [() => c('teamSettings'), cf + 'settings'],
-  audience: [() => c('applications'), cf + 'access/apps'],
-  otp: [() => c('identityProviders'), cf + 'one/integrations/identity-providers'],
-  tunnel_id: [() => 'OpenAI Tunnels', 'https://platform.openai.com/settings/organization/tunnels'],
-  openai_api_key: [() => c('keys'), 'https://platform.openai.com/settings/organization/api-keys'],
+const cf = 'https://dash.cloudflare.com/?to=/:account/one/';
+const links: Record<string, [() => string, string, string?]> = {
+  domains: [() => 'Cloudflare', 'https://dash.cloudflare.com/'],
+  public_url: [() => 'Cloudflare Tunnels', 'https://dash.cloudflare.com/?to=/:account/tunnels', 'Networking → Tunnels'],
+  issuer: [() => c('teamSettings'), cf + 'settings', 'Zero Trust → Settings → Team name and domain'],
+  audience: [() => c('applications'), cf + 'access-controls/apps', 'Zero Trust → Access controls → Applications'],
+  otp: [() => c('identityProviders'), cf + 'integrations/identity-providers', 'Zero Trust → Integrations → Identity providers'],
+  tunnel_id: [() => 'OpenAI Tunnels', 'https://platform.openai.com/settings/organization/tunnels', 'Settings → Organization → Tunnels'],
+  openai_api_key: [() => c('keys'), 'https://platform.openai.com/settings/organization/api-keys', 'API keys'],
 };
 links.allowed_email = links.audience;
 links.cloudflare_tunnel_token = links.public_url;
 
-export function FieldLink({ field }: { field?: string }) {
-  const link = field && links[field];
-  return link ? <a href={link[1]} className="inline-flex min-h-6 items-center text-xs underline underline-offset-2"
-    target="_blank" rel="noopener noreferrer">
-    {link[0]()} <span aria-hidden="true">↗</span><span className="sr-only">{c('newTab')}</span>
-  </a> : null;
+// Reveal a stable route on return. The dashboard neither inspects the new tab
+// nor sends it the values in the form.
+export function OfficialLink({ url, route, children, className }: {
+  url: string; route?: string; children: ReactNode; className: string;
+}) {
+  const [opened, setOpened] = useState('');
+  const home = new URL('/', url);
+  return <>
+    <a href={url} className={className} target="_blank" rel="noopener noreferrer"
+      onClick={() => setOpened(url)} onAuxClick={e => { if (e.button === 1) setOpened(url); }}>
+      {children} <span aria-hidden="true">↗</span><span className="sr-only">{c('newTab')}</span>
+    </a>
+    {route && opened === url && <span role="status" className="muted basis-full text-[13px] leading-relaxed wrap-anywhere">
+      {label('linkHelp')}{' '}
+      <a href={home.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+        {home.hostname}<span className="sr-only">{c('newTab')}</span>
+      </a> → {route}
+    </span>}
+  </>;
 }
 
-export function SetupHelp({ kind, external, muse, clients, editing }: {
-  kind: ChannelKind; external: boolean; muse: boolean; clients: Clients; editing?: boolean;
+export function FieldLink({ field }: { field?: string }) {
+  const link = field && links[field];
+  return link ? <OfficialLink url={link[1]} route={link[2]}
+    className="inline-flex min-h-6 items-center text-xs underline underline-offset-2">
+    {link[0]()}
+  </OfficialLink> : null;
+}
+
+export function SetupHelp({ kind, external, muse, clients, editing, guided }: {
+  kind: ChannelKind; external: boolean; muse: boolean; clients: Clients; editing?: boolean; guided?: boolean;
 }) {
   const lang = languageState().resolved;
   const docs = 'https://github.com/Evanlau1798/union-mcp/blob/main/docs/';
   const guide = docs + 'connect' + (lang === 'en' ? '' : '.' + lang) + '.md';
   const http = kind === 'http_cloudflare';
   const prompt = [
-    c(editing ? 'edit' : 'prompt'), c('auto'), guide,
+    guided ? label('helper') : c(editing ? 'edit' : 'prompt'), !guided && c('auto'), guide,
     http ? 'Cloudflare Tunnel + Access' : kind === 'stdio_local' ? t('本機 Stdio') : 'OpenAI Tunnel',
     kind !== 'stdio_local' && docs + 'web-mcp-setup.md',
     http && c('routePrompt'),
@@ -64,7 +88,7 @@ export function SetupHelp({ kind, external, muse, clients, editing }: {
       <p className="muted leading-relaxed">{say('copyHelp')}</p>
       <details>
         <summary className="cursor-pointer py-1">{c('agent')}</summary>
-        {kind !== 'stdio_local' && <EgoStatus clients={clients} />}
+        {!guided && kind !== 'stdio_local' && <EgoStatus clients={clients} />}
         <textarea readOnly rows={5} value={prompt} aria-label={c('agent')}
           className="my-2 w-full resize-y rounded-lg border border-current/25 p-2 leading-relaxed select-text" />
         <a href={guide} target="_blank" rel="noopener noreferrer" className="underline">

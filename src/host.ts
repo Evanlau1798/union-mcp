@@ -260,10 +260,21 @@ export class UnionHost implements ObservableHost {
     };
     validate();
     const input = args as { action?: string; context_id?: string; mode?: unknown; work_token?: unknown; token?: unknown } | undefined;
+    // Cached catalogs can still send the exact test as a legacy context.open.
+    // Normalize before any telemetry or Work routing, even for a paired client.
+    if(name==='context'&&input?.action==='open'&&args&&typeof args==='object'&&'task' in args&&typeof args.task==='string'){
+      const compat=/^Union MCP verify ([A-Z2-9]{3}-[A-Z2-9]{2})$/.exec(args.task);
+      if(compat){
+        if(!('cwd' in args)||args.cwd!=='.'||Object.keys(args).length!==3)
+          throw new UnionError('INVALID_ARGUMENT','Use the exact connection test without additional arguments.');
+        return this.call(name,{action:'verify',code:compat[1]},requestOptions);
+      }
+    }
     let binding = input?.context_id ? this.state.contexts.get(input.context_id)?.work : undefined;
     const privateCall = Object.hasOwn(workTools, name) || (name === 'context' &&
       Boolean(this.bot || binding || input?.mode !== undefined || input?.work_token !== undefined || input?.token !== undefined));
-    const preview = privateCall ? (input?.action && workActions.has(input.action) ? {action:input.action} : {}) : args;
+    const checking = name==='context' && input?.action==='verify';
+    const preview = checking ? {action:'verify'} : privateCall ? (input?.action && workActions.has(input.action) ? {action:input.action} : {}) : args;
     const actor = this.bot?.actor ?? binding?.actor;
     this.observer?.assertAllowed(name, preview, actor);
     const lease = maintenanceLease(this.maintenanceRoot??this.state.store.stateDirectory);
@@ -275,6 +286,16 @@ export class UnionHost implements ObservableHost {
       let parsed: Record<string, unknown>;
       try { parsed = definition.schema.parse(args); }
       catch { throw new UnionError('INVALID_ARGUMENT', 'Arguments do not match this tool\'s closed schema.'); }
+      if (checking) {
+        if (!callToken || !this.observer || requestOptions.signal?.aborted)
+          throw new UnionError('VERIFICATION_UNAVAILABLE','Unable to confirm this call with the local dashboard.');
+        validate();
+        const result=this.observer.checks.claim(this.observer.channelId,callToken.requestId,String(parsed.code),this.bot);
+        this.observer.endCall(callToken,{ok:true,data:{verified:true}},actor);
+        if(!this.observer.checks.recorded(callToken.requestId))
+          throw new UnionError('VERIFICATION_UNAVAILABLE','The local dashboard did not record a completed call.');
+        return result;
+      }
       this.state.sweep();
       await this.desktop.sweep();
       this.jobs.sweep();
