@@ -52,7 +52,7 @@ test('an opt-in message reply is visible before returning the next delivery in o
   assert.ok(!JSON.stringify(timing).includes('follow-up'));
 });
 
-test('a reply wait timeout returns an empty page with no follow-up action',async t=>{
+test('a reply wait timeout leaves no waiter and sends no follow-up action',async t=>{
   const {host,input,waiting}=await armed(t);
   const done=await host.work.call({...input,reply_wait_ms:40});
   assert.ok(done.message_id);
@@ -122,6 +122,30 @@ test('wait cancellation after publishing cannot duplicate the sent reply or read
   assert.equal(db.prepare('SELECT count(*) n FROM messages WHERE sender_id=? AND reply_to=?').get(actor,input.reply_to).n,1);
   assert.deepEqual((await open({inbox_after:0})).work.messages.map(m=>m.id),[next]);
 });
+
+test('replaying a published reply after a grant change cannot offer to wait again',async t=>{
+  const {host,input,enable}=await armed(t);
+  const request={...input,reply_wait_ms:10};
+  const published=await host.work.call(request);
+  assert.ok(enable(false)&&enable(true));
+  const replay=await host.work.call(request);
+  assert.equal(replay.message_id,published.message_id);
+  assert.equal(replay.inbox,undefined);
+  assert.equal(replay.standby,undefined);
+});
+
+test('a later inbox read cannot revive an expired offer in the same context',async t=>{
+  const {host,input,enable,send}=await armed(t);
+  assert.ok(enable(false)&&enable(true));
+  const next=await send();
+  const page=await host.work.call({action:'get',context_id:input.context_id,message_id:next});
+  assert.equal(page.messages[0].id,next);
+  assert.equal(page.reply_wait_ms,undefined);
+  const result=await host.work.call({...input,reply_wait_ms:10});
+  assert.ok(result.message_id);
+  assert.equal(result.inbox,undefined);
+});
+
 test('a competing context.open wait does not take the delivery from the waiting reply',async t=>{
   const {host,send,open,create,input,waiting}=await armed(t);
   const other=create();
@@ -164,4 +188,57 @@ test('a Bot can find routing and wait parameters before the inline harness, with
   const header=wire.slice(0,wire.indexOf('"manifest":'));
   assert.ok(header.includes(JSON.stringify(result.context_id)) && header.includes(JSON.stringify(result.work)),
     'an event response must present the context, delivery and wait window before the bulk document catalog');
+});
+
+test('paired main reply offers bounded standby on idle and returns the next delivery once',async t=>{
+  const {host,send,input,advance,open}=await armed(t);
+  const reply=await host.work.call({...input,reply_wait_ms:10});
+  const until=Date.now()+600000;
+  assert.deepEqual(reply.inbox.standby,{action:'wait',after:0,wait_ms:20000,active_until:until});
+  const wait={action:'wait',after:0,wait_ms:10,context_id:input.context_id};
+  advance(593000);
+  const empty=await host.work.call(wait);
+  assert.deepEqual(empty.standby,{action:'wait',after:0,wait_ms:7000,active_until:until});
+  const id=await send();
+  const page=await host.work.call(wait);
+  assert.deepEqual(page.messages.map(m=>m.id),[id]);
+  assert.equal(page.standby,undefined);
+  assert.deepEqual((await open({inbox_after:0})).work.messages,[]);
+});
+
+test('replacing a main reply wait grant during the poll cannot claim new mail',async t=>{
+  const {host,input,waiting,enable,send,open}=await armed(t);
+  const response=host.work.call(input);
+  await delay(20);
+  assert.ok(waiting());
+  assert.ok(enable(false)&&enable(true));
+  const next=await send();
+  const result=await response;
+  assert.ok(result.message_id);
+  assert.equal(result.inbox,undefined);
+  assert.deepEqual((await open({inbox_after:0})).work.messages.map(m=>m.id),[next]);
+});
+
+for(const stop of ['replaced','expired','paused'])test('main standby ends before claiming a delivery when '+stop,async t=>{
+  const {host,input,enable,advance,actor,db,send,open}=await armed(t);
+  await host.work.call({...input,reply_wait_ms:10});
+  if(stop==='replaced')assert.ok(enable(false)&&enable(true));
+  if(stop==='expired')advance(600001);
+  if(stop==='paused')db.prepare("INSERT INTO work_silent VALUES(?,'')").run(actor);
+  const id=await send();
+  const page=await host.work.call({context_id:input.context_id,action:'wait',after:0,wait_ms:10});
+  assert.deepEqual(page,{messages:[],standby_ended:true});
+  if(stop==='paused')db.prepare("DELETE FROM work_silent WHERE actor=?").run(actor);
+  assert.deepEqual((await open({inbox_after:0})).work.messages.map(m=>m.id),[id]);
+});
+
+test('turning reply waiting off and back on invalidates the original offer before send',async t=>{
+  const {host,input,enable,send,open}=await armed(t);
+  assert.ok(enable(false)&&enable(true));
+  const next=await send();
+  const result=await host.work.call({...input,reply_wait_ms:25});
+  assert.ok(result.message_id);
+  assert.equal(result.inbox,undefined);
+  assert.equal(result.standby,undefined);
+  assert.deepEqual((await open({inbox_after:0})).work.messages.map(m=>m.id),[next]);
 });

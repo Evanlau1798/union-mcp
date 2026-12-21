@@ -14,6 +14,7 @@ import { recordInboxExit, returnUnused, standby, take, toolStarted, toolFinished
 
 export type WorkBinding = {
   actor: string; token: string; taskId?: string; connection?: string; generation?: number;
+  replyGrant?: string | null; replyUntil?: number;
   deliveryRoom?: string; avatarTaskId?: string; receiver?: Receiver; acted?: boolean;
 };
 function receiverFor({connection,generation}:WorkBinding):Receiver {
@@ -172,8 +173,9 @@ export class WorkMcp {
       ready?.(page);
       if (!receiver.task && receiver.connection && 'wait_ms' in page && Number(page.wait_ms)>0) {
         const grant=this.links?.replyWaitGrant(db,actor);
-        if (grant) Object.assign(page,{reply_wait_ms:page.wait_ms});
         if (receiver.chat) receiver.chat.grant=grant;
+        else if (binding.replyGrant===undefined) binding.replyGrant=grant??null;
+        if (grant && (receiver.chat || binding.replyGrant===grant)) Object.assign(page,{reply_wait_ms:page.wait_ms});
       }
       const ids=page.messages.map(m=>Number(m.id));
       take(db,actor,receiver.owner,ids);
@@ -332,8 +334,10 @@ export class WorkMcp {
       const window = standby(this.store.db, actor, binding.receiver.chat?.room);
       if (window.wait_ms > 0) {
         const wait = input.reply_wait_ms;
-        if (wait && !result.replayed && !input.task_id && !input.image && input.reply_to &&
-            this.links?.replyWaiting(this.store.db,actor)){
+        if (result.replayed) return result;
+        if (wait && !input.task_id && !input.image && input.reply_to){
+          const offered=binding.receiver.chat ? binding.receiver.chat.grant : binding.replyGrant;
+          if(!offered || offered!==this.links?.replyWaitGrant(this.store.db,actor))return result;
           if(binding.receiver.chat) binding.receiver.chat.lastReply={id:input.reply_to,op:input.operation_id};
           const inbox=await this.wait(context,binding,{after:0,wait_ms:Math.min(wait,window.wait_ms)},signal,
             Number(result.message_id),Number(window.active_until));
@@ -362,23 +366,27 @@ export class WorkMcp {
     };
     const receiver=binding.receiver??=receiverFor(binding);
     const chat=receiver.chat;
+    // The paired main inbox also supports clients without chat_only. Keep its
+    // reply wait bound to the original consent even across an off/on cycle.
+    if(!chat && replyId===undefined && input.standby_until===undefined)until=binding.replyUntil;
+    const expected=chat ? chat.grant : binding.replyGrant;
+    const gated=until!==undefined||!!chat||replyId!==undefined;
     // Consume the continuation before yielding. A cancelled or concurrent wait cannot claim its successor.
     if(chat)delete chat.resumeUntil;
     const permitted=()=>{
       const db=this.store!.db;
       const grant=this.links?.replyWaitGrant(db,binding.actor);
-      if(!grant || (chat && grant!==chat.grant))return false;
+      if(!grant || grant!==expected || !until || Date.now()>=until)return false;
       if(!chat)return !db.prepare("SELECT 1 FROM work_silent WHERE actor=? AND room=''").get(binding.actor);
-      return !!chat.room && !!until && Date.now()<until && !!db.prepare(`SELECT 1 FROM members m
+      return !!chat.room && !!db.prepare(`SELECT 1 FROM members m
         JOIN rooms r ON r.id=m.room WHERE m.actor=? AND m.room=? AND NOT r.archived
           AND NOT EXISTS(SELECT 1 FROM work_silent s WHERE s.actor=m.actor AND s.room IN ('',m.room))`)
         .get(binding.actor,chat.room);
     };
-    if(chat){
+    if(gated){
       if(!until||!permitted())return {messages:[],standby_ended:true};
-      input={...input,wait_ms:Math.max(0,Math.min(Number(input.wait_ms),until-Date.now()))};
+      input={...input,wait_ms:Math.max(0,Math.min(Number(input.wait_ms),20000,until-Date.now()))};
     }
-    const gated=replyId!==undefined||!!chat;
     const result=await this.store!.wait(binding.actor,input,signal,guard,receiver,gated?
       {source:replyId?'reply':'wait',replyId,permitted}:undefined).finally(guard);
     if(result.standby_ended||result.already_waiting)return result;
@@ -386,9 +394,14 @@ export class WorkMcp {
     checkContext();
     const page=this.collect(binding,input,signal,undefined,gated?permitted:undefined);
     const now=Date.now();
-    if(chat && until && Array.isArray(page.messages) && !page.messages.length && until>now){
-      chat.resumeUntil=until;
-      return {...page,standby:{action:'wait',after:chat.after,active_until:until,wait_ms:Math.min(20000,until-now)}};
+    if(gated && expected && until && Array.isArray(page.messages)){
+      if(page.messages.length){
+        if(!chat)delete binding.replyUntil;
+      }else if(until>now){
+        if(chat)chat.resumeUntil=until;
+        else binding.replyUntil=until;
+        return {...page,standby:{action:'wait',after:chat?.after??input.after,active_until:until,wait_ms:Math.min(20000,until-now)}};
+      }
     }
     return page;
   }
