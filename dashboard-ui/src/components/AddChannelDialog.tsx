@@ -98,7 +98,7 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
   const [submitting, setSubmitting] = useState(false);
   const [offer, setOffer] = useState<Offer>();
   const [done, setDone] = useState(false);
-  const [error, showError] = useState<{message:string}>();
+  const [error, showError] = useState<{message:string; field?:string}>();
   const setError = (message: string) => showError(message ? {message} : undefined);
   const alert = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { if (error) alert.current?.scrollIntoView({block:'nearest'}); }, [error]);
@@ -113,7 +113,7 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
   const fields = { portCheck, form, update: (input: Partial<Values>) => {
     setError('');
     setForm(old => ({ ...old, ...input }));
-  }, channels, clients, invalid: !!error };
+  }, channels, clients, invalid: !!error, invalidField: error?.field };
   const channel = created && (channels.find(c => c.channel_id === created.channel_id && c.created_at === created.created_at) ?? created);
   const tunnel = kind === 'stdio_openai_tunnel';
   const next = page === 'tunnel' && form.external ? 'summary' : nextPage[page];
@@ -262,7 +262,17 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
       </div>
       <GlassDialogClose aria-label={t('關閉')} className="setup-close" disabled={locked}>×</GlassDialogClose>
     </div>
-    <form className="setup-form" onSubmit={e => { e.preventDefault(); void submit(); }}>
+    <form className="setup-form" onSubmit={e => { e.preventDefault(); void submit(); }}
+      onInvalidCapture={e => {
+        const field = e.target;
+        if (!(field instanceof HTMLInputElement)) return;
+        const name = field.labels?.[0]?.textContent?.trim();
+        if (!name) return;
+        e.preventDefault();
+        if (e.currentTarget.querySelector('input:invalid') !== field) return;
+        field.focus();
+        showError({field:field.id, message:label(field.validity.valueMissing ? 'requiredField' : 'invalidField', name)});
+      }}>
       <div className="setup-scroll" ref={scroller} onClickCapture={revealDetails}>
         <div className="setup-body" key={page}>
           <Choices {...{page, platform, channels, resume, go, select, choose, draft}} useChannel={attach} />

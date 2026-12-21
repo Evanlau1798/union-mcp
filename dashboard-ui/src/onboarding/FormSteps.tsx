@@ -31,9 +31,9 @@ function Field({ name, hint, link, help, invalid, ...props }: ComponentProps<typ
       <FieldLink field={link} />
     </div>
     <GlassInput size="lg" material="tinted" optics={{ shadow: 0 }} clearLabel={t('清除')} className="w-full"
-      aria-invalid={invalid || undefined}
-      aria-describedby={[help ? 'hint-' + help : hint && props.id + '-hint', invalid && 'setup-error'].filter(Boolean).join(' ') || undefined}
-      {...props} />
+      {...props} aria-invalid={invalid || undefined}
+      aria-describedby={[props['aria-describedby'], help ? 'hint-' + help : hint && props.id + '-hint',
+        invalid && 'setup-error'].filter(Boolean).join(' ') || undefined} />
     {hint && <span id={props.id + '-hint'} className="muted text-xs leading-relaxed">{hint}</span>}
     {help && <HttpHint field={help} />}
   </div>;
@@ -98,7 +98,7 @@ export function issue(page: Page, fields: Fields) {
   if (page === 'host' && !publicOrigin(f.origin)) return say('blocked');
   if (page === 'identity' && !f.restrict) return label('confirmAccess');
   if (page === 'access' && !/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(normalizeIssuer(f.issuer)))
-    return c('issuer');
+    return label('invalidTeam');
 
   if (page === 'key' || page === 'token') {
     if (!clients.found && requiredClient(page, fields)) return c('choose');
@@ -153,8 +153,16 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
       break;
     case 'host':
       body = <>
+        <details>
+          <summary>{label('newTeam')}</summary>
+          <p>{label('teamSetup')}</p>
+          <a className="setup-link" href="https://developers.cloudflare.com/cloudflare-one/setup/" target="_blank" rel="noopener noreferrer">
+            {label('teamHelp')} ↗
+          </a>
+        </details>
         <p>{label('hostHint')}</p>
         <StepExample name="cf-application" />
+        {platform === 'muse' && <p className="muted text-[13px]">{label('hostCheck')}</p>}
         <Field id="setup-host" invalid={fields.invalid} name={label('origin')} required link="audience" hint={say('site')} inputMode="url"
           placeholder="https://mcp.example.com" value={f.origin} onValueChange={origin => update(publicOrigin(origin) === publicOrigin(f.origin) ? {origin} :
             {origin, audience:'', restrict:false, secret:'', later:false})} />
@@ -164,10 +172,10 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
     case 'identity':
       body = <>
         <p>{label('allow')}</p>
-        <Field id="setup-email" name={t('允許登入信箱')} required type="email" autoComplete="off" link="allowed_email" aria-describedby="hint-allowed_email"
+        <Field id="setup-email" invalid={fields.invalidField === 'setup-email'} name={t('允許登入信箱')} required type="email" autoComplete="off" link="allowed_email" aria-describedby="hint-allowed_email"
           placeholder="you@example.com" value={f.email} onValueChange={email => update({email, restrict: false})} />
-        <label className="setup-opt"><input type="checkbox" aria-required="true" aria-invalid={fields.invalid || undefined}
-          aria-describedby={fields.invalid ? 'setup-error' : undefined} checked={f.restrict}
+        <label className="setup-opt"><input type="checkbox" aria-required="true" aria-invalid={fields.invalid && !fields.invalidField || undefined}
+          aria-describedby={fields.invalid && !fields.invalidField ? 'setup-error' : undefined} checked={f.restrict}
           onChange={e => update({restrict: e.target.checked})} />{label('protected')}</label>
         <HttpHint field="allowed_email" />
       </>;
@@ -176,9 +184,9 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
       body = <>
         <p>{label(platform === 'muse' ? 'museOAuth' : 'oauth')}</p>
         <details><summary>{label('callbackOptions')}</summary><p>{label('callbackLimits')}</p></details>
-        <Field id="setup-issuer" invalid={fields.invalid} name={label('team')} link="issuer" help="issuer" required inputMode="url"
+        <Field id="setup-issuer" invalid={fields.invalid && fields.invalidField !== 'setup-aud'} name={label('team')} link="issuer" help="issuer" required inputMode="url"
           placeholder="https://your-team.cloudflareaccess.com" value={f.issuer} onValueChange={issuer => update({issuer: issuer.trim()})} />
-        <Field id="setup-aud" name={label('aud')} link="audience" help="audience" required maxLength={256} pattern=".*\S.*"
+        <Field id="setup-aud" invalid={fields.invalidField === 'setup-aud'} name={label('aud')} link="audience" help="audience" required maxLength={256} pattern=".*\S.*"
           value={f.audience} onValueChange={audience => update({audience: audience.trim()})} />
       </>;
       break;

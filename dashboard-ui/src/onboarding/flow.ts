@@ -50,7 +50,7 @@ export function initial() {
 export type Values = ReturnType<typeof initial>;
 export type Fields = {
   portCheck: {port?: number; error?: string; reset: () => void};
-  invalid: boolean; form: Values; update: (fields: Partial<Values>) => void; clients: Clients; channels: ChannelView[];
+  invalid: boolean; invalidField?: string; form: Values; update: (fields: Partial<Values>) => void; clients: Clients; channels: ChannelView[];
 };
 
 export function publicOrigin(value: string) {

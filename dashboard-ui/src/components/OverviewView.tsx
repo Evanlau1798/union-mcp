@@ -1,6 +1,6 @@
 import { t, translateLabel } from '@/i18n';
 import { useState } from 'react';
-import { FirstConnection } from '@/onboarding/SetupSession';
+import { FirstConnection, progressTitle, useSetupSession } from '@/onboarding/SetupSession';
 import { canResumeSetup, channelHealth } from './ConnectionGuide';
 import { label } from '@/onboarding/words';
 import { ChannelCheck } from '@/onboarding/ChannelCheck';
@@ -46,6 +46,7 @@ export function OverviewView({
   onOpenSessions,
 }: Props) {
   const { summary, channels, instances, active_contexts, active_jobs } = snapshot;
+  const {progress} = useSetupSession();
   const [later, setLater] = useState(() => {
     try { return localStorage.getItem('union-skip-welcome') === '1'; } catch { return false; }
   });
@@ -253,9 +254,14 @@ export function OverviewView({
 
               <div className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
                 {channels.length === 0 ? (
-                  <div className="px-5 py-10 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
-                    {t('尚無通道，請前往「管理通道」新增或匯入。')}
-                  </div>
+                  <button type="button" aria-haspopup="dialog" onClick={() => onConnect(!!progress)}
+                    className="overview-row flex w-full cursor-pointer items-center gap-3 p-4 text-start text-sm">
+                    <span className="grid min-w-0 flex-1 gap-1">
+                      <span className="font-medium">{label(progress ? 'resume' : 'begin')}</span>
+                      {progress && <span className="muted truncate text-xs">{progressTitle(progress)}</span>}
+                    </span>
+                    <HugeiconsIcon icon={ArrowRight01Icon} className="size-4 shrink-0" />
+                  </button>
                 ) : rows.map(renderChannelRow)}
               </div>
             </section>

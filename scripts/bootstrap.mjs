@@ -204,11 +204,19 @@ function dialog(message,confirm=false){
   return powershell(['-Command','Add-Type -AssemblyName System.Windows.Forms; '+script],{UNION_MESSAGE:message}).trim()==='Yes';
 }
 
-async function credentials(auth,first,t){
+async function credentials(auth,first,t,url){
   if(!process.stdin.isTTY)throw Error('An interactive terminal is required');
   const {writeAuthFile}=await import('../dist/dashboard-auth.js');
   console.log('\n  Union MCP   /   Windows x64\n');
   console.log(t('Set your dashboard account. Passwords stay on this PC.','設定控制台帳號。密碼只保留在這台電腦。','设置控制台账号。密码只保存在此电脑上。','ダッシュボードのアカウントを設定します。パスワードはこの PC 内に保存されます。'));
+  const previousTitle=process.title;
+  if(first){
+    process.title=t('Union MCP — Set up your account','Union MCP — 建立本機帳號','Union MCP — 创建本地账号','Union MCP — アカウント設定');
+    console.log(t('After setup, sign in with this account in your browser. If it does not open, visit',
+      '完成後請在瀏覽器用這組帳密登入。若未自動開啟，請前往',
+      '完成后请在浏览器中用此账号登录。若未自动打开，请前往',
+      '設定後、このアカウントでブラウザーからログインします。自動で開かない場合はこちらを開いてください。'),url);
+  }
   let hidden=false;
   const output=new Writable({write(chunk,encoding,done){if(!hidden)process.stdout.write(chunk);done();}});
   const input=createInterface({input:process.stdin,output,terminal:true,historySize:0});
@@ -231,7 +239,7 @@ async function credentials(auth,first,t){
         console.log(t('Check username and password requirements.','請檢查帳號與密碼格式。','请检查账号和密码格式。','ユーザー名とパスワードの形式を確認してください。'));
       }
     }
-  }finally{input.close();}
+  }finally{input.close();if(first)process.title=previousTitle;}
 }
 
 async function launch(){
@@ -244,7 +252,9 @@ async function launch(){
   const t=(en,tw,cn,ja)=>({'en':en,'zh-TW':tw,'zh-CN':cn,ja})[resolved];
   try{
     if(action==='init-auth'||(action==='open'&&!existsSync(auth))){
-      await credentials(auth,action!=='init-auth',t);
+      await credentials(auth,action!=='init-auth',t,url);
+      if(action==='open')console.log(t('Account saved. Starting the dashboard…','已建立帳號，正在啟動控制台…',
+        '账号已创建，正在启动控制台…','アカウントを作成しました。ダッシュボードを起動しています…'));
       if(action==='init-auth'){
         dialog(t('Account saved.','已儲存帳號。','已保存账号。','アカウントを保存しました。'));
         return;

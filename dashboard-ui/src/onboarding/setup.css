@@ -251,4 +251,12 @@
   color: var(--accent);
   cursor: pointer;
 }
-.setup-demo video { max-height: 42dvh; object-fit: contain; }
+.setup-demo { container-type: inline-size; }
+/* Keep native video controls below the 16:9 walkthrough, including when paused. */
+.setup-demo video:not(:fullscreen) {
+  width: min(100%, 74.67dvh);
+  height: calc(min(56.25cqw, 42dvh) + 72px);
+  margin-inline: auto;
+  object-fit: contain;
+  object-position: top;
+}
