@@ -9,21 +9,35 @@ import { chip, Pair, type Change, type Snapshot } from './AgentForms';
 import { inboxLabel as text } from './inboxWords';
 import { pairText } from './pairCopy';
 
+function protectedChannel(channel: ChannelView) {
+  const origin = channel.config.public_url;
+  if (!channel.managed || channel.kind !== 'http_cloudflare' || typeof origin !== 'string') return false;
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:' && url.origin === origin;
+  } catch { return false; }
+}
+
+function readyChannel(channel: ChannelView) {
+  return protectedChannel(channel) && !channelProblem(channel) && !channel.config.work_restart_required;
+}
+
 function Capability({channel,usable}: {channel: ChannelView; usable: boolean}) {
-  const compatible = channel.kind === 'http_cloudflare' && channel.managed && !!channel.config.public_url;
+  const compatible = protectedChannel(channel);
+  const unavailable = compatible ? 'pendingSetup' : channel.kind === 'stdio_openai_tunnel' ? 'notOnTunnel' : 'gap';
   const verified = channel.setup_checks?.filter(c => Object.hasOwn(platformNames, c.platform))
     .map(c => title(c.platform as Platform)).join(' · ');
   return <>
     <dl className="grid min-w-0 grid-cols-1 gap-2 rounded-2xl bg-(--wash) p-3 text-sm">
       {[[text('tool'), verified ? verified + ' · ' + text('ready') : text(usable ? 'continuePair' : 'unknown')],
-        [text('who'), text(compatible ? 'support' : 'gap')],
-        [text('away'), text(compatible ? 'depends' : 'gap')]].map(([key, value]) =>
+        [text('who'), text(usable ? 'support' : unavailable)],
+        [text('away'), text(usable ? 'depends' : unavailable)]].map(([key, value]) =>
         <div key={key} className="flex justify-between gap-3">
           <dt className="muted shrink-0">{key}</dt>
           <dd className="min-w-0 text-end wrap-anywhere">{value}</dd>
         </div>)}
     </dl>
-    {!compatible && <p>{text('onlyTools')}</p>}
+    {!compatible && <p>{text(channel.kind === 'stdio_openai_tunnel' ? 'tunnelTools' : 'onlyTools')}</p>}
   </>;
 }
 
@@ -37,9 +51,12 @@ export function InboxSetup({ data, change, selectCreated, resume }: {
   const [step, go] = useState<'channel'|'recipient'|'manual'>('channel');
   const root = useRef<HTMLDivElement>(null);
   const list = channels.filter(c => c.kind in names);
-  const current = list.find(c => c.channel_id === selected) ?? (selected === undefined && list.length === 1 ? list[0] : undefined);
-  const usable = current?.managed && current.kind === 'http_cloudflare' && !channelProblem(current)
-    && !current.config.work_restart_required && typeof current.config.public_url === 'string';
+  const ready = list.filter(readyChannel);
+  const candidates = ready.length ? ready : list.filter(protectedChannel);
+  const suggested = candidates.length === 1 ? candidates[0] : list.length === 1 ? list[0] : undefined;
+  const current = selected === undefined ? suggested : list.find(c => c.channel_id === selected);
+  const usable = current && readyChannel(current);
+  const route = usable ? current : ready.length === 1 ? ready[0] : undefined;
   const manual = step === 'manual';
   const recipient = step === 'recipient' && usable;
   function focus() {
@@ -64,16 +81,23 @@ export function InboxSetup({ data, change, selectCreated, resume }: {
         }))]} onValueChange={id => choose(id ?? undefined)} />}
       {current && <>
         <Capability channel={current} usable={!!usable} />
-        <ChannelRecovery key={current.channel_id} channel={current} />
-        {current.config.work_restart_required === true && <p role="status">{text('notReady')}</p>}
+        {protectedChannel(current) && (current.paused
+          ? <p role="status">{text('pausedRoute',current.name)}</p>
+          : <ChannelRecovery key={current.channel_id} channel={current} />)}
+        {current.config.work_restart_required === true && !channelProblem(current) && <p role="status">{text('notReady')}</p>}
       </>}
-      {!list.length ? <p>{text('none')}</p> : !usable && <p className="muted">{text('compatible')}</p>}
-      {usable && <GlassButton {...chip} className="chip primary justify-self-end"
-        onClick={() => { choose(current.channel_id); go('recipient'); focus(); }}>{text('useRoute',current.name)}</GlassButton>}
+      {!list.length ? <p>{text('none')}</p> : !route && !current?.config.work_restart_required &&
+        (!current || !protectedChannel(current)) && <p className="muted">{text(ready.length ? 'compatible' : candidates.length ? 'checkExisting' : 'needRoute')}</p>}
+      {route && <GlassButton {...chip} className="chip primary max-w-full min-w-0 justify-self-end"
+        onClick={() => { choose(route.channel_id); go('recipient'); focus(); }}>
+        <span className="block min-w-0 truncate">{text('useRoute',route.name)}</span>
+      </GlassButton>}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {!usable && <GlassButton {...chip} aria-haspopup="dialog" onClick={() => add(true)}>
-          {list.length ? text('optional') : t('新增通道')}
-        </GlassButton>}
+        {!ready.length && (candidates.length
+          ? <button type="button" className="setup-link text-xs" aria-haspopup="dialog" onClick={() => add(true)}>{text('optional')}</button>
+          : <GlassButton {...chip} aria-haspopup="dialog" onClick={() => add(true)}>
+            {list.length ? text('optional') : t('新增通道')}
+          </GlassButton>)}
         <button type="button" className="setup-link text-xs" onClick={() => {go('manual');focus();}}>{text('manual')}</button>
       </div>
     </>}
