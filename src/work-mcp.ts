@@ -1,4 +1,5 @@
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
+import { acceptChat, chatDenied, chatPage, checkChat } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
 import type { ContextRequest, ToolName } from './contracts.js';
 import { sha256 } from './documents.js';
@@ -19,6 +20,11 @@ function receiverFor({connection,generation}:WorkBinding):Receiver {
   return {owner:randomUUID(),catchUp:!!connection,connection,generation};
 }
 type Row = Record<string, unknown>;
+
+// Put routing and any reply window before the large manifest and inline guides in MCP text.
+function inboxResult({context_id,...context}:Row,work:Row,work_hint:number):Row {
+  return {context_id,work,work_hint,...context};
+}
 const active = new Set(['queued', 'running', 'waiting']);
 const authError = () => new UnionError('WORK_AUTH', 'Open a new Work context with a valid pairing.');
 const disabled = () => new UnionError('WORK_DISABLED', 'Work requires an explicitly configured local preview database.');
@@ -105,6 +111,7 @@ export class WorkMcp {
     this.state.getContext(context.id);
     const binding = context.work!;
     this.authenticate(binding);
+    if (binding.receiver?.chat) chatDenied();
     if (!['context','discover'].includes(tool)) binding.acted = true;
     if (!changesState(tool, args)) {
       if (binding.receiver && !['context','discover','job'].includes(tool))
@@ -161,6 +168,7 @@ export class WorkMcp {
       // An exact task notification narrows subsequent waits even without an explicit work_task_id.
       const linked=page.messages[0]?.task_id;
       if(ready && receiver.exact && receiver.catchUp && typeof linked==='string')receiver.task??=linked;
+      if (receiver.chat) acceptChat(receiver.chat,page);
       ready?.(page);
       if (!receiver.task && receiver.connection && 'wait_ms' in page && Number(page.wait_ms)>0 &&
           this.links?.replyWaiting(db,actor)) Object.assign(page,{reply_wait_ms:page.wait_ms});
@@ -168,6 +176,7 @@ export class WorkMcp {
       take(db,actor,receiver.owner,ids);
       this.received(actor,page);
       db.exec('COMMIT');
+      if(receiver.chat)return chatPage(page,!!ready);
       if(ready)return page;
       const {me,tasks,...result}=page;
       return result;
@@ -208,6 +217,12 @@ export class WorkMcp {
     const binding: WorkBinding = { actor, token, connection, generation };
     if(inbox_after!==undefined||inbox_message_id!==undefined)
       binding.receiver={...receiverFor(binding),task:scope??request.work_task_id,exact:inbox_message_id!==undefined};
+    if (request.chat_only) {
+      if (!bot || scope || !binding.receiver || inbox_message_id===undefined || inbox_after!==undefined ||
+          inbox_wait_ms!==undefined || request.work_task_id || request.targets || request.for_tools || request.include_guides)
+        chatDenied();
+      binding.receiver.chat={after:0,canReply:false};
+    }
     if (inbox_wait_ms !== undefined) {
       if (inbox_after === undefined || inbox_message_id !== undefined)
         throw new UnionError('INVALID_ARGUMENT', 'Use inbox_wait_ms with inbox_after only.');
@@ -218,21 +233,26 @@ export class WorkMcp {
         signal?.throwIfAborted();
         const work_hint=this.store.hint(actor);
         const context=this.state.context(request,binding);
-        return {...context,work:{me:actor,...poll},work_hint};
+        return inboxResult(context,{me:actor,...poll},work_hint);
       }
     }
     if(binding.receiver){
       let opened!:Row;
       const work=this.collect(binding,{inbox_after,inbox_message_id},signal,page=>{
+        if (binding.receiver?.chat) {
+          opened=this.state.context({...request,cwd:process.cwd()},binding);
+          return;
+        }
         const assigned=assignment(page,actor,request.work_task_id);
         const relevant=!bot||request.work_task_id||(page.messages as Row[]).some(m=>m.task_id===assigned);
         if(relevant)binding.taskId=binding.avatarTaskId=assigned;
         if(inbox_message_id!==undefined)binding.deliveryRoom=String((page.delivery as Row|undefined)?.room_id??'');
         opened=this.state.context(request,binding);
       });
-      const work_hint = this.store.hint(actor,binding.receiver.task);
       if (bot) this.links!.recordFirstOpen(this.store.db,bot.id,generation);
-      return {...opened,work,work_hint};
+      if (binding.receiver.chat) return {...opened,work};
+      const work_hint = this.store.hint(actor,binding.receiver.task);
+      return inboxResult(opened,work,work_hint);
     }
     // Opening an ordinary tool session must not read private chats, take a delivery
     // or associate an unrelated file operation with the Bot's only active task.
@@ -261,13 +281,14 @@ export class WorkMcp {
     const binding = context.work;
     if (!binding || !this.store) throw new UnionError('WORK_REQUIRED', 'Open a paired Work context first.');
     const actor = this.authenticate(binding);
+    if (binding.receiver?.chat) checkChat(binding.receiver.chat,input);
     let target: string | undefined;
     if (input.action === 'codex_start') {
       target = directoryPath(absolutePath(input.cwd, context.cwd));
       this.state.checkScope(context, target);
       input.cwd = target;
     }
-    this.state.docs.assertReady(context, this.state.docs.synchronize(context, target));
+    if (!binding.receiver?.chat) this.state.docs.assertReady(context, this.state.docs.synchronize(context, target));
     if(input.action==='get')return this.collect(binding,input,signal);
     if (input.action === 'wait') return this.wait(context,binding,input,signal);
     if (input.action === 'delegate' && input.task_id !== binding.taskId) {
@@ -304,14 +325,18 @@ export class WorkMcp {
     binding.avatarTaskId ??= binding.taskId;
     if (input.action === 'send' && input.ack_reply && result.message_id &&
         binding.receiver?.catchUp && !binding.receiver.task && !binding.taskId) {
-      const window = standby(this.store.db, actor);
+      const window = standby(this.store.db, actor, binding.receiver.chat?.room);
       if (window.wait_ms > 0) {
         const wait = input.reply_wait_ms;
         if (wait && !result.replayed && !input.task_id && !input.image && input.reply_to &&
             this.links?.replyWaiting(this.store.db,actor)){
+          if(binding.receiver.chat) binding.receiver.chat.lastReply={id:input.reply_to,op:input.operation_id};
           const inbox=await this.wait(context,binding,{after:0,wait_ms:Math.min(wait,window.wait_ms)},signal,Number(result.message_id));
-          return inbox.standby_ended ? result : {...result,inbox};
+          if (inbox.standby_ended) return result;
+          if (!Array.isArray(inbox.messages) || !inbox.messages.length) return {...result,inbox};
+          return {...result,next_action:'Read inbox.messages and matching delivery rules in this context before task_close. Do not reopen the inbox or resend the previous reply.',inbox};
         }
+        if (binding.receiver.chat) return result;
         return { ...result, standby: { action: 'wait', after: 0, ...window } };
       }
     }
@@ -354,7 +379,7 @@ export class WorkMcp {
         if(job&&!running&&receiver.jobs?.delete(job))release=true;
         if(release)toolFinished(this.store.db,actor,receiver.owner,!data||status==='unknown'||status==='orphaned');
       }
-      if (data) receipt = { ...data, work_hint: this.store.hint(actor,binding.receiver?.task) };
+      if (data && !binding.receiver?.chat) receipt = { ...data, work_hint: this.store.hint(actor,binding.receiver?.task) };
       if (tool && binding.taskId) {
         const execution = tool === 'run' ? args?.execution as Row | undefined : undefined;
         const detail = execution?.kind === 'program'

@@ -126,6 +126,16 @@
   .setup-summary dd + dt { margin-top: .375rem; }
   .setup-summary dd { text-align: start; }
 }
+.setup-plugin-steps {
+  display: grid;
+  min-width: 0;
+  gap: 1.125rem;
+  list-style: decimal;
+  padding-inline-start: 1.375rem;
+}
+.setup-plugin-steps > li { min-width: 0; padding-inline-start: .125rem; }
+.setup-plugin-steps > li::marker { font-weight: 650; }
+.setup-plugin-steps > li > * + * { margin-block-start: .5rem; }
 .setup-example { font-size: .8rem; margin: 0; display: grid; gap: .375rem; min-width: 0; }
 .setup-picture { overflow: auto; min-width: 0; max-width: 100%; border-radius: .75rem; }
 .setup-picture button {

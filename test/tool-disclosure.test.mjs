@@ -28,6 +28,7 @@ test('the complete Union catalog discloses external effects and cancellation con
   ]);
   const byName = new Map(tools.map(tool => [tool.name, tool]));
   const disclosures = {
+    context: [/verify/, /one-time (?:dashboard )?code/, /records (?:a |the )?(?:successful )?connection/, /without opening a task/],
     run: [/native OS permissions/, /filesystem, process and network effects/, /oneshot, interactive and service/],
     mcp: [/downstream/, /tools/, /resources/, /prompts/, /modify local files/],
     browser_use: [/JavaScript/, /TaskSpace/, /signed-in pages/, /submit changes to remote services/],

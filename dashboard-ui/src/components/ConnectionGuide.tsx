@@ -6,7 +6,12 @@ import { CopyButton } from './CopyButton';
 import { connectText as say } from './connectionCopy';
 import './connection-guide.css';
 
-export function channelHealth(ch: ChannelView, online: boolean) {
+export function canResumeSetup(ch: ChannelView) {
+  return ch.managed && !!(ch.config.tunnel_id || clientSettings(ch));
+}
+
+export function channelHealth(ch: ChannelView, hasInstance: boolean) {
+  const online = hasInstance || ch.service_statuses.some(s => s.running);
   const idle = 'bg-[#AEAEB2] dark:bg-[#636366]';
   const attention = 'bg-[#FF9500]';
   if (ch.paused) return { label: t('已暫停'), dot: attention };
@@ -14,6 +19,12 @@ export function channelHealth(ch: ChannelView, online: boolean) {
   const partial = online && ch.service_statuses.some(service => !service.running);
   if (missingKey(ch)) return { label: say('noSecret'), dot: attention };
   if (partial) return { label: say('partial'), dot: attention };
+  if (online && !hasInstance && ch.managed && ch.kind !== 'stdio_local') {
+    const tunnel = ch.kind === 'stdio_openai_tunnel';
+    const waiting = tunnel && !ch.setup_checks?.some(proof => proof.platform === 'chatgpt');
+    const message = !tunnel ? 'idleService' : waiting ? 'waitingChat' : 'resumeChat';
+    return { label: label(message), dot: 'bg-[#0A84FF]', standby: true, waiting };
+  }
   const running = ch.managed && ch.kind !== 'stdio_local' ? label('localRunning') : t('在線');
   return online ? { label: running, dot: 'bg-[#34C759]' } : { label: t('離線'), dot: idle };
 }

@@ -230,6 +230,12 @@ export class HostState {
         targets: this.nativeTargets(request.targets ?? [], cwd), ruleTargets: new Set(), documents: new Map(), dynamicDocs: new Map(),
         manifestRevision: '', state: 'active', expiresAt: this.now() + this.ttlMs, scopeRevision: 0,
       };
+      if (work?.receiver?.chat) {
+        // No filesystem operation is allowed in this context. Never return a project manifest
+        // or mark any computer tool prerequisites as read.
+        this.contexts.set(context.id,context);
+        return {context_id:context.id,chat_only:true,expires_at:context.expiresAt};
+      }
       this.docs.synchronize(context);
       const guides = request.for_tools?.flatMap(name => {
         if (!Object.hasOwn(startupGuides, name)) throw new UnionError('INVALID_ARGUMENT', 'Unknown tool name.', { name });

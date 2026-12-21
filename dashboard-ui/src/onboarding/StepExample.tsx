@@ -12,7 +12,7 @@ const examples = {
 
 const media = import.meta.glob<string>('./demos/*.mp4', {eager:true,query:'?url',import:'default'});
 const guides:Partial<Record<keyof typeof examples,string>> = {
-  'openai-workspace': 'tunnel', 'chatgpt-add': 'plugin', 'cf-application': 'access',
+  'openai-workspace': 'tunnel', 'chatgpt-tunnel': 'plugin', 'cf-application': 'access',
 };
 
 function Tutorial({src}: {src:string}) {

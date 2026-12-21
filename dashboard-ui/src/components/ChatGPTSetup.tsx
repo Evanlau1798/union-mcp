@@ -41,30 +41,9 @@ export function ArchiveDownload({ id, prepare = false }: { id: unknown; prepare?
   if (!archive || archive.id !== id) return null;
   const download = <a className="inline-flex min-h-11 items-center rounded-full bg-[#0066cc] px-4 py-2 font-medium text-white"
     href={archive.url} download="union-mcp.zip">{say('download')}</a>;
-  return prepare ? <div className="grid justify-items-start gap-1">
-    {download}<p className="muted text-xs leading-relaxed">{say('prepare')}</p>
-  </div> : download;
-}
-
-export function ChatGPTSetup({ id }: { id: unknown }) {
-  return (
-    <div className="grid min-w-0 justify-items-start gap-2">
-      {canExport(id) && <>
-        <p>{say('upload')}</p>
-        <p className="muted text-xs">{say('archiveContents')}</p>
-      </>}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-        <ArchiveDownload id={id} />
-        <a className="link inline-flex min-h-11 items-center gap-1 underline underline-offset-2" target="_blank"
-          href="https://chatgpt.com/plugins" rel="noopener noreferrer">
-          {say('plugins')} <span aria-hidden="true">↗</span>
-        </a>
-      </div>
-      {!canExport(id) ? <p>{say('manualTunnel')}</p> :
-        <details className="w-full text-[13px]">
-          <summary className="cursor-pointer py-1">{say('noUpload')}</summary>
-          <p className="muted">{say('manualTunnel')}</p>
-        </details>}
-    </div>
-  );
+  return <div className="grid min-w-0 justify-items-start gap-1">
+    {prepare && <p>{say('prepare')}</p>}
+    {download}
+    <p className="muted text-xs leading-relaxed">{say('archiveContents')}</p>
+  </div>;
 }

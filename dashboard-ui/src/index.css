@@ -103,6 +103,9 @@ button:focus-visible, summary:focus-visible, [data-glass-host]:has(> input:focus
   outline-offset: 2px;
 }
 
+/* Overview cards and lists clip outlines beyond their rounded edges. */
+button:is(.metric, .overview-row):focus-visible { outline-offset: -3px; }
+
 form [data-glass-host]:has(> input) {
   background-color: var(--dashboard-control-bg);
   color: var(--dashboard-control-text);

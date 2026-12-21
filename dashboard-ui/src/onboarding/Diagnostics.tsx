@@ -31,8 +31,8 @@ export function useDiagnostics(channel: ChannelView | undefined, enabled:boolean
   const [result, update] = useState<{key:string;message:Message}>();
   const [revision, rerun] = useState(0);
   const id = enabled && channel?.kind !== 'stdio_local' ? channel?.channel_id : undefined;
-  const key = id && JSON.stringify([id,channel?.created_at,channel?.config.public_url,channel?.config.tunnel_id,
-    channel?.config.requires_restart]);
+  const key = channel && JSON.stringify([channel.channel_id,channel.created_at,channel.config.public_url,
+    channel.config.tunnel_id,channel.config.requires_restart]);
   const outcome = key && key === result?.key ? result.message : undefined;
   useEffect(()=>{
     if(!id || !key)return;
@@ -50,14 +50,15 @@ export function useDiagnostics(channel: ChannelView | undefined, enabled:boolean
   },[id,key,revision]);
 
   const block=!!id&&(!outcome||['invalid','exposed','legacy','changed'].includes(outcome));
+  const canDiagnose=channel?.kind!=='stdio_local' && outcome!=='unchecked' && outcome!=='accessNeeded' && outcome!=='exposed';
   const retry=()=>{update(undefined);rerun(n=>n+1);};
   const pane=id&&channel?<div className="setup-inspect">
     <span role="status">{label(outcome==='notReachable' && channel.kind==='http_cloudflare' ? 'noRoute' : outcome??'running')}</span>
     {outcome==='legacy'&&<RestartSetup channel={channel} finished={retry}/>}
-    {outcome&&outcome!=='accessNeeded'&&outcome!=='exposed'&&
+    {outcome && canDiagnose&&
       <button type="button" className="setup-link" onClick={retry}>{label('diagnose')}</button>}
   </div>:null;
-  return {block,pane};
+  return {block,pane,canDiagnose};
 }
 
 export type Offer={id:string;local:boolean};

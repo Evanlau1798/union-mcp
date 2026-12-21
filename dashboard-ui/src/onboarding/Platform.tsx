@@ -27,23 +27,36 @@ export function Launch({platform, configure}: { platform: Platform; configure?: 
 export function PlatformSetup({ platform, channel }: { platform: Platform; channel: ChannelView }) {
   if (channel.kind === 'stdio_openai_tunnel') {
     const id = channel.config.tunnel_id;
-    const manual = <>
-      <p>{label('pluginManual')}</p>
-      <StepExample name="chatgpt-tunnel" />
-      <p>{label('tunnelAuth')}</p>
-      <Transfer name={label('pluginName')} value="Union MCP" />
-      <Transfer name="Tunnel ID" value={String(id)} />
-    </>;
     return <>
-      {canExport(id) ? <>
-        <p>{label('choosePlugin')}</p>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <ArchiveDownload id={id} /><Launch platform={platform} configure />
+      <Launch platform={platform} configure />
+      <ol className="setup-plugin-steps">
+        <li>
+          <p>{label('choosePlugin')}</p>
+          <Transfer name={label('pluginName')} value="Union MCP" />
+        </li>
+        <li>
+          <p>{label('pluginManual')}</p>
+          <Transfer name="Tunnel ID" value={String(id)} />
+          <StepExample name="chatgpt-tunnel" />
+        </li>
+        <li>
+          <p>{label('tunnelAuth')}</p>
+          <p className="font-medium">{label('pluginConnect')}</p>
+        </li>
+      </ol>
+      <details>
+        <summary>{label('pluginHelp')}</summary>
+        <p>{label('pluginPermissions')}</p>
+        <FieldLink field="tunnel_id" />
+      </details>
+      {canExport(id) && <details>
+        <summary>{label('pluginFallback')}</summary>
+        <div className="grid justify-items-start gap-2">
+          <p>{label('pluginZip')}</p>
+          <ArchiveDownload id={id} />
+          <StepExample name="chatgpt-add" />
         </div>
-        <StepExample name="chatgpt-add" />
-        <p className="muted text-[13px]">{label('pluginZip')}</p>
-        <details><summary>{label('pluginFallback')}</summary>{manual}</details>
-      </> : <><Launch platform={platform} configure />{manual}</>}
+      </details>}
     </>;
   }
   const settings = clientSettings(channel);

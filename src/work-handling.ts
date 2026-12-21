@@ -1,9 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { ChatScope } from './work-chat-scope.js';
 import type { Row } from './work-data.js';
 import { UnionError } from './errors.js';
 
 export type Receiver={
-  owner:string;task?:string;catchUp:boolean;exact?:boolean;jobs?:Set<string>;
+  owner:string;chat?:ChatScope;task?:string;catchUp:boolean;exact?:boolean;jobs?:Set<string>;
   connection?:string;generation?:number;
 };
 
@@ -117,12 +118,15 @@ export function returnUnused(db:DatabaseSync,actor:string,owner:string,connectio
 }
 
 export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:number,exact:boolean,limit:number,requested=false){
-  const {owner,task,catchUp}=receiver;
+  const {owner,task,catchUp,chat}=receiver;
+  const textOnly=chat?`AND m.kind='message' AND m.task_id IS NULL AND m.image_id IS NULL
+    AND NOT EXISTS(SELECT 1 FROM work_attachments f WHERE f.msg=m.id)
+    AND ($exact OR (m.room_id=$room AND m.id>$last)) AND ${currentTurn('m','$now')}` : '';
   // A scheduled poll cannot verify receipt of an email. Leave the test for its exact-ID reader.
   return db.prepare(`SELECT m.* FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
     JOIN members a ON a.actor=d.actor AND a.room=r.id ${handlingJoins}
     LEFT JOIN work_returned_claims c ON c.msg=h.msg AND c.actor=h.actor AND c.owner=h.owner
-    WHERE d.actor=$actor AND ${eligible} AND ($task IS NULL OR m.task_id=$task)
+    WHERE d.actor=$actor AND ${eligible} AND ($task IS NULL OR m.task_id=$task) ${textOnly}
     AND (c.owner IS NULL OR ($exact AND c.connection=$connection AND c.generation=$generation AND $task IS NULL))
     AND (CASE WHEN $exact THEN d.msg=$bound ELSE (d.msg>$bound OR ($back AND h.owner IS NOT $owner))
       AND NOT EXISTS (SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${currentTurn('m','$now')} END)
@@ -131,8 +135,9 @@ export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:n
         AND c.owner IS NOT NULL))) OR
       (h.resumed_at IS NULL AND ${idle} AND ${due('$now')}))
     ORDER BY d.msg LIMIT $limit`).all({actor,owner,task:task??null,back:Number(catchUp),bound,exact:Number(exact),
+      ...(chat?{room:chat.room??null,last:chat.after}:{}),
       requested:Number(exact&&requested&&catchUp&&!task),connection:receiver.connection??null,
-      generation:receiver.generation??0,now:Date.now(),limit});
+      generation:receiver.generation??0,now:Date.now(),limit:chat?1:limit});
 }
 
 export function take(db:DatabaseSync,actor:string,owner:string,ids:number[]){
@@ -146,7 +151,7 @@ export function take(db:DatabaseSync,actor:string,owner:string,ids:number[]){
   for(const id of ids)update.run(owner,now,now,actor,id,now);
 }
 
-export function standby(db:DatabaseSync,actor:string){
+export function standby(db:DatabaseSync,actor:string,room?:string){
   const now=Date.now();
   const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
   const probes=exists.get('work_event_tests')?'AND NOT EXISTS (SELECT 1 FROM work_event_tests WHERE msg IN (m.id,m.reply_to))':'';
@@ -154,9 +159,10 @@ export function standby(db:DatabaseSync,actor:string){
   const last=db.prepare(`SELECT max(m.created_at) last FROM messages m
     JOIN rooms r ON r.id=m.room_id AND NOT r.archived
     JOIN members a ON a.room=r.id AND a.actor=$actor
-    WHERE m.kind='message' AND m.state!='cancelled' AND ${enabled('a.actor','a.room')} ${probes} ${mail}
+    WHERE ($room IS NULL OR r.id=$room) AND m.kind='message' AND m.state!='cancelled'
+    AND ${enabled('a.actor','a.room')} ${probes} ${mail}
     AND (m.sender_id=$actor OR EXISTS(SELECT 1 FROM delivery d WHERE d.actor=$actor AND d.msg=m.id
-      AND d.state!='cancelled'))`).get({actor})?.last;
+      AND d.state!='cancelled'))`).get({actor,room:room??null})?.last;
   const active_until=last==null?null:Number(last)+600000;
   return {active_until,wait_ms:Math.max(0,Math.min(20000,Number(active_until)-now))};
 }

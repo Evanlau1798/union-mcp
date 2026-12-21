@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import * as z from 'zod/v4';
 import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
-import { botContextSchema, packageVersion, toolDefinitions, workCatalog, type ToolName } from './contracts.js';
+import { botContextSchema, packageVersion, toolDefinitions, verificationDescription, workCatalog, type ToolName } from './contracts.js';
 import { UnionError } from './errors.js';
 import { UnionHost, type UnionHostOptions } from './host.js';
 import { imageResourceUri, imageToolNames, registerImageResource } from './image-ui.js';
@@ -63,7 +63,12 @@ export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCa
   for (const name of Object.keys(tools) as ToolName[]) {
     const definition = tools[name]!;
     server.registerTool(name, {
-      description: botCatalog && name==='context' ? 'For initial pairing send the provided private code with action="claim". For a connection test only call context(action="verify",code="XXX-XX") with the current code. Otherwise start with context(action="open", task="describe the task"). For files set cwd. For Ego add for_tools=["browser_use"] and read the returned guides. A normal open returns only the pending count (work_hint). To handle messages add inbox_after=0, or inbox_message_id for a specific delivery. Reply in that same context before task_close.' : definition.description,
+      description: botCatalog && name==='context' ? (
+        'action="open" starts a task for this connector. File tasks need cwd. For Ego add for_tools=["browser_use"] and read the returned guides. ' +
+        'A normal open returns only the pending count (work_hint). To handle messages add inbox_after=0, or inbox_message_id for a specific delivery. Reply in that same context before task_close. ' +
+        'With inbox_message_id, chat_only=true restricts this context to a text delivery and same-room replies. No computer tools, files or task assignments. ' +
+        'action="claim" uses a private pairing code to request a Bot connection. ' + verificationDescription
+      ) : definition.description,
       inputSchema: botCatalog && name==='context' ? botContextSchema : definition.schema,
       annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true },
       ...(imageToolNames.has(name) ? { _meta: { ui: { resourceUri: imageResourceUri } } } : {}),

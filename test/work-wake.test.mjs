@@ -14,6 +14,11 @@ import { pairInbox, confirmEventClient } from './work-event-fixture.mjs';
 import { changeConnection } from '../dist/work-connections.js';
 import { serveWork } from '../dist/dashboard-work.js';
 import { pruneNotifications } from '../dist/work-events.js';
+function checkInstructions(text){
+  for(const hint of ['work.delivery.reply_allowed','inbox_message_id=id','delivery.discussion.topic','reply_wait_ms','result.inbox.messages','reminder','omit reply_wait_ms','do not retry the held message'])
+    assert.ok(text.includes(hint),'Missing receiver guidance for '+hint);
+  assert.match(text,/read the actual message yourself/i);
+}
 async function fixture(t,{legacy=false}={}) {
   const store=new WorkStore(':memory:');
   const db=store.db;
@@ -45,7 +50,7 @@ async function fixture(t,{legacy=false}={}) {
   const arm=async()=>{
     const result=await settings('arm');
     assert.equal(result.wake_url,'wss://wake.example.invalid/event');
-    assert.ok(result.wake_instruction.includes('work.delivery.reply_allowed'));
+    checkInstructions(result.wake_instruction);
     const key=result.wake_instruction.match(/uwake_[0-9a-f]{64}/)?.[0];
     assert.ok(key);
     return key;
@@ -72,7 +77,6 @@ async function fixture(t,{legacy=false}={}) {
   };
   return {device,agent_id,arm,settings,start,stop:async()=>{await stop();stop=undefined},dial,send,db,user,call,room_id,url,origin};
 }
-
 test('WebSocket wake is local opt-in, single-recipient, durable through a gap, and ID-only',{timeout:10000},async t=>{
   const {settings,arm,start,dial,user,send,db,agent_id,call,room_id}=await fixture(t);
   assert.equal((await settings('arm',false)).status,403);
@@ -95,7 +99,6 @@ test('WebSocket wake is local opt-in, single-recipient, durable through a gap, a
   const [retry]=await once(dial(key),'message');
   assert.deepEqual(JSON.parse(retry),{message_id:next});
 });
-
 test('a reconnected receiver skips acknowledged mail and identifies socket deliveries in the dashboard', {timeout:10000},async t=>{
   const {arm,start,stop,dial,settings,send,user,call,room_id,agent_id,db}=await fixture(t,{legacy:true});
   await start();
@@ -121,7 +124,6 @@ test('a reconnected receiver skips acknowledged mail and identifies socket deliv
   await assert.rejects(once(dial(key),'open'));
   assert.equal(db.prepare('select count(*) n from work_wake_pending').get().n,0);
 });
-
 test('no stale wake access after revocation, renewal or preference changes',{timeout:10000},async t=>{
   const {arm,start,dial,settings,db,agent_id,origin,url,send}=await fixture(t);
   await start();
@@ -350,13 +352,12 @@ test('manual reminders require an eligible original and a free lease and grant j
   assert.equal(remind(id),false);
 });
 
-
 test('generated cloud module pairs once, reconnects, re-arms without code and refuses insecure storage',{timeout:9000},async t=>{
   const {start,settings,dial,send,db,agent_id}=await fixture(t);
   await start();
   assert.equal((await settings('pair_device',false)).status,403);
   const {wake_instruction:text}=await settings('pair_device');
-  assert.ok(text.includes('work.delivery.reply_allowed'));
+  checkInstructions(text);
   const module=text.split('```js\n')[1].split('```')[0];
   const code=text.match(/upair_[0-9a-f]{64}/)[0];
   assert(!module.includes(code));

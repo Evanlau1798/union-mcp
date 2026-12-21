@@ -1,7 +1,9 @@
 import { t, translateLabel } from '@/i18n';
 import { useState } from 'react';
 import { FirstConnection } from '@/onboarding/SetupSession';
-import { channelHealth } from './ConnectionGuide';
+import { canResumeSetup, channelHealth } from './ConnectionGuide';
+import { label } from '@/onboarding/words';
+import { ChannelCheck } from '@/onboarding/ChannelCheck';
 import { GlassButton } from './liquid-glass';
 import { channelColor,failed,isSlow,toolLabel,formatTime, requestStatus } from '@/request-display';
 import { describeRequest } from '../../../src/dashboard-request-summary';
@@ -24,6 +26,7 @@ type Props = {
   onTool:(name:string)=>void;
   onOpenTraffic: () => void;
   onOpenChannels: () => void;
+  onResume: (channel: ChannelView) => void;
   onConnect: (resume: boolean) => void;
   onOpenSessions: () => void;
 };
@@ -39,7 +42,7 @@ export function OverviewView({
   snapshot,
   onSelectRequest,
   onOpenTraffic,onTool,
-  onOpenChannels, onConnect,
+  onOpenChannels, onConnect, onResume,
   onOpenSessions,
 }: Props) {
   const { summary, channels, instances, active_contexts, active_jobs } = snapshot;
@@ -88,12 +91,20 @@ export function OverviewView({
     tools.set(name, (tools.get(name) ?? 0) + 1);
   }
 
+  const rows = channels.map(channel => {
+    const live = instancesByChannel.get(channel.channel_id) ?? [];
+    return { channel, live, health: channelHealth(channel, live.length > 0) };
+  });
+  const standby = rows.filter(row => row.health.standby);
+  const onlineHint = standby.length && !summary.online_channels
+    ? label(standby.every(row => row.health.waiting) ? 'verificationCount' : 'standbyCount', String(standby.length))
+    : t('{0} 個在線實例', summary.online_instances);
   const metrics = [
     {
       label: t('在線通道'),
       value: summary.online_channels,
       total: summary.total_channels,
-      hint: t('{0} 個在線實例', summary.online_instances),
+      hint: onlineHint,
       icon: ServerStack01Icon,
       onClick: onOpenChannels,
     },
@@ -123,19 +134,19 @@ export function OverviewView({
     },
   ];
 
-  const renderChannelRow = (ch: ChannelView) => {
-    const live = instancesByChannel.get(ch.channel_id) ?? [];
+  const renderChannelRow = ({channel:ch, live, health}: typeof rows[number]) => {
     const inFlight = live.reduce((acc, item) => acc + item.metrics.in_flight_tools, 0);
     const sessions = contextsByChannel.get(ch.channel_id) ?? 0;
     const jobs = jobsByChannel.get(ch.channel_id) ?? 0;
-    const health = channelHealth(ch, live.length > 0 || ch.service_statuses.some(s => s.running));
+    const resume = !ch.paused && !live.length && ch.setup_checks?.length === 0 && canResumeSetup(ch);
 
     return (
       <button
         key={ch.channel_id}
         type="button"
-        onClick={onOpenChannels}
-        className="flex w-full cursor-pointer flex-col gap-2 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between text-left transition hover:bg-black/[0.025] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#007AFF] dark:hover:bg-white/[0.03]"
+        onClick={resume ? () => onResume(ch) : onOpenChannels}
+        aria-haspopup={resume ? 'dialog' : undefined}
+        className="overview-row flex w-full cursor-pointer flex-col gap-2 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between text-left transition hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <span
@@ -148,14 +159,16 @@ export function OverviewView({
           />
           <div className="min-w-0 flex-1">
             <div className="[overflow-wrap:anywhere] text-sm font-medium border-l-[3px] pl-2" style={{borderColor:channelColor(ch)}}>{ch.name}</div>
-            <div className="muted mt-1 text-xs">
-              {kindLabel(ch.kind, ch.managed)} · {health.label}
+            <div className="muted mt-1 text-pretty text-xs">
+              {!health.standby && kindLabel(ch.kind, ch.managed) + ' · '}{health.label}
             </div>
+            {ch.setup_checks?.[0] && <div className="muted mt-1 text-xs"><ChannelCheck {...ch.setup_checks[0]} /></div>}
           </div>
         </div>
+        {resume ? <span className="pl-12 text-[13px] font-medium text-(--accent) xl:pl-0">{label('resume')} →</span> :
         <div className="muted flex shrink-0 flex-wrap gap-x-3 pl-12 text-xs tabular-nums xl:pl-0">
           <span>{t('工作階段')} {sessions}</span><span>{t('執行')} {inFlight}</span><span>{t('背景')} {jobs}</span>
-        </div>
+        </div>}
       </button>
     );
   };
@@ -243,7 +256,7 @@ export function OverviewView({
                   <div className="px-5 py-10 text-center text-xs text-[#6E6E73] dark:text-[#98989D]">
                     {t('尚無通道，請前往「管理通道」新增或匯入。')}
                   </div>
-                ) : channels.map(renderChannelRow)}
+                ) : rows.map(renderChannelRow)}
               </div>
             </section>
 
@@ -290,7 +303,7 @@ export function OverviewView({
                       key={req.request_id}
                       type="button"
                       onClick={() => onSelectRequest(req)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-black/[0.025] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#007AFF] dark:hover:bg-white/[0.03]"
+                      className="overview-row flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className={`size-2 shrink-0 rounded-full ${st.dot}`} title={st.label} />

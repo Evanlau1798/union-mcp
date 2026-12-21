@@ -257,6 +257,11 @@ export class WorkData {
     const limit=get&&input.limit!==undefined?num(input.limit,inboxPageMax):inboxPageMax;
     check(actor!=='user'&&limit>0&&(!exact||bound>0&&after===undefined&&input.limit===undefined));
     const {cursor,...page}=this.pending(actor,bound,exact,limit,receiver,get);
+    if(receiver?.chat){
+      // The first exact delivery selects the room. Never use account-wide activity in this context.
+      const room=receiver.chat.room??page.messages[0]?.room_id;
+      return {me:actor,tasks:[],...page,...(typeof room==='string'?standby(this.db,actor,room):{})};
+    }
     const linked=!get&&exact&&receiver?.exact&&receiver.catchUp?page.messages[0]?.task_id:null;
     const task=receiver?.task??(typeof linked==='string'?linked:null);
     const tasks=this.all(`SELECT id,agent_id,status FROM tasks WHERE agent_id=? AND status IN ('queued','running','waiting')

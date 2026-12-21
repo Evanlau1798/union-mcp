@@ -24,12 +24,6 @@ const strings = {
     '通过 OpenAI Tunnel 使用工具，无需设置 Cloudflare',
     'OpenAI Tunnel でツールを利用。Cloudflare の設定は不要です。',
   ],
-  tunnelHelp: [
-    '已在 Union MCP 建立通道？請從「通道 → 連接 ChatGPT」繼續，避免重複啟動。建立完成後，匯入外掛 ZIP 並在新對話傳送試用指令。',
-    'Already set up in Union MCP? Choose Channels → Connect ChatGPT to avoid running a second client. After setup, import the plugin ZIP and try the first task in a new chat.',
-    '已在 Union MCP 创建通道？请从“通道 → 连接 ChatGPT”继续，避免重复启动。创建后导入插件 ZIP，在新对话发送试用指令。',
-    'Union MCP に登録済みなら「チャンネル → ChatGPT を接続」から続けます。二重起動は避けてください。作成後はプラグインの ZIP を取り込み、新しいチャットでお試し用の指示を送ります。',
-  ],
   inUse: [
     '已有通道使用這個 Tunnel ID。請從該通道選「連接 ChatGPT」。',
     'Another channel uses this Tunnel ID. Choose Connect ChatGPT on that channel.',
@@ -78,12 +72,6 @@ const strings = {
     '把网址粘贴到 AI 的 MCP 连接器设置，然后按提示登录。只分享给你信任的应用。',
     '信頼できる AI アプリの MCP コネクター設定に URL を貼り付けてログインします。',
   ],
-  upload: [
-    '下載 ZIP 後，在 ChatGPT 的「外掛程式」點選「新增」→「上傳外掛程式封存檔」，選取原檔並確認權限。',
-    'Download the ZIP. In ChatGPT Plugins, choose Add → Upload plugin archive. Select the ZIP and review the permissions.',
-    '下载 ZIP 后，在 ChatGPT 的「插件」中选择「添加」→「上传插件压缩包」，选择原文件并确认权限。',
-    'ZIP をダウンロードし、ChatGPT の「プラグイン」で「追加」→「プラグインのアーカイブをアップロード」を選びます。ZIP のまま指定し、権限を確認してください。',
-  ],
   archiveContents: [
     '檔案含 Tunnel ID，不含金鑰與本機路徑。只上傳到自己的工作區。',
     'Includes the Tunnel ID. Keys and local paths stay on your PC. Upload only to your own workspace.',
@@ -91,20 +79,13 @@ const strings = {
     'ファイルには Tunnel ID が含まれます。鍵とローカルパスは含みません。ご自身のワークスペースにだけアップロードしてください。',
   ],
   prepare: [
-    '可先下載，檔案只含外掛資訊和 Tunnel ID。通道啟動後，在 ChatGPT「外掛程式 → 新增」上傳 ZIP。',
-    'You can download now. The ZIP contains only plugin files and the Tunnel ID. Once the channel is running, upload it in ChatGPT under Plugins → Add.',
-    '可以先下载，文件只含插件信息和 Tunnel ID。通道启动后，在 ChatGPT 的“插件 → 添加”上传 ZIP。',
-    'ZIP は先にダウンロードできます。中身はプラグイン情報と Tunnel ID のみです。起動後、ChatGPT の「プラグイン → 追加」から ZIP をアップロードします。',
+    '上傳的 ZIP 可能僅支援桌面版。使用 ChatGPT 網頁版時，下一步會教你如何直接連接通道。',
+    'ZIP uploads may be desktop only. For ChatGPT on the web, continue to connect your tunnel directly.',
+    '上传的 ZIP 可能仅限桌面版。使用 ChatGPT 网页版时，继续下一步直接连接隧道。',
+    'ZIP で追加するとデスクトップ専用になる場合があります。ウェブ版では、このまま進んでトンネルを直接接続してください。',
   ],
   download: ['下載 ChatGPT 外掛 ZIP','Download ChatGPT plugin ZIP','下载 ChatGPT 插件 ZIP','ChatGPT 用 ZIP をダウンロード'],
   plugins: ['開啟外掛程式','Open Plugins','打开插件','プラグインを開く'],
-  manualTunnel: [
-    '在 ChatGPT 外掛程式選「新增自訂 MCP 伺服器」，連線方式選 Tunnel，再選取這條隧道。',
-    'In ChatGPT Plugins, choose Add custom MCP server. Set Connection to Tunnel and select this tunnel.',
-    '在 ChatGPT 插件中选择「添加自定义 MCP 服务器」，连接方式选择 Tunnel，再选择这条隧道。',
-    'ChatGPT のプラグインで「カスタム MCP サーバーを追加」を選び、接続方法を Tunnel にして、このトンネルを選択します。',
-  ],
-  noUpload: ['無法上傳？改用手動連接','Can’t upload? Connect manually','无法上传？改用手动连接','アップロードできない場合の接続方法'],
   history: ['加入 Antigravity 歷史讀取工具','Include Antigravity history tools','添加 Antigravity 历史读取工具','Antigravity の履歴参照ツールを追加'],
   historyConflict: [
     '無法判讀啟動檔中的 Antigravity 設定。請在修改工具前重新選擇。',

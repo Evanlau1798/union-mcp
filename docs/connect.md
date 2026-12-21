@@ -25,8 +25,11 @@ Select **Other platforms → Desktop app**. Create a local stdio channel and cop
 
 1. In https://platform.openai.com/settings/organization/tunnels check the organization, project and ChatGPT workspace. Reuse your Secure MCP Tunnel if you have one. Otherwise create one and issue a runtime key limited to Tunnels Read + Use.
 2. If **Workspaces** only shows IDs, open **Edit tunnel → ChatGPT workspaces**, check the name, then cancel. Choose **ChatGPT → OpenAI Tunnel** and paste the Tunnel ID. Enter your runtime key on this PC. If no client was detected, choose **Install client and continue**. Review the startup options, then choose **Create and start**. Saving without a key leaves the channel stopped. Return via **Channels → Resume setup** to supply the key and start it. Only enable the three Antigravity history tools under advanced settings if you want that access.
-3. Download the ChatGPT plugin ZIP from the wizard. Go to https://chatgpt.com/plugins and choose **Add → Upload plugin archive**. Upload the ZIP intact and review access. It contains your Tunnel ID, without the key or local paths. Use it only in the intended workspace.
-4. If uploads are unavailable, add a custom MCP server, choose Tunnel and select the same tunnel. In a new chat type @ and select Union MCP. If it is missing, check your active workspace, the tunnel's allowed workspaces and the plugin's connection status. Ask the workspace admin if you lack access. Send the wizard's test message.
+3. Open https://chatgpt.com/plugins in the workspace you selected. Choose **Add → Add custom MCP server**. Name it **Union MCP**. Under **Connection**, select **Tunnel**, then pick your tunnel or paste its Tunnel ID. Keep the runtime key on the PC.
+4. For the standard private OpenAI Tunnel in this wizard, choose **No authentication**. Review access to your computer. If you agree, select **Create as plugin**. When the tools appear, select **Connect**. Keep OAuth enabled on separate HTTPS connections.
+5. In a new chat type @ and select the name under **Plugins**. Send the wizard’s test message. If prompted, check the name, verification action and current code. Return to Union MCP for confirmation.
+
+If the plugin says **Desktop only** after a ZIP upload, follow step 3 with the same tunnel. If Tunnel is missing, check the allowed workspaces and your permission to add custom MCP servers. No new tunnel or key is needed.
 
 If `doctor` reports `field command not found`, keep the current tunnel and key. After installing a build with the fix, start or restart the original managed channel. For custom YAML put `command` under a `channel: main` item in the `mcp.commands` list.
 
@@ -58,7 +61,7 @@ In a private conversation with that recipient, select the dedicated connector an
 
 1. After setting up Cloudflare, open a private side chat in Muse. Settings → Connectors may only offer search. With the owner’s consent, paste the setup message from the wizard into the private chat. Include only the protected /mcp URL and instructions. Never send credentials.
 2. Ask Muse to discover the OAuth settings and show the exact `redirect_uri` for this connector. In the Cloudflare Access application, add that URI under Advanced settings → Managed OAuth. Keep existing callbacks and login restrictions, and avoid wildcards.
-3. Use Streamable HTTP with OAuth and dynamic client registration (DCR). Verify the hostname and account before authorizing in the browser. Select the connector and run the read-only check.
+3. Use Streamable HTTP with OAuth and dynamic client registration (DCR). Verify the hostname and account before authorizing in the browser. Select the connector and run the read-only check. Paste the entire test message into Muse, including `context` and `verify`. If Muse only repeats the code, check which connector you selected. Wait for the dashboard to confirm the connection.
 4. For automatic delivery, finish the general connection first. Under **Channels → Bots**, choose the same channel and Muse, then follow the instructions for the dedicated /bots/ address. Keep the general connector.
 
 In a private conversation with that recipient, select the dedicated connector and send the dashboard's one-use claim instruction within five minutes. Do not store the code. Check the matching account on the PC before confirming. Choose the messages to receive. Send a private message in Work and check delivery, read and reply separately. To check background delivery, leave the platform before sending. An optional wait uses platform quota while active.

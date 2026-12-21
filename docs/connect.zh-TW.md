@@ -29,8 +29,11 @@ PowerShell 安裝時，先檢查 https://union-mcp.evanlau1798.com/install 的�
 
 1. 前往 https://platform.openai.com/settings/organization/tunnels ，核對組織、專案和 ChatGPT 工作區。已有 Secure MCP Tunnel 就沿用。首次設定請建立 Tunnel，並將執行用金鑰的權限限於 Tunnels Read + Use。
 2. 如果 Workspaces 只顯示編號，開啟「Edit tunnel → ChatGPT workspaces」，核對名稱後按 Cancel。回到 Union 選「ChatGPT → OpenAI Tunnel」，貼上 Tunnel ID，在這台電腦輸入執行用金鑰。未偵測到程式時，按「安裝用戶端並繼續」。核對開機啟動選項後按「建立並啟動」。若先儲存，通道會保持停止，之後可從「通道 → 繼續設定」補上金鑰並啟動。若要讀取 Antigravity 對話，再到確認頁展開「進階設定」啟用三個歷史查詢工具。
-3. 在精靈下載 ChatGPT 外掛 ZIP，前往 https://chatgpt.com/plugins ，選「新增 → 上傳外掛程式封存檔」。直接選 ZIP，不用解壓縮。檢查權限後連接。檔案內有 Tunnel ID，不含金鑰或本機路徑，請只上傳到自己的工作區。
-4. 沒有上傳選項時，改選「新增自訂 MCP 伺服器 → 通道」，選取同一條 Tunnel。在新對話輸入 @ 並選 Union MCP。找不到時，核對目前的工作區、Tunnel 允許的工作區與外掛連線狀態。若沒有權限，請洽工作區管理者。接著送出精靈的測試訊息。
+3. 切換到剛才指定的 ChatGPT 工作區，開啟 https://chatgpt.com/plugins ，選「新增 → 新增自訂 MCP 伺服器」。名稱填 Union MCP。在「連線」選「通道」，從清單選取原本的通道，或把 Tunnel ID 貼到「通道識別碼」。金鑰只留在電腦上。
+4. 使用精靈建立的私人 OpenAI Tunnel 時，選「無需身分驗證」。看過電腦存取權限並同意後，按「建立為外掛程式」。等工具載入，再按「連接」。若另有使用網址連線的通道，請保留 OAuth。
+5. 在新對話輸入 @，從「外掛程式」選取剛才的名稱，送出精靈的測試訊息。若 ChatGPT 要求確認，核對外掛名稱、驗證動作和本次代碼。回到 Union MCP，看到「連線已確認」就完成了。
+
+上傳 ZIP 後只看到「僅限桌面版」？回到第 3 步，沿用同一條通道即可。若找不到「通道」，請核對目前的工作區是否在允許清單內，以及你能否新增自訂 MCP 伺服器。不必重建通道或換金鑰。
 
 若 `doctor` 顯示 `field command not found`，請保留原來的 Tunnel 和金鑰。安裝修正版後，啟動或重新啟動原本的受管通道即可。自行維護 YAML 時，請將 `command` 放在 `mcp.commands` 清單中 `channel: main` 的項目內。
 
@@ -62,7 +65,7 @@ PowerShell 安裝時，先檢查 https://union-mcp.evanlau1798.com/install 的�
 
 1. 完成 Cloudflare 設定後，在 Muse 開啟私人「新副聊天室」。若「設定 → 連接器」只能搜尋，經本人同意後，貼上精靈準備的設定訊息。訊息只需包含受保護的 /mcp 網址和設定要求，切勿附上憑證。
 2. 請 Muse 自動探索 OAuth 設定，先提供本次連接器的完整 `redirect_uri`。在 Cloudflare Access 應用程式的「其他設定 → 受管理的 OAuth」新增該網址，保留原有回呼和登入限制，不加萬用字元。
-3. 使用 Streamable HTTP、OAuth 和動態用戶端註冊（DCR）。核對主機名稱與帳號後在瀏覽器授權，再選取連接器，依「驗證與排錯」測試工具。
+3. 使用 Streamable HTTP、OAuth 和動態用戶端註冊（DCR）。核對主機名稱與帳號後在瀏覽器授權，再選取連接器，依「驗證與排錯」測試工具。在 Muse 貼上完整測試訊息，包含 `context` 與 `verify`。如果 Muse 只回覆驗證碼，請檢查是否已選取正確的連接器。控制台顯示「連線已確認」才算完成。
 4. 如需主動收件，完成一般連線後再開啟「通道 → Bots」，選擇同一條通道和 Muse，依畫面使用 /bots/ 專用網址。保留原本的一般連接器。
 
 在收件者的私人對話中選取專屬連接器，五分鐘內送出控制台提供的一次性認領指令。請勿另存認領碼。回電腦核對要求和帳戶，再確認並設定收件範圍。到工作區傳一則私訊，分別查看送達、已讀與回覆。測試離頁收件時先離開平台，預先等待會消耗平台額度。

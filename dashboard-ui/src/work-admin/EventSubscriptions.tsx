@@ -56,6 +56,10 @@ function MuseWake({ data, subscription, dirty, post }: {
   const configured = data.local && !!data.wake_url && subscription?.paired;
   const selected = subscription?.events.some(e => e === 'work.direct_message' || e === 'work.mentioned');
   const ready = configured && selected && !dirty;
+  // The Muse receiver normally disconnects while handing a delivery to the model.
+  const canResume = ready && paired && !connected && !subscription.paused &&
+    !(subscription.waiting_until && subscription.waiting_until > Date.now()) &&
+    (!subscription.last_read_at || Date.now() - subscription.last_read_at >= 120000);
   useEffect(() => {
     setGrant(previous => configured && !connected && previous?.until === until ? previous : undefined);
     if (!until) return;
@@ -100,6 +104,10 @@ function MuseWake({ data, subscription, dirty, post }: {
         : paired ? null
         : live && !connected && !instruction ? <p>{w('若遺失指令，請先撤銷收件授權再重新產生。')}</p>
         : live && !device && !connected && <p>{w('指令含限時收件授權，僅可貼到自己的 Muse 私人對話。')}</p>}
+      {canResume && <div className="grid min-w-0 gap-2">
+        <p>{text('resumeHint')}</p>
+        <CopyButton compact value={text('resumePrompt') + '\n' + text('response')} label={text('resumeCopy')} />
+      </div>}
       {instruction?.failed && <p role="alert">{w('複製失敗。請允許存取剪貼簿後再試。')}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         {ready && !live && !paired && <GlassButton {...chip} className="chip primary"
@@ -156,6 +164,16 @@ function PairingCode({ value, clear }: { value: Ticket; clear: () => void }) {
 export function eligible(a: Snapshot['agents'][number]) {
   return !manualOnly(a) && !a.archived && a.scope == null && a.id !== 'codex' && a.id !== 'user';
 }
+
+const textInbox = () => text('chatPrompt', [
+  'context(action="open",task="Text notification",inbox_message_id=message_id,chat_only=true)',
+  '→ chat_only=true, context_id, work.messages, work.delivery (message_id, room_id, reply_allowed, discussion)',
+  text('chatRules'),
+  'reply_allowed=false → inbox(action="ack",context_id,message_id=message_id,state="read",operation_id=UUID)',
+  'reply_allowed=true → message(action="send",context_id,room_id,reply_to=message_id,ack_reply=true,text,operation_id=UUID)',
+  text('response'),
+  'task_close(context_id)',
+].join('\n'));
 
 function instructions(events: string[], platform: string, monitor = true) {
   return [
@@ -324,6 +342,12 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
             : <GlassButton {...chip} onClick={() => void save(true)}>{w('取得配對碼')}</GlassButton>}
         </details>}
         </div>}
+        {data.local && usable && subscription?.paired && (muse ? subscription.device?.paired_at != null : isDots(platform) && enabled) &&
+          <details className="mt-2 bg-(--wash) p-3">
+            <summary>{text('chatOnly')}</summary>
+            <p className="my-2">{text('chatHelp')}</p>
+            <CopyButton compact value={textInbox()} label={text('chatCopy')} />
+          </details>}
         {(muse || isDots(platform)) && <details className="mt-2 bg-(--wash) p-3">
         <summary>{w('活躍對話與補查')}</summary>
         <div className="mt-2 grid gap-2">

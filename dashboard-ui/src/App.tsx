@@ -428,6 +428,7 @@ export function App() {
                   onOpenTraffic={() => handleTabChange('traffic')}
                   onTool={tool => handleTabChange('traffic', {tool})}
                   onOpenChannels={() => handleTabChange('channels')}
+                  onResume={openSetup}
                   onConnect={resume => openSetup(resume ? 'continue' : 'first')}
                   onOpenSessions={() => handleTabChange('sessions')}
                 />

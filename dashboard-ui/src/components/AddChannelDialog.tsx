@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type MouseEvent } from 'react';
 import { api, ApiError } from '@/api';
 import { t } from '@/i18n';
 import type { ChannelKind, ChannelView, RequestView } from '@/types';
@@ -37,6 +37,22 @@ const nextPage: Partial<Record<Page, Page>> = {
   activate:'host', host:'identity', identity:'access', access:'tunnel', tunnel:'token', token:'summary', id:'key',
   key:'summary', desktop:'summary', attach:'check',
 };
+
+// Only follow disclosures the user opens. Initial open sections must not move the wizard.
+function revealDetails({target, currentTarget}: MouseEvent<HTMLDivElement>) {
+  const section = target instanceof Element && target.closest('summary')?.parentElement;
+  if (!(section instanceof HTMLDetailsElement) || section.open) return;
+  section.addEventListener('toggle', () => requestAnimationFrame(() => {
+    if (!section.open || !section.isConnected) return;
+    const pane = getComputedStyle(currentTarget).overflowY === 'visible'
+      ? currentTarget.closest('.setup-shell') ?? currentTarget : currentTarget;
+    const frame = pane.getBoundingClientRect();
+    const rect = section.getBoundingClientRect();
+    // Preserve the summary for keyboard users even when the panel is taller than the viewport.
+    const shift = Math.min(rect.top - frame.top, rect.bottom - frame.bottom + 6);
+    if (shift > 0) pane.scrollTop += shift;
+  }), {once:true});
+}
 
 function restoredSteps(draft: SetupDraft, channels: ChannelView[]) {
   if (draft.page === 'reuse' && !channels.some(c => matches(c, draft.p))) {
@@ -105,7 +121,8 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
   const problem = page === 'attach' && channel ? nextChannelStep(channel) : undefined;
   const diagnosis = useDiagnostics(channel, page === 'attach' && !problem);
   const blocked = !!problem || diagnosis.block;
-  const name = done ? label('complete') : problem ?? captions(platform, tunnel, !!resume)[page];
+  const recheck = page === 'attach' && channel?.setup_checks?.some(check => check.platform === platform);
+  const name = done ? label('complete') : problem ?? (recheck ? label('checkAgain') : captions(platform, tunnel, !!resume)[page]);
 
   useLayoutEffect(() => { lock(locked); }, [locked, lock]);
   useLayoutEffect(() => {
@@ -225,7 +242,8 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
     clients.found === null ? label('reload') : t('檢查中...') :
     page === 'summary' ? submitting ? label('creating') :
     kind !== 'stdio_local' && form.start && !form.later ? label('createStart') : label('create')
-    : page === 'attach' ? label('tryNow') : page === 'activate' ? label('active') : label('next');
+    : page === 'attach' ? label(tunnel && !recheck ? 'pluginReady' : 'tryNow')
+    : page === 'activate' ? label('active') : label('next');
   const backButton = trail.length > 1 && !done &&
     <GlassDialogAction onClick={back} disabled={locked}>{label('back')}</GlassDialogAction>;
   return <div className="setup-shell" ref={shell}>
@@ -245,16 +263,24 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
       <GlassDialogClose aria-label={t('關閉')} className="setup-close" disabled={locked}>×</GlassDialogClose>
     </div>
     <form className="setup-form" onSubmit={e => { e.preventDefault(); void submit(); }}>
-      <div className="setup-scroll" ref={scroller}>
+      <div className="setup-scroll" ref={scroller} onClickCapture={revealDetails}>
         <div className="setup-body" key={page}>
           <Choices {...{page, platform, channels, resume, go, select, choose, draft}} useChannel={attach} />
           <FormSteps {...{page, platform, kind, fields}} reuse={ch => attach(platform, ch)} />
           {page === 'attach' && channel && <>
             {diagnosis.pane}
             <ChannelRecovery channel={channel}/>
-            {!blocked && <PlatformSetup channel={channel} platform={platform} />}
+            {!blocked && (recheck ? <>
+              <p>{label('pluginRecheck',title(platform))}</p>
+              <details>
+                <summary>{label('pluginSteps')}</summary>
+                <div className="grid min-w-0 gap-3">
+                  <PlatformSetup channel={channel} platform={platform} />
+                </div>
+              </details>
+            </> : <PlatformSetup channel={channel} platform={platform} />)}
           </>}
-          {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified}
+          {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified} canDiagnose={diagnosis.canDiagnose}
             inspect={onRequest && (request => {onOpenChange(false); onRequest(request);})} />}
           {offer && done && channel && <BrowserOffer channel={channel} offer={offer}/>}
           {error && <p className="setup-error" role="alert" id="setup-error" ref={alert}>{error.message}</p>}

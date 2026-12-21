@@ -16,6 +16,8 @@ const openContext = z.strictObject({
   for_tools: z.array(id).min(1).max(catalogSize).optional().describe('Exact tools planned for this task. Bundle their static guides and required rules.'),
   include_guides: z.array(id).max(16).optional().describe('Bundle full required documents plus these guide IDs. Use [] for rules only or ["guide:browser"] for Ego.'),
 });
+export const verificationDescription =
+  'action="verify" checks a one-time dashboard code and records a successful connection without opening a task. It does not grant access.';
 const verifyContext = z.strictObject({
   action:z.literal('verify'), code:z.string().regex(/^[A-Z2-9]{3}-[A-Z2-9]{2}$/).describe('One-time dashboard connection code.'),
 });
@@ -23,6 +25,7 @@ const contextSchema = z.union([
   openContext,
   openContext.extend({ mode: z.literal('work'), work_token: id.describe('Private Work pairing token.'),
     inbox_wait_ms: z.int().min(1).max(55000).optional().describe('With inbox_after only. Wait up to this long for new mail on an empty inbox. Stay below the client timeout.'),
+    chat_only: z.literal(true).optional().describe('Paired Bot only, with inbox_message_id. Restrict this context to the addressed text and replies in its room. No computer tools.'),
     inbox_message_id: z.int().positive().optional().describe('Fetch this pending delivery only. Use the message_id from a Work event.'),
     inbox_after: z.int().nonnegative().optional().describe('Check pending deliveries on open instead of loading conversation history. Start at 0. Returns work.messages and work.cursor without acknowledging deliveries.'),
     work_task_id: id.optional().describe('Assigned task for public tool updates when multiple tasks are active.') }),
@@ -205,7 +208,8 @@ export const toolDefinitions = {
   browser_use: browserTool,
   computer_use: desktopTool,
   context: {
-    description: 'For a connection test only use context(action="verify",code="XXX-XX") with the exact dashboard code. No cwd or task needed. Open, inspect, or refresh a task in the native host. Open with for_tools:["browser_use"] or other exact tool names to bundle their guides. Use include_guides:[] for rules alone.' +
+    description: 'Open, inspect, or refresh a task on the native host. An open request includes task and cwd. The optional for_tools list bundles guides for the named tools, such as browser_use. An empty include_guides list requests rules alone. ' +
+      verificationDescription +
       (workCatalog ? ' For optional Work collaboration use mode="work" and work_token to receive guide:work and a private snapshot. To check new messages in one call add inbox_after:0.' : '') +
       ' Read inline_documents fully and fetch pending_document_ids with read before protected operations. Does not launch providers or version probes.',
     schema: workCatalog ? z.union([...contextSchema.options,verifyContext]) : z.union([openContext, contextSchema.options[2], contextSchema.options[3],verifyContext]),

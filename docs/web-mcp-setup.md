@@ -84,17 +84,18 @@ Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP
 
 ### 2.4 Connect in ChatGPT Web
 
-**Dashboard shortcut.** Choose **Get started** or **Channels → Add channel**, then **ChatGPT → OpenAI Tunnel**. Paste the Tunnel ID. Advanced settings lets you download `union-mcp.zip` early. You can also download it after starting the channel or by continuing setup on an existing channel. Open [ChatGPT Plugins](https://chatgpt.com/plugins) in the matching workspace and choose **Add → Upload plugin archive**. Review access before accepting. The ZIP is generated in your browser and contains `plugin.json`, `mcp.json` and the Union icon. It includes the Tunnel ID. Keep it private. The runtime API key, local paths and provider preferences stay on the PC.
+In the dashboard choose **Get started** or **Channels → Add channel**, then **ChatGPT → OpenAI Tunnel**. After the channel starts, follow the steps below. If the same plugin is already connected, skip to step 6.
 
-**Manual connection.** Use these steps if your workspace or Tunnel ID does not support archive import.
+1. Open [ChatGPT Plugins](https://chatgpt.com/plugins) in a workspace allowed by this tunnel. Select **Add → Add custom MCP server**. If the option is missing, [check your workspace permissions](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+2. Enter a recognizable name, such as `Union MCP`. If you have multiple connections, use a distinct name for each.
+3. Under **Connection**, select **Tunnel**. Choose the tunnel or copy its ID from Union MCP into **Tunnel ID**. The runtime API key stays on the PC.
+4. For the standard private stdio profile in this wizard, select **No authentication**. Access is governed by the private tunnel. If your server also requires OAuth, retain that requirement. Keep OAuth enabled on separate HTTPS connections.
+5. Review the risk warning and capabilities. If you agree, select **Create as plugin**. Wait for the tools to load and select **Connect**.
+6. In a new chat type `@`, choose the name under **Plugins**, and send the wizard’s test message. Check that any approval request is for the chosen plugin and only verifies the current connection code. Look for confirmation on the local dashboard. An answer that repeats the code alone does not prove the tool ran.
 
-1. Sign in to [ChatGPT](https://chatgpt.com/) and switch to the workspace associated with your Tunnel.
-2. Open [Plugins](https://chatgpt.com/plugins) (older UI layouts may use **Settings -> Apps -> Create**) and click **+ -> Add custom MCP server**.
-3. Enter a display name (for example `Union MCP`) and a clear description of its local tool capabilities.
-4. Under **Connection**, select **Tunnel**, then pick your Tunnel (or provide its `tunnel_id` if prompted).
-5. Configure authentication according to your Tunnel profile. A private stdio Tunnel profile may show **None** in the ChatGPT UI because access is governed by the private Tunnel; this never disables OAuth on a separate public HTTPS endpoint.
-6. Review the capability disclosure and click **Create as a plugin**.
-7. Verify the tools in a new chat. Expect `context`, `read`, `run`, `browser_use`, `computer_use`, and `task_close`. A standard Tunnel has 19 tools with the three Antigravity history tools off and 22 with them on. File and command tools are available in either case. After a change, restart the channel and refresh the plugin's tool list.
+A standard tunnel lists 19 tools with the three Antigravity history tools off and 22 with them on. Expect `context`, `read`, `run`, `browser_use`, `computer_use` and `task_close` in either case. After a change, restart the channel and refresh the plugin’s tool list.
+
+**Optional archive.** The advanced ZIP download contains `plugin.json`, `mcp.json`, the Union icon and the Tunnel ID. Keep it private. The runtime key, local paths and provider preferences stay on the PC. An upload marked [Desktop only](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt) requires the desktop app. For web use, follow step 1 with the existing tunnel and key.
 
 ### 2.5 Using and Updating Tools in ChatGPT
 

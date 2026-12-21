@@ -231,7 +231,7 @@ function arm(){
 }
 setTimeout(()=>process.exit(2),Math.max(0,until-Date.now()));arm();
 ${deliveryInstruction}
-Until the deadline, re-arm once in the same way after each delivery, then end the turn. Stop on expiry, revocation, failure or user request.`;
+Until the deadline, re-arm once in the same way after task_close with no pending messages, then end the turn. Stop on expiry, revocation, failure or user request.`;
 }
 
 const pending=`FROM work_wake_pending q JOIN work_wake w ON w.actor=q.actor JOIN agents a ON a.id=q.actor

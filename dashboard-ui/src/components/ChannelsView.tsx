@@ -1,6 +1,6 @@
-import { platformNames, title, type Platform } from '@/onboarding/flow';
+import { ChannelCheck } from '@/onboarding/ChannelCheck';
 import { label } from '@/onboarding/words';
-import { ChannelCopy, clientSettings, channelHealth } from './ConnectionGuide';
+import { ChannelCopy, canResumeSetup, channelHealth } from './ConnectionGuide';
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
 import { WorkAdmin } from '@/work-admin/WorkAdmin';
@@ -148,7 +148,7 @@ function ChannelList({
               const hasServices = ch.service_names.length > 0;
               const runningServices = ch.service_statuses.filter((s) => s.running).length;
               const hasOnlineInstance = onlineInstanceChannels.has(ch.channel_id);
-              const health = channelHealth(ch, hasOnlineInstance || runningServices > 0);
+              const health = channelHealth(ch, hasOnlineInstance);
               const port = typeof ch.config.port === 'number' ? ch.config.port : null;
               const isBusy = busyChannel === ch.channel_id;
               const allServicesRunning = hasServices && runningServices >= ch.service_names.length;
@@ -179,12 +179,9 @@ function ChannelList({
                         <span>{health.label}</span>
                         {metaParts.join(' · ')}
                       </span>
-                      {ch.managed && ch.setup_checks && <span className="muted col-start-2 flex flex-wrap gap-x-2 text-xs">
-                        {ch.setup_checks.length ? ch.setup_checks.map(({platform:p,verified_at}) =>
-                          Object.hasOwn(platformNames,p) && <time key={p} dateTime={new Date(verified_at).toISOString()}
-                            title={new Date(verified_at).toLocaleString(document.documentElement.lang || undefined)}>
-                            {label('pastCheck',title(p as Platform))}
-                          </time>) : label('notVerified')}
+                      {ch.managed && ch.setup_checks && !health.waiting && <span className="muted col-start-2 flex flex-wrap gap-x-2 text-xs">
+                        {ch.setup_checks.length ? ch.setup_checks.map(check =>
+                          <ChannelCheck key={check.platform} {...check} />) : label('notVerified')}
                       </span>}
                       {ch.paused ? (
                         <GlassButton
@@ -203,7 +200,7 @@ function ChannelList({
                   </div>
 
                   <div className="channel-actions flex min-w-0 flex-wrap items-center justify-end gap-2">
-                    {ch.managed && (ch.config.tunnel_id || clientSettings(ch)) ? (
+                    {canResumeSetup(ch) ? (
                       <GlassButton size="sm" pull={false} material="tinted" className="chip link" aria-haspopup="dialog"
                         onClick={() => onOpenAdd(ch)}>{label(ch.setup_checks?.length ? 'checkAgain' : 'resume')}</GlassButton>
                     ) : null}

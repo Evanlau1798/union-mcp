@@ -10,12 +10,12 @@ import { check, saveStep, title, type Platform } from './flow';
 import { label } from './words';
 
 type Ticket = {id: string; code: string; expires_at: number};
-type State = {state: 'expired' | 'locked' | 'pending' | 'unavailable'} | {
+type State = {state: 'expired' | 'locked' | 'pending' | 'unavailable' | 'interrupted'} | {
   state:'verified'; request_id:string; verified_at:number; platform:Platform; channel_id:string;
 };
 
-export function Verification({platform, channel, complete, inspect}: {
-  platform: Platform; channel: ChannelView; complete: (id:string) => void; inspect?: (request: RequestView) => void;
+export function Verification({platform, channel, complete, canDiagnose, inspect}: {
+  platform: Platform; channel: ChannelView; canDiagnose: boolean; complete: (id:string) => void; inspect?: (request: RequestView) => void;
 }) {
   const [ticket, set] = useState<Ticket>();
   const [status, result] = useState<State>();
@@ -24,7 +24,7 @@ export function Verification({platform, channel, complete, inspect}: {
   const [time, elapsed]=useState(0);
   const [test, inspectChannel]=useState(false);
   const channel_id = channel.channel_id;
-  const diagnosis=useDiagnostics(channel,test && status?.state==='pending');
+  const diagnosis=useDiagnostics(channel,canDiagnose && test && status?.state==='pending');
   useEffect(()=>{
     elapsed(0); inspectChannel(false);
     if(status?.state!=='pending')return;
@@ -37,6 +37,9 @@ export function Verification({platform, channel, complete, inspect}: {
     let current: Ticket | undefined;
     let timer: number;
     set(undefined); result(undefined);
+    function failedCheck(error: unknown) {
+      if (!ctrl.signal.aborted) result({state: error instanceof TypeError ? 'interrupted' : 'unavailable'});
+    }
     function cancel() {
       if (current) void check({action: 'cancel', id: current.id}).catch(() => {});
     }
@@ -52,7 +55,7 @@ export function Verification({platform, channel, complete, inspect}: {
         }
         result(state);
         if (state.state === 'pending') timer = window.setTimeout(poll, document.hidden ? 3500 : 1100);
-      } catch { if (!ctrl.signal.aborted) result({state: 'unavailable'}); }
+      } catch (error) { failedCheck(error); }
     }
     timer = window.setTimeout(async () => {
       try {
@@ -60,7 +63,7 @@ export function Verification({platform, channel, complete, inspect}: {
         if (ctrl.signal.aborted) { cancel(); return; }
         set(current);
         await poll();
-      } catch { if (!ctrl.signal.aborted) result({state: 'unavailable'}); }
+      } catch (error) { failedCheck(error); }
     }, 0);
     return () => { ctrl.abort(); window.clearTimeout(timer); cancel(); };
   }, [attempt, channel_id, platform, complete]);
@@ -82,14 +85,14 @@ export function Verification({platform, channel, complete, inspect}: {
   </>;
   if (status && status.state !== 'pending') return <>
     <p role="alert">{label(status.state)}</p>
-    <GlassButton type="button" className="chip primary" onClick={() => retry(v => v+1)}>{label('retry')}</GlassButton>
+    <GlassButton type="button" material="tinted" pull={false} className="chip primary" onClick={() => retry(v => v+1)}>{label('retry')}</GlassButton>
   </>;
   if (!ticket) return <p role="status">{t('檢查中...')}</p>;
   return <>
     <p>{label(platform === 'chatgpt' || platform === 'gemini' ? 'at' : 'connector')}</p>
     <div className="grid min-w-0 gap-1.5">
-      <CopyButton inlineFeedback label={label('copyTest')} value={label('challenge', ticket.code)} />
-      <time className="muted text-[13px]" dateTime={new Date(ticket.expires_at).toISOString()}>
+      <CopyButton inlineFeedback keepTogether={ticket.code} label={label('copyTest')} value={label(platform === 'muse' ? 'verifyTool' : 'challenge', ticket.code)} />
+      <time className="muted text-[13px] text-balance" dateTime={new Date(ticket.expires_at).toISOString()}>
         {label('validUntil', new Date(ticket.expires_at).toLocaleTimeString(document.documentElement.lang || undefined))}
       </time>
     </div>
@@ -97,16 +100,18 @@ export function Verification({platform, channel, complete, inspect}: {
       <Launch platform={platform} />
       <p role="status" className="muted text-[13px]">{label('pending')}</p>
     </div>
-    {time === 60 && <span className="muted">{label('stillWaiting')}</span>}
-    {time > 0 && channel.kind !== 'stdio_local' && (test ? diagnosis.pane :
-      <button type="button" className="setup-link" onClick={()=>inspectChannel(true)}>{label('diagnose')}</button>)}
+    {platform==='chatgpt' && <p className="muted text-[13px]">{label('reviewVerify')}</p>}
     <details><summary>{label('testHelp')}</summary>
       {platform==='chatgpt' && <p>{label('chatSearch')}</p>}
+      {channel.kind==='stdio_openai_tunnel' && <p>{label('desktopOnly')}</p>}
       <p>{label('find')}</p><Launch platform={platform} configure />
     </details>
     <details><summary>{label('old')}</summary>
       <p>{label('oldHelp')}</p>
-      <CopyButton inlineFeedback label={label('copyTest')} value={'Union MCP context({"action":"open","cwd":".","task":"Union MCP verify '+ticket.code+'"})'} />
+      <CopyButton inlineFeedback keepTogether={ticket.code} label={label('copyTest')} value={'Union MCP context({"action":"open","cwd":".","task":"Union MCP verify '+ticket.code+'"})'} />
     </details>
+    {time === 60 && <span className="muted">{label(canDiagnose ? 'stillWaiting' : 'checkManually')}</span>}
+    {time > 0 && canDiagnose && (test ? diagnosis.pane :
+      <button type="button" className="setup-link" onClick={()=>inspectChannel(true)}>{label('diagnose')}</button>)}
   </>;
 }

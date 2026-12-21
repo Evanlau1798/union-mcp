@@ -358,6 +358,7 @@ export class UnionHost implements ObservableHost {
       case 'context': {
         const request = parsed as ContextRequest;
         if(this.bot && request.action==='open' && !('mode' in request))throw new UnionError('WORK_REQUIRED','Use Work mode.');
+        if ('mode' in request && request.chat_only) return this.work.open(request, requestOptions.signal, this.bot);
         return this.withUpdate('mode' in request
           ? await this.work.open(request, requestOptions.signal, this.bot)
           : this.state.context(request));
@@ -418,7 +419,8 @@ export class UnionHost implements ObservableHost {
           ? { job_id: job.job_id, disposition: 'cancelled', status: 'cancelled', stop_observed: false }
           : job);
         if (wasActive && !jobs.length && !observations.length) this.work.returnUnused(context.work);
-        return this.withUpdate({ ...result, owned_jobs: [...jobs, ...observations] });
+        const closed = { ...result, owned_jobs: [...jobs, ...observations] };
+        return context.work?.receiver?.chat ? closed : this.withUpdate(closed);
       }
     }
   }

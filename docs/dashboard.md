@@ -79,7 +79,7 @@ Never forward this port on your router or publish it through a tunnel. To connec
 
 On an empty installation select **Get started** on Overview. **Channels → Add channel** opens the same wizard. Choose your platform. When a compatible channel already exists, select it to continue. Choose **Other platforms → Desktop app** for local stdio. Copy its JSON into the desktop app. That app starts the local process.
 
-For ChatGPT Web, choose OpenAI Tunnel and [import the plugin archive](web-mcp-setup.md#24-connect-in-chatgpt-web). You do not need a domain. For other web clients, set up [protected HTTPS](connect.md#cloudflare-tunnel). Always copy the local MCP address from the wizard. Never route public requests to the dashboard.
+For ChatGPT Web, choose OpenAI Tunnel and [add a custom MCP server in ChatGPT](web-mcp-setup.md#24-connect-in-chatgpt-web). Select your tunnel, create the plugin, then connect it. You do not need a domain. For other web clients, set up [protected HTTPS](connect.md#cloudflare-tunnel). Always copy the local MCP address from the wizard. Never route public requests to the dashboard.
 
 Select **Get test message** and send the copied text once in the target app. Choose Union MCP in the conversation. Wait for the dashboard to confirm this tool call. **Traffic** has its receipt. If a message only repeats your code, open the troubleshooting steps. Return via **Resume setup** or **Check again**. When offered, Ego Browser is optional. Only allow access to your signed-in browser on a channel you trust.
 
@@ -90,6 +90,10 @@ For background messages, open **Channels → Bots** separately. Select an existi
 In Work you can create a group or start a local task. On a phone the menu opens the conversation list. Select a message's delivery status to check each recipient. A notification confirms only that the service accepted it. If a bot is waiting for setup, follow the link to finish pairing or restart the affected channel. If it read the message, check its own platform for pending requests before sending again.
 
 The public v1.2.2 release hides Work. See [Work configuration](configuration.md#work-on-local-and-remote-hosts) for the development build and opt-out controls.
+
+For an existing Dots subscription or a paired Muse receiver, **Message delivery → Advanced delivery options → Text replies only** provides a prompt to copy into the private setup chat. It asks the receiver to use a text-only context for new notifications. Each context can read one addressed text, acknowledge it or reply in its original conversation. If waiting is enabled, the reply can receive the next text in that same conversation. Tasks, images, attachments and computer tools require separate authorization and do not become accessible through these contexts.
+
+This option does not revoke the connector’s existing permissions. Platform safety checks still apply. If a message is marked read without a reply, check the original private chat for an approval request or a safety hold. A read receipt shows delivery to the connector, not completion by the model.
 
 ## Inspect requests
 
