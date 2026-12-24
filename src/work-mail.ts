@@ -1,3 +1,4 @@
+import {blocksBackup} from './scheduler/wake.js';
 import type {DatabaseSync} from 'node:sqlite';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {dpapi} from './dashboard-media.js';
@@ -174,7 +175,8 @@ function batch(db:DatabaseSync,actor:string,state:MailStatus){
   const args={actor,now};
   const rows=db.prepare(`SELECT q.msg,q.batch,q.kind type,q.created,q.room,m.kind,r.kind room_kind,
     s.delay_seconds,s.account_id,s.sender_key,s.recipient,last.level,last.next_at ${eligible}
-    AND (q.kind='unread' OR (${reminderDue('$now')})) ORDER BY q.created,q.msg`).all(args);
+    AND (q.kind='unread' OR (${reminderDue('$now')})) ORDER BY q.created,q.msg`).all(args)
+    .filter(row=>!blocksBackup(db,actor,Number(row.msg)));
   if(!rows.length)return;
   const account=String(rows[0].account_id);
   const key=String(rows[0].sender_key);
@@ -198,8 +200,8 @@ function batch(db:DatabaseSync,actor:string,state:MailStatus){
     const matched=db.prepare(`SELECT q.msg,q.room,m.kind,r.kind room_kind,q.kind type,q.created,s.delay_seconds
       ${eligible} AND q.batch=$id AND s.account_id=$account
       AND (q.kind='unread' OR h.reminded_at=last.created)`).all({actor,now:time,id,account});
-    return matched.some(r=>r.type==='unread'?unreadDue(db,actor,r,current,time):
-      !nativePath(db,actor,r));
+    return matched.some(r=>r.msg===notice.message_id&&!blocksBackup(db,actor,Number(r.msg))&&
+      (r.type==='unread'?unreadDue(db,actor,r,current,time):!nativePath(db,actor,r)));
   };
   // Only a definite cancellation can return an unused reservation to another transport.
   function cancel(){

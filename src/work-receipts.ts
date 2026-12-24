@@ -76,9 +76,12 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
   const history=new Map<string,Row>();
   if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='work_recovery'").get()){
     const rows=db.prepare(`SELECT l.msg,l.actor,l.created created_at,l.sent_at,l.error,l.retry_at,
+      CASE WHEN w.state IN ('stopped','unknown','refused') THEN w.state END wake_stop,
       NOT (${enabled('l.actor','l.room')}) blocked,coalesce(q.reminders,max(0,l.attempts-1)) reminders
       FROM work_event_logs l LEFT JOIN work_recovery q ON q.actor=l.actor AND q.msg=l.msg
-      WHERE l.msg IN (SELECT value FROM json_each(?)) ORDER BY l.rowid`).all(JSON.stringify([...chat.keys()]));
+      LEFT JOIN work_wake_decisions w ON w.actor=l.actor AND w.msg=l.msg
+      WHERE l.msg IN (SELECT value FROM json_each(?)) AND (w.subscription IS NULL OR w.subscription=l.subscription OR l.sent_at IS NOT NULL)
+      ORDER BY coalesce(l.sent_at,0),l.rowid`).all(JSON.stringify([...chat.keys()]));
     for(const row of rows)history.set(row.msg+':'+row.actor,row);
   }
   const rows = db.prepare(`SELECT d.msg,d.actor,d.state,r.read_at,r.retrieved_at,r.acknowledged_at,r.replying_until,r.replied_at,x.closed
@@ -91,7 +94,8 @@ export function attachReceipts(db: DatabaseSync, messages: Row[]) {
   for (const {msg,actor,state,read_at,retrieved_at,acknowledged_at,replying_until,replied_at,closed} of rows) {
     const list=(chat.get(msg)!.receipts ??= []) as Row[];
     const log=history.get(msg+':'+actor);
-    const extra=log?{status:deliveryStatus({...log,state,read_at,replying_until,replied_at},now),reminders:log.reminders}
+    const extra=log?{status:deliveryStatus({...log,state,read_at,replying_until,replied_at},now),reminders:log.reminders,
+      ...(!!log.wake_stop&&{wake_stop:log.wake_stop})}
       :state==='ignored'?{status:'ignored'}:{};
     const info=read_at!=null?handling(db,String(actor),Number(msg),now):undefined;
     list.push({actor,...extra,...(info?.progress_at&&{progress_at:info.progress_at}),...(info?.resumed_at&&{resumed_at:info.resumed_at}),

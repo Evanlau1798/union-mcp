@@ -12,7 +12,16 @@ export function installHandling(db:DatabaseSync){
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_silent(actor TEXT,room TEXT,PRIMARY KEY(actor,room));
     CREATE TABLE IF NOT EXISTS work_mail_tests(msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS work_wake_decisions(
+    msg INTEGER REFERENCES messages(id) ON DELETE CASCADE, actor TEXT REFERENCES agents(id) ON DELETE CASCADE,
+    route TEXT NOT NULL, subscription TEXT, connection TEXT, generation INTEGER,
+    state TEXT NOT NULL, decided INTEGER NOT NULL, lease TEXT, PRIMARY KEY(actor,msg));
+    CREATE INDEX IF NOT EXISTS wake_decision_lease ON work_wake_decisions(lease) WHERE lease IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS wake_decision_message ON work_wake_decisions(msg);
     CREATE TABLE IF NOT EXISTS work_waiting(actor TEXT PRIMARY KEY,owner TEXT NOT NULL,until INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS work_wait_bounds(
+      actor TEXT PRIMARY KEY REFERENCES work_waiting(actor) ON DELETE CASCADE,
+      owner TEXT NOT NULL,connection TEXT,generation INTEGER,cursor INTEGER NOT NULL,catch_up INTEGER NOT NULL,room TEXT);
     CREATE TABLE IF NOT EXISTS work_chat_waits(
       actor TEXT PRIMARY KEY REFERENCES work_waiting(actor) ON DELETE CASCADE,
       owner TEXT NOT NULL,room TEXT NOT NULL);
@@ -74,7 +83,8 @@ const assigned=`m.kind IN ('plan','steer') AND ${activeTask}`;
 const directed=`((m.kind='message' AND (r.kind='dm' OR EXISTS(
   SELECT 1 FROM json_each(m.mentions) WHERE value=d.actor))) OR (${assigned}))`;
 const idle=`coalesce(h.tools,0)=0 AND coalesce(h.uncertain,0)=0`;
-const eligible=`(d.state='stored' OR (d.state IN ('read','adopted') AND h.owner IS NOT NULL AND ${directed}))
+const eligible=`NOT EXISTS (SELECT 1 FROM work_wake_decisions q WHERE q.actor=d.actor AND q.msg=d.msg
+    AND q.state IN ('refused','stopped')) AND (d.state='stored' OR (d.state IN ('read','adopted') AND h.owner IS NOT NULL AND ${directed}))
   AND m.state!='cancelled' AND rd.replied_at IS NULL AND NOT r.archived
   AND (m.kind NOT IN ('plan','steer') OR (${activeTask}))
   AND ${enabled('d.actor','m.room_id')}`;

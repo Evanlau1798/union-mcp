@@ -57,7 +57,6 @@ async function setup(t,file=':memory:'){
   }
   return {db,store,advance,user,call,agent_id,post,room_id,state,sent,input,change,route,tick,verify,enable};
 }
-
 test('mail receipts do not leave phantom unread alerts, even after attempt retention',async t=>{
   const {store,change,input,agent_id,call,advance,tick,post}=await setup(t);
   await change('test',input);
@@ -68,7 +67,6 @@ test('mail receipts do not leave phantom unread alerts, even after attempt reten
   assert.deepEqual((await call(agent_id,'wait')).messages.map(m=>m.id),[msg]);
   assert.equal(store.hint(agent_id),1);
 });
-
 test('a sent test and a real Bot inbox read are insufficient without the mail-only code',async t=>{
   const {db,change,input,sent,route,agent_id,call,verify}=await setup(t);
   await change('test',input);
@@ -90,7 +88,6 @@ test('a sent test and a real Bot inbox read are insufficient without the mail-on
   assert.equal(route().enabled,true);
   assert.ok(!('code' in route()));
 });
-
 test('unsubscribed Bot batches new deliveries from first arrival, skips historical and read mail',async t=>{
   const {db,user,post,enable,advance,tick,sent,route,call,agent_id}=await setup(t);
   await post();
@@ -114,7 +111,6 @@ test('unsubscribed Bot batches new deliveries from first arrival, skips historic
   await tick();
   assert.equal(sent.length,1);
 });
-
 test('verification rejects invalid recipients, tampering, expiry, replay and unconfirmed results',async t=>{
   const {db,input,change,sent,advance,route,verify,call,agent_id,room_id}=await setup(t);
   for(const to of ['x@example.com\r\nBcc:a@example.com','a@b.c,other@b.c','invalid'])
@@ -139,7 +135,6 @@ test('verification rejects invalid recipients, tampering, expiry, replay and unc
   assert.equal(route().last_result,'unknown');
   assert.equal(JSON.stringify(route()).includes('private provider details'),false);
 });
-
 test('mute, reply, disable and account removal invalidate an already reserved dispatch',async t=>{
   const {db,agent_id,room_id,enable,post,tick,state,input,route,change}=await setup(t);
   await enable();
@@ -163,7 +158,6 @@ test('mute, reply, disable and account removal invalidate an already reserved di
   await race(()=>removeMailAccount(db,input.account_id));
   assert.equal(route(),undefined);
 });
-
 test('disabling the route during a read reminder returns the claim to the remaining paths',async t=>{
   const {agent_id,db,enable,post,advance,tick,change}=await setup(t);
   await enable();
@@ -176,7 +170,6 @@ test('disabling the route during a read reminder returns the claim to the remain
   });
   assert.equal(markReminder(db,agent_id,msg),true);
 });
-
 test('a one-shot wake closing after dispatch still gives the bot its configured pickup window',async t=>{
   const {db,agent_id,room_id,enable,post,advance,tick,state,sent}=await setup(t);
   pairInbox(db,agent_id,'https://union.example.invalid');
@@ -204,7 +197,6 @@ test('a one-shot wake closing after dispatch still gives the bot its configured 
   assert.equal(sent.length,1);
   assert.equal(sent[0].message_id,msg);
 });
-
 test('a live Muse receiver blocks only read recovery and its loss allows one fallback',async t=>{
   const {db,post,agent_id,enable,advance,tick,sent}=await setup(t);
   const origin='https://union.example.invalid',receiver='wss://wake.example.invalid';
@@ -236,7 +228,6 @@ test('a live Muse receiver blocks only read recovery and its loss allows one fal
   assert.equal(sent[1].kind,'resume');
   assert.equal(handling(db,agent_id,msg).resume,false);
 });
-
 test('only a stalled addressed read without native transport gets one shared reminder',async t=>{
   const {db,post,enable,advance,tick,sent,agent_id,room_id}=await setup(t);
   confirmEventClient(db,agent_id);
@@ -268,7 +259,6 @@ test('only a stalled addressed read without native transport gets one shared rem
   assert.equal(sent.length,2);
   assert.equal(markReminder(db,agent_id,second),true);
 });
-
 test('shared sender quota survives duplicate credentials and removal without sharing credential IDs',async t=>{
   const {db,input}=await setup(t);
   const dispatch=async (id,from)=>changeMail(db,{...input,account_id:id},async()=>'sent',()=>({auth:'valid'}),from);
@@ -282,7 +272,6 @@ test('shared sender quota survives duplicate credentials and removal without sha
   await assert.rejects(dispatch(randomUUID(),'sender@example.com'),/quota/);
   await dispatch(randomUUID(),'independent@example.com');
 });
-
 test('adaptive delay, rolling quota and recovery after unknown send survive repeated setup',async t=>{
   const {db,post,enable,advance,tick,sent,agent_id,state,route}=await setup(t);
   await enable();
@@ -319,7 +308,6 @@ test('adaptive delay, rolling quota and recovery after unknown send survive repe
   assert.equal(sent.length,18);
   assert.ok(db.prepare("SELECT 1 FROM delivery WHERE actor=? AND state='stored'").get(agent_id));
 });
-
 test('a second connection sees an unknown reservation and a restart keeps the cooldown and daily count',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'union-mail-'));
   const file=join(dir,'fixture.db');
@@ -354,7 +342,6 @@ test('a second connection sees an unknown reservation and a restart keeps the co
   await tickMail(reopened.db,send,()=>state);
   assert.equal(count,2);
 });
-
 test('a cancelled early dispatch keeps the original deadline and a completed batch resets backoff',async t=>{
   const {db,agent_id,enable,post,advance,tick,state,sent,route}=await setup(t);
   await enable();
@@ -376,7 +363,6 @@ test('a cancelled early dispatch keeps the original deadline and a completed bat
   await tick();
   assert.equal(sent.length,2);
 });
-
 test('a delayed test cannot validate a removed, disabled or expired route',async t=>{
   const {change,input,route,advance,sent,verify,tick}=await setup(t);
   await change('test',input);
@@ -392,7 +378,6 @@ test('a delayed test cannot validate a removed, disabled or expired route',async
   assert.equal(route(),undefined);
   assert.equal(sent.length,2);
 });
-
 test('mute, archive, credential rotation and 24-hour expiry cannot replay deferred mail',async t=>{
   const {db,post,agent_id,room_id,change,enable,advance,tick,state,sent,user,route}=await setup(t);
   await enable();
@@ -421,7 +406,6 @@ test('mute, archive, credential rotation and 24-hour expiry cannot replay deferr
   assert.equal(route(),undefined);
   assert.equal(db.prepare('SELECT count(*) n FROM work_mail_pending').get().n,0);
 });
-
 test('a stopped plan cannot trigger mail, even if its delivery remains stored',async t=>{
   const {user,agent_id,room_id,enable,advance,tick,sent}=await setup(t);
   await enable();
@@ -431,7 +415,6 @@ test('a stopped plan cannot trigger mail, even if its delivery remains stored',a
   await tick();
   assert.equal(sent.length,0);
 });
-
 test('a synthetic reply that creates its own read receipt does not prove a prior retrieval',async t=>{
   const {db,change,input,sent,agent_id,room_id,call,route}=await setup(t);
   await change('test',input);
@@ -441,7 +424,6 @@ test('a synthetic reply that creates its own read receipt does not prove a prior
   assert.ok(db.prepare('SELECT 1 FROM work_reads WHERE msg=? AND actor=?').get(message_id,agent_id));
   assert.equal(route().verified_at,null);
 });
-
 test('a native subscription created during dispatch cancels the email resume without losing ownership',async t=>{
   const {agent_id,db,enable,post,room_id,advance,tick,route}=await setup(t);
   confirmEventClient(db,agent_id);
@@ -457,7 +439,6 @@ test('a native subscription created during dispatch cancels the email resume wit
   assert.equal(route().last_result,'cancelled');
   assert.ok(markReminder(db,agent_id,msg));
 });
-
 test('a paired MCP host must read the real Union test and send both halves before enablement',async t=>{
   const cwd=mkdtempSync(join(tmpdir(),'union-mail-proof-'));
   const file=join(cwd,'fixture.db');
@@ -491,4 +472,18 @@ test('a paired MCP host must read the real Union test and send both halves befor
   assert.ok(route().enabled);
   assert.ok(changeConnection(db,origin,{action:'revoke',agent_id,url}));
   assert.equal(route(),undefined);
+});
+
+test('a stopped or unconfirmed native wake also blocks a separately enabled mail backup',async t=>{
+  const {db,agent_id,enable,post,advance,tick,sent}=await setup(t);
+  confirmEventClient(db,agent_id);
+  await enable();
+  for(const status of ['unknown','refused','stopped','reserved','retry','failed']){
+    const msg=await post();
+    assert.equal(db.prepare('UPDATE work_wake_decisions SET state=? WHERE actor=? AND msg=?')
+      .run(status,agent_id,msg).changes,1);
+  }
+  advance(120001);
+  await tick();
+  assert.equal(sent.length,0);
 });

@@ -1,3 +1,4 @@
+import {decide,outcome,coordinating,checkOutbox} from './scheduler/wake.js';
 import {beginAttempt,finishAttempt} from './work-timing.js';
 import { ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
@@ -97,7 +98,7 @@ const next = `coalesce((SELECT n.id FROM work_notifications n
 
 export class WorkEvents {
   private binding = new Map<string, ReturnType<WorkEvents['bind']>>();
-  constructor(private db: DatabaseSync, private owner: string) { install(db); }
+  constructor(private db: DatabaseSync, private owner: string) { install(db); checkOutbox(db); }
   private async decode(id: string, sealed: Uint8Array): Promise<Target> {
     const clear = await dpapi(Buffer.from(sealed), 'Unprotect');
     try {
@@ -240,6 +241,7 @@ export class WorkEvents {
         ))
       ORDER BY s.due,notification LIMIT 4`)
       .all({clock:now},now, this.owner, now,now-15000);
+    let revisit=Infinity;
     await Promise.all(rows.map(async row => {
       const lease = randomUUID(), id = String(row.id), notification = Number(row.notification);
       const attempts = row.pending === notification ? Number(row.attempts) : 0;
@@ -248,11 +250,37 @@ export class WorkEvents {
         WHERE id=? AND version=? AND position=? AND due<=?`)
         .run(lease, now + 45000, notification, attempts, id, row.version, row.position, now).changes) return;
       const allowed = () => !signal?.aborted && !!this.db.prepare(`SELECT 1 ${eligible}
-        AND s.lease=? AND s.version=? AND s.owner=? AND (${next})=?`)
+        AND s.lease=? AND s.version=? AND s.owner=? AND s.due>$clock AND (${next})=?`)
         .get({clock:Date.now()},Date.now(), lease, row.version, this.owner, notification);
       const item = notification<0 ? this.db.prepare('SELECT * FROM work_recovery WHERE actor=? AND msg=?').get(row.actor,-notification)
         : this.db.prepare('SELECT * FROM work_notifications WHERE id=?').get(notification);
       if (!item) return;
+      const delivery={actor:String(row.actor),msg:Number(item.msg),room:String(item.room),created:Number(item.created),
+        subscription:id,route:'webhook' as const,recovery:notification<0};
+      let cancelled=false,dispatched=false;
+      let release:(()=>void)|undefined;
+      const select=(dispatch=false)=>{
+        this.db.exec('BEGIN IMMEDIATE');
+        try{
+          const decision=allowed()?decide(this.db,delivery,lease,dispatch,dispatch?undefined:undo=>release=undo):'wait';
+          if(decision!=='send'){
+            cancelled=true;
+            const cutoff=delivery.created+500;
+            if(decision==='wait'&&cutoff>Date.now())revisit=Math.min(revisit,cutoff,Date.now()+100);
+            const advance=decision==='skip'&&notification>0;
+            if(decision==='skip'&&notification<0)this.db.prepare(`DELETE FROM work_recovery WHERE actor=? AND msg=?
+              AND NOT EXISTS(SELECT 1 FROM work_wake_decisions q JOIN work_event_links s ON s.id=q.subscription
+                WHERE q.actor=work_recovery.actor AND q.msg=work_recovery.msg AND s.id!=? AND s.expires>?
+                AND q.state NOT IN ('refused','unknown','stopped','failed'))`).run(row.actor,item.msg,id,Date.now());
+            this.db.prepare(`UPDATE work_event_links SET lease=NULL,due=?,position=max(position,?),
+              pending=CASE WHEN ? THEN NULL ELSE pending END WHERE lease=?`)
+              .run(notification<0?Date.now()+500:0,advance?notification:0,Number(advance),lease);
+          }
+          this.db.exec('COMMIT');
+          return !cancelled;
+        }finally{if(this.db.isTransaction)this.db.exec('ROLLBACK')}
+      };
+      if(!select())return;
       const log = [row.actor, item.msg, id];
       // A notification queued before monitoring was installed has no history yet.
       this.db.prepare(`INSERT OR IGNORE INTO work_event_logs(actor,msg,subscription,kind,room,created)
@@ -267,26 +295,30 @@ export class WorkEvents {
           const event = { eventId, name: row.kind, timestamp: new Date(Number(item.created)).toISOString(),
             data: { room_id: item.room, message_id: item.msg }, cursor: null };
           status = (await post(target, event, eventId, false, () => {
-            if (!allowed()) return false;
+            if (!select(true)) return false;
+            dispatched=true;
             const sent=Date.now();
             this.db.prepare(`UPDATE work_event_logs SET sent_at=?,attempts=?,retry_at=NULL
               WHERE actor=? AND msg=? AND subscription=?`).run(sent, attempts + 1, ...log);
             attempt=beginAttempt(this.db,String(row.actor),Number(item.msg),'webhook',sent);
             return true;
           }, signal)).status;
-        }
+        } else return;
       } catch (error) {
         const data = error instanceof ProtocolError ? error.data : null;
         const reason = data && typeof data === 'object' && 'reason' in data ? String(data.reason) : '';
         if (['dns_failed', 'timeout', 'invalid_url', 'connection_failed'].includes(reason)) failure = reason;
+      } finally {
+        if(!dispatched&&this.db.isOpen&&(cancelled||!allowed()))release?.();
       }
-      if (signal?.aborted) return;
+      if (cancelled||signal?.aborted) return;
       const finished = Date.now(), ack = status >= 200 && status < 300;
-      const retry = attempts < 5 && (!status || status === 408 || status === 429 || status >= 500)
+      const retry = !(coordinating()&&dispatched&&!status) && attempts < 5 && (!status || status === 408 || status === 429 || status >= 500)
         ? finished + 2000 * 2 ** attempts : null;
       this.db.exec('BEGIN IMMEDIATE');
       try {
         if (this.db.prepare('SELECT 1 FROM work_event_links WHERE lease=?').get(lease)) {
+          outcome(this.db,lease,status,retry!=null,dispatched);
           this.db.prepare(`UPDATE work_event_logs SET ack_at=?,http_status=?,error=?,attempts=?,retry_at=?
             WHERE actor=? AND msg=? AND subscription=?`)
             .run(ack ? finished : null, status || null, ack ? null : status ? 'http' : failure, attempts + 1, retry, ...log);
@@ -307,6 +339,7 @@ export class WorkEvents {
         this.db.exec('COMMIT');
       } catch (error) { this.db.exec('ROLLBACK'); throw error; }
     }));
+    return Math.max(1,Math.min(1000,revisit-Date.now()));
   }
 }
 
@@ -314,7 +347,9 @@ export function openWorkEvents(owner: string) {
   const path = process.env.UNION_MCP_WORK_DB;
   if (!path?.trim()) return;
   const store = new WorkStore(path);
-  const service = new WorkEvents(store.db, owner);
+  let service: WorkEvents;
+  try { service = new WorkEvents(store.db, owner); }
+  catch (error) { store.close(); throw error; }
   const stop = new AbortController();
   const key=store.db.location?.()??'';
   let running=false,queued=false;
@@ -326,10 +361,11 @@ export function openWorkEvents(owner: string) {
   const poll = async () => {
     if (path !== process.env.UNION_MCP_WORK_DB) { stop.abort(); return; }
     running=true;
-    try { await service.deliver(stop.signal); }
+    let delay=1000;
+    try { delay=await service.deliver(stop.signal)??delay; }
     catch { if (!stop.signal.aborted) console.error('union-mcp: Work event dispatch unavailable.'); }
     running=false;
-    if (!stop.signal.aborted) timer = setTimeout(poll, queued?0:1000).unref();
+    if (!stop.signal.aborted) timer = setTimeout(poll, queued?0:delay).unref();
     queued=false;
   };
   let timer = setTimeout(poll, 1000).unref();

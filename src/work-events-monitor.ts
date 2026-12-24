@@ -1,3 +1,4 @@
+import {installDecisions} from './scheduler/wake.js';
 import type { DatabaseSync } from 'node:sqlite';
 
 import {initConnections} from './work-inbox-schema.js';
@@ -94,6 +95,7 @@ export function install(db: DatabaseSync) {
       END;`).join('')}
   `);
   installRecovery(db);
+  installDecisions(db);
   if (!db.isTransaction) installed.add(db);
 }
 
@@ -123,12 +125,15 @@ export function eventMonitor(db: DatabaseSync, actor: string) {
     l.sent_at,l.ack_at,l.http_status,l.error,l.attempts,
     CASE WHEN s.expires>? THEN l.retry_at END retry_at,l.read_at,l.reply_at,rd.replying_until,d.state,
     coalesce(q.reminders,CASE WHEN l.subscription LIKE 'wss:%' THEN max(0,l.attempts-1) ELSE 0 END) reminders,
+    CASE WHEN w.state IN ('stopped','unknown','refused') THEN w.state END wake_stop,
     NOT (${enabled('l.actor','l.room')}) blocked
     FROM work_event_logs l LEFT JOIN work_event_links s ON s.id=l.subscription
     LEFT JOIN work_recovery q ON q.actor=l.actor AND q.msg=l.msg
     LEFT JOIN delivery d ON d.actor=l.actor AND d.msg=l.msg
     LEFT JOIN work_reads rd ON rd.actor=l.actor AND rd.msg=l.msg
-    WHERE l.actor=? ORDER BY l.created DESC,l.rowid DESC LIMIT 30`).all(now, actor);
+    LEFT JOIN work_wake_decisions w ON w.actor=l.actor AND w.msg=l.msg
+    WHERE l.actor=? AND (w.subscription IS NULL OR w.subscription=l.subscription OR l.sent_at IS NOT NULL)
+    ORDER BY l.created DESC,l.rowid DESC LIMIT 30`).all(now, actor);
   const test = db.prepare(`SELECT msg message_id,created created_at,expires expires_at,passed_at,
     CASE WHEN passed_at IS NOT NULL THEN 'passed' WHEN expires<=? THEN 'timeout' ELSE 'pending' END status
     FROM work_event_tests WHERE actor=?`).get(now, actor) ?? null;

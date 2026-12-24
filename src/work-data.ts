@@ -43,7 +43,8 @@ export const terminal=['completed','stopped','unknown','failed'];
 const pendingMail=`FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
   JOIN members a ON a.actor=d.actor AND a.room=r.id
   WHERE d.actor=? AND d.state='stored' AND m.state!='cancelled' AND NOT r.archived
-    AND NOT EXISTS(SELECT 1 FROM work_reads rd WHERE rd.msg=d.msg AND rd.actor=d.actor AND rd.replied_at IS NOT NULL)`;
+    AND NOT EXISTS(SELECT 1 FROM work_reads rd WHERE rd.msg=d.msg AND rd.actor=d.actor AND rd.replied_at IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM work_wake_decisions q WHERE q.msg=d.msg AND q.actor=d.actor AND q.state IN ('refused','stopped'))`;
 const ordinaryMail=pendingMail+` AND NOT EXISTS(SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${currentTurn('m','?')}`;
 export class WorkData {
   readonly db:DatabaseSync;
@@ -187,16 +188,19 @@ export class WorkData {
       guard?.();
       const room=receiver?.chat?.room;
       // Preserve the legacy three-column lease. Publish the room limit atomically with it.
-      if(room)this.db.exec('BEGIN IMMEDIATE');
+      this.db.exec('BEGIN IMMEDIATE');
       try{
         if(!this.run(`INSERT INTO work_waiting VALUES(?,?,?) ON CONFLICT(actor) DO UPDATE
           SET owner=excluded.owner,until=excluded.until WHERE work_waiting.until<=?`,actor,owner,end,now).changes)
           return {messages:[],cursor:after,already_waiting:true};
         if(room){
           this.run('INSERT OR REPLACE INTO work_chat_waits(actor,owner,room) VALUES(?,?,?)',actor,owner,room);
-          this.db.exec('COMMIT');
         }
-      }finally{if(room&&this.db.isTransaction)this.db.exec('ROLLBACK')}
+        this.run('INSERT OR REPLACE INTO work_wait_bounds VALUES(?,?,?,?,?,?,?)',actor,owner,
+          receiver?.connection??null,receiver?.generation??null,Math.max(after,receiver?.chat?.after??0),
+          Number(!!receiver?.catchUp),room??null);
+        this.db.exec('COMMIT');
+      }finally{if(this.db.isTransaction)this.db.exec('ROLLBACK')}
       this.waitOwners.add(owner);
     }
     let outcome='interrupted';

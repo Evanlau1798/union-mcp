@@ -1,3 +1,4 @@
+import {decide,checkOutbox} from './scheduler/wake.js';
 import {beginAttempt} from './work-timing.js';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { createServer, request } from 'node:http';
@@ -261,6 +262,7 @@ export async function startWake(db:DatabaseSync) {
   const config=workSource(db).wake;
   if(!config)return;
   setup(db);
+  checkOutbox(db);
   const instance=hash(config.publicUrl)+'.'+randomUUID();
   const server=createServer({headersTimeout:8000,requestTimeout:10000,maxHeaderSize:8192},(req,res)=>{
     if(req.method==='HEAD'&&req.url==='/ready'&&req.headers.host==='127.0.0.1:'+config.port)
@@ -272,14 +274,17 @@ export async function startWake(db:DatabaseSync) {
   const valid=db.prepare(`SELECT w.actor FROM work_wake w JOIN work_connections c ON c.actor=w.actor
     WHERE w.digest=? AND w.origin=? AND w.expires>? AND c.paired_at IS NOT NULL AND c.origin=?`);
   const presence=db.prepare('UPDATE work_wake SET live=? WHERE digest=?');
-  const candidates=db.prepare(`SELECT q.msg,q.room,q.kind,q.created,w.subscription,rd.read_at ${pending}
+  const candidates=db.prepare(`SELECT q.msg,q.room,q.kind,q.created,q.attempts,w.subscription,rd.read_at ${pending}
     AND w.digest=$digest AND (q.reminder=1
       OR (rd.read_at IS NULL AND q.attempts<3 AND (q.attempts=0 OR q.created>$now-1800000))
       OR (rd.read_at+120000<=$now AND q.reminder=0))
     ORDER BY q.due,q.msg`);
-  function next(actor:string,digest:string,now:number){
+  function next(actor:string,digest:string,now:number,token=randomUUID(),only?:number,reserve?:(undo:()=>void)=>void){
     for(const row of candidates.iterate({digest,now}))
-      if(wakeAllowed(db,actor,Number(row.msg),now))return row;
+      if((only===undefined||row.msg===only)&&wakeAllowed(db,actor,Number(row.msg),now)&&(!db.isTransaction||decide(db,{
+        actor,msg:Number(row.msg),room:String(row.room),created:Number(row.created),
+        route:'socket',subscription:String(row.subscription),recovery:!!row.attempts||row.read_at!=null,
+      },token,true,reserve)==='send'))return row;
   }
   const sent=db.prepare(`INSERT INTO work_event_logs(actor,msg,room,kind,subscription,created,sent_at,attempts)
     VALUES(?,?,?,?,?,?,?,1) ON CONFLICT(actor,msg,subscription)
@@ -301,17 +306,25 @@ export async function startWake(db:DatabaseSync) {
         if(c.ping<=now){ws.ping();c.ping=now+15000}
         if(c.until<=now){presence.run(now+10000,digest);c.until=now+5000}
         if(c.renew?.()||!next(actor,digest,now))continue;
-        // Fence the last permission check and enqueue against concurrent revocation.
+        // Persist ownership before any external write. If the final commit fails,
+        // other senders can only observe an uncertain attempt.
+        const token=randomUUID();
         db.exec('BEGIN IMMEDIATE');
         try {
-          const time=Date.now(),row=next(actor,digest,time);
+          let release:(()=>void)|undefined;
+          const candidate=next(actor,digest,Date.now(),token,undefined,undo=>release=undo);
+          db.exec('COMMIT');
+          if(!candidate)continue;
+          db.exec('BEGIN IMMEDIATE');
+          const time=Date.now(),row=next(actor,digest,time,token,Number(candidate.msg));
           if(row&&(row.read_at==null||markReminder(db,actor,Number(row.msg),time))&&
             lease.run(row.read_at==null?0:-1,time,time,actor,row.msg).changes){
             sent.run(actor,row.msg,row.room,row.kind,row.subscription,row.created,time);
             ws.send(JSON.stringify({message_id:row.msg}));
+            db.prepare("UPDATE work_wake_decisions SET state='sent',decided=? WHERE lease=? AND state='sending'").run(time,token);
             beginAttempt(db,String(actor),Number(row.msg),'socket',time);
             ws.close(1000);
-          }
+          }else release?.();
           db.exec('COMMIT');
         }finally{if(db.isTransaction)db.exec('ROLLBACK')}
       }catch{ws.terminate()}

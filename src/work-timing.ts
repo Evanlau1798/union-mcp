@@ -96,9 +96,10 @@ function readTiming(db:DatabaseSync,actor:string){
     WHERE actor=? ORDER BY seq DESC LIMIT 1024`).all(actor);
   const rows=db.prepare(`SELECT d.msg,m.room_id,m.created_at published,p.retrieved,
     r.acknowledged_at acknowledged,r.replied_at replied,h.progress_at progress,h.uncertain,
-    p.started first_mcp,p.path,p.generation,p.receiver,p.calls retrieval_calls,d.state
+    p.started first_mcp,p.path,p.generation,p.receiver,p.calls retrieval_calls,d.state,q.route notification_route,q.state decision,q.decided decision_at
     FROM delivery d JOIN messages m ON m.id=d.msg LEFT JOIN work_reads r USING(msg,actor)
     LEFT JOIN work_handling h USING(msg,actor) LEFT JOIN work_pickups p USING(msg,actor)
+    LEFT JOIN work_wake_decisions q USING(msg,actor)
     WHERE d.actor=? AND d.state!='cancelled' AND m.state!='cancelled' ORDER BY d.msg DESC LIMIT 50`).all(actor);
   return {actor:tag(actor),coverage:coverage(waits),waits:waits.map(({room,receiver,...wait})=>({...wait,connection:receiver?String(receiver).slice(0,12):null,room:room===null?null:tag(String(room))})),
     deliveries:rows.map(({room_id,uncertain,receiver,...row})=>{
@@ -107,7 +108,8 @@ function readTiming(db:DatabaseSync,actor:string){
       && w.generation===row.generation&&w.receiver===receiver
       && (w.room===null||w.room===room_id)&&Number(w.after_id)<Number(row.msg));
     return {...row,connection:receiver?String(receiver).slice(0,12):null,room:tag(String(room_id)),wait_start:hit?.started??null,wait_end:hit?.finished??null,
-      stop:uncertain?'outcome_unknown':row.state==='ignored'?'ignored':null,
+      stop:uncertain?'outcome_unknown':row.state==='ignored'?'ignored':
+        ['refused','unknown','stopped','failed'].includes(String(row.decision))?row.decision:null,
       attempts:history,notify_sent:history.find(a=>a.sent!==null)?.sent??null,
       notify_accepted:history.find(a=>Number(a.http_status)>=200&&Number(a.http_status)<300)?.finished??null,
       reply_after_pickup_ms:row.retrieved!=null&&row.replied!=null&&row.replied>=row.retrieved?

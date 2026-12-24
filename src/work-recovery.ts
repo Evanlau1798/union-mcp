@@ -106,6 +106,7 @@ export function wakeAllowed(db:DatabaseSync,actor:string,msg:number,now:number){
     JOIN agents a ON a.id=d.actor AND NOT a.archived
     LEFT JOIN work_reads rd ON rd.actor=d.actor AND rd.msg=d.msg
     WHERE d.actor=? AND d.msg=? AND d.state IN ('stored','read','adopted') AND NOT r.archived AND m.state!='cancelled'
+    AND NOT EXISTS(SELECT 1 FROM work_wake_decisions q WHERE q.actor=d.actor AND q.msg=d.msg AND q.state IN ('refused','unknown','stopped','failed'))
     AND m.created_at>? AND rd.replied_at IS NULL AND ${currentTurn('m','?')}
     AND ${enabled('d.actor','m.room_id')}`).get(actor,msg,now-86400000,now);
   return !!row&&(row.read_at==null?row.state==='stored':handling(db,actor,msg,now).resume);
@@ -142,7 +143,8 @@ export function deliveryStatus(row:Row,now:number){
   if(row.state==='ignored')return 'ignored';
   if(row.state==='read'||row.state==='adopted')return 'acknowledged';
   if(Number(row.replying_until)>now)return 'processing';
-  if(row.blocked)return 'blocked';
+  if(row.blocked||row.wake_stop==='stopped')return 'blocked';
+  if(row.wake_stop)return 'failed';
   if(row.error&&!row.retry_at)return 'failed';
   if(row.read_at)return 'retrieved';
   if(row.state==null)return row.sent_at?'notified':'pending';
