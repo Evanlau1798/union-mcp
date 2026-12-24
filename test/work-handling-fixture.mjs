@@ -37,5 +37,5 @@ export async function fixture(t) {
   let time=Date.now();
   const advance=ms=>time+=ms;
   t.mock.method(Date,'now',()=>time);
-  return {db,url,host,actor,room_id,group,other,bot,user,send,open,reply,create,advance};
+  return {store,db,url,host,actor,room_id,group,other,bot,user,send,open,reply,create,advance};
 }

@@ -1,3 +1,4 @@
+import {beginAttempt} from './work-timing.js';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
@@ -308,6 +309,7 @@ export async function startWake(db:DatabaseSync) {
             lease.run(row.read_at==null?0:-1,time,time,actor,row.msg).changes){
             sent.run(actor,row.msg,row.room,row.kind,row.subscription,row.created,time);
             ws.send(JSON.stringify({message_id:row.msg}));
+            beginAttempt(db,String(actor),Number(row.msg),'socket',time);
             ws.close(1000);
           }
           db.exec('COMMIT');

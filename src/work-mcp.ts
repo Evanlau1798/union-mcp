@@ -1,3 +1,4 @@
+import {recordPickup,type Pickup} from './work-timing.js';
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
 import { acceptChat, chatDenied, chatPage, checkChat } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
@@ -150,13 +151,14 @@ export class WorkMcp {
     } catch { throw authError(); }
   }
 
-  private received(actor: string, result: Row) {
+  private received(actor: string, result: Row, pickup?:Pickup, receiver?:Receiver) {
     const ids = (result.messages as Row[]).map(m => Number(m.id));
     recordRetrieval(this.store!.db, actor, ids);
     recordEventRead(this.store!.db, actor, ids);
+    if(pickup)recordPickup(this.store!.db,actor,ids,pickup,receiver?.generation,receiver?.connection);
   }
 
-  private collect(binding:WorkBinding, input:Row, signal?:AbortSignal, ready?:(page:Row)=>void, permitted?:()=>boolean) {
+  private collect(binding:WorkBinding, input:Row, pickup:Pickup, signal?:AbortSignal, ready?:(page:Row)=>void, permitted?:()=>boolean) {
     const store=this.store!,db=store.db;
     const receiver=binding.receiver??=receiverFor(binding);
     db.exec('BEGIN IMMEDIATE');
@@ -179,7 +181,7 @@ export class WorkMcp {
       }
       const ids=page.messages.map(m=>Number(m.id));
       take(db,actor,receiver.owner,ids);
-      this.received(actor,page);
+      this.received(actor,page,pickup,receiver);
       db.exec('COMMIT');
       if(receiver.chat)return chatPage(page,!!ready);
       if(ready)return page;
@@ -203,6 +205,7 @@ export class WorkMcp {
   }
 
   async open(request: Extract<ContextRequest, { mode: 'work' }>, signal?: AbortSignal, bot?: { actor: string; id: string; generation?: number }) {
+    const started=Date.now();
     const path = process.env.UNION_MCP_WORK_DB;
     if (!path?.trim()) throw disabled();
     if (!this.store) {
@@ -244,7 +247,7 @@ export class WorkMcp {
     }
     if(binding.receiver){
       let opened!:Row;
-      const work=this.collect(binding,{inbox_after,inbox_message_id},signal,page=>{
+      const work=this.collect(binding,{inbox_after,inbox_message_id},{started,path:inbox_wait_ms?'open_wait':'open'},signal,page=>{
         if (binding.receiver?.chat) {
           opened=this.state.context({...request,cwd:process.cwd()},binding);
           return;
@@ -283,6 +286,7 @@ export class WorkMcp {
   }
 
   async call({ context_id, ...input }: WorkRequest, signal?: AbortSignal): Promise<Row> {
+    const started=Date.now();
     const context = this.state.getContext(context_id);
     const binding = context.work;
     if (!binding || !this.store) throw new UnionError('WORK_REQUIRED', 'Open a paired Work context first.');
@@ -295,8 +299,8 @@ export class WorkMcp {
       input.cwd = target;
     }
     if (!binding.receiver?.chat) this.state.docs.assertReady(context, this.state.docs.synchronize(context, target));
-    if(input.action==='get')return this.collect(binding,input,signal);
-    if (input.action === 'wait') return this.wait(context,binding,input,signal);
+    if(input.action==='get')return this.collect(binding,input,{started,path:'get'},signal);
+    if (input.action === 'wait') return this.wait(context,binding,started,input,signal);
     if (input.action === 'delegate' && input.task_id !== binding.taskId) {
       throw new UnionError('INVALID_ARGUMENT', 'Open the parent task context before delegating.');
     }
@@ -339,7 +343,7 @@ export class WorkMcp {
           const offered=binding.receiver.chat ? binding.receiver.chat.grant : binding.replyGrant;
           if(!offered || offered!==this.links?.replyWaitGrant(this.store.db,actor))return result;
           if(binding.receiver.chat) binding.receiver.chat.lastReply={id:input.reply_to,op:input.operation_id};
-          const inbox=await this.wait(context,binding,{after:0,wait_ms:Math.min(wait,window.wait_ms)},signal,
+          const inbox=await this.wait(context,binding,started,{after:0,wait_ms:Math.min(wait,window.wait_ms)},signal,
             Number(result.message_id),Number(window.active_until));
           if (inbox.standby_ended) return result;
           if (!Array.isArray(inbox.messages) || !inbox.messages.length) return {...result,inbox};
@@ -352,7 +356,7 @@ export class WorkMcp {
     return result;
   }
 
-  private async wait(context:ContextState,binding:WorkBinding,input:Row,signal?:AbortSignal,replyId?:number,
+  private async wait(context:ContextState,binding:WorkBinding,started:number,input:Row,signal?:AbortSignal,replyId?:number,
     until=binding.receiver?.chat?.resumeUntil):Promise<Row>{
     const checkContext=()=>{
       if (signal?.aborted) throw new UnionError('WORK_CANCELLED', 'Inbox wait cancelled.');
@@ -392,7 +396,7 @@ export class WorkMcp {
     if(result.standby_ended||result.already_waiting)return result;
     // task_close can run between the promise's finally callback and this continuation.
     checkContext();
-    const page=this.collect(binding,input,signal,undefined,gated?permitted:undefined);
+    const page=this.collect(binding,input,{started,path:replyId?'reply_wait':'wait'},signal,undefined,gated?permitted:undefined);
     const now=Date.now();
     if(gated && expected && until && Array.isArray(page.messages)){
       if(page.messages.length){

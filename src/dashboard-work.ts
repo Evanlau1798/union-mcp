@@ -1,3 +1,4 @@
+import {timingReport} from './work-timing.js';
 import {changeConnection,connections,issueClaim} from './work-connections.js';
 import {workSource} from './work-wake.js';
 import {serveAttachments} from './work-attachments.js';
@@ -43,6 +44,17 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
   }
   if(pathname==='/api/work/models' && method==='GET'){
     sendJson(res,200,await workModelAvailability());
+    return true;
+  }
+  if(pathname==='/api/work/events'&&method==='GET'&&url.searchParams.getAll('summary').includes('timing')){
+    const ids=url.searchParams.getAll('agent_id');
+    if(!local)sendJson(res,403,{code:'LOCAL_ONLY'});
+    else if(ids.length!==1||!ids[0]||url.searchParams.size!==2)sendJson(res,400,{code:'WORK_INVALID'});
+    else{
+      const result=timingReport(work.db,ids[0]);
+      if(result)sendJson(res,200,result);
+      else sendJson(res,404,{code:'NOT_FOUND'});
+    }
     return true;
   }
   if(await serveAttachments(work.db,url,req,res,confirmPassword,local))return true;

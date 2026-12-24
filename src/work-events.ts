@@ -1,3 +1,4 @@
+import {beginAttempt,finishAttempt} from './work-timing.js';
 import { ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import type { DatabaseSync } from 'node:sqlite';
@@ -256,6 +257,7 @@ export class WorkEvents {
       // A notification queued before monitoring was installed has no history yet.
       this.db.prepare(`INSERT OR IGNORE INTO work_event_logs(actor,msg,subscription,kind,room,created)
         VALUES(?,?,?,?,?,?)`).run(row.actor,item.msg,id,item.kind,item.room,item.created);
+      let attempt:number|bigint|undefined;
       let status = 0, failure = 'decrypt';
       try {
         const target = await this.decode(id, row.sealed as Uint8Array);
@@ -266,8 +268,10 @@ export class WorkEvents {
             data: { room_id: item.room, message_id: item.msg }, cursor: null };
           status = (await post(target, event, eventId, false, () => {
             if (!allowed()) return false;
+            const sent=Date.now();
             this.db.prepare(`UPDATE work_event_logs SET sent_at=?,attempts=?,retry_at=NULL
-              WHERE actor=? AND msg=? AND subscription=?`).run(Date.now(), attempts + 1, ...log);
+              WHERE actor=? AND msg=? AND subscription=?`).run(sent, attempts + 1, ...log);
+            attempt=beginAttempt(this.db,String(row.actor),Number(item.msg),'webhook',sent);
             return true;
           }, signal)).status;
         }
@@ -286,6 +290,8 @@ export class WorkEvents {
           this.db.prepare(`UPDATE work_event_logs SET ack_at=?,http_status=?,error=?,attempts=?,retry_at=?
             WHERE actor=? AND msg=? AND subscription=?`)
             .run(ack ? finished : null, status || null, ack ? null : status ? 'http' : failure, attempts + 1, retry, ...log);
+          attempt??=beginAttempt(this.db,String(row.actor),Number(item.msg),'webhook',null);
+          finishAttempt(this.db,attempt,finished,status,failure);
           if (!retry && String(row.ticket).startsWith('auto:'))advanceRecovery(this.db,String(row.actor),Number(item.msg),finished,ack);
           if (status === 410) {
             unwatch(this.db,String(row.ticket));

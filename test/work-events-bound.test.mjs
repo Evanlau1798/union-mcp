@@ -72,7 +72,7 @@ async function fixture(t) {
     req.end = bytes => {
       const body = JSON.parse(bytes);
       const res = Readable.from([Buffer.from(JSON.stringify({ challenge: body.challenge }))]);
-      if (body.eventId) fake.calls.push(body);
+      if (body.eventId) {fake.calls.push(body);fake.now+=fake.latency??0;}
       res.statusCode = body.eventId ? fake.status : 200;
       respond(res);
     };
@@ -454,4 +454,29 @@ test('interrupted discussion turns cannot trigger initial webhooks or delayed re
   fake.now+=90000;
   await service.deliver();
   assert.equal(fake.calls.length,1);
+});
+
+test('timing distinguishes a failed webhook retry and delayed 2xx from any actual pickup',async t=>{
+  const before=process.env.UNION_MCP_WORK_TIMING;
+  process.env.UNION_MCP_WORK_TIMING='1';
+  t.after(()=>{if(before===undefined)delete process.env.UNION_MCP_WORK_TIMING;else process.env.UNION_MCP_WORK_TIMING=before});
+  const {timingReport}=await import('../dist/work-timing.js');
+  const {run,service,user,room,fake,db,actor}=await fixture(t);
+  await run(subscribe,params());
+  const now=fake.now;
+  await user('send',{room_id:room,text:'private'});
+  fake.latency=125;
+  fake.status=503;
+  await service.deliver();
+  fake.status=200;
+  fake.now+=2500;
+  await new WorkEvents(db,'access').deliver();
+  const [info]=timingReport(db,actor).deliveries;
+  assert.equal(info.notify_sent,now);
+  assert.equal(info.notify_accepted,now+2750);
+  assert.equal(info.retrieved,null);
+  assert.equal(info.acknowledged,null);
+  assert.equal(info.replied,null);
+  assert.deepEqual(info.attempts.map(a=>[a.transport,a.http_status,a.finished-a.sent]),[['webhook',503,125],['webhook',200,125]]);
+  assert.equal(fake.calls.length,2);
 });

@@ -1,3 +1,4 @@
+import {installTiming,timingEnabled,receiverTag} from './work-timing.js';
 import {initConnections} from './work-inbox-schema.js';
 import {installRoomAvatars,attachRoomAvatars} from './work-room-avatar.js';
 import {installReceipts,attachReceipts} from './work-receipts.js';
@@ -81,6 +82,7 @@ export class WorkData {
     installReceipts(this.db);
     installDiscussion(this.db);
     installRoomAvatars(this.db);
+    installTiming(this.db);
   }
   close(){
     try{
@@ -231,10 +233,12 @@ export class WorkData {
         this.waitOwners.delete(owner);
         // Keep only bounded timing evidence, never message text, tokens or URLs.
         try {
-          this.run(`INSERT INTO work_wait_segments(actor,started,finished,source,outcome,reply_id)
+          const segment=this.run(`INSERT INTO work_wait_segments(actor,started,finished,source,outcome,reply_id)
             VALUES(?,?,?,?,?,?)`,actor,now,Date.now(),trace.source,outcome,trace.replyId??null);
           this.run(`DELETE FROM work_wait_segments WHERE actor=? AND seq<=(
             SELECT seq FROM work_wait_segments WHERE actor=? ORDER BY seq DESC LIMIT 1 OFFSET 1024)`,actor,actor);
+          if(timingEnabled())this.run('INSERT INTO work_wait_scopes VALUES(?,?,?,?,?)',
+            segment.lastInsertRowid,receiver?.chat?.room??null,Math.max(after,receiver?.chat?.after??0),receiver?.generation??null,receiverTag(receiver?.connection));
         } catch { /* Metrics must not affect an already committed reply. */ }
       }
     }
