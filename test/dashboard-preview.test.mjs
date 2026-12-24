@@ -139,3 +139,26 @@ test('a malformed package never writes the default port, resumes another profile
   writeFileSync(info.config,JSON.stringify({port:options.port,artifacts_root:data}));
   assert.throws(()=>initialize(root,repoRoot),/preview/i);
 });
+
+test('automation marker must match an isolated port and cannot authorize creating MCP channels',async t=>{
+  const {options,root,repoRoot,start}=await preview(t);
+  const marker=path.join(options.artifactsRoot,'automation-preview');
+  writeFileSync(marker,'28330');
+  assert.throws(()=>initialize(root,repoRoot),/preview/i);
+  const {previewMode}=await import('../dist/dashboard-preview.js');
+  assert.throws(()=>previewMode(options),/preview/i);
+  writeFileSync(marker,String(options.port));
+  const {call,app}=await start();
+  try{
+    assert.equal((await call('/api/channels',{kind:'stdio_local',name:'forbidden'})).status,403);
+    const {data}=await call('/api/work/automations/control');
+    assert.equal(data.isolated,true);
+    assert.equal(data.external,false);
+    const req={title:'local',operation_id:crypto.randomUUID(),trigger:{type:'interval',minutes:5,start:Date.now()+10000}};
+    assert.equal((await call('/api/work/automations',req)).status,200);
+    assert.equal((await call('/api/work/automations',{...req,target:{}})).status,403);
+  }finally{await app.close()}
+  writeFileSync(path.join(options.artifactsRoot,'onboarding-preview'),String(options.port));
+  assert.throws(()=>initialize(root,repoRoot),/preview/i);
+  assert.throws(()=>previewMode(options),/preview/i);
+});

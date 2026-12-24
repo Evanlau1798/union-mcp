@@ -1,9 +1,13 @@
+import {coordinating} from './wake.js';
+import {controlState,updateControl} from './control.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {DatabaseSync} from 'node:sqlite';
 import {ZodError} from 'zod/v4';
 import {readJsonBody,sendJson} from '../dashboard-http.js';
 import {ClockError,previewCalendar} from './calendar.js';
 import {changeRule,findRule,installScheduler,listRules,ScheduleError} from './store.js';
+
+import {privateDestinations} from './private.js';
 
 // Trusted LAN clients can pause an existing schedule and check its progress.
 // Titles may be derived from private text, even before the first delivery.
@@ -16,7 +20,7 @@ function lanView(payload:Record<string,unknown>):Record<string,unknown>{
 }
 
 export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessage,res:ServerResponse,local:boolean,available?:()=>boolean,confirm?:(body:unknown)=>boolean,external=true){
-  const match=/^\/api\/work\/automations(?:\/(preview|[0-9a-f-]{36})(?:\/(runs|actions))?)?$/.exec(url.pathname);
+  const match=/^\/api\/work\/automations(?:\/(preview|control|[0-9a-f-]{36})(?:\/(runs|actions))?)?$/.exec(url.pathname);
   if(!match)return false;
   const [,id,sub]=match;
   const respond=(value:Record<string,unknown>)=>sendJson(res,200,local?value:lanView(value));
@@ -28,12 +32,23 @@ export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessa
       return true;
     }
     installScheduler(db);
+    if(id==='control'){
+      if(sub)return false;
+      if(req.method==='GET'){
+        const allowed=local&&external&&coordinating();
+        sendJson(res,200,{...controlState(db),local,isolated:!external,external:allowed,
+          destinations:allowed?privateDestinations(db):[]});
+      }
+      else if(req.method==='POST')sendJson(res,200,updateControl(db,await readJsonBody(req),local,available));
+      else return false;
+      return true;
+    }
     if(req.method==='GET'&&sub!=='actions'){
       respond(id&&!sub?findRule(db,id):listRules(db,url.searchParams,id));
     }else if(req.method==='POST'&&sub!=='runs'){
       const body=await readJsonBody(req);
       if(!external&&body&&typeof body==='object'&&('target' in body||
-        id&&(!('action' in body)||!['cancel','delete','pause'].includes(String(body.action)))&&
+        id&&(!('action' in body)||!['cancel','delete','pause','ack'].includes(String(body.action)))&&
         db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=?').get(id)))
         throw new ScheduleError(403,'LOCAL_REMINDERS_ONLY');
       let confirmed=false;

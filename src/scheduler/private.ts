@@ -4,7 +4,8 @@ import {clean} from '../work-data.js';
 import {enqueue,allowsDepth} from '../work-sharing.js';
 import {eligible,install} from '../work-events-monitor.js';
 import {coordinating} from './wake.js';
-import {ScheduleError,type Rule} from './store.js';
+import type {Rule} from './store.js';
+import {ScheduleError} from './errors.js';
 
 export const destination=z.strictObject({
   actor:z.uuid(),room:z.uuid(),text:z.string().trim().min(1).max(2000)
@@ -12,6 +13,30 @@ export const destination=z.strictObject({
 });
 type Destination=z.infer<typeof destination>;
 type Grant=Destination&{connection:string;generation:number;approved:number};
+
+const hasTable=(db:DatabaseSync,name:string)=>!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+const cancelTrigger=`DROP TRIGGER IF EXISTS automation_cancel;
+    CREATE TRIGGER automation_cancel AFTER UPDATE OF state ON automation_runs
+      WHEN old.state='dispatched' AND new.state IN ('cancelled','timed_out') BEGIN
+        UPDATE messages SET state='cancelled' WHERE id=(SELECT msg FROM automation_origins WHERE run_id=new.id);
+        UPDATE delivery SET state='cancelled' WHERE msg=(SELECT msg FROM automation_origins WHERE run_id=new.id);
+        DELETE FROM work_notifications WHERE msg=(SELECT msg FROM automation_origins WHERE run_id=new.id);
+        DELETE FROM work_recovery WHERE msg=(SELECT msg FROM automation_origins WHERE run_id=new.id);
+      END;`;
+const needsCancelUpgrade=(db:DatabaseSync)=>{
+  if(!hasTable(db,'work_recovery'))return false;
+  const sql=db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='automation_cancel'").get()?.sql;
+  return !sql||!String(sql).includes('work_recovery');
+};
+function ensureCancelTrigger(db:DatabaseSync){
+  if(!needsCancelUpgrade(db))return;
+  if(db.isTransaction){db.exec(cancelTrigger);return}
+  db.exec('BEGIN IMMEDIATE');
+  try{
+    if(needsCancelUpgrade(db))db.exec(cancelTrigger);
+    db.exec('COMMIT');
+  }finally{if(db.isTransaction)db.exec('ROLLBACK')}
+}
 
 export function installTargets(db:DatabaseSync){
   db.exec(`CREATE TABLE IF NOT EXISTS automation_targets(
@@ -29,6 +54,7 @@ export function installTargets(db:DatabaseSync){
     CREATE INDEX IF NOT EXISTS automation_destination ON automation_origins(room,actor);`);
   db.exec(`INSERT OR IGNORE INTO automation_private SELECT rule_id FROM automation_targets t
     WHERE NOT EXISTS(SELECT 1 FROM automation_private p WHERE p.rule_id=t.rule_id)`);
+  ensureCancelTrigger(db);
 }
 
 function installHooks(db:DatabaseSync){
@@ -79,16 +105,11 @@ function installHooks(db:DatabaseSync){
           WHERE id=new.rule_id AND state!='deleted';
         UPDATE automation_runs SET state='cancelled',reason='revoked',completed_at=unixepoch()*1000
           WHERE rule_id=new.rule_id AND state='dispatched';
-      END;
-    CREATE TRIGGER IF NOT EXISTS automation_cancel AFTER UPDATE OF state ON automation_runs
-      WHEN old.state='dispatched' AND new.state IN ('cancelled','timed_out') BEGIN
-        UPDATE messages SET state='cancelled' WHERE id=(SELECT msg FROM automation_origins WHERE run_id=new.id);
-        UPDATE delivery SET state='cancelled' WHERE msg=(SELECT msg FROM automation_origins WHERE run_id=new.id);
-        DELETE FROM work_notifications WHERE msg=(SELECT msg FROM automation_origins WHERE run_id=new.id);
       END;`);
+  ensureCancelTrigger(db);
 }
 
-function current(db:DatabaseSync,{actor,room}:Destination){
+function current(db:DatabaseSync,{actor,room}:Pick<Destination,'room'|'actor'>){
   if(!coordinating())return;
   return db.prepare(`SELECT c.id connection,i.generation FROM work_connections c
     JOIN work_identity i USING(id) JOIN agents a ON a.id=c.actor JOIN rooms r ON r.id=?
@@ -131,16 +152,31 @@ function live(db:DatabaseSync,t:Grant){
   const c=current(db,t);
   return c&&c.connection===t.connection&&c.generation===t.generation&&!('revoked' in t&&t.revoked);
 }
-function reachable(db:DatabaseSync,t:Grant,now:number){
-  if(db.prepare(`SELECT 1 ${eligible} AND s.actor=? AND s.kind='work.direct_message'
+function reachable(db:DatabaseSync,t:Omit<Grant,'text'|'approved'>,now:number){
+  if(hasTable(db,'work_event_links')&&db.prepare(`SELECT 1 ${eligible} AND s.actor=? AND s.kind='work.direct_message'
     AND (s.room IS NULL OR s.room=?) AND EXISTS(SELECT 1 FROM work_scheduled_senders x
       WHERE x.actor=s.actor AND x.subscription=s.id AND x.route='webhook' AND x.epoch=s.version
         AND x.connection=? AND x.generation=?)`).get(now,t.actor,t.room,t.connection,t.generation))return true;
-  return db.prepare("SELECT 1 FROM sqlite_master WHERE name='work_wake'").get()&&
-    db.prepare(`SELECT 1 FROM work_wake w WHERE actor=? AND expires>? AND live>?
+  return hasTable(db,'work_wake')&&
+    !!db.prepare(`SELECT 1 FROM work_wake w WHERE actor=? AND expires>? AND live>?
       AND EXISTS(SELECT 1 FROM work_scheduled_senders x WHERE x.actor=w.actor AND x.subscription=w.subscription
         AND x.route='socket' AND x.connection=? AND x.generation=?)
       AND 'work.direct_message' IN (SELECT value FROM json_each(kinds))`).get(t.actor,now,now,t.connection,t.generation);
+}
+export function privateDestinations(db:DatabaseSync){
+  if(!coordinating()||!hasTable(db,'work_connections')||!hasTable(db,'work_silent')||
+    !hasTable(db,'work_scheduled_senders')||(!hasTable(db,'work_event_links')&&!hasTable(db,'work_wake')))return [];
+  const now=Date.now();
+  const rows=db.prepare(`SELECT c.actor,r.id room FROM work_connections c
+    JOIN members m ON m.actor=c.actor JOIN rooms r ON r.id=m.room
+    WHERE c.paired_at IS NOT NULL AND r.kind='dm' AND NOT r.archived`).all();
+  return rows.flatMap(row=>{
+    const pair={actor:String(row.actor),room:String(row.room)};
+    const currentPair=current(db,pair);
+    if(!currentPair)return [];
+    const identity={connection:String(currentPair.connection),generation:Number(currentPair.generation)};
+    return reachable(db,{...pair,...identity},now)?[pair]:[];
+  });
 }
 export function approveTarget(db:DatabaseSync,rule:Rule,approved:boolean){
   const t=grantFor(db,rule.id);

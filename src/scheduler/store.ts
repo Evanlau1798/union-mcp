@@ -1,12 +1,12 @@
+import {armRule,installControl} from './control.js';
 import {installTargets,destination,privateRule,approveTarget,publicTarget,setTarget,grantFor,dispatchPrivate} from './private.js';
 import {createHash,randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import * as z from 'zod/v4';
 import {calendarSchema,nextOccurrences,type Calendar} from './calendar.js';
 
-export class ScheduleError extends Error{
-  constructor(readonly status:number,readonly code:string){super(code)}
-}
+import {ScheduleError} from './errors.js';
+export {ScheduleError};
 const installed=new WeakSet<DatabaseSync>();
 export function installScheduler(db:DatabaseSync){
   if(installed.has(db))return;
@@ -33,6 +33,7 @@ export function installScheduler(db:DatabaseSync){
     INSERT OR IGNORE INTO automation_control(id) VALUES(1);
   `);
   installTargets(db);
+  installControl(db);
   installed.add(db);
 }
 
@@ -53,8 +54,8 @@ const form={
 const create=z.strictObject(form);
 const edit=create.extend({expected_version:z.int().positive()});
 const action=z.strictObject({operation_id:z.uuid(),expected_version:z.int().positive(),
-  action:z.enum(['enable','pause','run','delete','cancel']),run_id:z.uuid().optional()})
-  .refine(i=>(i.action==='cancel')===(i.run_id!==undefined));
+  action:z.enum(['enable','pause','run','delete','cancel','ack']),run_id:z.uuid().optional()})
+  .refine(i=>(i.action==='cancel'||i.action==='ack')===(i.run_id!==undefined));
 export type Rule={id:string,version:number,state:string,title:string,trigger:Calendar,approved:number,
   deferred:number,next_at:number|null,watermark:number|null,used:number,quota:number|null,expires:number|null,misfire:'latest'|'skip',tz:string};
 function parse(row:Record<string,unknown>){
@@ -69,20 +70,24 @@ export function findRule(db:DatabaseSync,id:string){
 export function listRules(db:DatabaseSync,params:URLSearchParams,id?:string){
   const limit=z.coerce.number().int().min(1).max(100).parse(params.get('limit')??30);
   const before=z.coerce.number().int().positive().parse(params.get('before')??Number.MAX_SAFE_INTEGER);
-  if(id){
-    findRule(db,id);
-    const runs=db.prepare(`SELECT r.*,o.msg message_id,o.room room_id,o.reply_id,w.state transport,w.route,
+  const history=`SELECT r.*,EXISTS(SELECT 1 FROM automation_notices n WHERE n.run_id=r.id) unseen,o.msg message_id,o.room room_id,o.reply_id,w.state transport,w.route,
       rd.retrieved_at,rd.acknowledged_at FROM automation_runs r
       LEFT JOIN automation_origins o ON o.run_id=r.id
       LEFT JOIN work_wake_decisions w ON w.msg=o.msg AND w.actor=o.actor
       LEFT JOIN work_reads rd ON rd.msg=o.msg AND rd.actor=o.actor
-      WHERE r.rule_id=? AND r.seq<? ORDER BY r.seq DESC LIMIT ?`)
+      WHERE r.rule_id=?`;
+  if(id){
+    findRule(db,id);
+    const runs=db.prepare(`${history} AND r.seq<? ORDER BY r.seq DESC LIMIT ?`)
       .all(id,before,limit+1);
     return {runs:runs.slice(0,limit),next:runs.length>limit?runs[limit-1].seq:null};
   }
   const rows=db.prepare("SELECT rowid cursor,* FROM automation_rules WHERE state!='deleted' AND rowid<? ORDER BY rowid DESC LIMIT ?")
     .all(before,limit+1);
-  return {rules:rows.slice(0,limit).map(row=>({...parse(row),...publicTarget(db,String(row.id))})),next:rows.length>limit?rows[limit-1].cursor:null};
+  const last=db.prepare(`${history} ORDER BY r.seq DESC LIMIT 1`);
+  const unseen=db.prepare('SELECT count(*) n FROM automation_notices WHERE rule_id=?');
+  return {rules:rows.slice(0,limit).map(row=>({...parse(row),...publicTarget(db,String(row.id)),
+    last:last.get(row.id),unseen:unseen.get(row.id)!.n})),next:rows.length>limit?rows[limit-1].cursor:null};
 }
 
 export function invalidate(db:DatabaseSync){
@@ -130,6 +135,7 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
   const name='action' in input?input.action:verb;
   const digest=createHash('sha256').update(JSON.stringify([local,id,verb,input])).digest('hex');
   return transaction(db,()=>{
+    if(db.prepare('SELECT 1 FROM automation_control_log WHERE op=?').get(op))throw new ScheduleError(409,'OPERATION_CONFLICT');
     const existing=db.prepare('SELECT * FROM automation_replays WHERE op=?').get(op);
     if(existing){
       if(existing.digest!==digest||!existing.result)throw new ScheduleError(409,'OPERATION_CONFLICT');
@@ -158,7 +164,12 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
       if(rule&&grantFor(db,key))db.prepare('UPDATE automation_replays SET result=NULL WHERE rule_id=?').run(key);
       setTarget(db,key,input.target,local);
     }else if(rule){
-      if('action' in input&&input.action==='cancel'){
+      if('action' in input&&input.action==='ack'){
+        if(!local&&(privateRule(db,key)||grantFor(db,key)))throw new ScheduleError(403,'LOCAL_ONLY');
+        if(!db.prepare('SELECT 1 FROM automation_runs WHERE rule_id=? AND id=?').get(key,input.run_id!))
+          throw new ScheduleError(404,'NOT_FOUND');
+        db.prepare('DELETE FROM automation_notices WHERE run_id=? AND rule_id=?').run(input.run_id!,key);
+      }else if('action' in input&&input.action==='cancel'){
         run=db.prepare(`UPDATE automation_runs SET state='cancelled',reason='stopped',completed_at=?
           WHERE id=? AND rule_id=? AND state='dispatched' RETURNING *`).get(now,input.run_id!,key);
         if(!run)throw new ScheduleError(409,'NOT_RUNNING');
@@ -173,11 +184,15 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
         if(rule.state!=='active'&&!recover)throw new ScheduleError(409,'NOT_ACTIVE');
         if(db.prepare('SELECT paused FROM automation_control').get()?.paused)throw new ScheduleError(409,'PAUSED');
         run=recordRun(db,rule,recover?'recover:once':'manual:'+op,now,now,0,'manual',null);
-        if(recover||exhausted(rule,now))advance(db,rule,null);
+        if(recover&&run?.state==='held'){
+          db.prepare('UPDATE automation_runs SET occurrence_key=? WHERE id=?').run('manual:'+op,run.id);
+          run.occurrence_key='manual:'+op;
+        }else if(recover||exhausted(rule,now))advance(db,rule,null);
       }else if(name==='delete'){
         if(!local)throw new ScheduleError(403,'LOCAL_ONLY');
         db.prepare("UPDATE automation_targets SET revoked=1 WHERE rule_id=?").run(key);
         db.prepare("DELETE FROM automation_targets WHERE rule_id=?").run(key);
+        db.prepare("DELETE FROM automation_armed WHERE rule_id=?").run(key);
         db.prepare(`UPDATE automation_rules SET version=version+1,state='deleted',approved=0,title='',trigger='{}',next_at=NULL WHERE id=?`).run(key);
         db.prepare('UPDATE automation_replays SET result=NULL WHERE rule_id=?').run(key);
       }else{
@@ -189,6 +204,9 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
         if(enable&&(!next||exhausted(rule,next)))throw new ScheduleError(409,'NO_FUTURE_OCCURRENCE');
         db.prepare('UPDATE automation_rules SET state=?,version=version+1,modified=?,next_at=?,deferred=0,approved=1 WHERE id=?')
           .run(enable?'active':'paused',now,next,key);
+        if(enable)armRule(db,key);
+        else db.prepare('UPDATE automation_targets SET approved=? WHERE rule_id=? AND approved=? AND revoked IS NULL')
+          .run(rule.version+1,key,rule.version);
       }
     }else throw new ScheduleError(400,'INVALID_OPERATION');
     const result=name==='delete'?{id:key,deleted:true}:run?{run}:findRule(db,key);

@@ -47,10 +47,12 @@ export function registerProtocol(root){
 
 function previewPort(data){
   const marker=path.join(data,'isolated-preview'),setup=path.join(data,'onboarding-preview');
-  if(!existsSync(marker)&&!existsSync(setup))return;
+  const automation=path.join(data,'automation-preview');
+  if(!existsSync(marker)&&!existsSync(setup)&&!existsSync(automation))return;
   const value=existsSync(marker)?readFileSync(marker,'utf8').trim():'';
   const port=Number(value);
   if(!/^[1-9]\d{3,4}$/.test(value)||port<1024||port>65535||port===28330||
+      (existsSync(automation)&&(existsSync(setup)||readFileSync(automation,'utf8').trim()!==value))||
       (existsSync(setup)&&readFileSync(setup,'utf8').trim()!==value))throw Error('Invalid preview port');
   return port;
 }

@@ -70,13 +70,28 @@ export function nextOccurrences(rule:Calendar,after:number,count=1){
   return {occurrences,exceptions};
 }
 
-const preview=z.strictObject({trigger:calendarSchema,count:z.int().min(1).max(30).default(5)});
+const preview=z.strictObject({trigger:calendarSchema,remaining:z.int().positive().optional(),expires:z.int().positive().max(253402300799999).optional(),count:z.int().min(1).max(30).default(5)});
 export function previewCalendar(input:unknown,now=Date.now()){
   const result=preview.safeParse(input);
   if(!result.success)return {code:'INVALID_TRIGGER'};
   try{
-    const data=nextOccurrences(result.data.trigger,now,result.data.count);
-    return data.occurrences.length?data:{code:'NO_FUTURE_OCCURRENCE'};
+    const rule=result.data.trigger;
+    const {expires=Number.MAX_SAFE_INTEGER,remaining=Number.MAX_SAFE_INTEGER}=result.data;
+    const data=nextOccurrences(rule,now,Math.min(result.data.count,remaining));
+    data.occurrences=data.occurrences.filter(row=>row.at<expires);
+    const first=data.occurrences[0]?.at;
+    if(!first)return {code:'NO_FUTURE_OCCURRENCE'};
+    if(rule.type!=='interval'&&data.exceptions.length&&expires<Number.MAX_SAFE_INTEGER){
+      data.exceptions=data.exceptions.filter(ex=>{
+        const instant=Temporal.PlainDate.from(ex.date).toPlainDateTime(rule.time).toZonedDateTime(rule.zone,{disambiguation:'earlier'});
+        const at=(ex.reason==='nonexistent'?instant.getTimeZoneTransition('next'):instant)?.epochMilliseconds??instant.epochMilliseconds;
+        return at<expires;
+      });
+    }
+    const until=Math.min(now+86400000,expires-1);
+    const next_day=rule.type==='interval'?Math.max(0,1+Math.floor((until-first)/(60000*rule.minutes))):
+      nextOccurrences(rule,now,3).occurrences.filter(o=>o.at<=until).length;
+    return {...data,next_day:Math.min(remaining,next_day)};
   }catch(e){
     if(e instanceof ClockError)return {code:e.code,offsets:e.offsets};
     if(e instanceof RangeError)return {code:'INVALID_TRIGGER'};

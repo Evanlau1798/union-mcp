@@ -1,3 +1,4 @@
+import {adjust,armedVersion,outdated,refreshZones} from './control.js';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {advance,findRule,installScheduler,invalidate,recordRun,transaction,type Rule} from './store.js';
@@ -5,7 +6,8 @@ import {intervalKey,nextOccurrences} from './calendar.js';
 
 const due="state='active' AND next_at IS NOT NULL";
 export function head(db:DatabaseSync){
-  const first=db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
+  const paused=db.prepare('SELECT paused FROM automation_control WHERE id=1').get()?.paused;
+  const first=paused?undefined:outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
   const deadline=db.prepare('SELECT deadline FROM automation_pending ORDER BY deadline LIMIT 1').get()?.deadline;
   return deadline==null?first:first==null?deadline:Math.min(Number(first),Number(deadline));
 }
@@ -39,14 +41,18 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
   return transaction(db,()=>{
     const acquired=db.prepare(`UPDATE automation_control SET owner=?,until=?,
       epoch=epoch+CASE WHEN owner IS ? AND until>? THEN 0 ELSE 1 END
-      WHERE id=1 AND paused=0 AND (owner IS ? OR owner IS NULL OR until<=?)
-      RETURNING epoch`).get(owner,now+10000,owner,now,owner,now);
+      WHERE id=1 AND (owner IS ? OR owner IS NULL OR until<=?)
+      RETURNING epoch,paused`).get(owner,now+10000,owner,now,owner,now);
     if(!acquired)return 0;
     const timedOut=db.prepare(`UPDATE automation_runs SET state='timed_out',reason='deadline',completed_at=?
       WHERE state='dispatched' AND id IN (SELECT run_id FROM automation_pending WHERE deadline<=? LIMIT 16)`).run(now,now);
-    const rows=db.prepare(`SELECT id FROM automation_rules WHERE ${due} AND next_at<=? ORDER BY next_at,id LIMIT 16`).all(now);
+    const sw=db.prepare('SELECT resumed,version FROM automation_switch WHERE id=1').get()!;
+    const resumed=Number(sw.resumed),switchVersion=Number(sw.version);
+    const adjusted=acquired.paused?0:refreshZones(db,now,resumed,switchVersion);
+    const rows=acquired.paused||adjusted===16?[]:db.prepare(`SELECT id FROM automation_rules WHERE ${due} AND next_at<=? ORDER BY next_at,id LIMIT 16`).all(now);
     for(const {id} of rows){
       const rule=findRule(db,String(id));
+      if(rule.next_at!<=resumed&&armedVersion(db,rule.id)<switchVersion){adjust(db,rule,now,resumed);continue}
       const slot=occurrence(rule,now);
       if(!slot){
         advance(db,rule,nextOccurrences(rule.trigger,now).occurrences[0]?.at??null);
@@ -63,8 +69,8 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       advance(db,rule,slot.next);
     }
     if(!available())throw new Error('Scheduler maintenance');
-    if(rows.length||timedOut.changes)invalidate(db);
-    return rows.length+Number(timedOut.changes);
+    if(rows.length||timedOut.changes||adjusted)invalidate(db);
+    return rows.length+adjusted+Number(timedOut.changes);
   });
 }
 
