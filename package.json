@@ -54,6 +54,7 @@
     "TRADEMARK.md"
   ],
   "dependencies": {
+    "@js-temporal/polyfill": "0.5.1",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "nodemailer": "10.6.7",

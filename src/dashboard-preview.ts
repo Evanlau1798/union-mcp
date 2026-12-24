@@ -37,6 +37,7 @@ const setupActions=new Set([
 
 export function previewAllows(mode:Preview|undefined,pathname:string,method:string){
   if(process.env.UNION_MCP_WORK_PREVIEW==='1')return workActions.has(pathname);
+  if(mode==='work'&&method==='POST'&&/^\/api\/work\/automations(?:\/preview|\/[a-f0-9-]{36}(?:\/actions)?)?$/.test(pathname))return true;
   if(!mode||workActions.has(pathname))return true;
   if(method==='POST'&&pathname==='/api/system/shutdown')return true;
   // Only a dedicated onboarding package may create or manage its own test channels.

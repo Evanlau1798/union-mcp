@@ -50,7 +50,7 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+type Dependencies={canSchedule?:()=>boolean;preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
@@ -167,7 +167,7 @@ export function createDashboardRoutes(deps:Dependencies){
     };
     if (pathname.startsWith('/api/work/mail') && await deps.mail?.serve(pathname,req,res,!remote&&!deps.preview,confirmPassword,
       session,()=>auth.isActive(session))) return;
-    if (deps.work && pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword)) return;
+    if (deps.work && pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword,()=>!lifecycleBusy&&(deps.canSchedule?.()??true))) return;
     if (pathname === '/api/lan') {
       if (remote) {
         if (method === 'GET') sendJson(res, 200, {remote:true});

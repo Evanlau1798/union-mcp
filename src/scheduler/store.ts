@@ -1,0 +1,172 @@
+import {createHash,randomUUID} from 'node:crypto';
+import type {DatabaseSync} from 'node:sqlite';
+import * as z from 'zod/v4';
+import {calendarSchema,nextOccurrences,type Calendar} from './calendar.js';
+
+export class ScheduleError extends Error{
+  constructor(readonly status:number,readonly code:string){super(code)}
+}
+const installed=new WeakSet<DatabaseSync>();
+export function installScheduler(db:DatabaseSync){
+  if(installed.has(db))return;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS automation_rules(
+      id TEXT PRIMARY KEY,version INTEGER NOT NULL,state TEXT NOT NULL,title TEXT NOT NULL,
+      trigger TEXT NOT NULL,approved INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,
+      modified INTEGER NOT NULL,next_at INTEGER,watermark INTEGER,used INTEGER NOT NULL DEFAULT 0,
+      quota INTEGER,expires INTEGER,misfire TEXT NOT NULL,tz TEXT NOT NULL,deferred INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS automation_due ON automation_rules(next_at,id) WHERE state='active' AND next_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS automation_list ON automation_rules(modified DESC,id);
+    CREATE TABLE IF NOT EXISTS automation_runs(
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,rule_id TEXT NOT NULL REFERENCES automation_rules,
+      version INTEGER NOT NULL,occurrence_key TEXT NOT NULL,kind TEXT NOT NULL,scheduled_at INTEGER NOT NULL,
+      queued_at INTEGER NOT NULL,state TEXT NOT NULL,reason TEXT,completed_at INTEGER,skipped INTEGER NOT NULL,
+      UNIQUE(rule_id,occurrence_key));
+    CREATE INDEX IF NOT EXISTS automation_history ON automation_runs(rule_id,seq DESC);
+    CREATE TABLE IF NOT EXISTS automation_replays(
+      op TEXT PRIMARY KEY,digest TEXT NOT NULL,rule_id TEXT NOT NULL REFERENCES automation_rules,
+      action TEXT NOT NULL,created INTEGER NOT NULL,result TEXT);
+    CREATE TABLE IF NOT EXISTS automation_control(
+      id INTEGER PRIMARY KEY CHECK(id=1),owner TEXT,epoch INTEGER NOT NULL DEFAULT 0,until INTEGER,
+      paused INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);
+    INSERT OR IGNORE INTO automation_control(id) VALUES(1);
+  `);
+  installed.add(db);
+}
+
+export function transaction<T>(db:DatabaseSync,action:()=>T){
+  db.exec('BEGIN IMMEDIATE');
+  try{
+    const result=action();
+    db.exec('COMMIT');
+    return result;
+  }finally{if(db.isTransaction)db.exec('ROLLBACK')}
+}
+
+const form={
+  title:z.string().trim().min(1).max(160),trigger:calendarSchema,
+  limit:z.int().min(1).max(100000).optional(),expires:z.int().positive().max(253402300799999).optional(),
+  misfire:z.enum(['latest','skip']).default('latest'),operation_id:z.uuid(),
+};
+const create=z.strictObject(form);
+const edit=create.extend({expected_version:z.int().positive()});
+const action=z.strictObject({operation_id:z.uuid(),expected_version:z.int().positive(),
+  action:z.enum(['enable','pause','run','delete'])});
+export type Rule={id:string,version:number,state:string,title:string,trigger:Calendar,approved:number,
+  deferred:number,next_at:number|null,watermark:number|null,used:number,quota:number|null,expires:number|null,misfire:'latest'|'skip',tz:string};
+function parse(row:Record<string,unknown>){
+  return {...row,trigger:JSON.parse(String(row.trigger))} as Rule;
+}
+export function findRule(db:DatabaseSync,id:string){
+  const row=db.prepare("SELECT * FROM automation_rules WHERE id=? AND state!='deleted'").get(id);
+  if(!row)throw new ScheduleError(404,'NOT_FOUND');
+  return parse(row);
+}
+
+export function listRules(db:DatabaseSync,params:URLSearchParams,id?:string){
+  const limit=z.coerce.number().int().min(1).max(100).parse(params.get('limit')??30);
+  const before=z.coerce.number().int().positive().parse(params.get('before')??Number.MAX_SAFE_INTEGER);
+  if(id){
+    findRule(db,id);
+    const runs=db.prepare('SELECT * FROM automation_runs WHERE rule_id=? AND seq<? ORDER BY seq DESC LIMIT ?')
+      .all(id,before,limit+1);
+    return {runs:runs.slice(0,limit),next:runs.length>limit?runs[limit-1].seq:null};
+  }
+  const rows=db.prepare("SELECT rowid cursor,* FROM automation_rules WHERE state!='deleted' AND rowid<? ORDER BY rowid DESC LIMIT ?")
+    .all(before,limit+1);
+  return {rules:rows.slice(0,limit).map(parse),next:rows.length>limit?rows[limit-1].cursor:null};
+}
+
+export function invalidate(db:DatabaseSync){
+  db.exec('UPDATE automation_control SET revision=revision+1 WHERE id=1;UPDATE config SET rev=rev+1 WHERE id=1');
+}
+
+function exhausted(rule:Rule,now:number){
+  return (rule.quota!==null&&rule.used>=rule.quota)||(rule.expires!==null&&now>=rule.expires);
+}
+
+// A local reminder IS the run row. Completion and the quota charge are
+// committed together; a restart cannot publish a second reminder.
+export function recordRun(db:DatabaseSync,rule:Rule,key:string,scheduled:number,now:number,skipped:number,
+  kind:'manual'|'scheduled',reason:string|null){
+  const row=db.prepare(`INSERT INTO automation_runs
+    (id,rule_id,version,occurrence_key,kind,scheduled_at,queued_at,state,reason,completed_at,skipped)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(rule_id,occurrence_key) DO NOTHING RETURNING *`)
+    .get(randomUUID(),rule.id,rule.version,key,kind,scheduled,now,reason?'missed':'completed',reason,now,skipped);
+  if(row&&!reason){
+    rule.used++;
+    db.prepare('UPDATE automation_rules SET used=used+1 WHERE id=?').run(rule.id);
+  }
+  return row;
+}
+
+function nextTime(rule:Rule,now:number){
+  return nextOccurrences(rule.trigger,Math.max(now,rule.watermark??0)).occurrences[0]?.at??null;
+}
+export function advance(db:DatabaseSync,rule:Rule,next:number|null){
+  const active=next!==null&&!exhausted(rule,next);
+  db.prepare('UPDATE automation_rules SET next_at=?,state=?,watermark=?,tz=?,deferred=0 WHERE id=?').run(
+    active?next:null,active?'active':'ended',rule.watermark,process.versions.tz??'',rule.id);
+}
+
+export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'edit'|'action',body:unknown,local:boolean,available=()=>true){
+  const input=(verb==='create'?create:verb==='edit'?edit:action).parse(body);
+  const op=input.operation_id;
+  const name='action' in input?input.action:verb;
+  const digest=createHash('sha256').update(JSON.stringify([local,id,verb,input])).digest('hex');
+  return transaction(db,()=>{
+    const existing=db.prepare('SELECT * FROM automation_replays WHERE op=?').get(op);
+    if(existing){
+      if(existing.digest!==digest||!existing.result)throw new ScheduleError(409,'OPERATION_CONFLICT');
+      return JSON.parse(String(existing.result));
+    }
+    const mayDispatch=name==='enable'||name==='run';
+    if(mayDispatch&&!available())throw new ScheduleError(409,'MAINTENANCE');
+    const now=Date.now(),key=id??randomUUID();
+    const rule=id?findRule(db,id):undefined;
+    if(rule&&(!('expected_version' in input)||rule.version!==input.expected_version))throw new ScheduleError(409,'VERSION_CONFLICT');
+    let run;
+    if('trigger' in input){
+      const next=nextOccurrences(input.trigger,Math.max(now,rule?.watermark??0)).occurrences[0];
+      if(!next||input.expires!==undefined&&next.at>=input.expires)throw new ScheduleError(400,'NO_FUTURE_OCCURRENCE');
+      if(rule&&db.prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND occurrence_key IN ('once','recover:once')").get(key))
+        throw new ScheduleError(409,'ONCE_CONSUMED');
+      db.prepare(`INSERT INTO automation_rules(id,version,state,title,trigger,created,modified,quota,expires,misfire,tz)
+        VALUES(?,1,'draft',?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=version+1,state='draft',
+        deferred=0,approved=0,title=excluded.title,trigger=excluded.trigger,next_at=NULL,modified=excluded.modified,
+        quota=excluded.quota,expires=excluded.expires,misfire=excluded.misfire,tz=excluded.tz`)
+        .run(key,input.title,JSON.stringify(input.trigger),now,now,input.limit??null,input.expires??null,input.misfire,process.versions.tz??'');
+    }else if(rule){
+      if(name==='run'){
+        if(!rule.approved||!local)throw new ScheduleError(403,'NOT_APPROVED');
+        if(exhausted(rule,now))throw new ScheduleError(429,'LIMIT_REACHED');
+        const pausedOnce=rule.state==='paused'&&rule.trigger.type==='once'&&nextTime(rule,now)===null;
+        const recover=pausedOnce||rule.state==='ended'&&rule.trigger.type==='once'&&db.prepare(`
+          SELECT 1 FROM automation_runs WHERE rule_id=? AND version=? AND occurrence_key='once'
+          AND state='missed' AND reason='missed' AND NOT EXISTS(
+            SELECT 1 FROM automation_runs WHERE rule_id=? AND occurrence_key='recover:once')`).get(key,rule.version,key);
+        if(rule.state!=='active'&&!recover)throw new ScheduleError(409,'NOT_ACTIVE');
+        if(db.prepare('SELECT paused FROM automation_control').get()?.paused)throw new ScheduleError(409,'PAUSED');
+        run=recordRun(db,rule,recover?'recover:once':'manual:'+op,now,now,0,'manual',null);
+        if(recover||exhausted(rule,now))advance(db,rule,null);
+      }else if(name==='delete'){
+        if(!local)throw new ScheduleError(403,'LOCAL_ONLY');
+        db.prepare(`UPDATE automation_rules SET version=version+1,state='deleted',approved=0,title='',trigger='{}',next_at=NULL WHERE id=?`).run(key);
+        db.prepare('UPDATE automation_replays SET result=NULL WHERE rule_id=?').run(key);
+      }else{
+        const enable=name==='enable';
+        if(enable&&!local&&!rule.approved)throw new ScheduleError(403,'LOCAL_ONLY');
+        if(enable&&rule.state==='active'||!enable&&rule.state!=='active')throw new ScheduleError(409,'INVALID_STATE');
+        const next=enable?nextTime(rule,now):null;
+        if(enable&&(!next||exhausted(rule,next)))throw new ScheduleError(409,'NO_FUTURE_OCCURRENCE');
+        db.prepare('UPDATE automation_rules SET state=?,version=version+1,modified=?,next_at=?,deferred=0,approved=1 WHERE id=?')
+          .run(enable?'active':'paused',now,next,key);
+      }
+    }else throw new ScheduleError(400,'INVALID_OPERATION');
+    const result=name==='delete'?{id:key,deleted:true}:run?{run}:findRule(db,key);
+    db.prepare('INSERT INTO automation_replays VALUES(?,?,?,?,?,?)').run(op,digest,key,name,now,JSON.stringify(result));
+    if(mayDispatch&&!available())throw new ScheduleError(409,'MAINTENANCE');
+    invalidate(db);
+    return result;
+  });
+}

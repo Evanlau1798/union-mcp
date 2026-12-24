@@ -328,9 +328,13 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   });
   let workRevision=-1;
   const mail=work && new DashboardMail(work.db,path.join(path.dirname(auth.authPath),'mail'));
-  const handleApi=createDashboardRoutes({preview,work,mail,lan,auth,store,channels,updates:options.updates??new DashboardUpdateService({ ...options,
+  const updates=options.updates??new DashboardUpdateService({ ...options,
     onSystemShutdown: options.onSystemShutdown && (() => { lan.close(lanHandoff); options.onSystemShutdown!(); }),
-  }),repoRoot:options.repoRoot,port:()=>boundPort,
+  });
+  const canSchedule=()=>!closing&&!restarting&&!existsSync(options.autostartPath+'.update.lock')&&
+    !['running','unknown','rollback_failed'].includes(updates.read().job?.status??'');
+  const handleApi=createDashboardRoutes({preview,work,mail,lan,auth,store,channels,updates,canSchedule,
+    repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
     restart:async report=>{
@@ -398,10 +402,19 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   }
   const server = createHttpServer({ requestTimeout: 60_000, headersTimeout: 10_000 }, serve);
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(options.port, '127.0.0.1', resolve);
-  });
+  let scheduler:ReturnType<typeof import('./scheduler/runner.js').startScheduler>|undefined;
+  try{
+    if(work)scheduler=(await import('./scheduler/runner.js')).startScheduler(channels.workDbPath,canSchedule);
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(options.port, '127.0.0.1', resolve);
+    });
+  }catch(error){
+    scheduler?.close();
+    try{await mail?.close()}finally{work?.close();store.close()}
+    throw error;
+  }
+  scheduler?.poll();
   const dispatch=work && new WorkDispatch(work);
   if(!preview)mail?.start();
   boundPort = (server.address() as AddressInfo).port;
@@ -428,6 +441,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       const revision=work?.revision();
       if(revision!==undefined&&revision!==workRevision){
         workRevision=revision;
+        scheduler?.poll();
         for(const client of sseClients)if(!client.writableEnded&&!client.destroyed)
           client.write('event: work\ndata: '+JSON.stringify({revision})+'\n\n');
       }
@@ -448,6 +462,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   const handleClose = (): Promise<void> => {
     closing ??= (async () => {
       lan.close();
+      scheduler?.close();
       clearInterval(pruneTimer);
       clearInterval(streamTimer);
       clearInterval(pingTimer);
