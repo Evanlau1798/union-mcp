@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { available } from '../work-handling.js';
+import { available,coordinating } from '../work-handling.js';
 
 export function installDecisions(db:DatabaseSync){
   db.exec(`
@@ -42,9 +42,17 @@ function covered(db:DatabaseSync,actor:string,msg:number,room:string,now:number)
 }
 
 // Mixed-version installs stay in observation mode until all senders share the same contract.
-export const coordinating=()=>process.env.UNION_MCP_WAKE_COORDINATION==='enforce';
+export {coordinating};
 export type Path='webhook'|'socket';
 type Item={actor:string;msg:number;room:string;created:number;route:Path;subscription:string;recovery:boolean};
+
+// A legacy subscription has no proof that its sender applies scheduled-mail restrictions.
+export function attestSender(db:DatabaseSync,actor:string,route:Path,id:string,epoch:number){
+  if(!coordinating())return;
+  db.prepare(`INSERT OR REPLACE INTO work_scheduled_senders
+    SELECT c.actor,?,?,?,c.id,i.generation FROM work_connections c JOIN work_identity i USING(id)
+    WHERE c.actor=? AND c.paired_at IS NOT NULL`).run(route,id,epoch,actor);
+}
 
 function preferred(db:DatabaseSync,item:Item,now:number,platform:string){
   const {actor,msg,route}=item;
@@ -77,6 +85,12 @@ export function decide(db:DatabaseSync,item:Item,lease:string,dispatch=false,res
   if(!row)return coordinating()||db.prepare('SELECT 1 FROM work_wake_decisions WHERE actor=? AND msg=?')
     .get(actor,msg)?'wait':'send';
   if(['refused','unknown','stopped','failed'].includes(String(row.state)))return 'skip';
+  const automatic=db.prepare('SELECT deadline FROM work_scheduled_mail WHERE msg=? AND actor=?').get(msg,actor);
+  if(automatic&&(!coordinating()||Number(automatic.deadline)<=now||
+    !db.prepare(`SELECT 1 FROM work_scheduled_senders a WHERE a.actor=? AND a.subscription=? AND a.route=?
+      AND a.connection=? AND a.generation=? AND (a.route='socket' OR EXISTS(
+        SELECT 1 FROM work_event_links s WHERE s.id=a.subscription AND s.version=a.epoch))`)
+      .get(actor,subscription,route,row.connection,row.generation)))return 'skip';
   const done=row.replied_at!=null||row.delivery==='cancelled'||row.uncertain||row.tools||
     (!recovery&&(row.read_at!=null||row.picked||row.delivery!=null&&row.delivery!=='stored'));
   const bound=row.subscription!=null;

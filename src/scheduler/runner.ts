@@ -5,7 +5,9 @@ import {intervalKey,nextOccurrences} from './calendar.js';
 
 const due="state='active' AND next_at IS NOT NULL";
 export function head(db:DatabaseSync){
-  return db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
+  const first=db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
+  const deadline=db.prepare('SELECT deadline FROM automation_pending ORDER BY deadline LIMIT 1').get()?.deadline;
+  return deadline==null?first:first==null?deadline:Math.min(Number(first),Number(deadline));
 }
 
 function occurrence(rule:Rule,now:number){
@@ -30,7 +32,7 @@ function occurrence(rule:Rule,now:number){
   return {defer:current.at,skipped};
 }
 
-export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>true){
+export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>true,external=true){
   installScheduler(db);
   const first=head(db);
   if(first==null||Number(first)>now||!available())return 0;
@@ -40,6 +42,8 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       WHERE id=1 AND paused=0 AND (owner IS ? OR owner IS NULL OR until<=?)
       RETURNING epoch`).get(owner,now+10000,owner,now,owner,now);
     if(!acquired)return 0;
+    const timedOut=db.prepare(`UPDATE automation_runs SET state='timed_out',reason='deadline',completed_at=?
+      WHERE state='dispatched' AND id IN (SELECT run_id FROM automation_pending WHERE deadline<=? LIMIT 16)`).run(now,now);
     const rows=db.prepare(`SELECT id FROM automation_rules WHERE ${due} AND next_at<=? ORDER BY next_at,id LIMIT 16`).all(now);
     for(const {id} of rows){
       const rule=findRule(db,String(id));
@@ -54,19 +58,19 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       }
       const reason=rule.expires!==null&&now>=rule.expires?'expired':
         now-slot.at>(rule.misfire==='skip'?1000:900000)?'missed':null;
-      recordRun(db,rule,slot.key,slot.at,now,slot.skipped+rule.deferred,'scheduled',reason);
+      recordRun(db,rule,slot.key,slot.at,now,slot.skipped+rule.deferred,'scheduled',reason,external);
       rule.watermark=slot.at;
       advance(db,rule,slot.next);
     }
     if(!available())throw new Error('Scheduler maintenance');
-    if(rows.length)invalidate(db);
-    return rows.length;
+    if(rows.length||timedOut.changes)invalidate(db);
+    return rows.length+Number(timedOut.changes);
   });
 }
 
 // Use the dashboard's existing revision check for cross-process edits. A
 // dormant scheduler owns no timers or lease and never updates the stream.
-export function startScheduler(path:string,available:()=>boolean){
+export function startScheduler(path:string,available:()=>boolean,external=true){
   const db=new DatabaseSync(path),owner=randomUUID();
   let timer:NodeJS.Timeout|undefined,closed=false;
   try{
@@ -87,7 +91,7 @@ export function startScheduler(path:string,available:()=>boolean){
       const now=Date.now();
       if(Number(first)>now)return schedule(Number(first)-now);
       if(!available())return schedule(1000);
-      const count=tick(db,owner,now,available);
+      const count=tick(db,owner,now,available,external);
       const next=head(db);
       if(next!=null)schedule(Math.max(count?5:500,Number(next)-Date.now()));
     }catch{

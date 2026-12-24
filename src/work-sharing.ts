@@ -102,8 +102,8 @@ function readPage(db:DatabaseSync,actor:string,i:Row,localRoom?:string){
   const rows=db.prepare(`SELECT m.task_id,m.id,m.sender_id,m.kind,m.text,m.created_at,m.image_id,
     p.phase,t.status,detail FROM messages m LEFT JOIN work_versions v ON m.id=v.msg
     LEFT JOIN runtime_items p ON p.msg=m.id LEFT JOIN tool_details o ON o.msg=m.id LEFT JOIN tasks t ON t.id=m.task_id
-    WHERE m.room_id=? AND m.id<? AND m.state!='cancelled' AND coalesce(v.rev,0)>?
-    ORDER BY m.id DESC LIMIT 51`).all(room,cursor,since);
+    WHERE m.room_id=? AND m.id<? AND m.state!='cancelled' AND (? OR m.sender_id!='automation') AND coalesce(v.rev,0)>?
+    ORDER BY m.id DESC LIMIT 51`).all(room,cursor,Number(actor==='user'&&!localRoom),since);
   // A task groups its progress and tools. Cap long turns and resume from the cursor.
   let count=0,turns=0;
   for(const row of rows){

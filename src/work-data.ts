@@ -42,7 +42,7 @@ export function clean(value:unknown,max=16000){
 export const terminal=['completed','stopped','unknown','failed'];
 const pendingMail=`FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
   JOIN members a ON a.actor=d.actor AND a.room=r.id
-  WHERE d.actor=? AND d.state='stored' AND m.state!='cancelled' AND NOT r.archived
+  WHERE d.actor=? AND m.sender_id!='automation' AND d.state='stored' AND m.state!='cancelled' AND NOT r.archived
     AND NOT EXISTS(SELECT 1 FROM work_reads rd WHERE rd.msg=d.msg AND rd.actor=d.actor AND rd.replied_at IS NOT NULL)
     AND NOT EXISTS(SELECT 1 FROM work_wake_decisions q WHERE q.msg=d.msg AND q.actor=d.actor AND q.state IN ('refused','stopped'))`;
 const ordinaryMail=pendingMail+` AND NOT EXISTS(SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${currentTurn('m','?')}`;
@@ -314,12 +314,17 @@ export class WorkData {
     const tasks=this.all('SELECT * FROM tasks WHERE '+this.visible(actor)+' ORDER BY created_at DESC',...params);
     const details=actor==='user'?',(SELECT detail FROM tool_details WHERE msg=messages.id) AS detail,(SELECT phase FROM runtime_items WHERE msg=messages.id) AS phase':'';
     let sql='SELECT *'+details+' FROM messages WHERE '+this.visible(actor);
+    if(actor!=='user')sql+=" AND sender_id!='automation'";
     if(input.room_id){sql+=' AND room_id=?';params.push(str(input.room_id))}
     if(input.task_id){sql+=' AND task_id=?';params.push(str(input.task_id))}
     if(input.before){sql+=' AND id<?';params.push(num(input.before))}
     if(input.search){sql+=' AND instr(lower(text),lower(?))';params.push(str(input.search,256))}
     const messages=this.rows(this.all(sql+' ORDER BY id DESC LIMIT 120',...params).reverse());
-    if(actor==='user')attachReceipts(this.db,messages);
+    if(actor==='user'){
+      attachReceipts(this.db,messages);
+      for(const m of messages)if(m.sender_id==='automation')m.automation=this.get(
+        'SELECT r.rule_id,o.run_id,o.title FROM automation_origins o JOIN automation_runs r ON r.id=o.run_id WHERE o.msg=?',Number(m.id));
+    }
     const peers=new Set(rooms.flatMap(r=>r.members));
     const agents=this.all(`SELECT id,name,CASE WHEN scope IS NULL THEN platform ELSE 'Work client' END AS platform,
       parent_id,archived,keep,last_seen,wake_at,interval_min,until,wake_status,

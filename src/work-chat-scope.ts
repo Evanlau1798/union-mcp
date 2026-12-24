@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 
 // This is a capability of one context, never a change to the paired account.
 export type ChatScope = {
-  room?: string; after: number; canReply: boolean;
+  automated?:boolean;room?: string; after: number; canReply: boolean;
   lastReply?: {id:number; op:string};
   resumeUntil?: number;
   grant?: string;
@@ -28,6 +28,7 @@ export function acceptChat(chat:ChatScope,page:Row) {
 }
 
 export function checkChat(chat:ChatScope, input:Row) {
+  if(chat.automated&&(input.action==='wait'||input.reply_wait_ms!==undefined))chatDenied();
   if (!chat.room || !chat.after) chatDenied();
   if (input.action==='wait' && chat.resumeUntil!==undefined && input.after===chat.after &&
       input.standby_until===undefined && Number(input.wait_ms)>0 && Number(input.wait_ms)<=20000) return;

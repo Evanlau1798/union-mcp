@@ -86,6 +86,9 @@ const MIME_TYPES: Record<string, string> = {
 
 export async function serveDashboard(options: DashboardServerOptions): Promise<DashboardServerHandle> {
   const preview=previewMode(options);
+  const inspectOnly=process.env.UNION_MCP_WORK_PREVIEW==='1';
+  if(inspectOnly&&!preview)throw Error('Invalid isolated preview configuration');
+  const isolatedScheduler=!!preview;
   const now = options.now ?? Date.now;
   const store = new TelemetryStore({ dbPath: options.dbPath, now });
   const auth = new DashboardAuthManager(options.authPath, { now });
@@ -333,7 +336,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   });
   const canSchedule=()=>!closing&&!restarting&&!existsSync(options.autostartPath+'.update.lock')&&
     !['running','unknown','rollback_failed'].includes(updates.read().job?.status??'');
-  const handleApi=createDashboardRoutes({preview,work,mail,lan,auth,store,channels,updates,canSchedule,
+  const handleApi=createDashboardRoutes({preview,isolatedScheduler,work,mail,lan,auth,store,channels,updates,canSchedule,
     repoRoot:options.repoRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
@@ -404,7 +407,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
 
   let scheduler:ReturnType<typeof import('./scheduler/runner.js').startScheduler>|undefined;
   try{
-    if(work)scheduler=(await import('./scheduler/runner.js')).startScheduler(channels.workDbPath,canSchedule);
+    if(work&&!inspectOnly&&preview!=='onboarding')scheduler=(await import('./scheduler/runner.js')).startScheduler(channels.workDbPath,canSchedule,!isolatedScheduler);
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(options.port, '127.0.0.1', resolve);
@@ -415,7 +418,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     throw error;
   }
   scheduler?.poll();
-  const dispatch=work && new WorkDispatch(work);
+  const dispatch=work&&!preview?new WorkDispatch(work):undefined;
   if(!preview)mail?.start();
   boundPort = (server.address() as AddressInfo).port;
   if (!preview&&existsSync(lanHandoff)) void lan.resume(lanHandoff);

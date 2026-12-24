@@ -1,4 +1,4 @@
-import {decide,outcome,coordinating,checkOutbox} from './scheduler/wake.js';
+import {attestSender,decide,outcome,coordinating,checkOutbox} from './scheduler/wake.js';
 import {beginAttempt,finishAttempt} from './work-timing.js';
 import { ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
@@ -225,6 +225,7 @@ export class WorkEvents {
         WHERE a.id=s.actor AND ${authorizedEvent} AND s.kind IN (${selected}) AND (? IS NULL OR EXISTS (${membership()})))`)
       .run(id, this.owner, tag, room, expires, verified, sealed, ticket, name, this.owner, row.version, Date.now(), room, room);
     if (!result.changes) throw invalid();
+    if(actor&&name==='work.direct_message')attestSender(this.db,actor,'webhook',id,Number(row.version)+1);
     return { id, refreshBefore: new Date(expires).toISOString(), cursor: null, truncated: false };
   }
 

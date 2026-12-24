@@ -1,4 +1,4 @@
-import {decide,checkOutbox} from './scheduler/wake.js';
+import {attestSender,decide,checkOutbox} from './scheduler/wake.js';
 import {beginAttempt} from './work-timing.js';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { createServer, request } from 'node:http';
@@ -271,7 +271,7 @@ export async function startWake(db:DatabaseSync) {
   });
   const hub=new WebSocketServer({noServer:true,maxPayload:512,perMessageDeflate:false});
   const clients=new Map<string,{ws:WebSocket;until:number;ping:number;pong:number;renew?:()=>boolean}>();
-  const valid=db.prepare(`SELECT w.actor FROM work_wake w JOIN work_connections c ON c.actor=w.actor
+  const valid=db.prepare(`SELECT w.actor,w.subscription FROM work_wake w JOIN work_connections c ON c.actor=w.actor
     WHERE w.digest=? AND w.origin=? AND w.expires>? AND c.paired_at IS NOT NULL AND c.origin=?`);
   const presence=db.prepare('UPDATE work_wake SET live=? WHERE digest=?');
   const candidates=db.prepare(`SELECT q.msg,q.room,q.kind,q.created,q.attempts,w.subscription,rd.read_at ${pending}
@@ -300,11 +300,16 @@ export async function startWake(db:DatabaseSync) {
       const {ws}=c;
       if(ws.readyState!==ws.OPEN)continue;
       try{
-        const actor=valid.get(digest,config!.origin,now,config!.publicUrl)?.actor;
+        const device=valid.get(digest,config!.origin,now,config!.publicUrl);
+        const actor=device?.actor;
         if(typeof actor!=='string'){ws.close(1008);continue}
         if(performance.now()-c.pong>45000){ws.terminate();continue}
         if(c.ping<=now){ws.ping();c.ping=now+15000}
-        if(c.until<=now){presence.run(now+10000,digest);c.until=now+5000}
+        if(c.until<=now){
+          presence.run(now+10000,digest);
+          attestSender(db,actor,'socket',String(device!.subscription),0);
+          c.until=now+5000;
+        }
         if(c.renew?.()||!next(actor,digest,now))continue;
         // Persist ownership before any external write. If the final commit fails,
         // other senders can only observe an uncertain attempt.

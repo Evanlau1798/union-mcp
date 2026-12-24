@@ -50,11 +50,13 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={canSchedule?:()=>boolean;preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+type Dependencies={isolatedScheduler?:boolean;canSchedule?:()=>boolean;preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
  const {store,channels,sseClients}=deps;
+ const inspectOnly=process.env.UNION_MCP_WORK_PREVIEW==='1';
+ const externalScheduler=!deps.isolatedScheduler&&!deps.preview&&!inspectOnly;
  const boot_id=crypto.randomUUID();
  const socketAuthSources=new WeakMap<IncomingMessage['socket'],string>();
  const authSourceFor=(req:IncomingMessage):string=>{
@@ -137,7 +139,7 @@ export function createDashboardRoutes(deps:Dependencies){
       }
     }
 
-    if(isMutation&&!previewAllows(deps.preview,pathname,method)){
+    if(isMutation&&((inspectOnly&&pathname.startsWith('/api/work/automations'))||!previewAllows(deps.preview,pathname,method))){
       sendJson(res,403,{code:'PREVIEW_ONLY',message:'This operation is unavailable in the preview.'});
       return;
     }
@@ -167,7 +169,7 @@ export function createDashboardRoutes(deps:Dependencies){
     };
     if (pathname.startsWith('/api/work/mail') && await deps.mail?.serve(pathname,req,res,!remote&&!deps.preview,confirmPassword,
       session,()=>auth.isActive(session))) return;
-    if (deps.work && pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword,()=>!lifecycleBusy&&(deps.canSchedule?.()??true))) return;
+    if (deps.work && pathname.startsWith('/api/work') && await serveWork(deps.work,url,req,res,!remote,confirmPassword,()=>!lifecycleBusy&&(deps.canSchedule?.()??true),externalScheduler)) return;
     if (pathname === '/api/lan') {
       if (remote) {
         if (method === 'GET') sendJson(res, 200, {remote:true});

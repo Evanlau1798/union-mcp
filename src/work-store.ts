@@ -81,7 +81,8 @@ export class WorkStore extends WorkDevelopment {
         // Retries can retrieve the published reply, never a new delivery.
         return action==='send'&&input.reply_wait_ms!==undefined ? {...value,replayed:true} : value;
       }
-      if(owner!==undefined)checkOwner(this.db,actor,owner,input);
+      if(owner!==undefined||actor!=='user'&&typeof input.reply_to==='number'&&
+        this.get('SELECT 1 FROM work_scheduled_mail WHERE msg=?',input.reply_to))checkOwner(this.db,actor,owner,input);
       if(authorizeHome){
         check(actor==='user'&&action==='develop'&&!input.session_id);
         grantHome(this.db,input.cwd);

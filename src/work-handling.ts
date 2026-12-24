@@ -8,6 +8,8 @@ export type Receiver={
   connection?:string;generation?:number;
 };
 
+export const coordinating=()=>process.env.UNION_MCP_WAKE_COORDINATION==='enforce';
+
 export function installHandling(db:DatabaseSync){
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_silent(actor TEXT,room TEXT,PRIMARY KEY(actor,room));
@@ -18,6 +20,12 @@ CREATE TABLE IF NOT EXISTS work_wake_decisions(
     state TEXT NOT NULL, decided INTEGER NOT NULL, lease TEXT, PRIMARY KEY(actor,msg));
     CREATE INDEX IF NOT EXISTS wake_decision_lease ON work_wake_decisions(lease) WHERE lease IS NOT NULL;
     CREATE INDEX IF NOT EXISTS wake_decision_message ON work_wake_decisions(msg);
+    CREATE TABLE IF NOT EXISTS work_scheduled_senders(
+      actor TEXT NOT NULL,route TEXT NOT NULL,subscription TEXT NOT NULL,epoch INTEGER NOT NULL,
+      connection TEXT NOT NULL REFERENCES work_identity(id) ON DELETE CASCADE,generation INTEGER NOT NULL,PRIMARY KEY(actor,route,subscription));
+    CREATE TABLE IF NOT EXISTS work_scheduled_mail(
+      msg INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, actor TEXT NOT NULL,
+      connection TEXT NOT NULL,generation INTEGER NOT NULL,deadline INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS work_waiting(actor TEXT PRIMARY KEY,owner TEXT NOT NULL,until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS work_wait_bounds(
       actor TEXT PRIMARY KEY REFERENCES work_waiting(actor) ON DELETE CASCADE,
@@ -155,10 +163,15 @@ export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:n
     AND NOT EXISTS(SELECT 1 FROM work_attachments f WHERE f.msg=m.id)
     AND ($exact OR (m.room_id=$room AND m.id>$last)) AND ${currentTurn('m','$now')}` : '';
   // A scheduled poll cannot verify receipt of an email. Leave the test for its exact-ID reader.
-  return db.prepare(`SELECT m.* FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
+  const rows=db.prepare(`SELECT m.* FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
     JOIN members a ON a.actor=d.actor AND a.room=r.id ${handlingJoins}
     LEFT JOIN work_returned_claims c ON c.msg=h.msg AND c.actor=h.actor AND c.owner=h.owner
-    WHERE d.actor=$actor AND ${eligible} AND ($task IS NULL OR m.task_id=$task) ${textOnly}
+    WHERE d.actor=$actor AND (m.sender_id!='automation' OR $coordinated AND EXISTS(
+      SELECT 1 FROM work_scheduled_mail g JOIN work_connections c ON c.actor=g.actor AND c.id=g.connection
+      JOIN work_identity i ON i.id=c.id AND i.generation=g.generation
+      WHERE g.msg=d.msg AND g.actor=d.actor AND g.connection=$connection AND g.generation=$generation
+        AND g.deadline>$now AND c.paired_at IS NOT NULL))
+    AND ${eligible} AND ($task IS NULL OR m.task_id=$task) ${textOnly}
     AND (c.owner IS NULL OR ($exact AND c.connection=$connection AND c.generation=$generation AND $task IS NULL))
     AND (CASE WHEN $exact THEN d.msg=$bound ELSE (d.msg>$bound OR ($back AND h.owner IS NOT $owner))
       AND NOT EXISTS (SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${currentTurn('m','$now')} END)
@@ -168,8 +181,11 @@ export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:n
       (h.resumed_at IS NULL AND ${idle} AND ${due('$now')}))
     ORDER BY d.msg LIMIT $limit`).all({actor,owner,task:task??null,back:Number(catchUp),bound,exact:Number(exact),
       ...(chat?{room:chat.room??null,last:chat.after}:{}),
-      requested:Number(exact&&requested&&catchUp&&!task),connection:receiver.connection??null,
+      coordinated:Number(coordinating()),requested:Number(exact&&requested&&catchUp&&!task),connection:receiver.connection??null,
       generation:receiver.generation??0,now:Date.now(),limit:chat?1:limit});
+  // A text-only job can never share a page (or a tool context) with a human request.
+  const first=rows.findIndex(m=>m.sender_id==='automation');
+  return first<0?rows:rows.slice(0,Math.max(1,first));
 }
 
 export function take(db:DatabaseSync,actor:string,owner:string,ids:number[]){
@@ -192,6 +208,8 @@ export function standby(db:DatabaseSync,actor:string,room?:string){
     JOIN rooms r ON r.id=m.room_id AND NOT r.archived
     JOIN members a ON a.room=r.id AND a.actor=$actor
     WHERE ($room IS NULL OR r.id=$room) AND m.kind='message' AND m.state!='cancelled'
+    AND m.sender_id!='automation' AND NOT EXISTS(
+      SELECT 1 FROM messages original WHERE original.id=m.reply_to AND original.sender_id='automation')
     AND ${enabled('a.actor','a.room')} ${probes} ${mail}
     AND (m.sender_id=$actor OR EXISTS(SELECT 1 FROM delivery d WHERE d.actor=$actor AND d.msg=m.id
       AND d.state!='cancelled'))`).get({actor,room:room??null})?.last;
@@ -209,6 +227,9 @@ export function checkOwner(db:DatabaseSync,actor:string,owner:string|undefined,i
     const row=db.prepare(`SELECT h.owner,rd.replied_at,d.state,m.state original,m.task_id,m.room_id FROM messages m
       LEFT JOIN delivery d ON m.id=d.msg AND d.actor=? ${handlingJoins} WHERE m.id=?`).get(actor,Number(id));
     if(!row||row.original==='cancelled'||row.state==='cancelled'||row.state==='ignored')denied();
+    const scheduled=db.prepare('SELECT deadline FROM work_scheduled_mail WHERE actor=? AND msg=?').get(actor,Number(id));
+    if(scheduled&&(!owner||row.owner!==owner||Number(scheduled.deadline)<=Date.now()||
+      (i.action==='send'&&i.ack_reply!==true)))denied();
     // The message contract reserves omission for a follow-up. An explicit flag is a delivery response.
     const followUp=i.action==='send'&&i.ack_reply===undefined;
     if(row.owner!=null&&(row.owner!==owner||row.replied_at!=null&&!followUp||

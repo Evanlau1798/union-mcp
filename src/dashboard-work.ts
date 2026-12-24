@@ -14,7 +14,7 @@ import { projectDiff, projectFiles } from './work-projects-diff.js';
 import { workModelAvailability } from './work-runtime.js';
 
 export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, res:ServerResponse,
-  local:boolean, confirmPassword:(body:unknown)=>boolean,available?:()=>boolean) {
+  local:boolean, confirmPassword:(body:unknown)=>boolean,available?:()=>boolean,external=true) {
   const {pathname}=url;
   const method=req.method;
   if(!local&&method!=='GET'&&['preferences','events','attachment-policy','connections'].some(k=>pathname==='/api/work/'+k)){
@@ -22,7 +22,7 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
   }
   if(pathname.startsWith('/api/work/automations')){
     const {serveAutomations}=await import('./scheduler/http.js');
-    return serveAutomations(work.db,url,req,res,local,available);
+    return serveAutomations(work.db,url,req,res,local,available,confirmPassword,external);
   }
   if(pathname==='/api/work/connections'&&(method==='GET'||method==='POST')){
     const input=method==='POST'?z.record(z.string(),z.unknown()).parse(await readJsonBody(req)):undefined;

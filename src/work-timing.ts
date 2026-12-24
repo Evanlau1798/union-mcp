@@ -94,20 +94,25 @@ function readTiming(db:DatabaseSync,actor:string){
   const waits=db.prepare(`SELECT started,finished,source,outcome,room,after_id,generation,receiver
     FROM work_wait_segments JOIN work_wait_scopes USING(seq)
     WHERE actor=? ORDER BY seq DESC LIMIT 1024`).all(actor);
+  const scheduled=db.prepare("SELECT 1 FROM sqlite_master WHERE name='automation_origins'").get();
   const rows=db.prepare(`SELECT d.msg,m.room_id,m.created_at published,p.retrieved,
     r.acknowledged_at acknowledged,r.replied_at replied,h.progress_at progress,h.uncertain,
     p.started first_mcp,p.path,p.generation,p.receiver,p.calls retrieval_calls,d.state,q.route notification_route,q.state decision,q.decided decision_at
     FROM delivery d JOIN messages m ON m.id=d.msg LEFT JOIN work_reads r USING(msg,actor)
     LEFT JOIN work_handling h USING(msg,actor) LEFT JOIN work_pickups p USING(msg,actor)
     LEFT JOIN work_wake_decisions q USING(msg,actor)
-    WHERE d.actor=? AND d.state!='cancelled' AND m.state!='cancelled' ORDER BY d.msg DESC LIMIT 50`).all(actor);
+    WHERE d.actor=? AND ((d.state!='cancelled' AND m.state!='cancelled') OR m.sender_id='automation') ORDER BY d.msg DESC LIMIT 50`).all(actor);
   return {actor:tag(actor),coverage:coverage(waits),waits:waits.map(({room,receiver,...wait})=>({...wait,connection:receiver?String(receiver).slice(0,12):null,room:room===null?null:tag(String(room))})),
     deliveries:rows.map(({room_id,uncertain,receiver,...row})=>{
+    const run=scheduled?db.prepare(`SELECT r.id,r.rule_id,r.scheduled_at,r.queued_at,r.completed_at,r.reason,r.state
+      FROM automation_origins o JOIN automation_runs r ON o.run_id=r.id WHERE o.msg=? AND o.actor=?`).get(row.msg,actor):null;
+    const automation=run?{rule:tag(String(run.rule_id)),run:tag(String(run.id)),step:1,planned:run.scheduled_at,
+      queued:run.queued_at,completed:run.completed_at,state:run.state,stop:run.reason}:undefined;
     const history=attempts.filter(a=>a.msg===row.msg);
     const hit=waits.find(w=>Number(w.started)<=Number(row.published)&&Number(w.finished)>=Number(row.published)
       && w.generation===row.generation&&w.receiver===receiver
       && (w.room===null||w.room===room_id)&&Number(w.after_id)<Number(row.msg));
-    return {...row,connection:receiver?String(receiver).slice(0,12):null,room:tag(String(room_id)),wait_start:hit?.started??null,wait_end:hit?.finished??null,
+    return {...row,automation,connection:receiver?String(receiver).slice(0,12):null,room:tag(String(room_id)),wait_start:hit?.started??null,wait_end:hit?.finished??null,
       stop:uncertain?'outcome_unknown':row.state==='ignored'?'ignored':
         ['refused','unknown','stopped','failed'].includes(String(row.decision))?row.decision:null,
       attempts:history,notify_sent:history.find(a=>a.sent!==null)?.sent??null,

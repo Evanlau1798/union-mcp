@@ -5,10 +5,21 @@ import {readJsonBody,sendJson} from '../dashboard-http.js';
 import {ClockError,previewCalendar} from './calendar.js';
 import {changeRule,findRule,installScheduler,listRules,ScheduleError} from './store.js';
 
-export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessage,res:ServerResponse,local:boolean,available?:()=>boolean){
+// Trusted LAN clients can pause an existing schedule and check its progress.
+// Titles may be derived from private text, even before the first delivery.
+function lanView(payload:Record<string,unknown>):Record<string,unknown>{
+  const {target,room_id,message_id,reply_id,...view}=payload;
+  if(target||view.private_title){view.private_target=true;view.title=''}
+  for(const key of ['rules','runs'])if(Array.isArray(view[key]))view[key]=view[key].map(lanView);
+  for(const key of ['last','run'])if(view[key])view[key]=lanView(view[key] as Record<string,unknown>);
+  return view;
+}
+
+export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessage,res:ServerResponse,local:boolean,available?:()=>boolean,confirm?:(body:unknown)=>boolean,external=true){
   const match=/^\/api\/work\/automations(?:\/(preview|[0-9a-f-]{36})(?:\/(runs|actions))?)?$/.exec(url.pathname);
   if(!match)return false;
   const [,id,sub]=match;
+  const respond=(value:Record<string,unknown>)=>sendJson(res,200,local?value:lanView(value));
   try{
     if(id==='preview'){
       if(req.method!=='POST'||sub)return false;
@@ -18,10 +29,25 @@ export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessa
     }
     installScheduler(db);
     if(req.method==='GET'&&sub!=='actions'){
-      sendJson(res,200,id&&!sub?findRule(db,id):listRules(db,url.searchParams,id));
+      respond(id&&!sub?findRule(db,id):listRules(db,url.searchParams,id));
     }else if(req.method==='POST'&&sub!=='runs'){
-      const result=changeRule(db,id,!id?'create':sub?'action':'edit',await readJsonBody(req),local,available);
-      sendJson(res,200,result);
+      const body=await readJsonBody(req);
+      if(!external&&body&&typeof body==='object'&&('target' in body||
+        id&&(!('action' in body)||!['cancel','delete','pause'].includes(String(body.action)))&&
+        db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=?').get(id)))
+        throw new ScheduleError(403,'LOCAL_REMINDERS_ONLY');
+      let confirmed=false;
+      if(local&&sub==='actions'&&body&&typeof body==='object'&&'action' in body&&body.action==='enable'&&
+        db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=? AND approved IS NULL').get(id)){
+        if(!confirm?.(body)){
+          if(!res.headersSent)sendJson(res,403,{code:'CONFIRM_TARGET'});
+          return true;
+        }
+        confirmed=true;
+      }
+      if(body&&typeof body==='object'&&'password' in body)delete body.password;
+      const result=changeRule(db,id,!id?'create':sub?'action':'edit',body,local,available,confirmed);
+      respond(result);
     }else return false;
   }catch(e){
     if(e instanceof ScheduleError)sendJson(res,e.status,{code:e.code});

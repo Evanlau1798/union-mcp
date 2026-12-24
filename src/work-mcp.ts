@@ -171,9 +171,15 @@ export class WorkMcp {
       // An exact task notification narrows subsequent waits even without an explicit work_task_id.
       const linked=page.messages[0]?.task_id;
       if(ready && receiver.exact && receiver.catchUp && typeof linked==='string')receiver.task??=linked;
+      if(page.messages.some(m=>m.sender_id==='automation')){
+        if(!receiver.connection||page.messages.length!==1)chatDenied();
+        receiver.chat??={after:0,canReply:false};
+        receiver.chat.automated=true;
+        if('delivery' in page&&page.delivery)Object.assign(page.delivery,{scope:'reply_only'});
+      }
       if (receiver.chat) acceptChat(receiver.chat,page);
       ready?.(page);
-      if (!receiver.task && receiver.connection && 'wait_ms' in page && Number(page.wait_ms)>0) {
+      if (!receiver.chat?.automated && !receiver.task && receiver.connection && 'wait_ms' in page && Number(page.wait_ms)>0) {
         const grant=this.links?.replyWaitGrant(db,actor);
         if (receiver.chat) receiver.chat.grant=grant;
         else if (binding.replyGrant===undefined) binding.replyGrant=grant??null;
@@ -334,7 +340,7 @@ export class WorkMcp {
     // Finishing or transferring a task must never broaden avatar permissions in this context.
     binding.avatarTaskId ??= binding.taskId;
     if (input.action === 'send' && input.ack_reply && result.message_id &&
-        binding.receiver?.catchUp && !binding.receiver.task && !binding.taskId) {
+        binding.receiver?.catchUp && !binding.receiver.chat?.automated && !binding.receiver.task && !binding.taskId) {
       const window = standby(this.store.db, actor, binding.receiver.chat?.room);
       if (window.wait_ms > 0) {
         const wait = input.reply_wait_ms;

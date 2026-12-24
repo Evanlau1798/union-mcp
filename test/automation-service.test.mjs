@@ -57,8 +57,11 @@ test('real dashboard handles CSRF, close before due, update lock, reboot catch-u
   const {id,version}=await api('',{title:'local',operation_id:randomUUID(),trigger:{type:'interval',minutes:5,start:due}});
   await api('/'+id+'/actions',{action:'enable',operation_id:randomUUID(),expected_version:version});
   await dashboard.close();
-  await writeFile(lock,'maintenance');
   await delay(Math.max(0,due-Date.now()+50));
+  process.env.UNION_MCP_WORK_PREVIEW='1';
+  await assert.rejects(start,/invalid isolated preview/i);
+  delete process.env.UNION_MCP_WORK_PREVIEW;
+  await writeFile(lock,'maintenance');
   const resumed=await start();
   const runs='/'+id+'/runs';
   await delay(150);
@@ -104,4 +107,33 @@ test('scheduler setup failure does not leave a listener or open dashboard databa
     services:{listStatuses:async()=>[]},updates:{read:()=>({})}}),/SQLITE_BUSY/);
   assert.ok([...servers].every(server=>!server.listening));
   assert.ok([...databases].every(db=>!db.isOpen));
+});
+
+test('a marked preview never starts native work dispatch while serving local reminders',async t=>{
+  const {WorkDispatch}=await import('../dist/work-dispatch.js');
+  const poll=t.mock.method(WorkDispatch.prototype,'poll',()=>{});
+  const {createServer}=await import('node:net');
+  const root=await mkdtemp(join(tmpdir(),'union-clock-preview-'));
+  const previous=process.env;
+  process.env={...previous,UNION_MCP_ENABLE_WORK:'1'};
+  for(const key of Object.keys(process.env))if(key.startsWith('UNION_MCP_WORK_'))delete process.env[key];
+  let dashboard;
+  t.after(async()=>{
+    await dashboard?.close();process.env=previous;
+    await rm(root,{recursive:true,force:true,maxRetries:5});
+  });
+  const server=createServer();
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const {port}=server.address();
+  await new Promise(resolve=>server.close(resolve));
+  const dash=join(root,'dashboard');
+  await mkdir(dash);
+  await writeFile(join(root,'isolated-preview'),String(port));
+  const authPath=join(dash,'auth.json');
+  writeAuthFile(authPath,'operator',randomUUID());
+  dashboard=await serveDashboard({port,repoRoot:root,artifactsRoot:root,streamIntervalMs:5,
+    authPath,autostartPath:join(root,'union-autostart.json'),dbPath:join(dash,'telemetry.sqlite'),staticDir:root,
+    managedServicesPath:join(dash,'managed-services.json'),services:{listStatuses:async()=>[]},updates:{read:()=>({})}});
+  await delay(100);
+  assert.equal(poll.mock.callCount(),0);
 });
