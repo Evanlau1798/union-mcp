@@ -1,3 +1,6 @@
+import {a as automationLabel} from '../automation/words';
+import {AlarmClockIcon} from '@hugeicons/core-free-icons';
+import {HugeiconsIcon as Alarm} from '@hugeicons/react';
 import { useRef, useState, type ReactNode } from 'react';
 import { d } from '../develop/labels';
 import { GlassButton, GlassSelect } from '../components/liquid-glass';
@@ -110,8 +113,8 @@ export function RoomEditor({ edit, agents, reload, close, change, enter }: {
 }
 
 const filters = ['收件匣','未讀','提及我','待處理','群組','私訊','工作階段','已封存'] as const;
-export function Inbox({ feed, names, session, location, open, edit, reload, search, setSearch, develop, manage, list, dismiss }: {
-  dismiss?:()=>void;
+export function Inbox({ attention:automationCount,feed, names, session, location, open, edit, reload, search, setSearch, develop, manage, list, dismiss }: {
+  attention?:number; dismiss?:()=>void;
   manage?:()=>void;
   list:(query:string,archived:boolean)=>ReactNode;
   develop: (taskId?:string) => void;
@@ -190,6 +193,10 @@ export function Inbox({ feed, names, session, location, open, edit, reload, sear
       </button>
       <WorkAdmin onChange={reload}/>
     </div>
+    <button className="au-inbox" aria-current={location?.automation?'page':undefined} onClick={()=>open({room:'',automation:{}})}>
+      <Alarm icon={AlarmClockIcon} size={18} aria-hidden/>{automationLabel('自動化')}
+      {!!automationCount&&<span><span className="sr-only">{automationLabel('待處理')}</span>{automationCount}</span>}
+    </button>
     <div className="wk-filters">
       <input type="search" aria-label={w('搜尋')} placeholder={w('搜尋對話與訊息')} maxLength={256}
         value={search} onChange={e => setSearch(e.target.value)}/>

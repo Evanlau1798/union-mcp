@@ -2,7 +2,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { t, useLanguage } from '../i18n';
 import { MenuItem } from '@ui-sdk/react/menu';
-import { Copy01Icon } from '@hugeicons/core-free-icons';
+import { AlarmClockIcon, Copy01Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { RowMenu } from './Navigation';
 import { toast } from '../components/liquid-glass/glass-toast';
@@ -188,12 +188,13 @@ export function Earlier({feed}: {feed: Feed}) {
 }
 
 type Props = {
+  automation?:(id:string)=>void;
   follow?: Ref<() => void>;
   session?: Session; develop?: (taskId:string) => void; latest?: () => void; newer?: boolean;
   feed: Feed; names: Map<string,string>; change: Change; target?: number; unread?: number;
   agents: Agent[]; onReply?: (msg: Msg) => void; canClear?: boolean;
 } & ({ onTools: (msg: Msg) => void; records?: never } | { records: Msg[]; onTools?: never });
-export function Messages({ feed, names, agents, change, target, unread, onReply, onTools, records, canClear, develop, session, latest, newer, follow }: Props) {
+export function Messages({ automation,feed, names, agents, change, target, unread, onReply, onTools, records, canClear, develop, session, latest, newer, follow }: Props) {
   const { resolved } = useLanguage();
   const originals = useMemo(() => new Map(agents.map(a => [a.id,a.name])),[agents]);
   const list = useRef<HTMLDivElement>(null);
@@ -366,8 +367,11 @@ export function Messages({ feed, names, agents, change, target, unread, onReply,
             {row.unread && <div className="wk-divider wk-unread">{w('未讀')}</div>}
             <article data-message={m.id} data-own={own} data-hit={m.id === target} tabIndex={-1}>
             {(develop || onReply) && <div className="wk-byline">
-              {!row.continued && (own ? <UserAvatar/> : <Avatar agent={agents.find(a => a.id === m.sender_id)}/>)}
+              {!row.continued && (own ? <UserAvatar/> : m.sender_id==='automation'
+                ? <span aria-hidden="true" className="wk-avatar grid size-10 shrink-0 place-items-center rounded-full bg-(--wash) text-(--accent)"><HugeiconsIcon icon={AlarmClockIcon} size={18}/></span>
+                : <Avatar agent={agents.find(a => a.id === m.sender_id)}/>)}
               <strong className={row.continued ? 'sr-only' : ''}>{names.get(m.sender_id) ?? m.sender_id}</strong>
+              {m.automation&&automation&&<button className="wk-link max-w-full truncate" onClick={()=>automation(m.automation!.rule_id)}>{m.automation.title}</button>}
               <time dateTime={new Date(m.created_at).toISOString()}>{date.format(m.created_at)}</time>
             </div>}
             <div className="wk-content">

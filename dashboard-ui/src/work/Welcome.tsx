@@ -1,6 +1,7 @@
+import {a as automationLabel} from '../automation/words';
 import { useEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { LaptopIcon, UserGroupIcon } from '@hugeicons/core-free-icons';
+import { LaptopIcon, UserGroupIcon, AlarmClockIcon } from '@hugeicons/core-free-icons';
 import { d } from '../develop/labels';
 import { Avatar } from '../work-admin/Avatar';
 import { useCatalog } from '../work-admin/BotConnection';
@@ -25,9 +26,9 @@ function statusLabel(status:PrivateStatus) {
   }
 }
 
-export function Welcome({first,agents,rooms,change,enter,back,local,group,reload}:{
+export function Welcome({first,agents,rooms,change,enter,back,local,group,automate,attention,reload}:{
   first:boolean; agents:Agent[]; rooms:Room[]; change:Change; enter:(room:string)=>void;
-  back:()=>void; local:()=>void; group:()=>void; reload:()=>void;
+  attention?:number; automate:()=>void; back:()=>void; local:()=>void; group:()=>void; reload:()=>void;
 }) {
   const [busy,setBusy] = useState(false);
   const mounted = useRef(true);
@@ -66,6 +67,10 @@ export function Welcome({first,agents,rooms,change,enter,back,local,group,reload
           <button onClick={group}>
             <HugeiconsIcon icon={UserGroupIcon} size={23} aria-hidden/>
             <span>{w('新增群組')}<small>{w('群組說明')}</small></span>
+          </button>
+          <button onClick={automate}>
+            <HugeiconsIcon icon={AlarmClockIcon} size={23} aria-hidden/>
+            <span>{automationLabel('自動化')}<small>{attention?automationLabel('待處理')+' · '+attention:automationLabel('自動化簡介')}</small></span>
           </button>
         </div>
         <div className="wk-tools"><h3 className="grow">{w('私訊')}</h3><WorkAdmin pair onChange={changed}/></div>

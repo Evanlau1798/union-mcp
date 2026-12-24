@@ -23,6 +23,7 @@ export class ApiError extends Error {
     public readonly retryAfterMs?: number,
     public readonly issues?: ValidationIssue[],
     public readonly diagnostic?: string,
+    public readonly offsets?: string[],
   ) {
     super(message);
   }
@@ -126,6 +127,7 @@ export async function request<T>(url: string, init: RequestInit = {}): Promise<T
       retryAfterMs,
       issues,
       typeof data.message === 'string' ? data.message : undefined,
+      Array.isArray(data.offsets)&&data.offsets.every(v=>typeof v==='string'&&/^[+-]\d\d:\d\d$/.test(v)) ? data.offsets : undefined,
     );
   }
   return data as T;

@@ -45,7 +45,7 @@ export function conversationRows(rows: Msg[], tasks: Task[], target: number | un
       row.unread = true;
       boundary = undefined;
     }
-    row.continued = !row.divider && !row.unread && !row.card && !row.reply_to && row.kind === 'message' &&
+    row.continued = !row.divider && !row.unread && !row.card && !row.reply_to && !row.automation && !previous?.automation && row.kind === 'message' &&
       previous?.kind === 'message' && previous.sender_id === row.sender_id &&
       row.created_at - previous.created_at < 300000;
     previous = row;

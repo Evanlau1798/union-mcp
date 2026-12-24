@@ -20,7 +20,7 @@ type Visit = {
   scroll: number;
   listScroll: number;
 };
-export type WorkLocation = { room: string; inspection?: Inspection; develop?: boolean; project?: string; task?: string; message?: number };
+export type WorkLocation = { automation?:import('./automation/data').Route; room: string; inspection?: Inspection; develop?: boolean; project?: string; task?: string; message?: number };
 type Entry = { visit: Visit; index: number; selected?: Activity; work?: WorkLocation };
 type Navigation = {
   hidden?: boolean;
@@ -124,6 +124,12 @@ export function useDashboardNavigation(ready: boolean) {
   const openWork = useCallback((work?: WorkLocation) => {
     if (!workEnabled) return;
     const { visit, index, work: current } = active.current;
+    if(current?.automation||work?.automation){
+      if(work?.automation && current?.automation && work.automation.id===current.automation.id &&
+          !!work.automation.edit===!!current.automation.edit && work.automation.destination===current.automation.destination)return;
+      write({visit:homes.work,index:index+1,work});
+      return;
+    }
     if (current?.develop && work?.develop && current.task === work.task && (current.inspection || work.inspection)) {
       if (!work.inspection) return history.back();
       const replace = !!current.inspection;

@@ -17,7 +17,7 @@ export function useKeyboardViewport() {
       frame = 0;
       const active = document.activeElement;
       const dialog = active?.closest('[data-slot="dialog-content"],[data-slot="alert-dialog-content"]');
-      const composer = active?.closest('.wk[data-current] .chat-box');
+      const composer = active?.closest('.wk[data-current] :is(.chat-box,.au-editor)');
       if ((!dialog && !composer) || (viewport && viewport.scale !== 1)) return clear();
       if (viewport && window.innerHeight - viewport.height > 100 && (dialog || window.innerWidth < 768)) {
         html.style.setProperty('--visible-height', viewport.height + 'px');

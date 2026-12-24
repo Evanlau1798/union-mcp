@@ -1,3 +1,6 @@
+import {Automations} from '../automation/Automations';
+import {a} from '../automation/words';
+import {useMeta,type Route} from '../automation/data';
 import {SessionDirectory, type Entry} from './SessionDirectory';
 import { Develop, type Inspection } from '../develop/Develop';
 import { Sidebar } from '../develop/Sidebar';
@@ -103,6 +106,8 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
   const details = task !== undefined;
   const opener = useRef<HTMLElement | null>(null);
   const version = revision + '/' + refresh;
+  const meta=useMeta(version,onUnauthorized);
+  const automate=(automation:Route={})=>navigate({room:'',automation});
   const snapshot = useFeed('', version, error, true);
   const raw:Snapshot|undefined = snapshot.data;
   function deleted(key:string) {
@@ -149,6 +154,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
   const related = data?.tasks.filter(t => t.room_id === id || t.public_room_id === id) ?? [];
   const names = useMemo(()=>{
     const result=botNames(raw?.agents??[]);
+    result.set('automation',a('自動化'));
     result.set('user',w('我'));
     result.set('codex',w('本機 AI'));
     return result;
@@ -186,9 +192,9 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
     }
     return {directory,targets:Array.from(directory.values()).filter(t=>!t.archived)};
   },[raw,names]);
-  const first = !local && !id && !drawer && !search && !!raw && !snapshot.failed &&
+  const first = !location?.automation && !local && !id && !drawer && !search && !!raw && !snapshot.failed &&
     !raw.rooms.length && !raw.tasks.length && !raw.sessions?.length && !raw.approvals.length;
-  const sidebar=<Inbox feed={query ? results : inbox} names={names} location={location} session={session}
+  const sidebar=<Inbox attention={meta.data?.attention} feed={query ? results : inbox} names={names} location={location} session={session}
     edit={next=>{setDrawer(false);setEdit(next);}} open={navigate} reload={reload} search={search} develop={develop}
     manage={manageProjects} dismiss={drawer?()=>setDrawer(false):undefined}
     list={(query,archived)=>raw && <Sidebar data={raw} query={query} archived={archived}
@@ -211,7 +217,8 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
     }}
     data-wide={details && wide} data-page="work">
     <SessionDirectory value={directory}>
-    <Navigation value={{change,targets,deleted}}>
+    <Navigation value={{change,targets,deleted,schedule:room=>meta.data?.destinations.some(d=>d.room===room)
+      ?()=>automate({edit:true,destination:room}):undefined}}>
       {drawer ? <Dialog open onOpenChange={setDrawer}>
         <DialogBackdrop className="wk-shade"/>
         <DialogContent className="wk wk-drawer" data-panel="inbox" aria-label={w('收件匣')}>{sidebar}</DialogContent>
@@ -222,7 +229,9 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
       error={error} saved={()=>bump(v=>v+1)}/>}
     {data && edit && <RoomEditor reload={reload} agents={data.agents} edit={edit} close={() => setEdit(undefined)}
       enter={enter} change={change}/>}
-    {!local && !id && data ? <Welcome first={first} agents={data.agents} rooms={data.rooms} change={change} enter={enter}
+    {location?.automation ? <Automations route={location.automation} open={automate} meta={meta} names={names}
+      version={version} session={session} drawer={showDrawer} reload={reload} onUnauthorized={onUnauthorized} message={(room,message)=>navigate({room,message})}/> :
+    !local && !id && data ? <Welcome attention={meta.data?.attention} automate={()=>automate()} first={first} agents={data.agents} rooms={data.rooms} change={change} enter={enter}
       back={showDrawer} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :
     local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
       taskId={location?.task} projectId={project?.id} projects={projects} listed={!!listing}
@@ -243,7 +252,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
         </div>
         <RoomDelivery names={names}/>
         {(chat.failed || timeline.failed || inbox.failed) && <button className="wk-link" onClick={reload}>{w('重新載入')}</button>}
-        <Messages follow={follow} key={room.id + '/' + target} feed={chat} change={change} target={target}
+        <Messages automation={id=>automate({id})} follow={follow} key={room.id + '/' + target} feed={chat} change={change} target={target}
           names={names} agents={data.agents} unread={target ? 0 : room.unread}
           session={session} develop={develop} latest={target ? latest : undefined}
           newer={!!target && data.messages.some(m=>m.room_id===room.id && m.id>target)}

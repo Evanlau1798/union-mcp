@@ -1,3 +1,4 @@
+import {a} from '../automation/words';
 import { HugeiconsIcon as CopyIcon } from '@hugeicons/react';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
 import { createContext, useContext, useState, type ReactNode } from 'react';
@@ -29,12 +30,13 @@ export function RowMenu({name,children}:{name:string;children:ReactNode}) {
 }
 
 type Target = {id:string;name:string};
-export const Navigation = createContext<{change:Change;targets:Target[];deleted:(id:string)=>void} | null>(null);
+export const Navigation = createContext<{schedule?:(id:string)=>(()=>void)|undefined;change:Change;targets:Target[];deleted:(id:string)=>void} | null>(null);
 type Chat = Target & {pinned?:boolean;archived:boolean;session?:boolean;locked?:boolean};
 type Panel = '重新命名'|'分享至'|'管理分享'|'複製連結'|'刪除對話';
 
 export function ChatActions({id,name,session,pinned,archived,locked}:Chat) {
-  const {change,targets,deleted}=useContext(Navigation)!;
+  const {change,targets,deleted,schedule}=useContext(Navigation)!;
+  const arrange=!archived&&!session?schedule?.(id):undefined;
   const [panel,show]=useState<Panel>();
   const [value,setValue]=useState('');
   const [busy,setBusy]=useState(false);
@@ -67,6 +69,7 @@ export function ChatActions({id,name,session,pinned,archived,locked}:Chat) {
     <RowMenu name={name}>
       <MenuItem onSelect={()=>{setValue(name);show('重新命名');}}>{nav('重新命名')}</MenuItem>
       <MenuItem disabled={busy} onSelect={()=>void save({...edit,pinned:!pinned})}>{w(pinned?'取消置頂':'置頂對話')}</MenuItem>
+      {arrange&&<MenuItem onSelect={arrange}>{a('安排工作')}</MenuItem>}
       <MenuItem onSelect={()=>void copy()}><CopyIcon icon={Copy01Icon} className="mr-2 inline size-4" aria-hidden="true"/>{nav('複製連結')}</MenuItem>
       <MenuItem onSelect={()=>{setValue('');show('分享至');}}>{nav('分享至')}</MenuItem>
       <MenuItem disabled={busy} onSelect={()=>{
