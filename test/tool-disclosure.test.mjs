@@ -24,7 +24,7 @@ test('the complete Union catalog discloses external effects and cancellation con
   assert.deepEqual(tools.map(tool => tool.name).sort(), [
     'agent', 'antigravity_list', 'antigravity_read', 'antigravity_status',
     'browser_use', 'codex_list', 'codex_read', 'codex_resume', 'codex_send', 'codex_start', 'codex_status', 'codex_stop', 'codex_watch',
-    'computer_use', 'context', 'discover', 'edit', 'inbox', 'job', 'mcp', 'message', 'read', 'read_chat', 'run', 'search', 'steer', 'task_close', 'work', 'write',
+    'computer_use', 'context', 'discover', 'edit', 'inbox', 'job', 'mcp', 'message', 'read', 'read_chat', 'run', 'schedule', 'search', 'steer', 'task_close', 'work', 'write',
   ]);
   const byName = new Map(tools.map(tool => [tool.name, tool]));
   const disclosures = {
@@ -40,6 +40,7 @@ test('the complete Union catalog discloses external effects and cancellation con
     work: [/paired Work/, /assign/, /commentary/],
     agent: [/authorized child/, /secret agent token/],
     codex_start: [/Codex/, /external-service effects/, /approval/],
+    schedule: [/paired Work/, /draft/, /approval/, /external-service effects/],
   };
   for (const [name, phrases] of Object.entries(disclosures)) {
     for (const phrase of phrases) assert.match(byName.get(name).description, phrase, `${name} must disclose its effects`);
@@ -49,7 +50,7 @@ test('the complete Union catalog discloses external effects and cancellation con
     assert.match(client.getInstructions(), phrase, 'initialize must disclose the complete capability and permission context');
   }
   for (const name of ['run', 'mcp', 'browser_use', 'computer_use', 'codex_send', 'codex_resume', 'codex_stop', 'job', 'task_close',
-    'work', 'inbox', 'agent', 'message', 'steer', 'codex_start']) {
+    'work', 'inbox', 'agent', 'message', 'steer', 'codex_start', 'schedule']) {
     assert.equal(byName.get(name).annotations.openWorldHint, true, `${name} can affect processes, applications or external services`);
     assert.equal(byName.get(name).annotations.destructiveHint, true, `${name} includes actions that can modify state or stop running work`);
     assert.equal(byName.get(name).annotations.readOnlyHint, false);

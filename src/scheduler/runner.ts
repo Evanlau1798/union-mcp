@@ -1,13 +1,16 @@
 import {adjust,armedVersion,outdated,refreshZones} from './control.js';
+import {hasSafetyHold} from './grants.js';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {dispatchPrivate,grantFor} from './private.js';
 import {advance,findRule,installScheduler,invalidate,recordRun,transaction,type Rule} from './store.js';
 import {intervalKey,nextOccurrences} from './calendar.js';
 
 const due="state='active' AND next_at IS NOT NULL";
 export function head(db:DatabaseSync){
   const paused=db.prepare('SELECT paused FROM automation_control WHERE id=1').get()?.paused;
-  const first=paused?undefined:outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
+  const queued=!paused&&db.prepare("SELECT 1 FROM automation_runs WHERE state='queued' LIMIT 1").get();
+  const first=paused?undefined:queued||outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
   const deadline=db.prepare('SELECT deadline FROM automation_pending ORDER BY deadline LIMIT 1').get()?.deadline;
   return deadline==null?first:first==null?deadline:Math.min(Number(first),Number(deadline));
 }
@@ -49,6 +52,23 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
     const sw=db.prepare('SELECT resumed,version FROM automation_switch WHERE id=1').get()!;
     const resumed=Number(sw.resumed),switchVersion=Number(sw.version);
     const adjusted=acquired.paused?0:refreshZones(db,now,resumed,switchVersion);
+    const queued=acquired.paused||adjusted===16?[]:db.prepare("SELECT id,rule_id,version FROM automation_runs WHERE state='queued' ORDER BY seq LIMIT 16").all();
+    for(const item of queued){
+      const runId=String(item.id),ruleId=String(item.rule_id);
+      const raw=db.prepare("SELECT * FROM automation_rules WHERE id=? AND state='active'").get(ruleId);
+      const holdQueued=(reason:string)=>db.prepare("UPDATE automation_runs SET state='held',reason=?,completed_at=? WHERE id=? AND state='queued'").run(reason,now,runId);
+      if(!raw||Number(raw.version)!==Number(item.version)||!raw.approved){holdQueued('version');continue}
+      const rule=findRule(db,ruleId);
+      if(hasSafetyHold(db,ruleId)){holdQueued('safety_hold');continue}
+      if((rule.quota!==null&&rule.used>=rule.quota)||(rule.expires!==null&&now>=rule.expires)){holdQueued('expired');continue}
+      const target=grantFor(db,ruleId);
+      if(!target){holdQueued('identity');continue}
+      if(dispatchPrivate(db,rule,runId,target,now,external)){
+        rule.used++;
+        db.prepare('UPDATE automation_rules SET used=used+1 WHERE id=?').run(ruleId);
+        if((rule.quota!==null&&rule.used>=rule.quota)||(rule.expires!==null&&now>=rule.expires))advance(db,rule,null);
+      }
+    }
     const rows=acquired.paused||adjusted===16?[]:db.prepare(`SELECT id FROM automation_rules WHERE ${due} AND next_at<=? ORDER BY next_at,id LIMIT 16`).all(now);
     for(const {id} of rows){
       const rule=findRule(db,String(id));
@@ -69,8 +89,8 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       advance(db,rule,slot.next);
     }
     if(!available())throw new Error('Scheduler maintenance');
-    if(rows.length||timedOut.changes||adjusted)invalidate(db);
-    return rows.length+adjusted+Number(timedOut.changes);
+    if(rows.length||timedOut.changes||adjusted||queued.length)invalidate(db);
+    return rows.length+adjusted+queued.length+Number(timedOut.changes);
   });
 }
 

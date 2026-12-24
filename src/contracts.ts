@@ -285,7 +285,7 @@ export const desktopGuides = ['guide:desktop', 'guide:native-exec', 'guide:mcp']
 export const downstreamGuides = ['guide:mcp', 'guide:native-exec'];
 const codex = ['guide:codex'], antigravity = ['guide:antigravity'], work = ['guide:work'];
 export const startupGuides: Record<ToolName, string[]> = {
-  read_chat:work, work, inbox: work, message: work, agent: work, steer: work, codex_start: work,
+  read_chat:work, work, inbox: work, message: work, agent: work, steer: work, codex_start: work, schedule: work,
   context: [], read: [], search: [], write: [], edit: [], discover: [], task_close: [],
   run: ['guide:native-exec'], job: [], mcp: downstreamGuides,
   browser_use: browserGuides, computer_use: desktopGuides,

@@ -12,7 +12,7 @@ import {privateDestinations} from './private.js';
 // Trusted LAN clients can pause an existing schedule and check its progress.
 // Titles may be derived from private text, even before the first delivery.
 function lanView(payload:Record<string,unknown>):Record<string,unknown>{
-  const {target,room_id,message_id,reply_id,...view}=payload;
+  const {target,agent_grant,room_id,message_id,reply_id,...view}=payload;
   if(target||view.private_title){view.private_target=true;view.title=''}
   for(const key of ['rules','runs'])if(Array.isArray(view[key]))view[key]=view[key].map(lanView);
   for(const key of ['last','run'])if(view[key])view[key]=lanView(view[key] as Record<string,unknown>);
@@ -52,13 +52,18 @@ export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessa
         db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=?').get(id)))
         throw new ScheduleError(403,'LOCAL_REMINDERS_ONLY');
       let confirmed=false;
-      if(local&&sub==='actions'&&body&&typeof body==='object'&&'action' in body&&body.action==='enable'&&
-        db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=? AND approved IS NULL').get(id)){
-        if(!confirm?.(body)){
-          if(!res.headersSent)sendJson(res,403,{code:'CONFIRM_TARGET'});
-          return true;
+      const opId=body&&typeof body==='object'&&'operation_id' in body&&typeof body.operation_id==='string'?body.operation_id:undefined;
+      const replayed=opId&&db.prepare('SELECT 1 FROM automation_replays WHERE op=?').get(opId);
+      if(local&&sub==='actions'&&id&&!replayed&&body&&typeof body==='object'&&'action' in body&&body.action==='enable'){
+        const perms='permissions' in body&&Array.isArray(body.permissions)?body.permissions:undefined;
+        const grants=perms!==undefined&&(perms.length>0||!db.prepare('SELECT 1 FROM automation_agent_grants WHERE rule_id=? AND revoked IS NULL').get(id));
+        if(grants||db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=? AND approved IS NULL').get(id)){
+          if(!confirm?.(body)){
+            if(!res.headersSent)sendJson(res,403,{code:'CONFIRM_TARGET'});
+            return true;
+          }
+          confirmed=true;
         }
-        confirmed=true;
       }
       if(body&&typeof body==='object'&&'password' in body)delete body.password;
       const result=changeRule(db,id,!id?'create':sub?'action':'edit',body,local,available,confirmed);

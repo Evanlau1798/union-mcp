@@ -18,7 +18,7 @@ import { toolDefinitions } from '../dist/contracts.js';
 const harnessDirectory = fileURLToPath(new URL('../harness/', import.meta.url));
 const token = 'secret-pairing-token';
 const work = { mode: 'work', work_token: token };
-const names = ['work', 'inbox', 'message', 'agent', 'steer', 'codex_start', 'read_chat'];
+const names = ['work', 'inbox', 'message', 'agent', 'steer', 'codex_start', 'read_chat', 'schedule'];
 const own = { id: 'mine', agent_id: 'me', status: 'running' };
 function sandbox(t, options = {}) {
   const cwd = mkdtempSync(path.join(tmpdir(), 'union-mcp-work-'));
@@ -105,10 +105,10 @@ test('Work pairing binds one actor, injects guide and snapshot, and checks rotat
 test('Work schemas cover closed routes, pending receipts, UUIDs, media limits and task-bound pairing', async t => {
   const { host, open, calls } = fixture(t);
   const ids = Object.keys(toolDefinitions);
-  assert.equal(ids.length, 29);
+  assert.equal(ids.length, 30);
   const { context_id, cwd } = await open({ ...work, for_tools: ids });
   const tools = await host.call('discover', { kind: 'schema', context_id, ids });
-  assert.equal(tools.tools.length, 29);
+  assert.equal(tools.tools.length, 30);
   for (const name of names) assert(tools.tools.some(tool => tool.name === name));
   const task_id = own.id, room_id = 'r';
   const pair = { action: 'pair', name: 'child', platform: 'Dots', task_id };
@@ -199,7 +199,7 @@ test('Work gates documents, selects only an assigned task and preserves normal r
   assert(!calls.some(c => c.input.kind === 'tool' && c.input.task_id === 'other'));
   WorkStore.prototype.call.mock.mockImplementation(async () => { throw Error('private-error'); });
   const reply = await host.call('discover', { kind: 'tools', context_id });
-  assert.equal(reply.tools.length, 29);
+  assert.equal(reply.tools.length, 30);
   assert.equal(reply.work_hint, 37);
 });
 

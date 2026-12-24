@@ -52,6 +52,10 @@
 .au-editor footer>:first-child {margin-inline-end:auto}
 .au-banner,.au>[role=alert] {padding:8px 16px;background:var(--wash);text-wrap:pretty;overflow-wrap:anywhere}
 .au-confirm {display:grid;gap:14px;min-width:0}
+.au-perms {display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px}
+.au-perms legend {font-weight:600;margin-bottom:4px}
+.au-perms label {display:flex;align-items:center;gap:6px;min-height:44px}
+.au-perms input {width:auto;min-height:auto}
 .au-confirm-rule {max-height:35dvh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
 .au [role=alert],.au-confirm [role=alert] {color:light-dark(#ad2825,#ffa79e)}
 .au :disabled {opacity:.58}

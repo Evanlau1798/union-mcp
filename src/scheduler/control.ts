@@ -1,5 +1,6 @@
 import type {DatabaseSync} from 'node:sqlite';
 import * as z from 'zod/v4';
+import {advanceAgentGrant,attentionCount,audit,revokeAgentGrant} from './grants.js';
 import {ClockError,nextOccurrences} from './calendar.js';
 import {ScheduleError} from './errors.js';
 import {advance,findRule,invalidate,transaction,type Rule} from './store.js';
@@ -43,9 +44,10 @@ export function armedVersion(db:DatabaseSync,id:string){
 }
 
 export function controlState(db:DatabaseSync){
-  const row=db.prepare(`SELECT c.paused,s.version,(SELECT count(*) FROM automation_notices) attention,(SELECT count(*) FROM automation_pending) outstanding
+  const row=db.prepare(`SELECT c.paused,s.version,
+    (SELECT count(*) FROM automation_pending)+(SELECT count(*) FROM automation_runs WHERE state='queued') outstanding
     FROM automation_control c JOIN automation_switch s USING(id) WHERE c.id=1`).get()!;
-  return {attention:Number(row.attention),version:Number(row.version),paused:!!row.paused,drained:row.paused===2,outstanding:Number(row.outstanding)};
+  return {attention:attentionCount(db),version:Number(row.version),paused:!!row.paused,drained:row.paused===2,outstanding:Number(row.outstanding)};
 }
 
 export function updateControl(db:DatabaseSync,body:unknown,local:boolean,available=()=>true){
@@ -70,13 +72,16 @@ export function updateControl(db:DatabaseSync,body:unknown,local:boolean,availab
       .run(name==='resume'?0:name==='pause'?1:2);
     db.prepare(`UPDATE automation_switch SET version=version+1,resumed=coalesce(?,resumed) WHERE id=1`)
       .run(name==='resume'?now:null);
-    if(name==='drain'){
+    if(name==='pause'){
+      db.prepare("UPDATE automation_runs SET state='cancelled',reason='paused',completed_at=? WHERE state='queued'").run(now);
+    }else if(name==='drain'){
       // Only run-owned deliveries are cancelled by automation_cancel. Preserve the receipt
       // even when the external transport cannot confirm whether the message was received.
       db.prepare(`UPDATE automation_runs SET state='cancelled',reason='drained',completed_at=?
-        WHERE state='dispatched'`).run(now);
+        WHERE state IN ('queued','dispatched')`).run(now);
     }
     invalidate(db);
+    audit(db,null,state.version+1,'owner','control:'+name,'ok');
     const result=controlState(db);
     db.prepare("INSERT INTO automation_control_log VALUES(?,?,?,?)")
       .run(op,digest,now,JSON.stringify(result));
@@ -109,9 +114,14 @@ export function adjust(db:DatabaseSync,rule:Rule,now:number,resumed:number){
     const revoke=changed;
     db.prepare(`UPDATE automation_rules SET state='paused',version=version+1,tz=?,next_at=NULL,approved=CASE WHEN ? THEN 0 ELSE approved END
       WHERE id=?`).run(tz,Number(revoke),rule.id);
-    if(revoke)db.prepare('UPDATE automation_targets SET approved=NULL WHERE rule_id=?').run(rule.id);
-    else db.prepare('UPDATE automation_targets SET approved=? WHERE rule_id=? AND approved=? AND revoked IS NULL')
-      .run(rule.version+1,rule.id,rule.version);
+    if(revoke){
+      db.prepare('UPDATE automation_targets SET approved=NULL WHERE rule_id=?').run(rule.id);
+      revokeAgentGrant(db,rule.id);
+    }else{
+      db.prepare('UPDATE automation_targets SET approved=? WHERE rule_id=? AND approved=? AND revoked IS NULL')
+        .run(rule.version+1,rule.id,rule.version);
+      advanceAgentGrant(db,rule.id,rule.version,rule.version+1);
+    }
   }else{
     advance(db,rule,next);
     armRule(db,rule.id);

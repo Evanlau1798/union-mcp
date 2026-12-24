@@ -7,7 +7,7 @@ import { sha256 } from './documents.js';
 import { UnionError } from './errors.js';
 import type { ContextState, HostState } from './host-state.js';
 import { absolutePath, directoryPath } from './native.js';
-import type { WorkRequest } from './work-mcp-contracts.js';
+import type { ScheduleRequest, WorkRequest } from './work-mcp-contracts.js';
 import type { WorkStore } from './work-store.js';
 import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
@@ -291,6 +291,35 @@ export class WorkMcp {
     return { ...context, work, work_hint };
   }
 
+  async schedule({ context_id, ...input }: ScheduleRequest, signal?: AbortSignal): Promise<Row> {
+    const context = this.state.getContext(context_id);
+    const binding = context.work;
+    if (!binding || !this.store) throw new UnionError('WORK_REQUIRED', 'Open a paired Work context first.');
+    this.authenticate(binding);
+    if (binding.receiver?.chat) chatDenied();
+    if (binding.taskId || binding.avatarTaskId || binding.receiver?.task || binding.connection === undefined)
+      throw new UnionError('WORK_DENIED', 'Schedule management requires an unrestricted paired Bot connection.');
+    this.state.docs.assertReady(context, this.state.docs.synchronize(context));
+    signal?.throwIfAborted();
+    if (!['preview', 'list', 'get', 'history'].includes(input.action)) binding.acted = true;
+    const [{ schedule }, { ScheduleError }, { ClockError }] = await Promise.all([
+      import('./scheduler/agent.js'), import('./scheduler/errors.js'), import('./scheduler/calendar.js'),
+    ]);
+    try {
+      const result = schedule(this.store.db, binding, input);
+      this.authenticate(binding);
+      return result;
+    } catch (error) {
+      if (error instanceof ScheduleError) {
+        const code = error.status === 403 ? 'WORK_DENIED' : error.status === 404 ? 'NOT_FOUND'
+          : error.status === 429 ? 'LIMIT_REACHED' : error.status === 409 ? 'CONFLICT' : 'INVALID_ARGUMENT';
+        throw new UnionError(code, error.code);
+      }
+      if (error instanceof ClockError) throw new UnionError('INVALID_ARGUMENT', error.code, error.offsets ? { offsets: error.offsets } : {});
+      throw error;
+    }
+  }
+
   async call({ context_id, ...input }: WorkRequest, signal?: AbortSignal): Promise<Row> {
     const started=Date.now();
     const context = this.state.getContext(context_id);
@@ -332,6 +361,7 @@ export class WorkMcp {
       binding.taskId = result.task_id;
     }
     if (input.action === 'report' && !result.pending) {
+      binding.avatarTaskId ??= input.task_id;
       if (input.status && !active.has(input.status)) {
         if (binding.taskId === input.task_id) binding.taskId = undefined;
       } else binding.taskId ??= input.task_id;

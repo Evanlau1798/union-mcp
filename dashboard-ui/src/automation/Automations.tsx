@@ -8,15 +8,18 @@ import type {Session} from '../work/data';
 import {Editor} from './Editor';
 import {languageState} from '../i18n';
 import {a,format,type Word} from './words';
-import {base,post,errorText,useList,stateLabel,result,type Rule,type Run,type Route,type useMeta} from './data';
+import {base,post,errorText,useList,stateLabel,result,type AgentPermission,type Rule,type Run,type Route,type useMeta} from './data';
 import './automation.css';
+
+const allPermissions:readonly AgentPermission[]=['pause','resume','run','cancel','update','delete'];
+const permWord=(p:AgentPermission)=>('權限_'+p) as Word;
 
 type Props={
  route:Route;open:(route:Route)=>void;drawer:()=>void;message:(room:string,id:number)=>void;
  session:Session;names:Map<string,string>;version:string;reload:()=>void;meta:ReturnType<typeof useMeta>;
  onUnauthorized:()=>void;
 };
-type Prompt={title:Word;detail:Word;rule?:Rule;run?:Run;password?:boolean;submit:(password?:string)=>Promise<void>};
+type Prompt={title:Word;detail:Word;rule?:Rule;run?:Run;password?:boolean;grant?:boolean;submit:(password?:string,permissions?:AgentPermission[])=>Promise<void>};
 const group=(r:Rule)=>r.unseen?0:r.state==='active'?1:r.state==='draft'?2:r.state==='paused'?3:4;
 
 function cadence({trigger:t}:Rule){
@@ -30,7 +33,9 @@ function cadence({trigger:t}:Rule){
 function Consent({prompt,busy,error,close,recipient}:{
  prompt:Prompt;busy:boolean;error:string;close:()=>void;recipient:(r:Rule)=>string;
 }){
- const {rule,run,password,title,detail,submit}=prompt;
+ const {rule,run,password,grant,title,detail,submit}=prompt;
+ const [selectedPerms,setSelectedPerms]=useState<AgentPermission[]>([]);
+ const toggle=(p:AgentPermission)=>setSelectedPerms(prev=>prev.includes(p)?prev.filter(x=>x!==p):[...prev,p]);
  return <GlassDialog open onOpenChange={open=>{if(!open&&!busy)close()}}>
    <GlassDialogContent>
     <GlassDialogTitle>{a(title)}</GlassDialogTitle>
@@ -38,17 +43,21 @@ function Consent({prompt,busy,error,close,recipient}:{
     <form className="au-confirm" onSubmit={e=>{
       e.preventDefault();
       const field=e.currentTarget.elements.namedItem('password') as HTMLInputElement|null;
-      if(!busy)void submit(field?.value);
+      if(!busy)void submit(field?.value,grant&&(selectedPerms.length||rule?.agent_grant)?selectedPerms:undefined);
       if(field)field.value='';
     }}>
      {rule&&<div className="au-confirm-rule">
       <strong>{recipient(rule)}</strong>
+      {rule.agent_grant?.proposed&&<p>{a('代理提案')}</p>}
       <p>{rule.target?.text??(rule.private_target?a('私訊提醒'):rule.title)}</p>
       {run&&<p>{a('本次')} · {format(run.scheduled_at)}</p>}
       {run?rule.next_at!=null&&<p>{a('下一次')} · {format(rule.next_at)}</p>:<p>{cadence(rule)}</p>}
       {rule.quota!=null&&<p>{a('執行上限')} · {rule.quota}</p>}
       {rule.expires!=null&&<p>{a('到期')} · {format(rule.expires)}</p>}
      </div>}
+     {grant&&<fieldset className="au-perms"><legend>{a('代理權限')}</legend>
+      {allPermissions.map(p=><label key={p}><input type="checkbox" checked={selectedPerms.includes(p)} onChange={()=>toggle(p)}/>{a(permWord(p))}</label>)}
+     </fieldset>}
      {password&&<label>{a('密碼')}<input name="password" type="password" autoComplete="current-password" required maxLength={256}/></label>}
      {error&&<p role="alert">{error}</p>}
      <GlassDialogFooter>
@@ -128,13 +137,13 @@ export function Automations({route,open,drawer,message,session,names,version,rel
    return post<Rule>(path,{...body,operation_id:id,password}).then(r=>{session.delete(key);return r});
  }
  function act(rule:Rule,action:string,run?:Run){
-   const submit=(password?:string)=>perform(async()=>{
-     await operation('/'+rule.id+'/actions',{expected_version:rule.version,action,run_id:run?.id},password);
+   const submit=(password?:string,permissions?:AgentPermission[])=>perform(async()=>{
+     await operation('/'+rule.id+'/actions',{expected_version:rule.version,action,run_id:run?.id,...(permissions!==undefined&&{permissions})},password);
      if(current.current!==route)return;
      ask(undefined);
      if(action==='delete')open({});
    });
-   if(action==='enable'&&rule.target&&!rule.approved)ask({title:'確認私訊',detail:'私訊提示',rule,password:true,submit});
+   if(action==='enable'&&rule.target&&!rule.approved)ask({title:'確認私訊',detail:'私訊提示',rule,password:true,grant:true,submit});
    else if(action==='delete')ask({title:'刪除',detail:'刪除說明',rule,submit});
    else if(action==='cancel')ask({title:'停止這一次',detail:'停止說明',rule,run,submit});
    else if(action==='run')ask({title:'現在執行一次',detail:'手動說明',rule,submit});
@@ -233,6 +242,9 @@ export function Automations({route,open,drawer,message,session,names,version,rel
          {selected.next_at!=null&&<p>{a('下一次')} · {format(selected.next_at)}</p>}
          <p>{a('已使用')} · {selected.used}{selected.quota!=null&&' / '+selected.quota}</p>
          {selected.expires!=null&&<p>{a('到期')} · {format(selected.expires)}</p>}
+         {data.local&&selected.agent_grant&&<p>{a('代理權限')} · {selected.agent_grant.permissions.length
+           ?selected.agent_grant.permissions.map(p=>a(permWord(p))).join(languageState().resolved==='en'?', ':'、'):a('無管理權限')}</p>}
+         {data.local&&selected.agent_grant?.proposed&&selected.state==='draft'&&<p role="status">{a('代理提案')}</p>}
          {selected.target&&!data.external&&<p>{a(data.isolated?'不可外送':'不可用')}</p>}
          {!data.local&&!selected.approved&&<p>{a('本機限定')}</p>}
          <div className="au-actions">
@@ -256,7 +268,7 @@ export function Automations({route,open,drawer,message,session,names,version,rel
           {(run.state==='timed_out'||result(run)==='未查收')&&<p>{a('等候提示')}</p>}
           {run.room_id&&run.message_id&&<button className="wk-link" onClick={()=>message(run.room_id!,run.reply_id??run.message_id!)}>
            {a(run.reply_id?'查看回覆':'查看訊息')}</button>}
-          {run.state==='dispatched'&&<button className="wk-link" disabled={disabled} onClick={()=>act(selected,'cancel',run)}>{a('停止這一次')}</button>}
+          {(run.state==='dispatched'||run.state==='queued')&&<button className="wk-link" disabled={disabled} onClick={()=>act(selected,'cancel',run)}>{a('停止這一次')}</button>}
           {!!run.unseen&&(data.local||!selected.private_target)&&<button className="wk-link" disabled={disabled} onClick={()=>act(selected,'ack',run)}>{a('已處理')}</button>}
         </div>)}
         {history.more&&<button className="wk-link" onClick={history.more}>{a('顯示更多')}</button>}
@@ -264,6 +276,6 @@ export function Automations({route,open,drawer,message,session,names,version,rel
         <div className="au-empty"><strong>{a('自動化簡介')}</strong><p>{a(sorted.length?'未選擇':'服務正常')}</p></div>}
     </div>
    </div>
-   {prompt&&<Consent recipient={to} prompt={prompt} busy={busy} error={error} close={()=>{ask(undefined);fail('')}}/>}
+   {prompt&&<Consent key={prompt.title+':'+(prompt.rule?.id??'')+':'+(prompt.rule?.version??'')} recipient={to} prompt={prompt} busy={busy} error={error} close={()=>{ask(undefined);fail('')}}/>}
  </section>;
 }

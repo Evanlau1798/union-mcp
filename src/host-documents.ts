@@ -137,7 +137,11 @@ export class HostDocuments {
     const baseReady = [...context.documents.values()].filter(document => document.required).every(document => document.complete);
     if (!baseReady) return [];
     const capabilities = ['read.file', 'search', 'write', 'edit'];
-    if (context.work) capabilities.push('read_chat', 'work', 'inbox', 'message', 'agent', 'steer', 'codex_start');
+    if (context.work) {
+      capabilities.push('read_chat', 'work', 'inbox', 'message', 'agent', 'steer', 'codex_start');
+      if (context.work.connection !== undefined && !context.work.taskId && !context.work.avatarTaskId &&
+        !context.work.receiver?.chat && !context.work.receiver?.task) capabilities.push('schedule');
+    }
     if (context.documents.get('guide:native-exec')?.complete) {
       capabilities.push('run', 'job.input');
     }

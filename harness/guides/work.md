@@ -75,3 +75,7 @@ Delegation is one level deep. While assigned a child task, do not pair, delegate
 ## Native approval
 
 When approval is requested for a native action, no action runs while pending. Wait for the user's decision, then repeat the exact arguments in the same context with the same `operation_id` to check approval and execute once. A denial ends the request. Do not change scopes or IDs to evade it. Keep the provider's required ID format for native tools. Supply an operation ID for downstream MCP connect and close in Work mode. For job cancellation reuse the exact job ID. File reads, searches, observational queries and `task_close` do not need a Work approval.
+
+## Scheduled automations
+
+On an unrestricted paired Bot connection (not `chat_only` or task-scoped), `schedule` targets only your paired DM: `preview`/`list`/`get`/`history`, `create` (inert draft), and owner-approved `update` (pause first; resets to `draft`), `pause`, `resume`, `run` (queues locally), `cancel`, `delete` with `operation_id` and `expected_version`. Prompt text never approves.

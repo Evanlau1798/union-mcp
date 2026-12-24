@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { buildScheduleSchema } from './scheduler/schema.js';
 
 const id = z.string().min(1).max(128);
 const context_id = z.string().min(1).max(512);
@@ -119,6 +120,12 @@ export const workTools = {
     description: 'Request user-authorized Codex work in a paired Work room with an exact cwd and optional thread_id. Can trigger autonomous filesystem, process and external-service effects. Pending approval is not execution.',
     schema: z.strictObject({ ...change, action: z.literal('codex_start'), room_id: id, title: text, cwd, thread_id: id.optional() }),
   },
+  schedule: {
+    ...effects,
+    description: 'In a paired Work Bot context, preview occurrences, propose a bounded draft automation (create) for your own paired DM, list or inspect authorized rules (get, history), or perform explicitly owner-approved actions (update, pause, resume, run, cancel, delete). Drafts remain inert until local owner approval; manual runs queue for the local scheduler and can trigger external-service effects once approved.',
+    schema: buildScheduleSchema({ context_id }),
+  },
 } as const;
 
-export type WorkRequest = z.infer<(typeof workTools)[keyof typeof workTools]['schema']>;
+export type ScheduleRequest = z.infer<typeof workTools.schedule.schema>;
+export type WorkRequest = z.infer<(typeof workTools)[Exclude<keyof typeof workTools, 'schedule'>]['schema']>;

@@ -18,13 +18,14 @@ import { type HostObserver, type ObservableHost, type RuntimeSnapshot } from './
 import { type UpdateSource } from './updates.js';
 import { maintenanceLease } from './maintenance.js';
 import { WorkMcp } from './work-mcp.js';
-import { workTools, type WorkRequest } from './work-mcp-contracts.js';
+import { workTools, type ScheduleRequest, type WorkRequest } from './work-mcp-contracts.js';
 
 export type { UnionHostOptions } from './host-state.js';
 
 // Private tools expose only fixed action names, even before schema validation.
 const workActions = new Set(['open','status','refresh','snapshot','read_attachment','task','delegate','report',
-  'get','wait','typing','read','ack','room','image','send','pair','rename','profile','wake_report','steer','stop','clear']);
+  'get','wait','typing','read','ack','room','image','send','pair','rename','profile','wake_report','steer','stop','clear',
+  'preview','list','history','create','update','pause','resume','run','cancel','delete']);
 
 export class UnionHost implements ObservableHost {
   readonly tools: Readonly<Partial<typeof toolDefinitions>>;
@@ -343,6 +344,7 @@ export class UnionHost implements ObservableHost {
       case 'agent':
       case 'steer':
       case 'codex_start': return this.work.call(parsed as WorkRequest, requestOptions.signal);
+      case 'schedule': return this.work.schedule(parsed as ScheduleRequest, requestOptions.signal);
       case 'antigravity_list':
       case 'antigravity_status':
       case 'antigravity_read': return this.readAntigravity(name, parsed as AntigravityRequest);

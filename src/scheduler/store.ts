@@ -1,3 +1,4 @@
+import {ackRun,advanceAgentGrant,attentionCount,audit,hasSafetyHold,installAgentGrants,permissionsSchema,publicAgentGrant,revokeAgentGrant,setContentEpoch,syncGrantOnEnable,unknownCond} from './grants.js';
 import {armRule,installControl} from './control.js';
 import {installTargets,destination,privateRule,approveTarget,publicTarget,setTarget,grantFor,dispatchPrivate} from './private.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -24,6 +25,7 @@ export function installScheduler(db:DatabaseSync){
       queued_at INTEGER NOT NULL,state TEXT NOT NULL,reason TEXT,completed_at INTEGER,skipped INTEGER NOT NULL,
       UNIQUE(rule_id,occurrence_key));
     CREATE INDEX IF NOT EXISTS automation_history ON automation_runs(rule_id,seq DESC);
+    CREATE INDEX IF NOT EXISTS automation_queued_runs ON automation_runs(seq) WHERE state='queued';
     CREATE TABLE IF NOT EXISTS automation_replays(
       op TEXT PRIMARY KEY,digest TEXT NOT NULL,rule_id TEXT NOT NULL REFERENCES automation_rules,
       action TEXT NOT NULL,created INTEGER NOT NULL,result TEXT);
@@ -34,6 +36,7 @@ export function installScheduler(db:DatabaseSync){
   `);
   installTargets(db);
   installControl(db);
+  installAgentGrants(db);
   installed.add(db);
 }
 
@@ -54,8 +57,10 @@ const form={
 const create=z.strictObject(form);
 const edit=create.extend({expected_version:z.int().positive()});
 const action=z.strictObject({operation_id:z.uuid(),expected_version:z.int().positive(),
-  action:z.enum(['enable','pause','run','delete','cancel','ack']),run_id:z.uuid().optional()})
-  .refine(i=>(i.action==='cancel'||i.action==='ack')===(i.run_id!==undefined));
+  action:z.enum(['enable','pause','run','delete','cancel','ack']),run_id:z.uuid().optional(),
+  permissions:permissionsSchema.optional()})
+  .refine(i=>(i.action==='cancel'||i.action==='ack')===(i.run_id!==undefined))
+  .refine(i=>i.permissions===undefined||i.action==='enable');
 export type Rule={id:string,version:number,state:string,title:string,trigger:Calendar,approved:number,
   deferred:number,next_at:number|null,watermark:number|null,used:number,quota:number|null,expires:number|null,misfire:'latest'|'skip',tz:string};
 function parse(row:Record<string,unknown>){
@@ -64,13 +69,14 @@ function parse(row:Record<string,unknown>){
 export function findRule(db:DatabaseSync,id:string){
   const row=db.prepare("SELECT * FROM automation_rules WHERE id=? AND state!='deleted'").get(id);
   if(!row)throw new ScheduleError(404,'NOT_FOUND');
-  return {...parse(row),...publicTarget(db,id)};
+  const rule=parse(row);
+  return {...rule,...publicTarget(db,id),...publicAgentGrant(db,id,rule.version)};
 }
 
 export function listRules(db:DatabaseSync,params:URLSearchParams,id?:string){
   const limit=z.coerce.number().int().min(1).max(100).parse(params.get('limit')??30);
   const before=z.coerce.number().int().positive().parse(params.get('before')??Number.MAX_SAFE_INTEGER);
-  const history=`SELECT r.*,EXISTS(SELECT 1 FROM automation_notices n WHERE n.run_id=r.id) unseen,o.msg message_id,o.room room_id,o.reply_id,w.state transport,w.route,
+  const history=`SELECT r.*,(EXISTS(SELECT 1 FROM automation_notices n WHERE n.run_id=r.id) OR ${unknownCond(db)}) unseen,o.msg message_id,o.room room_id,o.reply_id,w.state transport,w.route,
       rd.retrieved_at,rd.acknowledged_at FROM automation_runs r
       LEFT JOIN automation_origins o ON o.run_id=r.id
       LEFT JOIN work_wake_decisions w ON w.msg=o.msg AND w.actor=o.actor
@@ -85,9 +91,11 @@ export function listRules(db:DatabaseSync,params:URLSearchParams,id?:string){
   const rows=db.prepare("SELECT rowid cursor,* FROM automation_rules WHERE state!='deleted' AND rowid<? ORDER BY rowid DESC LIMIT ?")
     .all(before,limit+1);
   const last=db.prepare(`${history} ORDER BY r.seq DESC LIMIT 1`);
-  const unseen=db.prepare('SELECT count(*) n FROM automation_notices WHERE rule_id=?');
-  return {rules:rows.slice(0,limit).map(row=>({...parse(row),...publicTarget(db,String(row.id)),
-    last:last.get(row.id),unseen:unseen.get(row.id)!.n})),next:rows.length>limit?rows[limit-1].cursor:null};
+  return {rules:rows.slice(0,limit).map(row=>{
+    const parsed=parse(row);
+    return {...parsed,...publicTarget(db,String(row.id)),...publicAgentGrant(db,String(row.id),parsed.version),
+      last:last.get(row.id),unseen:attentionCount(db,String(row.id))};
+  }),next:rows.length>limit?rows[limit-1].cursor:null};
 }
 
 export function invalidate(db:DatabaseSync){
@@ -150,29 +158,37 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
     if('trigger' in input){
       if(input.target&&(input.limit===undefined||input.expires===undefined||input.limit>100||input.expires>now+30*86400000))
         throw new ScheduleError(400,'MISSING_BUDGET');
-      if(rule&&db.prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND state='dispatched'").get(key))
+      if(rule&&db.prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND state IN ('queued','dispatched')").get(key))
         throw new ScheduleError(409,'IN_PROGRESS');
       const next=nextOccurrences(input.trigger,Math.max(now,rule?.watermark??0)).occurrences[0];
       if(!next||input.expires!==undefined&&next.at>=input.expires)throw new ScheduleError(400,'NO_FUTURE_OCCURRENCE');
       if(rule&&db.prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND occurrence_key IN ('once','recover:once')").get(key))
         throw new ScheduleError(409,'ONCE_CONSUMED');
+      const nextVer=rule?rule.version+1:1;
       db.prepare(`INSERT INTO automation_rules(id,version,state,title,trigger,created,modified,quota,expires,misfire,tz)
         VALUES(?,1,'draft',?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=version+1,state='draft',
         deferred=0,approved=0,title=excluded.title,trigger=excluded.trigger,next_at=NULL,modified=excluded.modified,
         quota=excluded.quota,expires=excluded.expires,misfire=excluded.misfire,tz=excluded.tz`)
         .run(key,input.title,JSON.stringify(input.trigger),now,now,input.limit??null,input.expires??null,input.misfire,process.versions.tz??'');
+      setContentEpoch(db,key,nextVer);
+      const hadGrant=!!(rule&&db.prepare('SELECT 1 FROM automation_agent_grants WHERE rule_id=?').get(key));
       if(rule&&grantFor(db,key))db.prepare('UPDATE automation_replays SET result=NULL WHERE rule_id=?').run(key);
+      if(rule)revokeAgentGrant(db,key,true);
       setTarget(db,key,input.target,local);
+      audit(db,key,nextVer,'owner',rule?'edit':'create','ok',hadGrant?'grant_revoked':undefined);
     }else if(rule){
       if('action' in input&&input.action==='ack'){
         if(!local&&(privateRule(db,key)||grantFor(db,key)))throw new ScheduleError(403,'LOCAL_ONLY');
         if(!db.prepare('SELECT 1 FROM automation_runs WHERE rule_id=? AND id=?').get(key,input.run_id!))
           throw new ScheduleError(404,'NOT_FOUND');
         db.prepare('DELETE FROM automation_notices WHERE run_id=? AND rule_id=?').run(input.run_id!,key);
+        ackRun(db,input.run_id!,now);
+        audit(db,key,rule.version,'owner','ack','ok');
       }else if('action' in input&&input.action==='cancel'){
         run=db.prepare(`UPDATE automation_runs SET state='cancelled',reason='stopped',completed_at=?
-          WHERE id=? AND rule_id=? AND state='dispatched' RETURNING *`).get(now,input.run_id!,key);
+          WHERE id=? AND rule_id=? AND state IN ('queued','dispatched') RETURNING *`).get(now,input.run_id!,key);
         if(!run)throw new ScheduleError(409,'NOT_RUNNING');
+        audit(db,key,rule.version,'owner','cancel','ok');
       }else if(name==='run'){
         if(!rule.approved||!local)throw new ScheduleError(403,'NOT_APPROVED');
         if(exhausted(rule,now))throw new ScheduleError(429,'LIMIT_REACHED');
@@ -183,30 +199,50 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
             SELECT 1 FROM automation_runs WHERE rule_id=? AND occurrence_key='recover:once')`).get(key,rule.version,key);
         if(rule.state!=='active'&&!recover)throw new ScheduleError(409,'NOT_ACTIVE');
         if(db.prepare('SELECT paused FROM automation_control').get()?.paused)throw new ScheduleError(409,'PAUSED');
+        if(hasSafetyHold(db,key))throw new ScheduleError(409,'SAFETY_HOLD');
         run=recordRun(db,rule,recover?'recover:once':'manual:'+op,now,now,0,'manual',null);
         if(recover&&run?.state==='held'){
           db.prepare('UPDATE automation_runs SET occurrence_key=? WHERE id=?').run('manual:'+op,run.id);
           run.occurrence_key='manual:'+op;
         }else if(recover||exhausted(rule,now))advance(db,rule,null);
+        audit(db,key,rule.version,'owner','run',String(run?.state??'ok'));
       }else if(name==='delete'){
         if(!local)throw new ScheduleError(403,'LOCAL_ONLY');
+        const nextVer=rule.version+1;
         db.prepare("UPDATE automation_targets SET revoked=1 WHERE rule_id=?").run(key);
         db.prepare("DELETE FROM automation_targets WHERE rule_id=?").run(key);
         db.prepare("DELETE FROM automation_armed WHERE rule_id=?").run(key);
-        db.prepare(`UPDATE automation_rules SET version=version+1,state='deleted',approved=0,title='',trigger='{}',next_at=NULL WHERE id=?`).run(key);
+        db.prepare("DELETE FROM automation_rule_epochs WHERE rule_id=?").run(key);
+        revokeAgentGrant(db,key,true);
+        db.prepare(`UPDATE automation_rules SET version=?,state='deleted',approved=0,title='',trigger='{}',next_at=NULL WHERE id=?`).run(nextVer,key);
         db.prepare('UPDATE automation_replays SET result=NULL WHERE rule_id=?').run(key);
+        audit(db,key,nextVer,'owner','delete','ok');
       }else{
         const enable=name==='enable';
+        const perms='permissions' in input?input.permissions:undefined;
+        if(perms!==undefined&&!local)throw new ScheduleError(403,'LOCAL_ONLY');
+        const hasGrant=!!db.prepare('SELECT 1 FROM automation_agent_grants WHERE rule_id=? AND revoked IS NULL').get(key);
+        if(perms!==undefined&&(perms.length>0||!hasGrant)&&(!local||!confirmed))throw new ScheduleError(403,'CONFIRM_TARGET');
         if(enable&&!local&&(!rule.approved||privateRule(db,key)||grantFor(db,key)))throw new ScheduleError(403,'LOCAL_ONLY');
         if(enable&&rule.state==='active'||!enable&&rule.state!=='active')throw new ScheduleError(409,'INVALID_STATE');
+        if(enable&&hasSafetyHold(db,key))throw new ScheduleError(409,'SAFETY_HOLD');
         if(enable)approveTarget(db,rule,local&&confirmed);
         const next=enable?nextTime(rule,now):null;
         if(enable&&(!next||exhausted(rule,next)))throw new ScheduleError(409,'NO_FUTURE_OCCURRENCE');
         db.prepare('UPDATE automation_rules SET state=?,version=version+1,modified=?,next_at=?,deferred=0,approved=1 WHERE id=?')
           .run(enable?'active':'paused',now,next,key);
-        if(enable)armRule(db,key);
-        else db.prepare('UPDATE automation_targets SET approved=? WHERE rule_id=? AND approved=? AND revoked IS NULL')
-          .run(rule.version+1,key,rule.version);
+        if(enable){
+          armRule(db,key);
+          if(!syncGrantOnEnable(db,rule,grantFor(db,key),rule.version+1,perms,now))
+            audit(db,key,rule.version+1,'owner','enable','ok');
+        }else{
+          db.prepare("UPDATE automation_runs SET state='cancelled',reason='paused',completed_at=? WHERE rule_id=? AND state='queued'")
+            .run(now,key);
+          db.prepare('UPDATE automation_targets SET approved=? WHERE rule_id=? AND approved=? AND revoked IS NULL')
+            .run(rule.version+1,key,rule.version);
+          advanceAgentGrant(db,key,rule.version,rule.version+1);
+          audit(db,key,rule.version+1,'owner','pause','ok');
+        }
       }
     }else throw new ScheduleError(400,'INVALID_OPERATION');
     const result=name==='delete'?{id:key,deleted:true}:run?{run}:findRule(db,key);

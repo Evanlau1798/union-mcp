@@ -4,6 +4,7 @@ import {clean} from '../work-data.js';
 import {enqueue,allowsDepth} from '../work-sharing.js';
 import {eligible,install} from '../work-events-monitor.js';
 import {coordinating} from './wake.js';
+import {hasSafetyHold} from './grants.js';
 import type {Rule} from './store.js';
 import {ScheduleError} from './errors.js';
 
@@ -38,6 +39,28 @@ function ensureCancelTrigger(db:DatabaseSync){
   }finally{if(db.isTransaction)db.exec('ROLLBACK')}
 }
 
+const revokedTrigger=`DROP TRIGGER IF EXISTS automation_revoked;
+    CREATE TRIGGER automation_revoked AFTER UPDATE OF revoked ON automation_targets
+      WHEN new.revoked=1 AND old.revoked IS NULL BEGIN
+        UPDATE automation_rules SET state='paused',next_at=NULL,approved=0,version=version+1
+          WHERE id=new.rule_id AND state!='deleted';
+        UPDATE automation_runs SET state='cancelled',reason='revoked',completed_at=unixepoch()*1000
+          WHERE rule_id=new.rule_id AND state IN ('queued','dispatched');
+      END;`;
+const needsRevokedUpgrade=(db:DatabaseSync)=>{
+  const sql=db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='automation_revoked'").get()?.sql;
+  return !sql||!String(sql).includes("'queued'");
+};
+function ensureRevokedTrigger(db:DatabaseSync){
+  if(!needsRevokedUpgrade(db))return;
+  if(db.isTransaction){db.exec(revokedTrigger);return}
+  db.exec('BEGIN IMMEDIATE');
+  try{
+    if(needsRevokedUpgrade(db))db.exec(revokedTrigger);
+    db.exec('COMMIT');
+  }finally{if(db.isTransaction)db.exec('ROLLBACK')}
+}
+
 export function installTargets(db:DatabaseSync){
   db.exec(`CREATE TABLE IF NOT EXISTS automation_targets(
     rule_id TEXT PRIMARY KEY REFERENCES automation_rules,actor TEXT NOT NULL,room TEXT NOT NULL,
@@ -55,6 +78,7 @@ export function installTargets(db:DatabaseSync){
   db.exec(`INSERT OR IGNORE INTO automation_private SELECT rule_id FROM automation_targets t
     WHERE NOT EXISTS(SELECT 1 FROM automation_private p WHERE p.rule_id=t.rule_id)`);
   ensureCancelTrigger(db);
+  if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='automation_revoked'").get())ensureRevokedTrigger(db);
 }
 
 function installHooks(db:DatabaseSync){
@@ -98,14 +122,8 @@ function installHooks(db:DatabaseSync){
     CREATE TRIGGER IF NOT EXISTS automation_finish AFTER UPDATE OF state ON automation_runs
       WHEN old.state='dispatched' AND new.state!='dispatched' BEGIN
         DELETE FROM automation_pending WHERE run_id=new.id;
-      END;
-    CREATE TRIGGER IF NOT EXISTS automation_revoked AFTER UPDATE OF revoked ON automation_targets
-      WHEN new.revoked=1 AND old.revoked IS NULL BEGIN
-        UPDATE automation_rules SET state='paused',next_at=NULL,approved=0,version=version+1
-          WHERE id=new.rule_id AND state!='deleted';
-        UPDATE automation_runs SET state='cancelled',reason='revoked',completed_at=unixepoch()*1000
-          WHERE rule_id=new.rule_id AND state='dispatched';
       END;`);
+  ensureRevokedTrigger(db);
   ensureCancelTrigger(db);
 }
 
@@ -191,6 +209,7 @@ export function dispatchPrivate(db:DatabaseSync,rule:Rule,run:string,t:Grant,now
     return false;
   };
   if(!external)return hold('isolated');
+  if(hasSafetyHold(db,rule.id))return hold('safety_hold');
   if(t.approved!==rule.version||!live(db,t))return hold('identity');
   if(!reachable(db,t,now))return hold('receiver');
   if(db.prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND state='dispatched'").get(rule.id))return hold('overlap');

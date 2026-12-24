@@ -10,8 +10,10 @@ export type Trigger=
 export type Target={actor:string;room:string;text:string};
 export type Run={id:string;version?:number;occurrence_key?:string;unseen?:number;state:string;reason?:string;scheduled_at:number;queued_at:number;completed_at?:number;
   skipped:number;transport?:string;retrieved_at?:number;acknowledged_at?:number;message_id?:number;reply_id?:number;room_id?:string};
+export type AgentPermission='pause'|'resume'|'run'|'cancel'|'update'|'delete';
 export type Rule={id:string;private_target?:boolean;version:number;title:string;trigger:Trigger;target?:Target;next_at:number|null;quota:number|null;
-  used:number;expires:number|null;approved:number;state:'active'|'paused'|'draft'|'ended';last?:Run;unseen?:number;misfire:'latest'|'skip'};
+  used:number;expires:number|null;approved:number;state:'active'|'paused'|'draft'|'ended';last?:Run;unseen?:number;misfire:'latest'|'skip';
+  agent_grant?:{permissions:AgentPermission[];proposed:boolean;approved:boolean}};
 export type Meta={destinations:Pick<Choice,'room'|'actor'>[];isolated:boolean;local:boolean;external:boolean;paused:boolean;version:number;outstanding:number;attention:number};
 export type Choice={actor:string;room:string;label:string};
 export type Route={id?:string;edit?:boolean;destination?:string};
@@ -25,19 +27,21 @@ export function errorText(err:unknown) {
   PASSWORD_REQUIRED:'驗證失敗',INVALID_CREDENTIALS:'驗證失敗',CONFIRM_TARGET:'驗證失敗',
   LOCAL_ONLY:'本機限定',VERSION_CONFLICT:'資料已更新',LIMIT_REACHED:'已達上限',PAUSED:'暫停中',
   NOT_ACTIVE:'未啟用',NOT_RUNNING:'已取消',ONCE_CONSUMED:'已結束',MAINTENANCE:'維護中',
+  SAFETY_HOLD:'已拒絕',PERMISSION_DENIED:'本機限定',
   LOCAL_REMINDERS_ONLY:'隔離提示',PREVIEW_ONLY:'隔離提示',MISSING_BUDGET:'無效規則'};
  return a(err instanceof ApiError&&codes[err.code]||'操作失敗');
 }
 export function result(run:Run,privateTarget?:boolean):Word{
  if(run.state==='completed')return run.reply_id?'已回覆':privateTarget?'已完成':'已提醒';
+ if(run.reason==='safety_hold'||run.transport==='refused'||run.transport==='stopped')return '已拒絕';
+ if(run.state==='unknown'||run.state==='failed'||run.transport==='unknown'||run.transport==='failed')return '需確認';
  if(run.state==='cancelled')return '已取消';
  if(run.reason==='busy'||run.reason==='overlap')return '忙碌';
  if(run.reason==='chain'||run.reason==='expired')return '已達上限';
  if(run.reason==='isolated')return '隔離提示';
+ if(run.reason==='version')return '已取消';
  if(run.state==='held')return '無收件端';
  if(run.state==='missed')return '錯過';
- if(run.transport==='refused'||run.transport==='stopped')return '已拒絕';
- if(run.transport==='unknown'||run.transport==='failed'||run.state==='unknown'||run.state==='failed')return '需確認';
  if(run.state==='timed_out')return '逾時';
  if(run.retrieved_at||run.acknowledged_at)return '已取件';
  if(run.transport==='accepted')return '未查收';
