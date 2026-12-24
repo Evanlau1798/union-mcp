@@ -52,7 +52,7 @@ function loadGrant(db:DatabaseSync,id:{actor:string;connection:string;generation
   const rule=findRule(db,ruleId);
   const g=db.prepare('SELECT * FROM automation_agent_grants WHERE rule_id=?').get(ruleId) as GrantRow|undefined;
   if(!g||g.revoked||g.actor!==id.actor||g.connection!==id.connection||g.generation!==id.generation||
-    g.version!==rule.version||(roomId!==undefined&&g.room!==roomId))
+    g.version!==rule.version||rule.trigger.type==='event'||(roomId!==undefined&&g.room!==roomId))
     throw new ScheduleError(404,'NOT_FOUND');
   return {rule,grant:g,permissions:JSON.parse(g.permissions) as AgentPermission[]};
 }
@@ -91,7 +91,7 @@ export function schedule(db:DatabaseSync,binding:AgentBinding,raw:unknown){
     const rows=db.prepare(`SELECT r.rowid cursor,r.*,g.permissions,g.approved_at,t.text target_text,t.room target_room
       FROM automation_rules r JOIN automation_agent_grants g ON g.rule_id=r.id
       JOIN automation_targets t ON t.rule_id=r.id
-      WHERE r.state!='deleted' AND g.revoked IS NULL AND g.actor=? AND g.connection=? AND g.generation=?
+      WHERE r.state!='deleted' AND json_extract(r.trigger,'$.type')!='event' AND g.revoked IS NULL AND g.actor=? AND g.connection=? AND g.generation=?
         AND g.version=r.version AND (? IS NULL OR g.room=?) AND r.rowid<?
       ORDER BY r.rowid DESC LIMIT ?`).all(who.actor,who.connection,who.generation,input.room_id??null,input.room_id??null,before,input.limit+1);
     return {
@@ -210,6 +210,7 @@ export function schedule(db:DatabaseSync,binding:AgentBinding,raw:unknown){
       result=projectRule(findRule(db,key) as Rule&{target?:{text:string;room:string}},permissions,true);
     }else if(input.action==='resume'){
       if(!coordinating())throw new ScheduleError(409,'INACTIVE_TARGET');
+      if(rule.trigger.type==='event')throw new ScheduleError(403,'NOT_ALLOWED');
       if(rule.state!=='paused'||!rule.approved)throw new ScheduleError(409,'INVALID_STATE');
       if(hasSafetyHold(db,key))throw new ScheduleError(409,'SAFETY_HOLD');
       const t=grantFor(db,key);

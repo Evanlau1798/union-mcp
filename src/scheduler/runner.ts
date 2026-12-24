@@ -1,4 +1,5 @@
 import {adjust,armedVersion,outdated,refreshZones} from './control.js';
+import {advanceEventCursor,fetchEventsAfter,hasPendingEvents,matchEvent,nextPendingEventCursors,recordRunLineage} from './events.js';
 import {hasSafetyHold} from './grants.js';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
@@ -9,14 +10,16 @@ import {intervalKey,nextOccurrences} from './calendar.js';
 const due="state='active' AND next_at IS NOT NULL";
 export function head(db:DatabaseSync){
   const paused=db.prepare('SELECT paused FROM automation_control WHERE id=1').get()?.paused;
-  const queued=!paused&&db.prepare("SELECT 1 FROM automation_runs WHERE state='queued' LIMIT 1").get();
+  const queued=!paused&&(db.prepare("SELECT 1 FROM automation_runs WHERE state='queued' LIMIT 1").get()||hasPendingEvents(db));
   const first=paused?undefined:queued||outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
   const deadline=db.prepare('SELECT deadline FROM automation_pending ORDER BY deadline LIMIT 1').get()?.deadline;
   return deadline==null?first:first==null?deadline:Math.min(Number(first),Number(deadline));
 }
 
 function occurrence(rule:Rule,now:number){
-  const trigger=rule.trigger,from=rule.next_at!;
+  const trigger=rule.trigger;
+  if(trigger.type==='event')return;
+  const from=rule.next_at!;
   if(trigger.type==='interval'){
     const step=trigger.minutes*60000;
     const skipped=Math.floor((now-from)/step);
@@ -66,12 +69,55 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       if(dispatchPrivate(db,rule,runId,target,now,external)){
         rule.used++;
         db.prepare('UPDATE automation_rules SET used=used+1 WHERE id=?').run(ruleId);
-        if((rule.quota!==null&&rule.used>=rule.quota)||(rule.expires!==null&&now>=rule.expires))advance(db,rule,null);
+        if((rule.quota!==null&&rule.used>=rule.quota)||(rule.expires!==null&&now>=rule.expires))advance(db,rule,null,now);
+      }
+    }
+    let eventHandled=0,eventChanged=0;
+    if(!acquired.paused&&adjusted<16){
+      const cursors=nextPendingEventCursors(db,16);
+      for(const cursor of cursors){
+        if(eventHandled>=16)break;
+        const rule=findRule(db,cursor.rule_id);
+        if(rule.state!=='active'||rule.trigger.type!=='event')continue;
+        const events=fetchEventsAfter(db,cursor.source_id,cursor.last_seq,16-eventHandled);
+        for(const ev of events){
+          advanceEventCursor(db,rule.id,ev.seq);
+          eventHandled++;
+          if((rule.expires!==null&&now>=rule.expires)||(rule.quota!==null&&rule.used>=rule.quota)){
+            advance(db,rule,null,now);
+            eventChanged++;
+            break;
+          }
+          const matched=matchEvent(db,rule,rule.trigger,ev,now);
+          if(!matched.ok)continue;
+          const occKey='event:'+ev.source_id+':'+ev.event_key;
+          if(hasSafetyHold(db,rule.id)){
+            db.prepare(`INSERT OR IGNORE INTO automation_runs
+              (id,rule_id,version,occurrence_key,kind,scheduled_at,queued_at,state,reason,completed_at,skipped)
+              VALUES(?,?,?,?,'event',?,?,'held','safety_hold',?,0)`)
+              .run(randomUUID(),rule.id,rule.version,occKey,ev.source_time,now,now);
+            eventChanged++;
+            continue;
+          }
+          const run=recordRun(db,rule,occKey,ev.source_time,now,0,'event',null,external);
+          if(run){
+            eventChanged++;
+            if(run.state!=='missed'&&run.state!=='held'){
+              const runId=String(run.id);
+              recordRunLineage(db,runId,matched.rootRun??runId,[...matched.lineage,rule.id],matched.depth+1);
+            }
+          }
+          if((rule.expires!==null&&now>=rule.expires)||(rule.quota!==null&&rule.used>=rule.quota)){
+            advance(db,rule,null,now);
+            break;
+          }
+        }
       }
     }
     const rows=acquired.paused||adjusted===16?[]:db.prepare(`SELECT id FROM automation_rules WHERE ${due} AND next_at<=? ORDER BY next_at,id LIMIT 16`).all(now);
     for(const {id} of rows){
       const rule=findRule(db,String(id));
+      if(rule.trigger.type==='event')continue;
       if(rule.next_at!<=resumed&&armedVersion(db,rule.id)<switchVersion){adjust(db,rule,now,resumed);continue}
       const slot=occurrence(rule,now);
       if(!slot){
@@ -89,8 +135,8 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       advance(db,rule,slot.next);
     }
     if(!available())throw new Error('Scheduler maintenance');
-    if(rows.length||timedOut.changes||adjusted||queued.length)invalidate(db);
-    return rows.length+adjusted+queued.length+Number(timedOut.changes);
+    if(rows.length||timedOut.changes||adjusted||queued.length||eventChanged)invalidate(db);
+    return rows.length+adjusted+queued.length+eventHandled+Number(timedOut.changes);
   });
 }
 

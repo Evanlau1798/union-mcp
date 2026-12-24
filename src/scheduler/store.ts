@@ -1,4 +1,5 @@
 import {ackRun,advanceAgentGrant,attentionCount,audit,hasSafetyHold,installAgentGrants,permissionsSchema,publicAgentGrant,revokeAgentGrant,setContentEpoch,syncGrantOnEnable,unknownCond} from './grants.js';
+import {armEventRule,deleteEventRule,eventTriggerSchema,installEvents,isSourceEnabled,type EventTrigger} from './events.js';
 import {armRule,installControl} from './control.js';
 import {installTargets,destination,privateRule,approveTarget,publicTarget,setTarget,grantFor,dispatchPrivate} from './private.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -37,6 +38,7 @@ export function installScheduler(db:DatabaseSync){
   installTargets(db);
   installControl(db);
   installAgentGrants(db);
+  installEvents(db);
   installed.add(db);
 }
 
@@ -49,8 +51,11 @@ export function transaction<T>(db:DatabaseSync,action:()=>T){
   }finally{if(db.isTransaction)db.exec('ROLLBACK')}
 }
 
+export const ruleTriggerSchema=z.union([calendarSchema,eventTriggerSchema]);
+export type RuleTrigger=Calendar|EventTrigger;
+
 const form={
-  target:destination.optional(),title:z.string().trim().min(1).max(160),trigger:calendarSchema,
+  target:destination.optional(),title:z.string().trim().min(1).max(160),trigger:ruleTriggerSchema,
   limit:z.int().min(1).max(100000).optional(),expires:z.int().positive().max(253402300799999).optional(),
   misfire:z.enum(['latest','skip']).default('latest'),operation_id:z.uuid(),
 };
@@ -61,7 +66,7 @@ const action=z.strictObject({operation_id:z.uuid(),expected_version:z.int().posi
   permissions:permissionsSchema.optional()})
   .refine(i=>(i.action==='cancel'||i.action==='ack')===(i.run_id!==undefined))
   .refine(i=>i.permissions===undefined||i.action==='enable');
-export type Rule={id:string,version:number,state:string,title:string,trigger:Calendar,approved:number,
+export type Rule={id:string,version:number,state:string,title:string,trigger:RuleTrigger,approved:number,
   deferred:number,next_at:number|null,watermark:number|null,used:number,quota:number|null,expires:number|null,misfire:'latest'|'skip',tz:string};
 function parse(row:Record<string,unknown>){
   return {...row,trigger:JSON.parse(String(row.trigger))} as Rule;
@@ -109,7 +114,7 @@ function exhausted(rule:Rule,now:number){
 // A local reminder IS the run row. Completion and the quota charge are
 // committed together; a restart cannot publish a second reminder.
 export function recordRun(db:DatabaseSync,rule:Rule,key:string,scheduled:number,now:number,skipped:number,
-  kind:'manual'|'scheduled',reason:string|null,external=true){
+  kind:'manual'|'scheduled'|'event',reason:string|null,external=true){
   const row=db.prepare(`INSERT INTO automation_runs
     (id,rule_id,version,occurrence_key,kind,scheduled_at,queued_at,state,reason,completed_at,skipped)
     VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(rule_id,occurrence_key) DO NOTHING RETURNING *`)
@@ -129,12 +134,13 @@ export function recordRun(db:DatabaseSync,rule:Rule,key:string,scheduled:number,
 }
 
 function nextTime(rule:Rule,now:number){
+  if(rule.trigger.type==='event')return null;
   return nextOccurrences(rule.trigger,Math.max(now,rule.watermark??0)).occurrences[0]?.at??null;
 }
-export function advance(db:DatabaseSync,rule:Rule,next:number|null){
-  const active=next!==null&&!exhausted(rule,next);
+export function advance(db:DatabaseSync,rule:Rule,next:number|null,now=Date.now()){
+  const active=rule.trigger.type==='event'?!exhausted(rule,now):next!==null&&!exhausted(rule,next);
   db.prepare('UPDATE automation_rules SET next_at=?,state=?,watermark=?,tz=?,deferred=0 WHERE id=?').run(
-    active?next:null,active?'active':'ended',rule.watermark,process.versions.tz??'',rule.id);
+    rule.trigger.type==='event'?null:active?next:null,active?'active':'ended',rule.watermark,process.versions.tz??'',rule.id);
 }
 
 export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'edit'|'action',body:unknown,local:boolean,available=()=>true,confirmed=false){
@@ -156,12 +162,17 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
     if(rule&&(!('expected_version' in input)||rule.version!==input.expected_version))throw new ScheduleError(409,'VERSION_CONFLICT');
     let run;
     if('trigger' in input){
+      if((input.trigger.type==='event'||rule?.trigger.type==='event')&&!local)throw new ScheduleError(403,'LOCAL_ONLY');
       if(input.target&&(input.limit===undefined||input.expires===undefined||input.limit>100||input.expires>now+30*86400000))
         throw new ScheduleError(400,'MISSING_BUDGET');
       if(rule&&db.prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND state IN ('queued','dispatched')").get(key))
         throw new ScheduleError(409,'IN_PROGRESS');
-      const next=nextOccurrences(input.trigger,Math.max(now,rule?.watermark??0)).occurrences[0];
-      if(!next||input.expires!==undefined&&next.at>=input.expires)throw new ScheduleError(400,'NO_FUTURE_OCCURRENCE');
+      if(input.trigger.type==='event'){
+        if(input.expires!==undefined&&input.expires<=now)throw new ScheduleError(400,'NO_FUTURE_OCCURRENCE');
+      }else{
+        const next=nextOccurrences(input.trigger,Math.max(now,rule?.watermark??0)).occurrences[0];
+        if(!next||input.expires!==undefined&&next.at>=input.expires)throw new ScheduleError(400,'NO_FUTURE_OCCURRENCE');
+      }
       if(rule&&db.prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND occurrence_key IN ('once','recover:once')").get(key))
         throw new ScheduleError(409,'ONCE_CONSUMED');
       const nextVer=rule?rule.version+1:1;
@@ -171,6 +182,7 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
         quota=excluded.quota,expires=excluded.expires,misfire=excluded.misfire,tz=excluded.tz`)
         .run(key,input.title,JSON.stringify(input.trigger),now,now,input.limit??null,input.expires??null,input.misfire,process.versions.tz??'');
       setContentEpoch(db,key,nextVer);
+      if(rule)deleteEventRule(db,key);
       const hadGrant=!!(rule&&db.prepare('SELECT 1 FROM automation_agent_grants WHERE rule_id=?').get(key));
       if(rule&&grantFor(db,key))db.prepare('UPDATE automation_replays SET result=NULL WHERE rule_id=?').run(key);
       if(rule)revokeAgentGrant(db,key,true);
@@ -178,7 +190,7 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
       audit(db,key,nextVer,'owner',rule?'edit':'create','ok',hadGrant?'grant_revoked':undefined);
     }else if(rule){
       if('action' in input&&input.action==='ack'){
-        if(!local&&(privateRule(db,key)||grantFor(db,key)))throw new ScheduleError(403,'LOCAL_ONLY');
+        if(!local&&(rule.trigger.type==='event'||privateRule(db,key)||grantFor(db,key)))throw new ScheduleError(403,'LOCAL_ONLY');
         if(!db.prepare('SELECT 1 FROM automation_runs WHERE rule_id=? AND id=?').get(key,input.run_id!))
           throw new ScheduleError(404,'NOT_FOUND');
         db.prepare('DELETE FROM automation_notices WHERE run_id=? AND rule_id=?').run(input.run_id!,key);
@@ -204,7 +216,7 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
         if(recover&&run?.state==='held'){
           db.prepare('UPDATE automation_runs SET occurrence_key=? WHERE id=?').run('manual:'+op,run.id);
           run.occurrence_key='manual:'+op;
-        }else if(recover||exhausted(rule,now))advance(db,rule,null);
+        }else if(recover||exhausted(rule,now))advance(db,rule,null,now);
         audit(db,key,rule.version,'owner','run',String(run?.state??'ok'));
       }else if(name==='delete'){
         if(!local)throw new ScheduleError(403,'LOCAL_ONLY');
@@ -213,6 +225,7 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
         db.prepare("DELETE FROM automation_targets WHERE rule_id=?").run(key);
         db.prepare("DELETE FROM automation_armed WHERE rule_id=?").run(key);
         db.prepare("DELETE FROM automation_rule_epochs WHERE rule_id=?").run(key);
+        deleteEventRule(db,key);
         revokeAgentGrant(db,key,true);
         db.prepare(`UPDATE automation_rules SET version=?,state='deleted',approved=0,title='',trigger='{}',next_at=NULL WHERE id=?`).run(nextVer,key);
         db.prepare('UPDATE automation_replays SET result=NULL WHERE rule_id=?').run(key);
@@ -221,18 +234,21 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
         const enable=name==='enable';
         const perms='permissions' in input?input.permissions:undefined;
         if(perms!==undefined&&!local)throw new ScheduleError(403,'LOCAL_ONLY');
+        if(perms!==undefined&&rule.trigger.type==='event')throw new ScheduleError(400,'INVALID_RULE');
         const hasGrant=!!db.prepare('SELECT 1 FROM automation_agent_grants WHERE rule_id=? AND revoked IS NULL').get(key);
         if(perms!==undefined&&(perms.length>0||!hasGrant)&&(!local||!confirmed))throw new ScheduleError(403,'CONFIRM_TARGET');
-        if(enable&&!local&&(!rule.approved||privateRule(db,key)||grantFor(db,key)))throw new ScheduleError(403,'LOCAL_ONLY');
+        if(enable&&!local&&(!rule.approved||rule.trigger.type==='event'||privateRule(db,key)||grantFor(db,key)))throw new ScheduleError(403,'LOCAL_ONLY');
         if(enable&&rule.state==='active'||!enable&&rule.state!=='active')throw new ScheduleError(409,'INVALID_STATE');
+        if(enable&&rule.trigger.type==='event'&&!isSourceEnabled(db,rule.trigger.source))throw new ScheduleError(409,'SOURCE_DISABLED');
         if(enable&&hasSafetyHold(db,key))throw new ScheduleError(409,'SAFETY_HOLD');
         if(enable)approveTarget(db,rule,local&&confirmed);
         const next=enable?nextTime(rule,now):null;
-        if(enable&&(!next||exhausted(rule,next)))throw new ScheduleError(409,'NO_FUTURE_OCCURRENCE');
+        if(enable&&(rule.trigger.type==='event'?exhausted(rule,now):(!next||exhausted(rule,next))))throw new ScheduleError(409,'NO_FUTURE_OCCURRENCE');
         db.prepare('UPDATE automation_rules SET state=?,version=version+1,modified=?,next_at=?,deferred=0,approved=1 WHERE id=?')
           .run(enable?'active':'paused',now,next,key);
         if(enable){
           armRule(db,key);
+          if(rule.trigger.type==='event')armEventRule(db,key,rule.trigger.source);
           if(!syncGrantOnEnable(db,rule,grantFor(db,key),rule.version+1,perms,now))
             audit(db,key,rule.version+1,'owner','enable','ok');
         }else{

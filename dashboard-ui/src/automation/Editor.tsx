@@ -4,21 +4,21 @@ import {ApiError} from '../api';
 import {languageState} from '../i18n';
 import {chip,primary} from '../work/Composer';
 import type {Session} from '../work/data';
-import {errorText,post,type Choice,type Meta,type Rule,type Trigger} from './data';
+import {errorText,post,type CalendarTrigger,type Choice,type Meta,type Rule} from './data';
 import {a,format} from './words';
 
 function localTime(date:Date){
  return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
 }
 function seed(rule:Rule|undefined,room?:string){
- const t=rule?.trigger;
+ const t=rule?.trigger.type==='event'?undefined:rule?.trigger;
  const tomorrow=new Date();
  if(tomorrow.getHours()>=9)tomorrow.setDate(tomorrow.getDate()+1);
  tomorrow.setHours(9,0,0,0);
  const local=localTime(t?.type==='interval'?new Date(t.start):tomorrow);
  return {
   title:rule?.target&&rule.title!==rule.target.text?rule.title:'',
-  text:rule?.target?.text??rule?.title??'',type:t?.type??'once' as Trigger['type'],
+  text:rule?.target?.text??rule?.title??'',type:t?.type??'once' as CalendarTrigger['type'],
   zone:t&&t.type!=='interval'?t.zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
   date:t?.type==='once'?t.date:local.slice(0,10),time:t&&t.type!=='interval'?t.time:local.slice(11),
   days:t?.type==='weekly'?t.days:[1],minutes:String(t?.type==='interval'?t.minutes:30),
@@ -29,7 +29,7 @@ function seed(rule:Rule|undefined,room?:string){
  };
 }
 type Draft=ReturnType<typeof seed>;
-function schedule(form:Draft):Trigger{
+function schedule(form:Draft):CalendarTrigger{
  const {type,date,time,zone,days,offset}=form;
  switch(type){
   case 'interval':return {type,start:new Date(date+'T'+time).getTime(),minutes:Number(form.minutes)};
@@ -133,7 +133,7 @@ export function Editor({session,rule,choices,meta,room,cancel,save,busy,error,on
     </label>
     <GlassSelect tempo="quick" label={a('提醒時間')} value={draft.type}
       options={(['once','daily','weekly','interval'] as const).map((value,i)=>({value,label:a((['只提醒一次','每天','每週','固定間隔'] as const)[i])}))}
-      onValueChange={type=>type&&update({type:type as Trigger['type']})}/>
+      onValueChange={type=>type&&update({type:type as CalendarTrigger['type']})}/>
     {draft.type==='weekly'&&<fieldset><legend>{a('週幾')}</legend><div className="au-days">
       {[1,2,3,4,5,6,7].map(day=><button key={day} type="button" aria-pressed={draft.days.includes(day)}
        onClick={()=>update({days:draft.days.includes(day)?draft.days.filter(d=>d!==day):[...draft.days,day].sort()})}>

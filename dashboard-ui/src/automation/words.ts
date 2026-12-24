@@ -10,6 +10,8 @@ const labels={
  等候提示:['Check the bot’s inbox settings under Channels.','前往通道检查 Bot 收件设置。','チャンネルで Bot の受信設定を確認してください。','可到「通道」查看 Bot 的收件狀態。'],
  修改有效期:['Expiry has passed. Enter valid days to renew.','有效期已过，请重新设置有效天数。','有効期限を過ぎています。有効日数を再設定してください。','有效期限已過，請重新設定有效天數。'],
  維護中:['Service maintenance in progress. Try again later.','服务正在维护中，请稍后再试。','メンテナンス中です。しばらくしてからお試しください。','服務正在維護中，請稍後再試。'],
+ 事件來源已停用:['This event source is disabled.','此事件来源已停用。','このイベントソースは無効です。','此事件來源已停用。'],
+ 事件規則不可編輯:['Event rules cannot be edited here.','事件规则暂不支持在此编辑。','イベントルールはここでは編集できません。','事件規則暫不支援在此編輯。'],
  未啟用:['This reminder is not active.','此提醒目前未启用。','このリマインダーは現在無効です。','此提醒目前未啟用。'],
  代理提案:['Proposed by Bot · review before enabling','由 Bot 提议，启用前请核对','Bot からの提案・有効化前に確認してください','由 Bot 提案，啟用前請確認'],
  代理權限:['Bot management permissions (this version only)','Bot 管理权限（仅限此版本）','Bot の管理権限（このバージョンのみ）','Bot 管理權限（僅限此版本）'],

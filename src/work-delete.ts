@@ -23,6 +23,7 @@ export function removeChat(db:DatabaseSync,room:string,removeRoom:boolean){
     const rules='SELECT rule_id FROM automation_targets WHERE room=?';
     run(`UPDATE automation_replays SET result=NULL WHERE rule_id IN (${rules})`);
     if(removeRoom){
+      if(exists('automation_event_cursors'))run(`DELETE FROM automation_event_cursors WHERE rule_id IN (${rules})`);
       run(`UPDATE automation_rules SET state='deleted',title='',trigger='{}',next_at=NULL,approved=0
         WHERE id IN (${rules})`);
       run('DELETE FROM automation_targets WHERE room=?');

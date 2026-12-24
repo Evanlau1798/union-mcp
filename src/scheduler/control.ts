@@ -1,6 +1,7 @@
 import type {DatabaseSync} from 'node:sqlite';
 import * as z from 'zod/v4';
 import {advanceAgentGrant,attentionCount,audit,revokeAgentGrant} from './grants.js';
+import {advanceAllEventCursors} from './events.js';
 import {ClockError,nextOccurrences} from './calendar.js';
 import {ScheduleError} from './errors.js';
 import {advance,findRule,invalidate,transaction,type Rule} from './store.js';
@@ -74,6 +75,8 @@ export function updateControl(db:DatabaseSync,body:unknown,local:boolean,availab
       .run(name==='resume'?now:null);
     if(name==='pause'){
       db.prepare("UPDATE automation_runs SET state='cancelled',reason='paused',completed_at=? WHERE state='queued'").run(now);
+    }else if(name==='resume'){
+      advanceAllEventCursors(db);
     }else if(name==='drain'){
       // Only run-owned deliveries are cancelled by automation_cancel. Preserve the receipt
       // even when the external transport cannot confirm whether the message was received.
@@ -99,6 +102,11 @@ export function outdated(db:DatabaseSync){
 // Recompute only unprocessed occurrences. A local time that has become ambiguous
 // needs the owner's choice before the one-off can be armed again.
 export function adjust(db:DatabaseSync,rule:Rule,now:number,resumed:number){
+  if(rule.trigger.type==='event'){
+    db.prepare('UPDATE automation_rules SET tz=? WHERE id=?').run(tz,rule.id);
+    armRule(db,rule.id);
+    return;
+  }
   const prior=rule.next_at;
   const changed=rule.tz!==tz;
   let next:number|null=null;

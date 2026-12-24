@@ -2,11 +2,12 @@ import {useEffect,useState} from 'react';
 import {ApiError,request} from '../api';
 import {a,type Word} from './words';
 
-export type Trigger=
+export type CalendarTrigger=
  |{type:'interval';start:number;minutes:number}
  |{type:'daily';zone:string;time:string}
  |{type:'weekly';zone:string;time:string;days:number[]}
  |{type:'once';zone:string;time:string;date:string;offset?:string};
+export type Trigger=CalendarTrigger|{type:'event';source:string};
 export type Target={actor:string;room:string;text:string};
 export type Run={id:string;version?:number;occurrence_key?:string;unseen?:number;state:string;reason?:string;scheduled_at:number;queued_at:number;completed_at?:number;
   skipped:number;transport?:string;retrieved_at?:number;acknowledged_at?:number;message_id?:number;reply_id?:number;room_id?:string};
@@ -27,7 +28,7 @@ export function errorText(err:unknown) {
   PASSWORD_REQUIRED:'驗證失敗',INVALID_CREDENTIALS:'驗證失敗',CONFIRM_TARGET:'驗證失敗',
   LOCAL_ONLY:'本機限定',VERSION_CONFLICT:'資料已更新',LIMIT_REACHED:'已達上限',PAUSED:'暫停中',
   NOT_ACTIVE:'未啟用',NOT_RUNNING:'已取消',ONCE_CONSUMED:'已結束',MAINTENANCE:'維護中',
-  SAFETY_HOLD:'已拒絕',PERMISSION_DENIED:'本機限定',
+  SAFETY_HOLD:'已拒絕',PERMISSION_DENIED:'本機限定',SOURCE_DISABLED:'事件來源已停用',
   LOCAL_REMINDERS_ONLY:'隔離提示',PREVIEW_ONLY:'隔離提示',MISSING_BUDGET:'無效規則'};
  return a(err instanceof ApiError&&codes[err.code]||'操作失敗');
 }
