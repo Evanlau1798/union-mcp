@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -108,7 +108,9 @@ function buildNativeDll({ source, name, refs }) {
   }
 
   mkdirSync(outDir, { recursive: true });
-  const staged = path.join(outDir, `${name}.${process.pid}.tmp.dll`);
+  const stageDir = path.join(outDir, `.stage-${name}-${process.pid}`);
+  mkdirSync(stageDir, { recursive: true });
+  const staged = path.join(stageDir, `${name}.dll`);
   try {
     execFileSync(
       csc,
@@ -132,7 +134,7 @@ function buildNativeDll({ source, name, refs }) {
       `union-native: dist/${name}.dll is currently locked by a running Windows service script.`,
     );
   } finally {
-    try { unlinkSync(staged); } catch { /* Best-effort cleanup. */ }
+    try { rmSync(stageDir, { recursive: true, force: true }); } catch { /* Best-effort cleanup. */ }
   }
 }
 

@@ -29,5 +29,6 @@ test('native GUI and DPAPI suites are serialized while shards and ops splits ret
  assert.deepEqual([...splitOps].sort(),[...ops].sort());
  assert.equal(new Set(splitOps).size,ops.length);
  await assert.rejects(plan('fast','--shard=4/3'));
+ await assert.rejects(plan('fast','--shard=1/3','--shard=bogus'));
  await assert.rejects(plan('ops','--shard=1/2'));
 });

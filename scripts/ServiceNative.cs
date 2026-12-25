@@ -19,8 +19,7 @@ public static class UnionServiceNative
 {
     private const int ProcessQueryLimitedInformation = 0x1000;
     private const int ProcessCommandLineInformation = 60;
-    private const uint Th32csSnapProcess = 2;
-    private const int ErrorAccessDenied = 5;
+    private const int SystemProcessInformationClass = 5;
     private const int ErrorNotSupported = 50;
     private const int ErrorInvalidParameter = 87;
     private const int ErrorInsufficientBuffer = 122;
@@ -37,28 +36,30 @@ public static class UnionServiceNative
         public uint volume, sizeHigh, sizeLow, links, indexHigh, indexLow;
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct ProcessEntry32W
-    {
-        public uint dwSize;
-        public uint cntUsage;
-        public uint th32ProcessID;
-        public IntPtr th32DefaultHeapID;
-        public uint th32ModuleID;
-        public uint cntThreads;
-        public uint th32ParentProcessID;
-        public int pcPriClassBase;
-        public uint dwFlags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string szExeFile;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct UnicodeString
     {
         public ushort Length;
         public ushort MaximumLength;
         public IntPtr Buffer;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemProcessInfoHeader
+    {
+        public uint NextEntryOffset;
+        public uint NumberOfThreads;
+        public long WorkingSetPrivateSize;
+        public uint HardFaultCount;
+        public uint NumberOfThreadsHighWatermark;
+        public ulong CycleTime;
+        public long CreateTime;
+        public long UserTime;
+        public long KernelTime;
+        public UnicodeString ImageName;
+        public int BasePriority;
+        public IntPtr UniqueProcessId;
+        public IntPtr InheritedFromUniqueProcessId;
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -75,15 +76,6 @@ public static class UnionServiceNative
     private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfo info);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint pid);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool Process32FirstW(SafeFileHandle snap, ref ProcessEntry32W entry);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool Process32NextW(SafeFileHandle snap, ref ProcessEntry32W entry);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
     private static extern SafeProcessHandle OpenProcess(int access, bool inherit, int pid);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -97,6 +89,10 @@ public static class UnionServiceNative
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationProcess(
         SafeProcessHandle process, int infoClass, IntPtr buffer, int length, out int returnLength);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQuerySystemInformation(
+        int infoClass, IntPtr buffer, int length, out int returnLength);
 
     [DllImport("iphlpapi.dll")]
     private static extern uint GetExtendedTcpTable(
@@ -115,6 +111,8 @@ public static class UnionServiceNative
 
     public static string[] ParseCommandLine(string command)
     {
+        if (command == null)
+            throw new ArgumentNullException("command");
         int count;
         var pointer = CommandLineToArgvW(command, out count);
         if (pointer == IntPtr.Zero)
@@ -181,51 +179,95 @@ public static class UnionServiceNative
         return null;
     }
 
-    public static UnionProcessInfo[] ListProcesses()
+    private static List<SystemProcessInfoHeader> SnapshotKernelProcesses()
     {
-        var list = new List<UnionProcessInfo>(256);
-        using (var snap = CreateToolhelp32Snapshot(Th32csSnapProcess, 0))
+        int headerSize = Marshal.SizeOf(typeof(SystemProcessInfoHeader));
+        int bufLen = 512 * 1024;
+        const int maxBufLen = 64 * 1024 * 1024;
+        for (int attempt = 0; attempt < 8; attempt++)
         {
-            if (snap.IsInvalid)
-                throw new Win32Exception(Marshal.GetLastWin32Error());
-            var entry = new ProcessEntry32W { dwSize = (uint)Marshal.SizeOf(typeof(ProcessEntry32W)) };
-            if (!Process32FirstW(snap, ref entry))
-                return list.ToArray();
-            var pathBuf = new StringBuilder(1024);
-            const int cmdBufLen = 66560;
-            IntPtr cmdBuf = Marshal.AllocHGlobal(cmdBufLen);
+            IntPtr buf = Marshal.AllocHGlobal(bufLen);
             try
             {
-                do
+                int retLen;
+                int status = NtQuerySystemInformation(SystemProcessInformationClass, buf, bufLen, out retLen);
+                if (status == StatusInfoLengthMismatch || status == StatusBufferTooSmall || status == StatusBufferOverflow)
                 {
-                    var row = new UnionProcessInfo
-                    {
-                        ProcessId = (int)entry.th32ProcessID,
-                        ParentProcessId = (int)entry.th32ParentProcessID
-                    };
-                    if (row.ProcessId > 4)
-                    {
-                        using (var process = OpenProcess(ProcessQueryLimitedInformation, false, row.ProcessId))
-                        {
-                            if (!process.IsInvalid)
-                            {
-                                long created, exit, kernel, user;
-                                if (GetProcessTimes(process, out created, out exit, out kernel, out user) && exit == 0)
-                                {
-                                    row.CreationDate = DateTime.FromFileTimeUtc(created);
-                                    row.ExecutablePath = ReadImagePath(process, pathBuf);
-                                    row.CommandLine = ReadCommandLine(process, cmdBuf, cmdBufLen);
-                                }
-                            }
-                        }
-                    }
-                    list.Add(row);
-                } while (Process32NextW(snap, ref entry));
+                    long next = Math.Max((long)retLen + 65536L, (long)bufLen * 2L);
+                    if (next > maxBufLen)
+                        throw new InvalidOperationException("Process table snapshot exceeds safe bound.");
+                    bufLen = (int)next;
+                    continue;
+                }
+                if (status != 0)
+                    throw new InvalidOperationException(String.Format("NtQuerySystemInformation failed: 0x{0:X8}.", status));
+                int validLen = retLen > 0 && retLen <= bufLen ? retLen : bufLen;
+                var rows = new List<SystemProcessInfoHeader>(256);
+                long offset = 0;
+                while (true)
+                {
+                    if (offset < 0 || offset + headerSize > validLen)
+                        throw new InvalidDataException("Truncated process snapshot entry.");
+                    var entry = (SystemProcessInfoHeader)Marshal.PtrToStructure(
+                        new IntPtr(buf.ToInt64() + offset), typeof(SystemProcessInfoHeader));
+                    rows.Add(entry);
+                    if (entry.NextEntryOffset == 0)
+                        break;
+                    if (entry.NextEntryOffset < (uint)headerSize || offset + entry.NextEntryOffset > validLen)
+                        throw new InvalidDataException("Invalid process snapshot link offset.");
+                    offset += entry.NextEntryOffset;
+                }
+                return rows;
             }
             finally
             {
-                Marshal.FreeHGlobal(cmdBuf);
+                Marshal.FreeHGlobal(buf);
             }
+        }
+        throw new InvalidOperationException("Could not capture a consistent process snapshot.");
+    }
+
+    public static UnionProcessInfo[] ListProcesses()
+    {
+        var entries = SnapshotKernelProcesses();
+        var list = new List<UnionProcessInfo>(entries.Count);
+        var pathBuf = new StringBuilder(1024);
+        const int cmdBufLen = 66560;
+        IntPtr cmdBuf = Marshal.AllocHGlobal(cmdBufLen);
+        try
+        {
+            foreach (var entry in entries)
+            {
+                int pid = unchecked((int)entry.UniqueProcessId.ToInt64());
+                int ppid = unchecked((int)entry.InheritedFromUniqueProcessId.ToInt64());
+                var row = new UnionProcessInfo
+                {
+                    ProcessId = pid,
+                    ParentProcessId = ppid,
+                    CreationDate = entry.CreateTime > 0 ? DateTime.FromFileTimeUtc(entry.CreateTime) : DateTime.MinValue
+                };
+                if (pid > 4)
+                {
+                    using (var process = OpenProcess(ProcessQueryLimitedInformation, false, pid))
+                    {
+                        if (!process.IsInvalid)
+                        {
+                            long created, exit, kernel, user;
+                            if (GetProcessTimes(process, out created, out exit, out kernel, out user) && exit == 0)
+                            {
+                                row.CreationDate = DateTime.FromFileTimeUtc(created);
+                                row.ExecutablePath = ReadImagePath(process, pathBuf);
+                                row.CommandLine = ReadCommandLine(process, cmdBuf, cmdBufLen);
+                            }
+                        }
+                    }
+                }
+                list.Add(row);
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(cmdBuf);
         }
         return list.ToArray();
     }
@@ -239,7 +281,6 @@ public static class UnionServiceNative
             {
                 int err = Marshal.GetLastWin32Error();
                 if (err == ErrorInvalidParameter) return null;
-                if (err == ErrorAccessDenied) throw new Win32Exception(err);
                 throw new Win32Exception(err);
             }
             long created, exit, kernel, user;
@@ -268,24 +309,21 @@ public static class UnionServiceNative
 
     public static Dictionary<int, int> ProcessParents()
     {
-        var map = new Dictionary<int, int>(256);
-        using (var snap = CreateToolhelp32Snapshot(Th32csSnapProcess, 0))
+        var entries = SnapshotKernelProcesses();
+        var map = new Dictionary<int, int>(entries.Count);
+        foreach (var entry in entries)
         {
-            if (snap.IsInvalid)
-                throw new Win32Exception(Marshal.GetLastWin32Error());
-            var entry = new ProcessEntry32W { dwSize = (uint)Marshal.SizeOf(typeof(ProcessEntry32W)) };
-            if (!Process32FirstW(snap, ref entry))
-                return map;
-            do
-            {
-                map[(int)entry.th32ProcessID] = (int)entry.th32ParentProcessID;
-            } while (Process32NextW(snap, ref entry));
+            int pid = unchecked((int)entry.UniqueProcessId.ToInt64());
+            int ppid = unchecked((int)entry.InheritedFromUniqueProcessId.ToInt64());
+            map[pid] = ppid;
         }
         return map;
     }
 
     public static int[] ListeningOwners(int port)
     {
+        if (port < 1 || port > 65535)
+            throw new ArgumentOutOfRangeException("port", "TCP port must be in 1..65535.");
         var seen = new HashSet<int>();
         var owners = new List<int>();
         foreach (int af in new[] { 2, 23 })
@@ -294,12 +332,14 @@ public static class UnionServiceNative
             uint err = GetExtendedTcpTable(IntPtr.Zero, ref len, false, af, 3, 0);
             if (err == ErrorNoData || (af == 23 && err == ErrorNotSupported))
                 continue;
-            if (err != 0 && err != ErrorInsufficientBuffer)
-                throw new Win32Exception((int)err);
+            if (err != ErrorInsufficientBuffer || len < 4)
+                throw new Win32Exception(err != 0 ? (int)err : ErrorInvalidParameter);
             for (int attempt = 0; attempt < 4; attempt++)
             {
-                if (len <= 0) break;
-                IntPtr buf = Marshal.AllocHGlobal(len);
+                int allocLen = len;
+                if (allocLen < 4)
+                    throw new InvalidDataException("Invalid TCP table buffer length.");
+                IntPtr buf = Marshal.AllocHGlobal(allocLen);
                 try
                 {
                     err = GetExtendedTcpTable(buf, ref len, false, af, 3, 0);
@@ -311,6 +351,8 @@ public static class UnionServiceNative
                         throw new Win32Exception((int)err);
                     int count = Marshal.ReadInt32(buf);
                     int rowSize = af == 2 ? 24 : 56;
+                    if (count < 0 || 4L + (long)count * rowSize > allocLen)
+                        throw new InvalidDataException("TCP table count exceeds allocated buffer.");
                     int portOff = af == 2 ? 8 : 20;
                     int pidOff = af == 2 ? 20 : 52;
                     for (int i = 0; i < count; i++)

@@ -291,7 +291,7 @@ async function launch(){
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   if(process.argv[2]==='--check'){
-    for(const name of ['node.exe','dist/dashboard.js','dist/dashboard-public/index.html','dist/union-tray.exe','dist/UnionServiceIdentity.dll','dist/UnionServiceNative.dll','dist/server.js','harness','scripts/repair-dashboard.ps1','scripts/load-service-native.ps1'])accessSync(path.join(runtime,name));
+    for(const name of ['node.exe','dist/dashboard.js','dist/dashboard-public/index.html','dist/union-tray.exe','dist/UnionServiceIdentity.dll','dist/UnionServiceIdentity.sha256','dist/UnionServiceNative.dll','dist/UnionServiceNative.sha256','dist/server.js','harness','scripts/repair-dashboard.ps1','scripts/load-service-native.ps1','scripts/ServiceIdentity.cs','scripts/ServiceNative.cs'])accessSync(path.join(runtime,name));
     await import('../dist/dashboard-server.js');
     await import('../dist/server-runtime.js');
     await import('../dist/dashboard-preferences.js');

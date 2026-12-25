@@ -33,16 +33,20 @@ function discoverTestFiles() {
 function fastConcurrency() {
   const override = process.env.UNION_TEST_CONCURRENCY;
   if (override !== undefined && override !== '') {
-    const parsed = Number.parseInt(override, 10);
-    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 16) return parsed;
+    if (/^\d+$/.test(override)) {
+      const parsed = Number.parseInt(override, 10);
+      if (parsed >= 1 && parsed <= 16) return parsed;
+    }
   }
   const cores = typeof availableParallelism === 'function' ? availableParallelism() : 4;
   return Math.min(12, Math.max(4, cores - 2));
 }
 
 function parseShard(argv) {
-  const flag = argv.find(arg => arg.startsWith('--shard='));
-  if (!flag) return null;
+  const flags = argv.filter(arg => arg.startsWith('--shard='));
+  if (flags.length === 0) return null;
+  if (flags.length > 1) return { invalid: flags.join(' ') };
+  const flag = flags[0];
   const match = /^--shard=(\d+)\/(\d+)$/.exec(flag);
   if (!match) return { invalid: flag };
   const index = Number.parseInt(match[1], 10);

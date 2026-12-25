@@ -1,8 +1,7 @@
-function Get-UnionFileSha256([string]$Path) {
-    $stream = [IO.File]::OpenRead($Path)
+function Get-UnionBytesSha256([byte[]]$Bytes) {
     $sha = [Security.Cryptography.SHA256]::Create()
-    try { return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant() }
-    finally { $sha.Dispose(); $stream.Dispose() }
+    try { return ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
 }
 
 function Test-UnionLocalPlainFile([string]$Path) {
@@ -27,13 +26,19 @@ function Import-UnionNativeLibrary([string]$TypeName, [string]$DllName, [string]
     $distDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'
     $dllPath = Join-Path $distDir $DllName
     $hashPath = Join-Path $distDir $HashName
-    if ((Test-UnionLocalPlainFile $sourcePath) -and (Test-UnionLocalPlainFile $dllPath) -and (Test-UnionLocalPlainFile $hashPath)) {
-        $expected = [IO.File]::ReadAllText($hashPath).Trim()
-        $actual = (Get-UnionFileSha256 $sourcePath) + ' ' + (Get-UnionFileSha256 $dllPath)
-        if ([StringComparer]::OrdinalIgnoreCase.Equals($expected, $actual)) {
-            [void][Reflection.Assembly]::LoadFrom($dllPath)
-            if ($TypeName -as [type]) { return }
+    try {
+        if ((Test-UnionLocalPlainFile $sourcePath) -and (Test-UnionLocalPlainFile $dllPath) -and (Test-UnionLocalPlainFile $hashPath)) {
+            $expected = [IO.File]::ReadAllText($hashPath).Trim()
+            $sourceBytes = [IO.File]::ReadAllBytes($sourcePath)
+            $dllBytes = [IO.File]::ReadAllBytes($dllPath)
+            $actual = (Get-UnionBytesSha256 $sourceBytes) + ' ' + (Get-UnionBytesSha256 $dllBytes)
+            if ([StringComparer]::OrdinalIgnoreCase.Equals($expected, $actual)) {
+                [void][Reflection.Assembly]::Load($dllBytes)
+                if ($TypeName -as [type]) { return }
+            }
         }
+    } catch {
+        # Fall back to runtime compilation from verified source below.
     }
     Add-Type -Path $sourcePath
 }

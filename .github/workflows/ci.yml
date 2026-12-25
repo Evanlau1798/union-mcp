@@ -39,6 +39,7 @@ jobs:
           path: |
             dist
             !dist/site
+            !dist/site/**
           retention-days: 1
           if-no-files-found: error
 
