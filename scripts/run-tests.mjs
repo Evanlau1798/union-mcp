@@ -39,7 +39,7 @@ function fastConcurrency() {
     }
   }
   const cores = typeof availableParallelism === 'function' ? availableParallelism() : 4;
-  return Math.min(12, Math.max(4, cores - 2));
+  return Math.min(8, Math.max(4, Math.floor(cores / 2)));
 }
 
 function parseShard(argv) {
