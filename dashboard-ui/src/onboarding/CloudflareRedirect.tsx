@@ -37,7 +37,7 @@ export function validRedirectUriInput(raw: string): boolean {
     const rawHost = u.hostname.toLowerCase();
     const h = rawHost.replace(/\.$/, '');
     return u.protocol === 'https:' && !u.username && !u.password && !u.hash &&
-      !rawHost.startsWith('[') && !rawHost.endsWith(']') &&
+      !rawHost.startsWith('[') && !rawHost.endsWith(']') && !rawHost.startsWith('.') && !rawHost.includes('..') &&
       Boolean(h) && h.includes('.') && h !== 'localhost' && !h.endsWith('.localhost') && !/^\d+(?:\.\d+){3}$/.test(h);
   } catch {
     return false;

@@ -36,7 +36,8 @@ console.log(JSON.stringify({status:'alreadyRunning',backend:'pid',managedCodexPa
     arguments:[worker],identity_arguments:[worker],working_directory:folder,
     stdout:path.join(folder,'service.stdout'),stderr:path.join(folder,'service.stderr')}]};
   t.after(async()=>{
-    await exec(powershell,['-NoProfile','-Command',`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq ${quote(process.execPath)} -and $_.CommandLine.Contains(${quote(worker)}) } | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction Stop }`],options);
+    const loader=path.join(root,'scripts/load-service-native.ps1');
+    await exec(powershell,['-NoProfile','-Command',`. ${quote(loader)}; Use-UnionServiceNative; [UnionServiceNative]::ListProcesses() | Where-Object { $_.ExecutablePath -eq ${quote(process.execPath)} -and $_.CommandLine -and $_.CommandLine.Contains(${quote(worker)}) } | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction Stop }`],options);
     await rm(folder,{recursive:true,force:true,maxRetries:8,retryDelay:100});
   });
   const rows=async file=>(await readFile(file,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);

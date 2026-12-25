@@ -6,8 +6,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
-if (-not ('UnionServiceIdentity' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'ServiceIdentity.cs') }
+. (Join-Path $PSScriptRoot 'load-service-native.ps1')
+Use-UnionServiceIdentity
+Use-UnionServiceNative
 
 function Plain-Path([string]$Value) {
     if ($Value -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+\\[^\\/]+\\)') { throw 'Absolute paths are required.' }
@@ -43,28 +44,10 @@ function Has-Args([string[]]$Arguments, [string[]]$Identity) {
     return $false
 }
 
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class UnionManageArguments {
-    [DllImport("shell32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CommandLineToArgvW(string command, out int count);
-    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr value);
-    public static string[] Parse(string command) {
-        int count; var ptr = CommandLineToArgvW(command, out count);
-        if (ptr == IntPtr.Zero) throw new InvalidOperationException("Cannot inspect process arguments.");
-        try {
-            var args = new string[count];
-            for (int i = 0; i < count; i++) args[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(ptr, i * IntPtr.Size));
-            return args;
-        } finally { LocalFree(ptr); }
-    }
-}
-'@
-
 function Find-MatchingProcesses($AllProcesses, $Service) {
     return @($AllProcesses | Where-Object {
         $_.ExecutablePath -and (Same-Arg $_.ExecutablePath $Service.executable) -and $_.CommandLine -and
-        (Has-Args ([UnionManageArguments]::Parse($_.CommandLine) | Select-Object -Skip 1) $Service.identity_arguments)
+        (Has-Args ([UnionServiceNative]::ParseCommandLine($_.CommandLine) | Select-Object -Skip 1) $Service.identity_arguments)
     })
 }
 
@@ -100,7 +83,7 @@ function Collect-Tree($AllProcesses, $Root) {
 }
 
 function Stop-OneService($Config, $Service, [string]$Sid, [int]$CallerPid) {
-    $all = @(Get-CimInstance Win32_Process)
+    $all = @([UnionServiceNative]::ListProcesses())
     $found = @(Find-MatchingProcesses $all $Service)
     if ($found.Count -gt 1) { throw "Multiple processes match service $($Service.name); refusing to stop blindly." }
     if ($found.Count -eq 0) {
@@ -115,7 +98,7 @@ function Stop-OneService($Config, $Service, [string]$Sid, [int]$CallerPid) {
     foreach ($other in @($Config.services | Where-Object { $_.name -ne $Service.name })) {
         $overlap = @($all | Where-Object {
             $members.ContainsKey([int]$_.ProcessId) -and $_.ExecutablePath -and (Same-Arg $_.ExecutablePath $other.executable) -and $_.CommandLine -and
-            (Has-Args ([UnionManageArguments]::Parse($_.CommandLine) | Select-Object -Skip 1) $other.identity_arguments)
+            (Has-Args ([UnionServiceNative]::ParseCommandLine($_.CommandLine) | Select-Object -Skip 1) $other.identity_arguments)
         })
         if ($overlap.Count -gt 0) { throw "Managed tree overlaps another registered service: $($other.name)." }
     }
@@ -152,7 +135,7 @@ try {
     $starter = Join-Path $PSScriptRoot 'start-services.ps1'
 
     if ($Mode -eq 'Status') {
-        $all = @(Get-CimInstance Win32_Process)
+        $all = @([UnionServiceNative]::ListProcesses())
         $targets = if ($ServiceName) { @($config.services | Where-Object { $_.name -eq $ServiceName }) } else { @($config.services) }
         $rows = @()
         foreach ($service in $targets) {

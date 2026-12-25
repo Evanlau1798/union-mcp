@@ -60,7 +60,7 @@ function validRedirectUri(raw: string) {
     if (u.protocol !== 'https:' || u.username || u.password || u.hash) return false;
     const rawHost = u.hostname.toLowerCase();
     const h = rawHost.replace(/\.$/, '');
-    if (rawHost.startsWith('[') || rawHost.endsWith(']') || !h || !h.includes('.') || h === 'localhost' || h.endsWith('.localhost') || isIP(h) !== 0) return false;
+    if (rawHost.startsWith('[') || rawHost.endsWith(']') || rawHost.startsWith('.') || rawHost.includes('..') || !h || !h.includes('.') || h === 'localhost' || h.endsWith('.localhost') || isIP(h) !== 0) return false;
     return true;
   } catch {
     return false;

@@ -4,8 +4,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
-if (-not ('UnionServiceIdentity' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'ServiceIdentity.cs') }
+. (Join-Path $PSScriptRoot 'load-service-native.ps1')
+Use-UnionServiceIdentity
+Use-UnionServiceNative
 
 function Absolute-Path([string]$Value) {
     if ($Value -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+\\[^\\/]+\\)') { throw 'All paths must be native absolute paths.' }
@@ -79,48 +80,13 @@ function Plain-LogPath([string]$Value) {
 function Target-Key([string]$Value) {
     $parent = [IO.Path]::GetDirectoryName($Value)
     if ($parent -and [IO.Directory]::Exists($parent)) {
-        return [UnionStartupArguments]::FileIdentity($parent) + ':' + [IO.Path]::GetFileName($Value)
+        return [UnionServiceNative]::FileIdentity($parent) + ':' + [IO.Path]::GetFileName($Value)
     }
 }
 
 $mutex = $null
 $held = $false
 try {
-    Add-Type -TypeDefinition @'
-using System;
-using System.IO;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
-public static class UnionStartupArguments {
-    [DllImport("shell32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-    static extern IntPtr CommandLineToArgvW(string command, out int count);
-    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr value);
-    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-    static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr attributes, uint mode, uint flags, IntPtr template);
-    [DllImport("kernel32.dll", SetLastError=true)]
-    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfo info);
-    [StructLayout(LayoutKind.Sequential)] struct FileInfo {
-        public uint attributes;
-        public System.Runtime.InteropServices.ComTypes.FILETIME created, accessed, written;
-        public uint volume, sizeHigh, sizeLow, links, indexHigh, indexLow;
-    }
-    public static string FileIdentity(string path) {
-        using(var handle=CreateFile(path,0,7,IntPtr.Zero,3,0x02000000,IntPtr.Zero)) {
-            FileInfo info;
-            if(handle.IsInvalid || !GetFileInformationByHandle(handle,out info)) throw new IOException("Cannot verify filesystem identity.");
-            return String.Format("{0:X8}:{1:X8}{2:X8}",info.volume,info.indexHigh,info.indexLow);
-        }
-    }
-    public static string[] Parse(string command) {
-        int count; var pointer=CommandLineToArgvW(command, out count);
-        if(pointer==IntPtr.Zero) throw new InvalidOperationException("Cannot inspect process arguments.");
-        try { var values=new string[count];
-            for(int i=0;i<count;i++) values[i]=Marshal.PtrToStringUni(Marshal.ReadIntPtr(pointer,i*IntPtr.Size));
-            return values;
-        } finally { LocalFree(pointer); }
-    }
-}
-'@
     $ConfigPath = Absolute-Path $ConfigPath
     $config = [IO.File]::ReadAllText($ConfigPath) | ConvertFrom-Json
     if (-not $config.services -or $config.services -isnot [array]) { throw 'A nonempty services array is required.' }
@@ -173,7 +139,7 @@ public static class UnionStartupArguments {
     $fileIds = @{}
     $targetKeys = @{}
     foreach ($inputPath in $protected.Keys) {
-        if ([IO.File]::Exists($inputPath)) { $fileIds[[UnionStartupArguments]::FileIdentity($inputPath)] = $true }
+        if ([IO.File]::Exists($inputPath)) { $fileIds[[UnionServiceNative]::FileIdentity($inputPath)] = $true }
         $key = Target-Key $inputPath
         if ($key) { $targetKeys[$key] = $true }
     }
@@ -187,7 +153,7 @@ public static class UnionStartupArguments {
             if ($targetKeys.ContainsKey($targetKey)) { throw 'Log path overlaps a protected filesystem target.' }
             $targetKeys[$targetKey] = $true
             if ([IO.File]::Exists($output)) {
-                $fileId = [UnionStartupArguments]::FileIdentity($output)
+                $fileId = [UnionServiceNative]::FileIdentity($output)
                 if ($fileIds.ContainsKey($fileId)) { throw 'Log path overlaps a protected file identity.' }
                 $fileIds[$fileId] = $true
             }
@@ -213,10 +179,10 @@ public static class UnionStartupArguments {
     if ($daemon -and -not $ServiceName) { $daemonResult = & $daemonStarter -HomePath $daemon.home -Executable $daemon.executable | ConvertFrom-Json }
     $results = @()
     foreach ($service in $selectedServices) {
-        $processes = @(Get-CimInstance Win32_Process)
+        $processes = @([UnionServiceNative]::ListProcesses())
         $matches = @($processes | Where-Object {
             $_.ExecutablePath -and [StringComparer]::OrdinalIgnoreCase.Equals($_.ExecutablePath, $service.executable) -and
-            $_.CommandLine -and (Contains-Arguments ([UnionStartupArguments]::Parse($_.CommandLine) | Select-Object -Skip 1) $service.identity_arguments)
+            $_.CommandLine -and (Contains-Arguments ([UnionServiceNative]::ParseCommandLine($_.CommandLine) | Select-Object -Skip 1) $service.identity_arguments)
         })
         if ($matches.Count -gt 1) { throw "Multiple processes already match service $($service.name)." }
         if ($matches.Count -eq 1) {
@@ -224,7 +190,7 @@ public static class UnionStartupArguments {
             if ($owner -ne $sid) { throw "Service process owner does not match the current user: $($service.name)." }
         }
         $listeners = @()
-        if ($service.ready_port) { $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $service.ready_port -ErrorAction SilentlyContinue) }
+        if ($service.ready_port) { $listeners = @([UnionServiceNative]::ListeningOwners([int]$service.ready_port)) }
         $state = 'already_running'
         if ($matches.Count -eq 0) {
             if ($listeners.Count) { throw "Port is already occupied for service $($service.name)." }
@@ -253,15 +219,14 @@ public static class UnionStartupArguments {
         } else { $servicePid = [int]$matches[0].ProcessId }
         $deadline = [DateTime]::UtcNow.AddSeconds(20)
         do {
-            Start-Sleep -Milliseconds 250
+            Start-Sleep -Milliseconds $(if ($service.ready_port) { 100 } else { 250 })
             if (-not (Get-Process -Id $servicePid -ErrorAction SilentlyContinue)) { throw "Service $($service.name) exited during startup." }
             if (-not $service.ready_port) { break }
-            $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $service.ready_port -ErrorAction SilentlyContinue)
+            $listeners = @([UnionServiceNative]::ListeningOwners([int]$service.ready_port))
             if ($listeners.Count) {
-                $ancestry = @{}
-                Get-CimInstance Win32_Process | ForEach-Object { $ancestry[[int]$_.ProcessId] = [int]$_.ParentProcessId }
-                foreach ($listener in $listeners) {
-                    $ancestor = [int]$listener.OwningProcess
+                $ancestry = [UnionServiceNative]::ProcessParents()
+                foreach ($ownerPid in $listeners) {
+                    $ancestor = [int]$ownerPid
                     for ($depth = 0; $depth -lt 32 -and $ancestor -ne $servicePid -and $ancestry.ContainsKey($ancestor); $depth++) { $ancestor = $ancestry[$ancestor] }
                     if ($ancestor -ne $servicePid) { throw "Readiness port belongs to another service: $($service.name)." }
                 }

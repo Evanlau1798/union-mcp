@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,6 +30,32 @@ function discoverTestFiles() {
     .sort();
 }
 
+function fastConcurrency() {
+  const override = process.env.UNION_TEST_CONCURRENCY;
+  if (override !== undefined && override !== '') {
+    const parsed = Number.parseInt(override, 10);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 16) return parsed;
+  }
+  const cores = typeof availableParallelism === 'function' ? availableParallelism() : 4;
+  return Math.min(12, Math.max(4, cores - 2));
+}
+
+function parseShard(argv) {
+  const flag = argv.find(arg => arg.startsWith('--shard='));
+  if (!flag) return null;
+  const match = /^--shard=(\d+)\/(\d+)$/.exec(flag);
+  if (!match) return { invalid: flag };
+  const index = Number.parseInt(match[1], 10);
+  const total = Number.parseInt(match[2], 10);
+  if (index < 1 || total < 1 || index > total) return { invalid: flag };
+  return { index, total };
+}
+
+function sliceShard(files, shard) {
+  if (!shard) return files;
+  return files.filter((_, idx) => idx % shard.total === shard.index - 1);
+}
+
 function runNodeTest(files, concurrency) {
   if (files.length === 0) return 0;
   const args = ['--test', `--test-concurrency=${concurrency}`, ...files.map(file => path.join('test', file))];
@@ -38,21 +65,44 @@ function runNodeTest(files, concurrency) {
 }
 
 const mode = process.argv[2] ?? 'fast';
+const extraArgs = process.argv.slice(3);
+const shard = parseShard(extraArgs);
+if (shard && 'invalid' in shard) {
+  console.error(`Invalid shard "${shard.invalid}". Use --shard=<i>/<n> with 1 <= i <= n.`);
+  process.exit(2);
+}
+if (extraArgs.some(arg => !arg.startsWith('--shard='))) {
+  console.error(`Unknown argument in "${extraArgs.join(' ')}".`);
+  process.exit(2);
+}
+if (shard && mode !== 'fast') {
+  console.error('--shard is only supported with the "fast" test mode.');
+  process.exit(2);
+}
+
 const allFiles = discoverTestFiles();
 const fastFiles = allFiles.filter(file => !OPS_SET.has(file));
 const opsFiles = OPS_SUITES.filter(file => allFiles.includes(file));
+const opsCoreFiles = opsFiles.filter(file => file !== 'updater.test.mjs');
+const opsUpdaterFiles = opsFiles.filter(file => file === 'updater.test.mjs');
 
 if (mode === 'fast') {
-  process.exit(runNodeTest(fastFiles, 4));
+  process.exit(runNodeTest(sliceShard(fastFiles, shard), fastConcurrency()));
 }
 if (mode === 'ops') {
   process.exit(runNodeTest(opsFiles, 1));
 }
+if (mode === 'ops-core') {
+  process.exit(runNodeTest(opsCoreFiles, 1));
+}
+if (mode === 'ops-updater') {
+  process.exit(runNodeTest(opsUpdaterFiles, 1));
+}
 if (mode === 'all') {
-  const fastStatus = runNodeTest(fastFiles, 4);
+  const fastStatus = runNodeTest(fastFiles, fastConcurrency());
   if (fastStatus !== 0) process.exit(fastStatus);
   process.exit(runNodeTest(opsFiles, 1));
 }
 
-console.error(`Unknown test mode "${mode}". Use "fast", "ops", or "all".`);
+console.error(`Unknown test mode "${mode}". Use "fast", "ops", "ops-core", "ops-updater", or "all".`);
 process.exit(2);

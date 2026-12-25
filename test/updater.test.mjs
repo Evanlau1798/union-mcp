@@ -62,7 +62,8 @@ else{const s=new McpServer({name:'update-fixture',version:'1'});for(const name o
   const initial = await current();
   t.after(async () => {
     if (existsSync(controller)) await exec(ps, ['-NoProfile', '-File', controller, '-Mode', 'Stop', '-ConfigPath', config], options).catch(() => {});
-    for(const pid of [initial.pid, rootPid])await exec(ps,['-NoProfile','-Command',`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}';if($p -and ($p.CommandLine.Contains(${quote(oldEntry)}) -or $p.CommandLine.EndsWith(${quote('"'+launcher+'"')}))){Stop-Process -Id ${pid} -Force}`],options).catch(()=>{});
+    const loader = path.join(root, 'scripts/load-service-native.ps1');
+    for(const pid of [initial.pid, rootPid])await exec(ps,['-NoProfile','-Command',`. ${quote(loader)}; Use-UnionServiceNative; $p=[UnionServiceNative]::GetProcess(${pid});if($p -and $p.CommandLine -and ($p.CommandLine.Contains(${quote(oldEntry)}) -or $p.CommandLine.EndsWith(${quote('"'+launcher+'"')}))){Stop-Process -Id ${pid} -Force}`],options).catch(()=>{});
   });
   const metadataFile=path.join(dir,'release.json'),preload=path.join(dir,'release-fetch.mjs');
   await writeFile(preload,`import{readFileSync}from'node:fs';const originalFetch=globalThis.fetch;globalThis.fetch=async (url,init)=>{if(String(url).startsWith('http://127.0.0.1:'))return originalFetch(url,init);const r=JSON.parse(readFileSync(${JSON.stringify(metadataFile)},'utf8'));if(String(url)==='https://api.github.com/repos/Evanlau1798/union-mcp/releases/latest')return Response.json({tag_name:r.tag,draft:false,prerelease:false});if(String(url)==='https://api.github.com/repos/Evanlau1798/union-mcp/git/ref/tags/'+r.tag)return Response.json({object:{type:'commit',sha:r.commit}});throw Error('Unexpected release URL');};`);
@@ -89,7 +90,8 @@ async function unselectedService(t, f) {
   t.after(async () => {
     if (!existsSync(marker)) return;
     const pid = Number(await readFile(marker, 'utf8'));assert.ok(Number.isSafeInteger(pid) && pid > 0);
-    await exec(ps, ['-NoProfile', '-Command', `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}';if($p -and $p.ExecutablePath -eq ${quote(process.execPath)} -and $p.CommandLine.Contains(${quote(path.basename(marker))})){Stop-Process -Id ${pid} -Force}`], options);
+    const loader = path.join(root, 'scripts/load-service-native.ps1');
+    await exec(ps, ['-NoProfile', '-Command', `. ${quote(loader)}; Use-UnionServiceNative; $p=[UnionServiceNative]::GetProcess(${pid});if($p -and $p.ExecutablePath -eq ${quote(process.execPath)} -and $p.CommandLine -and $p.CommandLine.Contains(${quote(path.basename(marker))})){Stop-Process -Id ${pid} -Force}`], options);
   });
   return marker;
 }

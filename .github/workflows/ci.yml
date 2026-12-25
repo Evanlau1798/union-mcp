@@ -9,9 +9,9 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     env:
       UNION_MCP_UPDATE_CHECK: 'off'
       UNION_MCP_TELEMETRY: 'off'
@@ -33,8 +33,110 @@ jobs:
       - run: npm run build
       - run: npm run dashboard:build
       - run: npm --prefix dashboard-ui run site
-      - run: node scripts/package-windows.mjs --preview
-      - name: Core and backend regressions
-        run: npm test
-      - name: Serialized native Windows operation regressions
-        run: npm run test:ops
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: union-mcp-dist
+          path: |
+            dist
+            !dist/site
+          retention-days: 1
+          if-no-files-found: error
+
+  test-fast:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
+    env:
+      UNION_MCP_UPDATE_CHECK: 'off'
+      UNION_MCP_TELEMETRY: 'off'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.17.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: union-mcp-dist
+          path: dist
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Core and backend regressions (shard ${{ matrix.shard }})
+        run: node scripts/run-tests.mjs fast --shard=${{ matrix.shard }}
+
+  test-ops-core:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      UNION_MCP_UPDATE_CHECK: 'off'
+      UNION_MCP_TELEMETRY: 'off'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.17.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: union-mcp-dist
+          path: dist
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Serialized native Windows operation regressions (core)
+        run: node scripts/run-tests.mjs ops-core
+
+  test-ops-updater:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      UNION_MCP_UPDATE_CHECK: 'off'
+      UNION_MCP_TELEMETRY: 'off'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.17.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: union-mcp-dist
+          path: dist
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Serialized native Windows updater regressions
+        run: node scripts/run-tests.mjs ops-updater
+
+  package-preview:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      UNION_MCP_UPDATE_CHECK: 'off'
+      UNION_MCP_TELEMETRY: 'off'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.17.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: union-mcp-dist
+          path: dist
+      - name: Build and verify Windows preview package
+        run: node scripts/package-windows.mjs --preview

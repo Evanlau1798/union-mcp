@@ -74,7 +74,8 @@ setInterval(()=>{},1000);
     return result;
   };
   const stop = async pid => {
-    await exec(powershell, ['-NoProfile', '-Command', `$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'; if ($p -and $p.CommandLine.Contains(${psQuote(fixture)})) { Stop-Process -Id ${pid} -Force }`], psOptions);
+    const loader = path.join(root, 'scripts', 'load-service-native.ps1');
+    await exec(powershell, ['-NoProfile', '-Command', `. ${psQuote(loader)}; Use-UnionServiceNative; $p=[UnionServiceNative]::GetProcess(${pid}); if ($p -and $p.CommandLine -and $p.CommandLine.Contains(${psQuote(fixture)})) { Stop-Process -Id ${pid} -Force }`], psOptions);
   };
   t.after(async () => {
     for (const row of await rows()) knownPids.add(row.pid);

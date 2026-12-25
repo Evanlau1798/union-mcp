@@ -9,8 +9,6 @@ param(
 )
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
-Import-Module (Join-Path $PSHOME 'Modules\CimCmdlets\CimCmdlets.psd1')
-if (-not ('UnionServiceIdentity' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'ServiceIdentity.cs') }
 
 function Plain([string]$Value) {
     if($Value -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+\\[^\\/]+\\)'){throw 'Absolute paths are required.'}
@@ -79,22 +77,11 @@ try {
         [IO.File]::Replace($replacement,$launcher,[System.Management.Automation.Language.NullString]::Value)
         '{"status":"replaced"}';exit 0
     }
-    Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class UnionUpdateArguments {
-    [DllImport("shell32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CommandLineToArgvW(string command,out int count);
-    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr value);
-    public static string[] Parse(string command){
-        int count;var ptr=CommandLineToArgvW(command,out count);
-        if(ptr==IntPtr.Zero)throw new InvalidOperationException("Cannot inspect process arguments.");
-        try{var args=new string[count];for(int i=0;i<count;i++)args[i]=Marshal.PtrToStringUni(Marshal.ReadIntPtr(ptr,i*IntPtr.Size));return args;}
-        finally{LocalFree(ptr);}
-    }
-}
-'@
+    . (Join-Path $PSScriptRoot 'load-service-native.ps1')
+    Use-UnionServiceIdentity
+    Use-UnionServiceNative
     $startup=[IO.File]::ReadAllText((Plain $config.startup_config)) | ConvertFrom-Json
-    $all=@(Get-CimInstance Win32_Process)
+    $all=@([UnionServiceNative]::ListProcesses())
     $roots=@();$trees=@();$results=@()
     foreach($target in $config.targets){
         $services=@($startup.services | Where-Object name -eq $target.service)
@@ -103,7 +90,7 @@ public static class UnionUpdateArguments {
         if(!$service.identity_arguments -or !$service.executable){throw 'Managed service identity is missing.'}
         $matches=@($all | Where-Object {
             $_.ExecutablePath -and (Same $_.ExecutablePath $service.executable) -and $_.CommandLine -and
-            (Has-Args ([UnionUpdateArguments]::Parse($_.CommandLine) | Select-Object -Skip 1) $service.identity_arguments)
+            (Has-Args ([UnionServiceNative]::ParseCommandLine($_.CommandLine) | Select-Object -Skip 1) $service.identity_arguments)
         })
         if($matches.Count -gt 1 -or ($Mode -ne 'Stop' -and $matches.Count -ne 1)){throw 'Expected one running managed service.'}
         if(!$matches.Count){continue}
@@ -120,7 +107,7 @@ public static class UnionUpdateArguments {
         foreach($other in @($startup.services | Where-Object name -notin $config.targets.service)){
             $overlap=@($all | Where-Object {
                 $members.ContainsKey([int]$_.ProcessId) -and $_.ExecutablePath -and (Same $_.ExecutablePath $other.executable) -and $_.CommandLine -and
-                (Has-Args ([UnionUpdateArguments]::Parse($_.CommandLine) | Select-Object -Skip 1) $other.identity_arguments)
+                (Has-Args ([UnionServiceNative]::ParseCommandLine($_.CommandLine) | Select-Object -Skip 1) $other.identity_arguments)
             })
             if($overlap.Count){throw 'Managed tree contains an unselected registered service.'}
         }
@@ -128,21 +115,21 @@ public static class UnionUpdateArguments {
         if($Mode -ne 'Stop'){
             $nodes=@($members.Values | Where-Object {
                 $_.ExecutablePath -and (Same $_.ExecutablePath $config.node_executable) -and $_.CommandLine -and
-                (Has-Args ([UnionUpdateArguments]::Parse($_.CommandLine) | Select-Object -Skip 1) @($ExpectedEntry))
+                (Has-Args ([UnionServiceNative]::ParseCommandLine($_.CommandLine) | Select-Object -Skip 1) @($ExpectedEntry))
             })
             if($nodes.Count -ne 1){throw 'Managed service did not load the expected runtime.'}
             if($Mode -eq 'Verify'){
                 if(!$service.ready_port -and !$target.health_url_file){throw 'A port or loopback health URL file is required.'}
                 if($service.ready_port){
-                    $listeners=@(Get-NetTCPConnection -LocalPort $service.ready_port -State Listen -ErrorAction SilentlyContinue)
-                    if(!$listeners.Count -or @($listeners | Where-Object {!$members.ContainsKey([int]$_.OwningProcess)}).Count){throw 'Readiness port does not belong to this service tree.'}
+                    $listeners=@([UnionServiceNative]::ListeningOwners([int]$service.ready_port))
+                    if(!$listeners.Count -or @($listeners | Where-Object {!$members.ContainsKey([int]$_)}).Count){throw 'Readiness port does not belong to this service tree.'}
                 }
                 if($target.health_url_file){
                     $url=[IO.File]::ReadAllText((Plain $target.health_url_file)).Trim().TrimEnd('/')
                     if($url -notmatch '^http://127\.0\.0\.1:(\d+)$'){throw 'Health probes must use a loopback HTTP URL.'}
                     $port=[int]$Matches[1]
-                    $listeners=@(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
-                    if(!$listeners.Count -or @($listeners | Where-Object {!$members.ContainsKey([int]$_.OwningProcess)}).Count){throw 'Health listener belongs to another service.'}
+                    $listeners=@([UnionServiceNative]::ListeningOwners($port))
+                    if(!$listeners.Count -or @($listeners | Where-Object {!$members.ContainsKey([int]$_)}).Count){throw 'Health listener belongs to another service.'}
                     if((Invoke-WebRequest -Uri ($url+'/readyz') -UseBasicParsing -TimeoutSec 2).StatusCode -ne 200){throw 'Service readiness failed.'}
                 }
             }
@@ -152,7 +139,7 @@ public static class UnionUpdateArguments {
     }
     if($Mode -eq 'Stop'){
         foreach($row in @($roots)+@($trees | Where-Object ProcessId -notin $roots.ProcessId)){
-            $current=Get-CimInstance Win32_Process -Filter "ProcessId=$($row.ProcessId)"
+            $current=[UnionServiceNative]::GetProcess([int]$row.ProcessId)
             if(!$current){continue}
             if($current.CreationDate -ne $row.CreationDate -or $current.ExecutablePath -ne $row.ExecutablePath){throw 'Reused process identity; stop refused.'}
             Stop-Process -Id $row.ProcessId -Force

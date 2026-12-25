@@ -84,6 +84,8 @@ test('B2: addCloudflareRedirectUri rejects IPv6 literals, trailing-dot localhost
     'https://localhost./cb',
     'https://sub.localhost./cb',
     'https://intranet/cb',
+    'https://.example.com/cb',
+    'https://a..b.com/cb',
   ]) {
     await assert.rejects(
       addCloudflareRedirectUri({ api_token: API_TOKEN, account_id: ACCOUNT_ID, app_id: APP_ID, redirect_uri: unsafe }, fetchImpl),
