@@ -18,17 +18,23 @@ export function usesExternalTunnel(channel: ChannelView) {
     !channel.service_names.some(name => name === 'cloudflare' || name.startsWith('cloudflare-tunnel'));
 }
 
+type RouteStep = string | { label: string; url: string };
 const cf = 'https://dash.cloudflare.com/?to=/:account/one/';
-const links: Record<string, [() => string, string, string?]> = {
+const cfZeroTrust: RouteStep = { label: 'Zero Trust', url: 'https://one.dash.cloudflare.com/' };
+const cfApps: RouteStep = { label: 'Applications', url: cf + 'access-controls/apps' };
+const cfTunnels: RouteStep = { label: 'Tunnels', url: 'https://dash.cloudflare.com/?to=/:account/tunnels' };
+const openAISettings: RouteStep = { label: 'Settings', url: 'https://platform.openai.com/settings' };
+
+const links: Record<string, [() => string, string, (string | RouteStep[])?]> = {
   domains: [() => c('domainsOverview'), 'https://dash.cloudflare.com/?to=/:account/domains', 'Domains → Overview'],
-  public_url: [() => 'Cloudflare Tunnels', 'https://dash.cloudflare.com/?to=/:account/tunnels', 'Networking → Tunnels'],
-  new_tunnel: [() => c('newTunnel'), 'https://dash.cloudflare.com/?to=/:account/tunnels/create', 'Networking → Tunnels → Create a tunnel'],
-  issuer: [() => c('teamSettings'), cf + 'settings', 'Zero Trust → Settings → Team name and domain'],
-  audience: [() => c('applications'), cf + 'access-controls/apps', 'Zero Trust → Access controls → Applications'],
-  new_application: [() => c('newApplication'), cf + 'access-controls/apps/self-hosted/add', 'Zero Trust → Access controls → Applications → Add an application → Self-hosted'],
-  otp: [() => c('identityProviders'), cf + 'integrations/identity-providers', 'Zero Trust → Integrations → Identity providers'],
-  tunnel_id: [() => 'OpenAI Tunnels', 'https://platform.openai.com/settings/organization/tunnels', 'Settings → Organization → Tunnels'],
-  openai_api_key: [() => c('keys'), 'https://platform.openai.com/settings/organization/api-keys', 'API keys'],
+  public_url: [() => 'Cloudflare Tunnels', 'https://dash.cloudflare.com/?to=/:account/tunnels', [cfZeroTrust, 'Networking → Tunnels']],
+  new_tunnel: [() => c('newTunnel'), 'https://dash.cloudflare.com/?to=/:account/tunnels/create', [cfZeroTrust, cfTunnels, 'Create a tunnel']],
+  issuer: [() => c('teamSettings'), cf + 'settings', [cfZeroTrust, 'Settings → Team name and domain']],
+  audience: [() => c('applications'), cf + 'access-controls/apps', [cfZeroTrust, 'Access controls → Applications']],
+  new_application: [() => c('newApplication'), cf + 'access-controls/apps/self-hosted/add', [cfZeroTrust, cfApps, 'Add an application → Self-hosted']],
+  otp: [() => c('identityProviders'), cf + 'integrations/identity-providers', [cfZeroTrust, 'Integrations → Identity providers']],
+  tunnel_id: [() => 'OpenAI Tunnels', 'https://platform.openai.com/settings/organization/tunnels', [openAISettings, 'Organization → Tunnels']],
+  openai_api_key: [() => c('keys'), 'https://platform.openai.com/settings/organization/api-keys', [openAISettings, 'Organization → API keys']],
 };
 links.allowed_email = links.audience;
 links.cloudflare_tunnel_token = links.public_url;
@@ -36,20 +42,31 @@ links.cloudflare_tunnel_token = links.public_url;
 // Reveal a stable route on return. The dashboard neither inspects the new tab
 // nor sends it the values in the form.
 export function OfficialLink({ url, route, children, className }: {
-  url: string; route?: string; children: ReactNode; className: string;
+  url: string; route?: string | RouteStep[]; children: ReactNode; className: string;
 }) {
   const [opened, setOpened] = useState('');
   const home = new URL('/', url);
+  const steps = typeof route === 'string' ? [route] : route;
   return <>
     <a href={url} className={className} target="_blank" rel="noopener noreferrer"
       onClick={() => setOpened(url)} onAuxClick={e => { if (e.button === 1) setOpened(url); }}>
       {children} <span aria-hidden="true">↗</span><span className="sr-only">{c('newTab')}</span>
     </a>
-    {route && opened === url && <span role="status" className="muted basis-full text-[13px] leading-relaxed wrap-anywhere">
+    {steps && steps.length > 0 && opened === url && <span role="status" className="muted basis-full text-[13px] leading-relaxed wrap-anywhere">
       {label('linkHelp')}{' '}
       <a href={home.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
         {home.hostname}<span className="sr-only">{c('newTab')}</span>
-      </a> → {route}
+      </a>
+      {steps.map((step, index) => (
+        <span key={index}>
+          {' → '}
+          {typeof step === 'string' ? step : (
+            <a href={step.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+              {step.label}<span className="sr-only">{c('newTab')}</span>
+            </a>
+          )}
+        </span>
+      ))}
     </span>}
   </>;
 }
