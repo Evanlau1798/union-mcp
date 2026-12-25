@@ -193,9 +193,9 @@ public static class UnionServiceNative
                 int status = NtQuerySystemInformation(SystemProcessInformationClass, buf, bufLen, out retLen);
                 if (status == StatusInfoLengthMismatch || status == StatusBufferTooSmall || status == StatusBufferOverflow)
                 {
-                    long next = Math.Max((long)retLen + 65536L, (long)bufLen * 2L);
-                    if (next > maxBufLen)
+                    if ((long)retLen > maxBufLen || bufLen >= maxBufLen)
                         throw new InvalidOperationException("Process table snapshot exceeds safe bound.");
+                    long next = Math.Min((long)maxBufLen, Math.Max((long)retLen + 65536L, (long)bufLen * 2L));
                     bufLen = (int)next;
                     continue;
                 }
@@ -253,7 +253,8 @@ public static class UnionServiceNative
                         if (!process.IsInvalid)
                         {
                             long created, exit, kernel, user;
-                            if (GetProcessTimes(process, out created, out exit, out kernel, out user) && exit == 0)
+                            if (GetProcessTimes(process, out created, out exit, out kernel, out user) && exit == 0
+                                && (entry.CreateTime <= 0 || created == entry.CreateTime))
                             {
                                 row.CreationDate = DateTime.FromFileTimeUtc(created);
                                 row.ExecutablePath = ReadImagePath(process, pathBuf);
