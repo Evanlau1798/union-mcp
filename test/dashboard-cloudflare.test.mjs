@@ -222,6 +222,7 @@ test('provisionCloudflare creates Access + Owner Allow FIRST, then Tunnel, Ingre
       allowed_email: 'owner@example.com',
       port: 28561,
       name: 'Muse Auto',
+      onboarding_platform: 'muse',
       autostart: false,
       start_immediately: false,
       cloudflared_executable: cfExe,
@@ -231,6 +232,9 @@ test('provisionCloudflare creates Access + Owner Allow FIRST, then Tunnel, Ingre
   assert.equal(res.channel.kind, 'http_cloudflare');
   assert.equal(res.channel.config.public_url, 'https://muse-p7.example.com');
   assert.equal(res.channel.config.issuer, 'https://demo-team.cloudflareaccess.com');
+  assert.equal(res.channel.config.onboarding_platform, 'muse');
+  assert.equal(res.channel.config.cf_account_id, ACCOUNT_ID);
+  assert.equal(res.channel.config.cf_access_app_id, APP_ID);
   const httpCfg = JSON.parse(readFileSync(res.channel.config.http_config_path, 'utf8'));
   assert.equal(httpCfg.audience, AUD_TAG);
   assert.deepEqual(secrets, [TUNNEL_TOKEN]);
@@ -321,12 +325,17 @@ test('provisionCloudflare rolls back Cloudflare resources in reverse order when 
 });
 
 test('addCloudflareRedirectUri appends exact HTTPS callback without dropping existing URIs and rejects unsafe URIs', async () => {
-  const cf = makeFakeCf({ appAllowedUris: ['https://keep.example/cb'] });
+  const cf = makeFakeCf({ appAllowedUris: ['https://keep.example/cb'], apps: [{ id: APP_ID, domain: 'muse.example.com' }] });
   const out = await addCloudflareRedirectUri(
     { api_token: API_TOKEN, account_id: ACCOUNT_ID, app_id: APP_ID, redirect_uri: 'https://muse.ai/oauth/callback' },
     cf.fetchImpl,
   );
   assert.deepEqual(out.allowed_uris, ['https://keep.example/cb', 'https://muse.ai/oauth/callback']);
+  const byHost = await addCloudflareRedirectUri(
+    { api_token: API_TOKEN, hostname: 'muse.example.com', redirect_uri: 'https://chatgpt.com/oauth/cb' },
+    cf.fetchImpl,
+  );
+  assert.deepEqual(byHost.allowed_uris, ['https://keep.example/cb', 'https://muse.ai/oauth/callback', 'https://chatgpt.com/oauth/cb']);
   for (const unsafe of [
     'http://muse.ai/oauth/callback',
     'https://localhost/cb',

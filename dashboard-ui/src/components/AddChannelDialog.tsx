@@ -13,7 +13,7 @@ import { Verification } from '@/onboarding/Verification';
 import { CloudflareAuto, CloudflareRedirectHelper, type CfAutoFooter, type CfAutoSession } from '@/onboarding/CloudflareAuto';
 import { cfLabel, CLOUDFLARE_TOKENS_MANAGE_URL } from '@/onboarding/cfAutoWords';
 import {
-  check, initial, makeDraft, matches, payload, saveStep, title, type Page, type Platform, type SetupDraft, type Values,
+  check, initial, makeDraft, matches, payload, platforms, resumeStep, saveStep, title, type Page, type Platform, type SetupDraft, type Values,
 } from '@/onboarding/flow';
 import { label } from '@/onboarding/words';
 import { useClients } from './ChannelClients';
@@ -86,12 +86,28 @@ export function AddChannelDialog(props: Props) {
   </GlassDialog>;
 }
 
+function rememberedPlatform(resume?: ChannelView): Platform | undefined {
+  if (!resume) return;
+  if (resume.kind === 'stdio_local') return 'desktop';
+  if (resume.kind === 'stdio_openai_tunnel') return 'chatgpt';
+  const stored = resume.config.onboarding_platform;
+  if (typeof stored === 'string' && (platforms as readonly string[]).includes(stored)) return stored as Platform;
+  const fromSession = resumeStep([resume]);
+  if (fromSession?.channel?.channel_id === resume.channel_id) return fromSession.p;
+  const checked = [...new Set((resume.setup_checks ?? []).map(c => c.platform))];
+  if (checked.length === 1 && (platforms as readonly string[]).includes(checked[0])) return checked[0] as Platform;
+  if (/^muse(?:\s+\d+)?$/i.test(resume.name)) return 'muse';
+  if (/^grok(?:\s+\d+)?$/i.test(resume.name)) return 'grok';
+  if (/^gemini(?:\s+\d+)?$/i.test(resume.name)) return 'gemini';
+}
+
 function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequest, onOpenChange, lock, draft, save}: Props & {
   lock:(v:boolean)=>void; draft?:SetupDraft; save:(draft?:SetupDraft)=>void;
 }) {
-  const single = resume?.kind === 'stdio_local' || resume?.kind === 'stdio_openai_tunnel';
+  const resumedPlatform = rememberedPlatform(resume);
+  const single = Boolean(resumedPlatform);
   const saved = continueDraft && !resume ? draft : undefined;
-  const [platform, setPlatform] = useState<Platform>(saved?.p ?? (resume?.kind === 'stdio_local' ? 'desktop' : 'chatgpt'));
+  const [platform, setPlatform] = useState<Platform>(saved?.p ?? resumedPlatform ?? 'chatgpt');
   const [kind, setKind] = useState<ChannelKind>(saved?.kind ?? resume?.kind ?? 'stdio_openai_tunnel');
   const [trail, setTrail] = useState<Page[]>(() => saved ? restoredSteps(saved, channels) : single ? ['attach'] : ['platform']);
   const page = trail[trail.length - 1];
@@ -324,15 +340,24 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
                   <PlatformSetup
                     channel={channel}
                     platform={platform}
-                    autoRedirect={cfSession ? <CloudflareRedirectHelper session={cfSession} onClear={() => setCfSession(undefined)} /> : undefined}
+                    autoRedirect={channel.kind === 'http_cloudflare'
+                      ? <CloudflareRedirectHelper channel={channel} session={cfSession} onSession={setCfSession} onClear={() => setCfSession(undefined)} />
+                      : undefined}
                   />
                 </div>
               </details>
             </> : <PlatformSetup
               channel={channel}
               platform={platform}
-              autoRedirect={cfSession ? <CloudflareRedirectHelper session={cfSession} onClear={() => setCfSession(undefined)} /> : undefined}
+              autoRedirect={channel.kind === 'http_cloudflare'
+                ? <CloudflareRedirectHelper channel={channel} session={cfSession} onSession={setCfSession} onClear={() => setCfSession(undefined)} />
+                : undefined}
             />)}
+            {!blocked && resume && channel.kind === 'http_cloudflare' && (
+              <button type="button" className="setup-link min-h-8! text-xs" onClick={() => { setCreated(undefined); setTrail(['platform']); }}>
+                {label('restartChoice')}
+              </button>
+            )}
           </>}
           {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified}
             inspect={onRequest && (request => {onOpenChange(false); onRequest(request);})} />}

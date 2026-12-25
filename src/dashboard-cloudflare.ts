@@ -45,6 +45,7 @@ const provisionSchema = z.object({
   slug: z.string().regex(SLUG_PATTERN).optional(),
   autostart: z.boolean().default(true),
   start_immediately: z.boolean().default(true),
+  onboarding_platform: z.enum(['chatgpt', 'muse', 'grok', 'gemini', 'other']).optional(),
   cloudflared_executable: z.string().min(1).max(1024).optional(),
 }).strict();
 
@@ -63,10 +64,11 @@ function validRedirectUri(raw: string) {
 
 const redirectUriSchema = z.object({
   api_token: cfTokenSchema,
-  account_id: z.string().regex(HEX32),
-  app_id: z.string().regex(APP_UUID),
+  account_id: z.string().regex(HEX32).optional(),
+  app_id: z.string().regex(APP_UUID).optional(),
+  hostname: z.string().trim().toLowerCase().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/).optional(),
   redirect_uri: z.url().max(512).refine(validRedirectUri, 'Provide an exact HTTPS callback URI without wildcards or localhost.'),
-}).strict();
+}).strict().refine(v => Boolean((v.account_id && v.app_id) || v.hostname), 'Provide account_id + app_id or hostname.');
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 type CfEnvelope<T> = { success?: boolean; errors?: { code?: number; message?: string }[]; result?: T };
@@ -329,6 +331,9 @@ export async function provisionCloudflare(
       issuer: `https://${teamDomain}`,
       audience: aud,
       allowed_email: input.allowed_email,
+      ...(input.onboarding_platform ? { onboarding_platform: input.onboarding_platform } : {}),
+      cf_account_id: input.account_id,
+      cf_access_app_id: appId,
       cloudflared_executable: exe,
       cloudflare_tunnel_token: tunnelToken,
     });
@@ -354,19 +359,40 @@ export async function provisionCloudflare(
 }
 
 export async function addCloudflareRedirectUri(raw: unknown, fetchImpl: FetchLike = fetch) {
-  const { api_token, account_id, app_id, redirect_uri } = redirectUriSchema.parse(raw);
+  const parsed = redirectUriSchema.parse(raw);
+  let accountId = parsed.account_id;
+  let appId = parsed.app_id;
+  if (!accountId || !appId) {
+    const inspected = await inspectCloudflare({ api_token: parsed.api_token }, fetchImpl);
+    for (const acc of inspected.accounts) {
+      const apps = await cfCall<{ id?: string; domain?: string }[]>(
+        fetchImpl, parsed.api_token, 'GET', `/accounts/${acc.id}/access/apps?per_page=100`,
+      );
+      const found = (Array.isArray(apps) ? apps : []).find(
+        a => typeof a.domain === 'string' && a.domain.toLowerCase() === parsed.hostname && typeof a.id === 'string',
+      );
+      if (found?.id) {
+        accountId = acc.id;
+        appId = found.id;
+        break;
+      }
+    }
+    if (!accountId || !appId) {
+      throw new UnionError('CF_NOT_FOUND', 'Could not find a matching Cloudflare Access application for this hostname.');
+    }
+  }
   const current = await cfCall<Record<string, unknown>>(
-    fetchImpl, api_token, 'GET', `/accounts/${account_id}/access/apps/${app_id}`,
+    fetchImpl, parsed.api_token, 'GET', `/accounts/${accountId}/access/apps/${appId}`,
   );
   const existingOauth = (current.oauth_configuration && typeof current.oauth_configuration === 'object'
     ? current.oauth_configuration : undefined) as Record<string, unknown> | undefined;
-  const nextOauth = oauthConfig(existingOauth, redirect_uri);
+  const nextOauth = oauthConfig(existingOauth, parsed.redirect_uri);
   const { created_at: _c, updated_at: _u, ...rest } = current;
   await cfCall(
-    fetchImpl, api_token, 'PUT', `/accounts/${account_id}/access/apps/${app_id}`,
+    fetchImpl, parsed.api_token, 'PUT', `/accounts/${accountId}/access/apps/${appId}`,
     { ...rest, oauth_configuration: nextOauth },
   );
-  return { app_id, allowed_uris: nextOauth.dynamic_client_registration.allowed_uris };
+  return { app_id: appId, allowed_uris: nextOauth.dynamic_client_registration.allowed_uris };
 }
 
 const CF_STATUS: Record<string, number> = {
@@ -381,6 +407,7 @@ const CF_STATUS: Record<string, number> = {
   CLIENT_REQUIRED: 412,
   INVALID_ZONE: 400,
   UNSAFE_PORT: 400,
+  CF_NOT_FOUND: 404,
   CF_UPSTREAM: 502,
 };
 

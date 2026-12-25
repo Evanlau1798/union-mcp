@@ -255,7 +255,7 @@ export const api = {
     channel:ChannelView;
     cloudflare:{account_id:string;app_id:string;tunnel_id:string;hostname:string;team_domain:string};
   }>('/api/cloudflare/provision',{method:'POST',body:JSON.stringify(payload)}),
-  cfRedirectUri:(payload:{api_token:string;account_id:string;app_id:string;redirect_uri:string})=>request<{
+  cfRedirectUri:(payload:{api_token:string;redirect_uri:string;account_id?:string;app_id?:string;hostname?:string})=>request<{
     app_id:string;allowed_uris:string[];
   }>('/api/cloudflare/redirect-uri',{method:'POST',body:JSON.stringify(payload)}),
   createChannel(payload: Record<string, unknown>): Promise<{ channel: ChannelView }> {

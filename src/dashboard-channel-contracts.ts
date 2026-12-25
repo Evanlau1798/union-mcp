@@ -42,6 +42,9 @@ const createHttpChannelSchema = z.object({
   cloudflared_executable: z.string().min(1).max(1024).optional(),
   cloudflared_metrics_port: z.number().int().min(1024).max(65535).optional(),
   cloudflare_tunnel_token: cloudflareCredential,
+  onboarding_platform: z.enum(['chatgpt', 'muse', 'grok', 'gemini', 'other']).optional(),
+  cf_account_id: z.string().regex(/^[0-9a-f]{32}$/i).optional(),
+  cf_access_app_id: z.string().regex(/^[0-9a-f-]{8,64}$/i).optional(),
   providers: optionalProvidersSchema,
 }).strict();
 

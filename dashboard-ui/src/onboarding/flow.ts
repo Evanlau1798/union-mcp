@@ -78,6 +78,7 @@ export function payload(kind: ChannelKind, {form: f, channels, clients}: Fields,
   return {
     ...base, port: Number(f.port), public_url: publicOrigin(f.origin), issuer: normalizeIssuer(f.issuer),
     audience: f.audience.trim(), allowed_email: f.email.trim(),
+    ...(platform !== 'desktop' && {onboarding_platform: platform}),
     ...(!f.external && {cloudflared_executable: path || clients.found?.cloudflared}),
     ...(!f.external && !f.later && {cloudflare_tunnel_token: normalizeCloudflareTunnelToken(f.secret)}),
   };

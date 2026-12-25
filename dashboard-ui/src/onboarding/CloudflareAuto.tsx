@@ -1,23 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError } from '@/api';
+import { api } from '@/api';
 import { t } from '@/i18n';
 import type { ChannelView } from '@/types';
 import { GlassButton, GlassInput, GlassSelect } from '@/components/liquid-glass';
 import type { Clients } from '@/components/ChannelClients';
 import { suggestion, type Platform } from './flow';
 import { label } from './words';
-import {
-  cfLabel,
-  CLOUDFLARE_TOKEN_TEMPLATE_URL,
-  CLOUDFLARE_TOKENS_MANAGE_URL,
-} from './cfAutoWords';
+import { cfLabel, CLOUDFLARE_TOKEN_TEMPLATE_URL } from './cfAutoWords';
+import { mapCfError, type CfAutoSession } from './CloudflareRedirect';
 
-export type CfAutoSession = {
-  apiToken: string;
-  accountId: string;
-  appId: string;
-  hostname: string;
-};
+export { CloudflareRedirectHelper, type CfAutoSession } from './CloudflareRedirect';
 
 export type CfAutoFooter = {
   label: string;
@@ -28,20 +20,6 @@ export type CfAutoFooter = {
 type InspectData = Awaited<ReturnType<typeof api.cfInspect>>;
 
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function mapCfError(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.code === 'CF_UNAUTHORIZED') return cfLabel('errUnauthorized');
-    if (err.code === 'CF_FORBIDDEN') return cfLabel('errForbidden');
-    if (err.code === 'HOSTNAME_IN_USE' || err.code === 'ACCESS_APP_EXISTS' || err.code === 'HOST_IN_USE') {
-      return cfLabel('errHostnameUsed');
-    }
-    if (err.code === 'ZERO_TRUST_REQUIRED') return cfLabel('noZeroTrust');
-    if (err.code === 'PORT_CONFLICT') return label('portBusy');
-    return err.message;
-  }
-  return err instanceof Error ? err.message : cfLabel('errUnauthorized');
-}
 
 export function CloudflareAuto({
   platform,
@@ -155,6 +133,7 @@ export function CloudflareAuto({
         allowed_email: cleanEmail,
         port: portCheck.port,
         name: channelName.trim() || suggestion('http_cloudflare', channels, platform),
+        ...(platform !== 'desktop' ? { onboarding_platform: platform } : {}),
         autostart: true,
         start_immediately: true,
         ...(exe ? { cloudflared_executable: exe } : {}),
@@ -367,85 +346,5 @@ export function CloudflareAuto({
 
       {error && <p className="setup-error text-[13px]" role="alert">{error}</p>}
     </>
-  );
-}
-
-export function CloudflareRedirectHelper({
-  session,
-  onClear,
-}: {
-  session: CfAutoSession;
-  onClear: () => void;
-}) {
-  const [uri, setUri] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [savedUris, setSavedUris] = useState<string[]>([]);
-  const [error, setError] = useState('');
-
-  async function saveUri() {
-    const trimmed = uri.trim();
-    if (!trimmed) return;
-    setError('');
-    setSaving(true);
-    try {
-      const res = await api.cfRedirectUri({
-        api_token: session.apiToken,
-        account_id: session.accountId,
-        app_id: session.appId,
-        redirect_uri: trimmed,
-      });
-      setSavedUris(res.allowed_uris);
-      setUri('');
-    } catch (err) {
-      setError(mapCfError(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="grid min-w-0 gap-1.5">
-      <label htmlFor="cf-auto-redirect" className="text-[13px] font-medium">{cfLabel('redirectTitle')}</label>
-      <div className="flex flex-wrap items-center gap-2">
-        <GlassInput
-          id="cf-auto-redirect"
-          size="lg"
-          material="tinted"
-          optics={{ shadow: 0 }}
-          className="min-w-0 flex-1"
-          clearLabel={t('清除')}
-          spellCheck={false}
-          disabled={saving}
-          placeholder={cfLabel('redirectPlaceholder')}
-          value={uri}
-          onValueChange={v => { setUri(v); setError(''); }}
-        />
-        <GlassButton
-          type="button"
-          size="md"
-          material="clear"
-          pull={false}
-          disabled={saving || !uri.trim().startsWith('https://')}
-          onClick={() => void saveUri()}
-        >
-          {saving ? cfLabel('redirectSaving') : cfLabel('redirectBtn')}
-        </GlassButton>
-      </div>
-      <p className="muted text-xs leading-relaxed">{cfLabel('redirectHint')}</p>
-      {savedUris.length > 0 && (
-        <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-          {cfLabel('redirectSaved')}
-        </p>
-      )}
-      {error && <p role="alert" className="setup-error text-xs">{error}</p>}
-      <div className="flex flex-wrap items-center gap-3">
-        <a className="muted text-xs underline underline-offset-2" href={CLOUDFLARE_TOKENS_MANAGE_URL} target="_blank" rel="noopener noreferrer">
-          {cfLabel('openTokens')} ↗
-        </a>
-        <button type="button" className="muted cursor-pointer text-xs underline underline-offset-2" onClick={onClear}>
-          {cfLabel('clearToken')}
-        </button>
-      </div>
-    </div>
   );
 }

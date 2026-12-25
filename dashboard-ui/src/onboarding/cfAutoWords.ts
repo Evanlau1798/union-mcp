@@ -138,6 +138,8 @@ const phrases = {
   revokeHint: ['完成驗證後，建議回到 Cloudflare 撤銷本次一次性設定權杖（本機不保留）。', 'Once verified, you can revoke the one-time setup token in Cloudflare (not stored locally).', '完成验证后，建议回到 Cloudflare 撤销本次一次性设置令牌（本机不保留）。', '確認完了後は、一時設定トークンを Cloudflare で取り消すことをおすすめします（ローカルには保存されません）。'],
   openTokens: ['前往 Cloudflare 撤銷／管理權杖', 'Manage / revoke tokens in Cloudflare', '前往 Cloudflare 撤销／管理令牌', 'Cloudflare でトークンを管理'],
   clearToken: ['清除記憶體中的暫時權杖', 'Clear token from memory', '清除内存中的临时令牌', 'メモリからトークンを消去'],
+  resumeTokenHint: ['重新開啟後暫時權杖已清除；若要由 Union 自動寫入回呼網址，請貼入一次性 Cloudflare API Token。', 'The temporary token was cleared on reload. Paste a Cloudflare API token to add the callback automatically.', '重新打开后临时令牌已清除；若要由 Union 自动写入回调地址，请粘贴一次性 Cloudflare API Token。', '再読み込みで一時トークンは消去されました。自動登録するには Cloudflare API トークンを貼り付けてください。'],
+  manualCallback: ['改為手動在 Cloudflare 新增', 'Or add manually in Cloudflare', '改为手动在 Cloudflare 添加', 'Cloudflare で手動追加する'],
   errUnauthorized: ['Cloudflare 拒絕了這組 API Token，請確認是否複製完整或已過期。', 'Cloudflare rejected this API token. Check that it is complete and active.', 'Cloudflare 拒绝了此 API Token，请确认是否复制完整或已过期。', 'Cloudflare がこの API トークンを拒否しました。内容と有効期限を確認してください。'],
   errForbidden: ['此 API Token 權限不足，請透過上方連結保留全部 5 項權限重新建立。', 'This API token is missing required permissions. Re-create it using the link above with all 5 permissions.', '此 API Token 权限不足，请通过上方链接保留全部 5 项权限重新创建。', '必要な権限が不足しています。上のリンクから 5 つの権限を含めて再作成してください。'],
   errHostnameUsed: ['此子網域在 Cloudflare 已有 DNS 紀錄或 Access 應用程式，請換一個全新子網域名稱。', 'This subdomain already has a DNS record or Access app in Cloudflare. Choose an unused subdomain.', '此子域名在 Cloudflare 已有 DNS 记录或 Access 应用，请换一个全新子域名前缀。', 'このサブドメインはすでに Cloudflare で使用中です。別の名前を指定してください。'],
