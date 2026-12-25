@@ -8,9 +8,9 @@ import {advance,findRule,installScheduler,invalidate,recordRun,transaction,type 
 import {intervalKey,nextOccurrences} from './calendar.js';
 
 const due="state='active' AND next_at IS NOT NULL";
-export function head(db:DatabaseSync){
+export function head(db:DatabaseSync,external=true){
   const paused=db.prepare('SELECT paused FROM automation_control WHERE id=1').get()?.paused;
-  const queued=!paused&&(db.prepare("SELECT 1 FROM automation_runs WHERE state='queued' LIMIT 1").get()||hasPendingEvents(db));
+  const queued=!paused&&(db.prepare("SELECT 1 FROM automation_runs WHERE state='queued' LIMIT 1").get()||hasPendingEvents(db,external));
   const first=paused?undefined:queued||outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
   const deadline=db.prepare('SELECT deadline FROM automation_pending ORDER BY deadline LIMIT 1').get()?.deadline;
   return deadline==null?first:first==null?deadline:Math.min(Number(first),Number(deadline));
@@ -42,7 +42,7 @@ function occurrence(rule:Rule,now:number){
 
 export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>true,external=true){
   installScheduler(db);
-  const first=head(db);
+  const first=head(db,external);
   if(first==null||Number(first)>now||!available())return 0;
   return transaction(db,()=>{
     const acquired=db.prepare(`UPDATE automation_control SET owner=?,until=?,
@@ -74,7 +74,7 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
     }
     let eventHandled=0,eventChanged=0;
     if(!acquired.paused&&adjusted<16){
-      const cursors=nextPendingEventCursors(db,16);
+      const cursors=nextPendingEventCursors(db,16,external);
       for(const cursor of cursors){
         if(eventHandled>=16)break;
         const rule=findRule(db,cursor.rule_id);
@@ -158,13 +158,13 @@ export function startScheduler(path:string,available:()=>boolean,external=true){
     clearTimeout(timer);
     timer=undefined;
     try{
-      const first=head(db);
+      const first=head(db,external);
       if(first==null)return;
       const now=Date.now();
       if(Number(first)>now)return schedule(Number(first)-now);
       if(!available())return schedule(1000);
       const count=tick(db,owner,now,available,external);
-      const next=head(db);
+      const next=head(db,external);
       if(next!=null)schedule(Math.max(count?5:500,Number(next)-Date.now()));
     }catch{
       // A failed transaction never takes ownership of the occurrence.

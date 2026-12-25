@@ -44,7 +44,7 @@ export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessa
       if(sub||req.method!=='POST')return false;
       if(!local)throw new ScheduleError(403,'LOCAL_ONLY');
       const input=sourceToggle.parse(await readJsonBody(req));
-      sendJson(res,200,setSourceEnabled(db,input.source,input.enabled,local,available,input.operation_id));
+      sendJson(res,200,setSourceEnabled(db,input.source,input.enabled,local,available,input.operation_id,external));
       return true;
     }
     if(id==='control'){
@@ -52,7 +52,7 @@ export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessa
       if(req.method==='GET'){
         const allowed=local&&external&&coordinating();
         sendJson(res,200,{...controlState(db),local,isolated:!external,external:allowed,
-          destinations:allowed?privateDestinations(db):[],sources:local?listSources(db):[]});
+          destinations:allowed?privateDestinations(db):[],sources:local?listSources(db,external):[]});
       }
       else if(req.method==='POST')sendJson(res,200,updateControl(db,await readJsonBody(req),local,available));
       else return false;
@@ -63,8 +63,10 @@ export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessa
     }else if(req.method==='POST'&&sub!=='runs'){
       const body=await readJsonBody(req);
       if(!external&&body&&typeof body==='object'&&('target' in body||
+        ('trigger' in body&&body.trigger&&typeof body.trigger==='object'&&(body.trigger as {source?:string}).source==='github.issues')||
         id&&(!('action' in body)||!['cancel','delete','pause','ack'].includes(String(body.action)))&&
-        db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=?').get(id)))
+        (db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=?').get(id)||
+          db.prepare("SELECT 1 FROM automation_rules WHERE id=? AND json_extract(trigger,'$.source')='github.issues'").get(id))))
         throw new ScheduleError(403,'LOCAL_REMINDERS_ONLY');
       let confirmed=false;
       const opId=body&&typeof body==='object'&&'operation_id' in body&&typeof body.operation_id==='string'?body.operation_id:undefined;

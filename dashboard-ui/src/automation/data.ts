@@ -28,7 +28,7 @@ export function errorText(err:unknown) {
   PASSWORD_REQUIRED:'驗證失敗',INVALID_CREDENTIALS:'驗證失敗',CONFIRM_TARGET:'驗證失敗',
   LOCAL_ONLY:'本機限定',VERSION_CONFLICT:'資料已更新',LIMIT_REACHED:'已達上限',PAUSED:'暫停中',
   NOT_ACTIVE:'未啟用',NOT_RUNNING:'已取消',ONCE_CONSUMED:'已結束',MAINTENANCE:'維護中',
-  SAFETY_HOLD:'已拒絕',PERMISSION_DENIED:'本機限定',SOURCE_DISABLED:'事件來源已停用',
+  SAFETY_HOLD:'已拒絕',PERMISSION_DENIED:'本機限定',SOURCE_DISABLED:'事件來源已停用',REPO_NOT_ALLOWED:'事件來源已停用',
   LOCAL_REMINDERS_ONLY:'隔離提示',PREVIEW_ONLY:'隔離提示',MISSING_BUDGET:'無效規則'};
  return a(err instanceof ApiError&&codes[err.code]||'操作失敗');
 }

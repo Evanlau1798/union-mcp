@@ -217,15 +217,25 @@ export class WorkEvents {
     }
     if (!allowed()) throw invalid();
     const expires = Date.now() + Math.min(input.ttlMs ?? Infinity, maxTtl());
-    const result = this.db.prepare(`UPDATE work_event_links AS s SET
-      id=?, owner=?, target=?, room=?, expires=?, verified=?, sealed=?, version=version+1,
-      position=coalesce(position,coalesce((SELECT seq FROM sqlite_sequence WHERE name='work_notifications'),0))
-      WHERE ticket=? AND kind=? AND (owner IS NULL OR owner=?) AND version=? AND expires>? AND EXISTS (
-        SELECT 1 FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
-        WHERE a.id=s.actor AND ${authorizedEvent} AND s.kind IN (${selected}) AND (? IS NULL OR EXISTS (${membership()})))`)
-      .run(id, this.owner, tag, room, expires, verified, sealed, ticket, name, this.owner, row.version, Date.now(), room, room);
-    if (!result.changes) throw invalid();
-    if(actor&&name==='work.direct_message')attestSender(this.db,actor,'webhook',id,Number(row.version)+1);
+    const hostDigest = hash(new URL(url).hostname.replace(/\.$/, '').toLowerCase());
+    const commitBind = () => {
+      const result = this.db.prepare(`UPDATE work_event_links AS s SET
+        id=?, owner=?, target=?, room=?, expires=?, verified=?, sealed=?, version=version+1,
+        position=coalesce(position,coalesce((SELECT seq FROM sqlite_sequence WHERE name='work_notifications'),0))
+        WHERE ticket=? AND kind=? AND (owner IS NULL OR owner=?) AND version=? AND expires>? AND EXISTS (
+          SELECT 1 FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
+          WHERE a.id=s.actor AND ${authorizedEvent} AND s.kind IN (${selected}) AND (? IS NULL OR EXISTS (${membership()})))`)
+        .run(id, this.owner, tag, room, expires, verified, sealed, ticket, name, this.owner, row.version, Date.now(), room, room);
+      if (!result.changes) throw invalid();
+      this.db.prepare('INSERT OR REPLACE INTO work_event_callback_digests(id,digest) VALUES(?,?)').run(id, hostDigest);
+      if(actor&&name==='work.direct_message')attestSender(this.db,actor,'webhook',id,Number(row.version)+1);
+    };
+    if (this.db.isTransaction) commitBind();
+    else {
+      this.db.exec('BEGIN IMMEDIATE');
+      try { commitBind(); this.db.exec('COMMIT'); }
+      finally { if (this.db.isTransaction) this.db.exec('ROLLBACK'); }
+    }
     return { id, refreshBefore: new Date(expires).toISOString(), cursor: null, truncated: false };
   }
 
@@ -291,6 +301,13 @@ export class WorkEvents {
       try {
         const target = await this.decode(id, row.sealed as Uint8Array);
         failure = 'transport';
+        if (URL.canParse(target.url)) {
+          try {
+            const hostDigest = hash(new URL(target.url).hostname.replace(/\.$/, '').toLowerCase());
+            this.db.prepare('INSERT OR IGNORE INTO work_event_callback_digests(id,digest) SELECT ?,? WHERE EXISTS(SELECT 1 FROM work_event_links WHERE id=?)')
+              .run(id, hostDigest, id);
+          } catch { /* Opportunistic backfill for pre-P5b subscriptions. */ }
+        }
         if (allowed()) {
           const eventId = 'evt_' + hash(id + ':' + notification + (notification<0 ? ':'+item.reminders+':'+item.notified : ''));
           const event = { eventId, name: row.kind, timestamp: new Date(Number(item.created)).toISOString(),

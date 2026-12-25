@@ -37,6 +37,8 @@ export function installAgentGrants(db:DatabaseSync){
       seq INTEGER PRIMARY KEY AUTOINCREMENT,created INTEGER NOT NULL,rule_id TEXT,version INTEGER,
       source TEXT NOT NULL,action TEXT NOT NULL,outcome TEXT NOT NULL,reason TEXT);
     CREATE INDEX IF NOT EXISTS automation_audit_rule ON automation_audit(rule_id,seq DESC);
+    CREATE INDEX IF NOT EXISTS automation_gh_rl_audit ON automation_audit(created DESC)
+      WHERE action='github_ingest' AND reason='rate_limited';
     CREATE TRIGGER IF NOT EXISTS automation_agent_target_revoked AFTER UPDATE OF revoked ON automation_targets
       WHEN new.revoked=1 BEGIN
         UPDATE automation_agent_grants SET revoked=1,permissions='[]',approved_at=NULL WHERE rule_id=new.rule_id;
@@ -53,9 +55,9 @@ export function contentEpoch(db:DatabaseSync,ruleId:string){
   return Number(db.prepare('SELECT content_version FROM automation_rule_epochs WHERE rule_id=?').get(ruleId)?.content_version??1);
 }
 
-export function audit(db:DatabaseSync,ruleId:string|null,version:number|null,source:'agent'|'owner'|'system',action:string,outcome:string,reason?:string){
+export function audit(db:DatabaseSync,ruleId:string|null,version:number|null,source:'agent'|'owner'|'system',action:string,outcome:string,reason?:string,created=Date.now()){
   db.prepare('INSERT INTO automation_audit(created,rule_id,version,source,action,outcome,reason) VALUES(?,?,?,?,?,?,?)')
-    .run(Date.now(),ruleId,version,source,action,outcome,reason??null);
+    .run(created,ruleId,version,source,action,outcome,reason??null);
 }
 
 export function publicAgentGrant(db:DatabaseSync,ruleId:string,version:number){

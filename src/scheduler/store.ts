@@ -1,5 +1,5 @@
 import {ackRun,advanceAgentGrant,attentionCount,audit,hasSafetyHold,installAgentGrants,permissionsSchema,publicAgentGrant,revokeAgentGrant,setContentEpoch,syncGrantOnEnable,unknownCond} from './grants.js';
-import {armEventRule,deleteEventRule,eventTriggerSchema,installEvents,isSourceEnabled,type EventTrigger} from './events.js';
+import {armEventRule,deleteEventRule,eventTriggerSchema,installEvents,isSourceEnabled,isTriggerAuthorized,type EventTrigger} from './events.js';
 import {armRule,installControl} from './control.js';
 import {installTargets,destination,privateRule,approveTarget,publicTarget,setTarget,grantFor,dispatchPrivate} from './private.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -239,7 +239,10 @@ export function changeRule(db:DatabaseSync,id:string|undefined,verb:'create'|'ed
         if(perms!==undefined&&(perms.length>0||!hasGrant)&&(!local||!confirmed))throw new ScheduleError(403,'CONFIRM_TARGET');
         if(enable&&!local&&(!rule.approved||rule.trigger.type==='event'||privateRule(db,key)||grantFor(db,key)))throw new ScheduleError(403,'LOCAL_ONLY');
         if(enable&&rule.state==='active'||!enable&&rule.state!=='active')throw new ScheduleError(409,'INVALID_STATE');
-        if(enable&&rule.trigger.type==='event'&&!isSourceEnabled(db,rule.trigger.source))throw new ScheduleError(409,'SOURCE_DISABLED');
+        if(enable&&rule.trigger.type==='event'){
+          if(!isSourceEnabled(db,rule.trigger.source))throw new ScheduleError(409,'SOURCE_DISABLED');
+          if(!isTriggerAuthorized(db,rule.trigger))throw new ScheduleError(409,'REPO_NOT_ALLOWED');
+        }
         if(enable&&hasSafetyHold(db,key))throw new ScheduleError(409,'SAFETY_HOLD');
         if(enable)approveTarget(db,rule,local&&confirmed);
         const next=enable?nextTime(rule,now):null;

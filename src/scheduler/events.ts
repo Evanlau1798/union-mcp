@@ -1,13 +1,14 @@
 import type {DatabaseSync} from 'node:sqlite';
 import * as z from 'zod/v4';
 import {ScheduleError} from './errors.js';
+import {githubEventTriggerSchema,hasVerifiedGitHubIntake,installGitHub} from './github.js';
 import {audit} from './grants.js';
 
-export const EVENT_SOURCES=['work.task_completed'] as const;
+export const EVENT_SOURCES=['work.task_completed','github.issues'] as const;
 export type EventSource=(typeof EVENT_SOURCES)[number];
 const sourceSet=new Set<string>(EVENT_SOURCES);
 
-export const eventTriggerSchema=z.strictObject({
+const taskEventTriggerSchema=z.strictObject({
   type:z.literal('event'),
   source:z.literal('work.task_completed'),
   room_id:z.uuid().optional(),
@@ -15,6 +16,7 @@ export const eventTriggerSchema=z.strictObject({
   allow_automation:z.boolean().default(false),
   max_depth:z.int().min(1).max(4).default(2),
 });
+export const eventTriggerSchema=z.discriminatedUnion('source',[taskEventTriggerSchema,githubEventTriggerSchema]);
 export type EventTrigger=z.infer<typeof eventTriggerSchema>;
 
 export type EventRow={
@@ -108,23 +110,41 @@ export function installEvents(db:DatabaseSync){
     const seed=db.prepare('INSERT OR IGNORE INTO automation_sources(source,enabled,updated) VALUES(?,?,?)');
     for(const src of EVENT_SOURCES)seed.run(src,src==='work.task_completed'?1:0,now);
   }
+  installGitHub(db);
   ensureTaskTrigger(db);
 }
 
 export function isSourceEnabled(db:DatabaseSync,source:string){
   if(!sourceSet.has(source)||!hasTable(db,'automation_sources'))return false;
+  if(source==='github.issues'&&!hasVerifiedGitHubIntake(db))return false;
   return Number(db.prepare('SELECT enabled FROM automation_sources WHERE source=?').get(source)?.enabled??0)===1;
 }
 
-export function listSources(db:DatabaseSync){
-  const placeholders=EVENT_SOURCES.map(()=>'?').join(',');
-  const rows=db.prepare(`SELECT source,enabled,updated FROM automation_sources WHERE source IN (${placeholders}) ORDER BY source`).all(...EVENT_SOURCES);
+export function isTriggerAuthorized(db:DatabaseSync,trigger:EventTrigger){
+  if(!isSourceEnabled(db,trigger.source))return false;
+  if(trigger.source==='github.issues'){
+    if(!hasTable(db,'automation_github_repos'))return false;
+    const row=db.prepare('SELECT actions FROM automation_github_repos WHERE repo_id=?').get(trigger.repo_id) as {actions:string}|undefined;
+    if(!row)return false;
+    if(trigger.actions){
+      const allowed=new Set<string>(JSON.parse(row.actions) as string[]);
+      if(!trigger.actions.every(a=>allowed.has(a)))return false;
+    }
+  }
+  return true;
+}
+
+export function listSources(db:DatabaseSync,external=true){
+  const visible=EVENT_SOURCES.filter(s=>s!=='github.issues'||(external&&hasVerifiedGitHubIntake(db)));
+  const placeholders=visible.map(()=>'?').join(',');
+  const rows=db.prepare(`SELECT source,enabled,updated FROM automation_sources WHERE source IN (${placeholders}) ORDER BY source`).all(...visible);
   return rows.map(r=>({source:String(r.source),enabled:Number(r.enabled)===1,updated:Number(r.updated)}));
 }
 
-export function setSourceEnabled(db:DatabaseSync,source:string,enabled:boolean,local:boolean,available=()=>true,operationId?:string){
+export function setSourceEnabled(db:DatabaseSync,source:string,enabled:boolean,local:boolean,available=()=>true,operationId?:string,external=true){
   if(!local)throw new ScheduleError(403,'LOCAL_ONLY');
   if(!sourceSet.has(source))throw new ScheduleError(400,'INVALID_SOURCE');
+  if(!external&&source==='github.issues'&&enabled)throw new ScheduleError(403,'LOCAL_REMINDERS_ONLY');
   const apply=()=>{
     const now=Date.now();
     const digest='source:'+source+':'+Number(enabled);
@@ -133,9 +153,11 @@ export function setSourceEnabled(db:DatabaseSync,source:string,enabled:boolean,l
       const replay=db.prepare('SELECT digest,result FROM automation_control_log WHERE op=?').get(operationId);
       if(replay){
         if(replay.digest!==digest)throw new ScheduleError(409,'OPERATION_CONFLICT');
-        return JSON.parse(String(replay.result)) as {sources:ReturnType<typeof listSources>};
+        const cached=JSON.parse(String(replay.result)) as {sources:ReturnType<typeof listSources>};
+        return external?cached:{sources:cached.sources.filter(s=>s.source!=='github.issues')};
       }
     }
+    if(source==='github.issues'&&enabled&&!hasVerifiedGitHubIntake(db))throw new ScheduleError(409,'INTAKE_NOT_CONFIGURED');
     if(enabled&&!available())throw new ScheduleError(409,'MAINTENANCE');
     const prev=Number(db.prepare('SELECT enabled FROM automation_sources WHERE source=?').get(source)?.enabled??0)===1;
     if(prev!==enabled){
@@ -148,7 +170,7 @@ export function setSourceEnabled(db:DatabaseSync,source:string,enabled:boolean,l
       audit(db,null,null,'owner','source:'+source,enabled?'enabled':'disabled');
       db.exec('UPDATE automation_control SET revision=revision+1 WHERE id=1;UPDATE config SET rev=rev+1 WHERE id=1');
     }
-    const result={sources:listSources(db)};
+    const result={sources:listSources(db,external)};
     if(operationId)db.prepare('INSERT INTO automation_control_log VALUES(?,?,?,?)').run(operationId,digest,now,JSON.stringify(result));
     return result;
   };
@@ -182,21 +204,25 @@ export function deleteEventRule(db:DatabaseSync,ruleId:string){
   if(hasTable(db,'automation_event_cursors'))db.prepare('DELETE FROM automation_event_cursors WHERE rule_id=?').run(ruleId);
 }
 
-export function hasPendingEvents(db:DatabaseSync){
+export function hasPendingEvents(db:DatabaseSync,external=true){
   if(!hasTable(db,'automation_event_cursors'))return false;
+  const allowGh=external&&hasVerifiedGitHubIntake(db);
+  const ext=allowGh?'':"AND c.source_id!='github.issues'";
   return !!db.prepare(`SELECT 1 FROM automation_event_cursors c
     JOIN automation_rules r ON r.id=c.rule_id
     JOIN automation_sources s ON s.source=c.source_id
-    WHERE r.state='active' AND s.enabled=1
+    WHERE r.state='active' AND s.enabled=1 ${ext}
       AND EXISTS(SELECT 1 FROM automation_events e WHERE e.source_id=c.source_id AND e.seq>c.last_seq)
     LIMIT 1`).get();
 }
 
-export function nextPendingEventCursors(db:DatabaseSync,limit=16){
+export function nextPendingEventCursors(db:DatabaseSync,limit=16,external=true){
+  const allowGh=external&&hasVerifiedGitHubIntake(db);
+  const ext=allowGh?'':"AND c.source_id!='github.issues'";
   return db.prepare(`SELECT c.rule_id,c.source_id,c.last_seq FROM automation_event_cursors c
     JOIN automation_rules r ON r.id=c.rule_id
     JOIN automation_sources s ON s.source=c.source_id
-    WHERE r.state='active' AND s.enabled=1
+    WHERE r.state='active' AND s.enabled=1 ${ext}
       AND EXISTS(SELECT 1 FROM automation_events e WHERE e.source_id=c.source_id AND e.seq>c.last_seq)
     ORDER BY c.last_seq,c.rule_id LIMIT ?`).all(limit) as Array<{rule_id:string;source_id:string;last_seq:number}>;
 }
@@ -212,6 +238,27 @@ export function advanceEventCursor(db:DatabaseSync,ruleId:string,seq:number){
 
 export function matchEvent(db:DatabaseSync,rule:{id:string;version:number},trigger:EventTrigger,ev:EventRow,now:number):
   {ok:true;lineage:string[];depth:number;rootRun:string|null}|{ok:false}{
+  if(trigger.source==='github.issues'){
+    if(ev.source_id!=='github.issues')return {ok:false};
+    let parsed:{repo_id?:unknown;repo_epoch?:unknown;action?:unknown};
+    try{parsed=JSON.parse(ev.payload)}catch{return {ok:false}}
+    if(parsed.repo_id!==trigger.repo_id)return {ok:false};
+    if(trigger.actions&&!trigger.actions.includes(ev.action as typeof trigger.actions[number]))return {ok:false};
+    if(!hasVerifiedGitHubIntake(db)){
+      audit(db,rule.id,rule.version,'system','event_skip','blocked','revoked');
+      return {ok:false};
+    }
+    const repoRow=db.prepare('SELECT actions,epoch FROM automation_github_repos WHERE repo_id=?').get(trigger.repo_id) as {actions:string;epoch:string}|undefined;
+    if(!repoRow||!parsed.repo_epoch||parsed.repo_epoch!==repoRow.epoch||!(JSON.parse(repoRow.actions) as string[]).includes(ev.action)){
+      audit(db,rule.id,rule.version,'system','event_skip','blocked','revoked');
+      return {ok:false};
+    }
+    if(ev.expires_at!==null&&now>=ev.expires_at){
+      audit(db,rule.id,rule.version,'system','event_skip','skipped','expired');
+      return {ok:false};
+    }
+    return {ok:true,lineage:[],depth:0,rootRun:null};
+  }
   if(ev.source_id==='work.task_completed'&&hasTable(db,'dev_compactions')&&
     db.prepare('SELECT 1 FROM dev_compactions WHERE task=?').get(ev.entity_id))return {ok:false};
   if(trigger.room_id&&ev.room_id!==trigger.room_id)return {ok:false};

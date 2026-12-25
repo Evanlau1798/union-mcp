@@ -37,6 +37,9 @@ export function install(db: DatabaseSync) {
       lease TEXT, PRIMARY KEY(ticket,kind));
     CREATE INDEX IF NOT EXISTS work_event_actor ON work_event_links(actor);
     CREATE INDEX IF NOT EXISTS work_event_ready ON work_notifications(actor,kind,id);
+    CREATE TABLE IF NOT EXISTS work_event_callback_digests(
+      id TEXT PRIMARY KEY REFERENCES work_event_links(id) ON DELETE CASCADE,digest TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS work_event_cb_digest ON work_event_callback_digests(digest);
     CREATE TABLE IF NOT EXISTS work_event_epochs(
       actor TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE, epoch TEXT NOT NULL);
     CREATE TRIGGER IF NOT EXISTS work_event_reset AFTER UPDATE OF secret,archived ON agents
