@@ -52,7 +52,7 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={isolatedScheduler?:boolean;canSchedule?:()=>boolean;preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;artifactsRoot?:string;
+type Dependencies={isolatedScheduler?:boolean;canSchedule?:()=>boolean;preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;artifactsRoot?:string;runChannelMutation?:<T>(work:()=>Promise<T>|T)=>Promise<T>;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
@@ -76,7 +76,7 @@ export function createDashboardRoutes(deps:Dependencies){
  let restart: RestartProgress | null = null;
  const mutateChannel=async<T>(work:()=>Promise<T>|T):Promise<T>=>{
    if(lifecycleBusy||channelBusy||['running','unknown','rollback_failed'].includes(deps.updates.read().job?.status??''))throw new UnionError('CHANNEL_BUSY','通道設定或更新正在處理，請稍後重試。');
-   channelBusy=true;try{return await work();}finally{channelBusy=false;}
+   channelBusy=true;try{return await (deps.runChannelMutation?deps.runChannelMutation(work):work());}finally{channelBusy=false;}
  };
   return async (req: IncomingMessage, res: ServerResponse, url: URL, remote?: DashboardAuthManager): Promise<void> => {
     const auth = remote ?? deps.auth;

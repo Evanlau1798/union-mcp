@@ -76,6 +76,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   const [created, setCreated] = useState<ChannelView | undefined>(boot.created);
   const [submitting, setSubmitting] = useState(false);
   const [checkingKey, setCheckingKey] = useState(false);
+  const checkingKeyRef = useRef(false);
   const [autoBusy, setAutoBusy] = useState(false);
   const [cfFooter, setCfFooter] = useState<CfAutoFooter>();
   const [cfKeyReturn, setCfKeyReturn] = useState<CfKeyReturn | undefined>(boot.cfKeyReturn);
@@ -130,20 +131,24 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     persistWizardState({ open, done, resume, created, channel, page, platform, kind, trail, form, cfDraft, redirectUriDraft, save });
   }, [open, done, resume, created, channel, page, platform, kind, trail, form, cfDraft, redirectUriDraft, save]);
 
+  const chId = channel?.channel_id;
+  const chKind = channel?.kind;
+  const chCfMode = channel?.config.cf_mode;
   useEffect(() => {
-    if (!open || done || page !== 'attach' || !channel || blocked || recheck || skipCfAuto || ephemeralCfToken) return;
-    if (!forceCfAuto && !isAutoCloudflareChannel(channel)) return;
+    if (!open || done || page !== 'attach' || !chId || chKind !== 'http_cloudflare' || blocked || recheck || skipCfAuto || ephemeralCfToken) return;
+    if (!forceCfAuto && chCfMode === 'manual') return;
     let active = true;
     void api.cfTokenStatus({ verify: true })
       .then(status => {
         if (!active || status.status === 'valid' || status.status === 'unreachable') return;
-        setCfKeyReturn({ page: 'attach', reason: status.status === 'missing' ? 'missing' : 'expired' });
+        const reason = status.status === 'missing' ? 'missing' : status.status === 'forbidden' ? 'forbidden' : 'expired';
+        setCfKeyReturn({ page: 'attach', reason });
         setError('');
         setTrail(old => (old[old.length - 1] === 'cf_key' ? old : [...old, 'cf_key']));
       })
       .catch(() => { /* Action-time check still protects on submit. */ });
     return () => { active = false; };
-  }, [open, done, page, channel, blocked, recheck, skipCfAuto, ephemeralCfToken]);
+  }, [open, done, page, chId, chKind, chCfMode, forceCfAuto, blocked, recheck, skipCfAuto, ephemeralCfToken]);
 
   function openCfKey(ret: CfKeyReturn) {
     setError('');
@@ -153,41 +158,45 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   function go(step: Page) {
     setError('');
     if (step !== 'check') setRedirectAddedNotice(false);
-    setTrail(old => [...old, step]);
+    setTrail(old => (old[old.length - 1] === step ? old : [...old, step]));
   }
   async function enterCloudflareRoute(fromZone: boolean) {
+    if (checkingKeyRef.current) return;
+    checkingKeyRef.current = true;
     setCheckingKey(true);
     setError('');
     try {
       const status = await api.cfTokenStatus({ verify: true });
       if (status.status === 'valid') {
         setCfKeyReturn(undefined);
-        setTrail(old => [...old, 'cf_config']);
+        setTrail(old => (old[old.length - 1] === 'cf_config' ? old : [...old, 'cf_config']));
         return;
       }
       if (status.status === 'expired' || status.status === 'invalid' || status.status === 'forbidden') {
-        openCfKey({ page: 'cf_config', reason: 'expired' });
+        openCfKey({ page: 'cf_config', reason: status.status === 'forbidden' ? 'forbidden' : 'expired' });
         return;
       }
       if (fromZone) openCfKey({ page: 'cf_config' });
-      else setTrail(old => [...old, 'domain']);
+      else setTrail(old => (old[old.length - 1] === 'domain' ? old : [...old, 'domain']));
     } catch {
       if (fromZone) openCfKey({ page: 'cf_config' });
-      else setTrail(old => [...old, 'domain']);
+      else setTrail(old => (old[old.length - 1] === 'domain' ? old : [...old, 'domain']));
     } finally {
+      checkingKeyRef.current = false;
       setCheckingKey(false);
     }
   }
   function choose(p: Platform, route: ChannelKind, step?: Page) {
-    setKind(route); setPlatform(p); setCreated(undefined); setSkipCfAuto(false);
+    setKind(route); setPlatform(p); setCreated(undefined); setSkipCfAuto(false); setForceCfAuto(false);
     setRedirectUriDraft(''); setForm(initial()); setCfDraft(emptyCfDraft(p)); setError('');
-    if (step) { setTrail(old => [...old, step]); return; }
+    if (step) { setTrail(old => (old[old.length - 1] === step ? old : [...old, step])); return; }
     if (route === 'http_cloudflare') { void enterCloudflareRoute(false); return; }
-    setTrail(old => [...old, route === 'stdio_local' ? 'desktop' : 'id']);
+    const target: Page = route === 'stdio_local' ? 'desktop' : 'id';
+    setTrail(old => (old[old.length - 1] === target ? old : [...old, target]));
   }
   function resumeFromDraft(saved: { draft: SetupDraft; channel?: ChannelView }) {
     const d = saved.draft;
-    setPlatform(d.p); setKind(d.kind); setError(''); setSkipCfAuto(false);
+    setPlatform(d.p); setKind(d.kind); setError(''); setSkipCfAuto(false); setForceCfAuto(false);
     setRedirectUriDraft(d.redirectUriDraft ?? '');
     if (saved.channel) {
       setCreated(saved.channel); setForm(initial());
@@ -201,7 +210,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   }
   function attach(p: Platform, c: ChannelView) {
     const progress = loadChannelProgress(c);
-    setPlatform(p); setKind(c.kind); setCreated(c); setForm(initial()); setSkipCfAuto(false);
+    setPlatform(p); setKind(c.kind); setCreated(c); setForm(initial()); setSkipCfAuto(false); setForceCfAuto(false);
     setRedirectUriDraft(progress?.redirectUriDraft ?? '');
     save(undefined);
     const recheckCh = c.setup_checks?.some(row => row.platform === p);
@@ -232,7 +241,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
       setTrail(old => old.slice(0, popConfig && old.length > 2 ? -2 : -1));
       return;
     }
-    if (page === 'attach') { setCreated(undefined); setEphemeralCfToken(undefined); setSkipCfAuto(false); }
+    if (page === 'attach') { setCreated(undefined); setEphemeralCfToken(undefined); setSkipCfAuto(false); setForceCfAuto(false); }
     if (previous === 'platform' || previous === 'route' || previous === 'reuse' || previous === 'other') {
       setForm(initial()); setCfDraft(emptyCfDraft(platform)); save(undefined); saveCheckpoint(undefined);
     } else if (page === 'key' || page === 'token') {
@@ -316,7 +325,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     }).catch(() => {});
   }, [save]);
 
-  const showAutoRedirect = Boolean(channel && (forceCfAuto || isAutoCloudflareChannel(channel)) && !skipCfAuto);
+  const showAutoRedirect = Boolean(channel && channel.kind === 'http_cloudflare' && (forceCfAuto || isAutoCloudflareChannel(channel)) && !skipCfAuto);
   const hasPendingRedirect = page === 'attach' && showAutoRedirect && Boolean(redirectUriDraft.trim());
   const action = missing ? clients.installing ? t('正在安裝…') : clients.found ? label('installNext') :
     clients.found === null ? label('reload') : t('檢查中...') :
@@ -406,7 +415,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                 onManual={() => go('host')} onLockChange={setAutoBusy} onFooterChange={setCfFooter}
                 onProvisioned={ch => {
                   save(undefined); setForm(initial()); setCfDraft(emptyCfDraft(platform));
-                  setCreated(ch); setRedirectUriDraft(''); setSkipCfAuto(false);
+                  setCreated(ch); setRedirectUriDraft(''); setSkipCfAuto(false); setForceCfAuto(false);
                   setTrail(['attach']); onCreated(ch);
                 }}
               />
@@ -424,7 +433,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                 </details>
               </> : <PlatformSetup channel={channel} platform={platform} autoRedirect={redirectHelper} onEnableAutoRedirect={enableAutoRedirect} />)}
               {!blocked && resume && channel.kind === 'http_cloudflare' && (
-                <button type="button" className="setup-link min-h-8! text-xs" onClick={() => { setCreated(undefined); setTrail(['platform']); }}>
+                <button type="button" className="setup-link min-h-8! text-xs" onClick={() => { setCreated(undefined); setForceCfAuto(false); setSkipCfAuto(false); setTrail(['platform']); }}>
                   {label('restartChoice')}
                 </button>
               )}

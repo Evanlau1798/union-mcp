@@ -134,3 +134,39 @@ test('startAutostartChannels respects global freeze and isolates individual chan
     secret_status: null, client_snippet: null,
   }), false);
 });
+
+test('I3: startAutostartChannels respects canRun, runExclusive, and re-checks live paused/autostart state mid-loop', async t => {
+  const { root, store, manager, startedServices } = makeEnv(t);
+  store.upsertChannel({
+    channel_id: 'ch1', name: 'One', kind: 'http_cloudflare', managed: true, autostart: true, paused: false,
+    service_name: 'union-http-ch1', state_directory: root, config: { service_names: ['union-http-ch1'] },
+  });
+  store.upsertChannel({
+    channel_id: 'ch2', name: 'Two', kind: 'http_cloudflare', managed: true, autostart: true, paused: false,
+    service_name: 'union-http-ch2', state_directory: root, config: { service_names: ['union-http-ch2'] },
+  });
+
+  // Blocked by canRun() (e.g. restarting or maintenance lock)
+  const blocked = await startAutostartChannels({ store, channels: manager, canRun: () => false });
+  assert.deepEqual(blocked.started, []);
+  assert.deepEqual(startedServices, []);
+
+  // Mid-loop pause on ch2 before its exclusive turn skips ch2 cleanly
+  let exclusiveCalls = 0;
+  const res = await startAutostartChannels({
+    store,
+    channels: manager,
+    canRun: () => true,
+    runExclusive: async work => {
+      exclusiveCalls++;
+      if (exclusiveCalls === 2) {
+        const ch2 = store.getChannel('ch2');
+        store.upsertChannel({ ...ch2, paused: true });
+      }
+      return await work();
+    },
+  });
+  assert.deepEqual(res.started, ['ch1']);
+  assert.deepEqual(res.skipped, ['ch2']);
+  assert.deepEqual(startedServices, ['union-http-ch1']);
+});

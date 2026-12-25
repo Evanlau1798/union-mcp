@@ -19,10 +19,11 @@ export function mapCfError(err: unknown): string {
   return err instanceof Error ? err.message : cfLabel('errUnauthorized');
 }
 
-export function isCfKeyAuthError(err: unknown): 'expired' | 'missing' | undefined {
+export function isCfKeyAuthError(err: unknown): 'expired' | 'missing' | 'forbidden' | undefined {
   if (!(err instanceof ApiError)) return undefined;
   if (err.code === 'CF_TOKEN_MISSING') return 'missing';
-  if (err.code === 'CF_TOKEN_EXPIRED' || err.code === 'CF_UNAUTHORIZED' || err.code === 'CF_FORBIDDEN') {
+  if (err.code === 'CF_FORBIDDEN') return 'forbidden';
+  if (err.code === 'CF_TOKEN_EXPIRED' || err.code === 'CF_UNAUTHORIZED') {
     return 'expired';
   }
   return undefined;
@@ -33,9 +34,11 @@ export function validRedirectUriInput(raw: string): boolean {
   if (!trimmed || trimmed.includes('*')) return false;
   try {
     const u = new URL(trimmed);
-    const h = u.hostname.toLowerCase();
+    const rawHost = u.hostname.toLowerCase();
+    const h = rawHost.replace(/\.$/, '');
     return u.protocol === 'https:' && !u.username && !u.password && !u.hash &&
-      Boolean(h) && h !== 'localhost' && !h.endsWith('.localhost') && !/^\d+(?:\.\d+){3}$/.test(h);
+      !rawHost.startsWith('[') && !rawHost.endsWith(']') &&
+      Boolean(h) && h.includes('.') && h !== 'localhost' && !h.endsWith('.localhost') && !/^\d+(?:\.\d+){3}$/.test(h);
   } catch {
     return false;
   }

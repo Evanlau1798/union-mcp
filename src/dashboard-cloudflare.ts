@@ -58,8 +58,9 @@ function validRedirectUri(raw: string) {
   try {
     const u = new URL(raw);
     if (u.protocol !== 'https:' || u.username || u.password || u.hash) return false;
-    const h = u.hostname.toLowerCase();
-    if (!h || h === 'localhost' || h.endsWith('.localhost') || isIP(h)) return false;
+    const rawHost = u.hostname.toLowerCase();
+    const h = rawHost.replace(/\.$/, '');
+    if (rawHost.startsWith('[') || rawHost.endsWith(']') || !h || !h.includes('.') || h === 'localhost' || h.endsWith('.localhost') || isIP(h) !== 0) return false;
     return true;
   } catch {
     return false;
@@ -96,6 +97,9 @@ async function withResolvedToken<T>(
     if (fromSaved && err instanceof UnionError && err.code === 'CF_UNAUTHORIZED') {
       tokenStore?.markExpired();
       throw new UnionError('CF_TOKEN_EXPIRED', 'Saved Cloudflare API token has expired or been revoked.');
+    }
+    if (fromSaved && err instanceof UnionError && err.code === 'CF_FORBIDDEN') {
+      tokenStore?.markForbidden();
     }
     throw err;
   }
@@ -216,6 +220,7 @@ export async function provisionCloudflare(
     let appId: string | undefined;
     let tunnelId: string | undefined;
     let dnsRecordId: string | undefined;
+    let created: Awaited<ReturnType<DashboardChannelManager['createChannel']>>;
 
     try {
       const baseApp = {
@@ -229,8 +234,11 @@ export async function provisionCloudflare(
         fetchImpl, token, 'POST', `/accounts/${input.account_id}/access/apps`,
         { ...baseApp, oauth_configuration: oauthConfig() },
       );
+      if (firstTry.status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
+      if (firstTry.status === 403) throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks required permissions: ' + safeCfError(firstTry.data.errors, 'Forbidden'));
       if (firstTry.status >= 200 && firstTry.status < 300 && firstTry.data.success !== false && firstTry.data.result?.id) {
         appResult = firstTry.data.result;
+        appId = appResult.id;
       } else if (firstTry.status === 400) {
         appResult = await cfCall<{ id?: string; aud?: string }>(
           fetchImpl, token, 'POST', `/accounts/${input.account_id}/access/apps`, baseApp,
@@ -247,10 +255,9 @@ export async function provisionCloudflare(
       } else {
         throw new UnionError('CF_UPSTREAM', safeCfError(firstTry.data.errors, `Failed to create Access app (HTTP ${firstTry.status}).`));
       }
-      if (!appResult?.id || typeof appResult.aud !== 'string' || !appResult.aud.trim()) {
+      if (!appId || typeof appResult.aud !== 'string' || !appResult.aud.trim()) {
         throw new UnionError('CF_UPSTREAM', 'Cloudflare Access app missing ID or AUD tag.');
       }
-      appId = appResult.id;
       const aud = appResult.aud.trim();
 
       await cfCall(
@@ -290,7 +297,7 @@ export async function provisionCloudflare(
         name: input.name,
         ...(input.slug ? { slug: input.slug } : {}),
         autostart: input.autostart,
-        start_immediately: input.start_immediately,
+        start_immediately: false,
         port: input.port,
         public_url: publicUrl,
         issuer: `https://${teamDomain}`,
@@ -303,12 +310,7 @@ export async function provisionCloudflare(
         cloudflared_executable: exe,
         cloudflare_tunnel_token: tunnelToken,
       });
-      const created = await (deps.mutate ? deps.mutate(create) : create());
-      return {
-        channel: created.channel,
-        started: created.started,
-        cloudflare: { account_id: input.account_id, app_id: appId, tunnel_id: tunnelId, hostname, team_domain: teamDomain },
-      };
+      created = await (deps.mutate ? deps.mutate(create) : create());
     } catch (err) {
       if (dnsRecordId) {
         await cfRequest(fetchImpl, token, 'DELETE', `/zones/${input.zone_id}/dns_records/${dnsRecordId}`).catch(() => {});
@@ -321,6 +323,22 @@ export async function provisionCloudflare(
       }
       throw err;
     }
+
+    let started = false;
+    if (input.start_immediately) {
+      const start = () => deps.channels.controlChannelServices(created.channel.channel_id, 'start');
+      try {
+        await (deps.mutate ? deps.mutate(start) : start());
+        started = true;
+      } catch {
+        started = false;
+      }
+    }
+    return {
+      channel: created.channel,
+      started,
+      cloudflare: { account_id: input.account_id, app_id: appId, tunnel_id: tunnelId, hostname, team_domain: teamDomain },
+    };
   });
 }
 
@@ -440,19 +458,6 @@ export async function serveCloudflare(
       }
       if (pathname === '/api/cloudflare/redirect-uri') {
         const out = await addCloudflareRedirectUri(body, fetch, tokenStore);
-        const host = body && typeof body === 'object' && typeof (body as Record<string, unknown>).hostname === 'string'
-          ? String((body as Record<string, unknown>).hostname).trim().toLowerCase()
-          : undefined;
-        if (host) {
-          const match = store.listChannels().find(c => c.kind === 'http_cloudflare' && c.config.public_url === `https://${host}`);
-          if (match && (!match.config.cf_account_id || !match.config.cf_access_app_id)) {
-            store.upsertChannel({
-              ...match,
-              config: { ...match.config, cf_mode: 'auto', cf_account_id: out.account_id, cf_access_app_id: out.app_id },
-            });
-            afterMutate();
-          }
-        }
         sendJson(res, 200, out);
         return;
       }

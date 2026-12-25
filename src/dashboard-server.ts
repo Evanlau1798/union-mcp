@@ -338,7 +338,9 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   });
   const canSchedule=()=>!closing&&!restarting&&!existsSync(options.autostartPath+'.update.lock')&&
     !['running','unknown','rollback_failed'].includes(updates.read().job?.status??'');
-  const handleApi=createDashboardRoutes({preview,isolatedScheduler,work,mail,lan,auth,store,channels,updates,canSchedule,
+  let channelOp:Promise<unknown>=Promise.resolve();
+  const runChannelMutation=<T>(work:()=>Promise<T>|T):Promise<T>=>{const next=channelOp.then(()=>work(),()=>work());channelOp=next.catch(()=>{});return next;};
+  const handleApi=createDashboardRoutes({preview,isolatedScheduler,work,mail,lan,auth,store,channels,updates,canSchedule,runChannelMutation,
     repoRoot:options.repoRoot,artifactsRoot:options.artifactsRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
@@ -424,9 +426,8 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   if(!preview)mail?.start();
   boundPort = (server.address() as AddressInfo).port;
   if (!preview&&existsSync(lanHandoff)) void lan.resume(lanHandoff);
-  if (options.autoStartChannels && !inspectOnly && preview !== 'work') {
-    void startAutostartChannels({ store, channels, isClosing: () => Boolean(closing), onChannelStarted: () => { cachedServices = null; serviceRevision++; refreshServices(true); } });
-  }
+  if (options.autoStartChannels && !inspectOnly && preview !== 'work')
+    void startAutostartChannels({ store, channels, isClosing: () => Boolean(closing), canRun: canSchedule, runExclusive: runChannelMutation, onChannelStarted: () => { cachedServices = null; serviceRevision++; refreshServices(true); } });
 
   // Initial prune, tray status export, and background timers
   const prune=()=>{
@@ -491,10 +492,5 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     return closing;
   };
 
-  return {
-    port: boundPort,
-    url: `http://127.0.0.1:${boundPort}`,
-    store,
-    close: handleClose,
-  };
+  return { port: boundPort, url: `http://127.0.0.1:${boundPort}`, store, close: handleClose };
 }

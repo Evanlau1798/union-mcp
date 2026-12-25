@@ -23,13 +23,15 @@ export async function startAutostartChannels(params: {
   store: TelemetryStore;
   channels: DashboardChannelManager;
   isClosing?: () => boolean;
+  canRun?: () => boolean;
+  runExclusive?: <T>(work: () => Promise<T>) => Promise<T>;
   onChannelStarted?: () => void;
 }): Promise<{ started: string[]; skipped: string[]; failed: string[] }> {
   const started: string[] = [];
   const skipped: string[] = [];
   const failed: string[] = [];
-  if (params.isClosing?.()) return { started, skipped, failed };
-  if (params.store.getControlState().global_freeze) {
+  const active = () => !params.isClosing?.() && (params.canRun?.() ?? true) && !params.store.getControlState().global_freeze;
+  if (!active()) {
     return { started, skipped: params.store.listChannels().map(c => c.channel_id), failed };
   }
   let views: DashboardChannelView[];
@@ -39,15 +41,26 @@ export async function startAutostartChannels(params: {
     return { started, skipped, failed };
   }
   for (const ch of views) {
-    if (params.isClosing?.() || params.store.getControlState().global_freeze) break;
+    if (!active()) break;
     if (!shouldAutoStartChannel(ch)) {
       skipped.push(ch.channel_id);
       continue;
     }
-    try {
+    const exec = async (): Promise<'started' | 'skipped'> => {
+      if (!active()) return 'skipped';
+      const fresh = params.store.getChannel(ch.channel_id);
+      if (!fresh || !fresh.managed || !fresh.autostart || fresh.paused) return 'skipped';
       await params.channels.controlChannelServices(ch.channel_id, 'start');
-      started.push(ch.channel_id);
-      params.onChannelStarted?.();
+      return 'started';
+    };
+    try {
+      const outcome = await (params.runExclusive ? params.runExclusive(exec) : exec());
+      if (outcome === 'started') {
+        started.push(ch.channel_id);
+        params.onChannelStarted?.();
+      } else {
+        skipped.push(ch.channel_id);
+      }
     } catch {
       failed.push(ch.channel_id);
     }

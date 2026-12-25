@@ -34,17 +34,12 @@ if ($svcConfig -and [IO.File]::Exists($starter)) {
             return $slashes + $slashes
         }) + '"'
     }
-    if ([IO.File]::Exists($autostartPath)) {
-        $argLine = @('-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-File', (& $quoteArg $starter), '-ConfigPath', (& $quoteArg $autostartPath)) -join ' '
-        $null = Start-Process -FilePath $powershell -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru
-    } else {
-        $cfgObj = [IO.File]::ReadAllText($svcConfig) | ConvertFrom-Json
-        $names = @($cfgObj.services | ForEach-Object { $_.name })
-        foreach ($svcName in @('union-dashboard', 'union-tray')) {
-            if ($names -contains $svcName) {
-                $argLine = @('-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-File', (& $quoteArg $starter), '-ConfigPath', (& $quoteArg $svcConfig), '-ServiceName', (& $quoteArg $svcName)) -join ' '
-                $null = Start-Process -FilePath $powershell -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru
-            }
+    $cfgObj = [IO.File]::ReadAllText($svcConfig) | ConvertFrom-Json
+    $names = @($cfgObj.services | ForEach-Object { $_.name })
+    foreach ($svcName in @('union-dashboard', 'union-tray')) {
+        if ($names -contains $svcName) {
+            $argLine = @('-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-File', (& $quoteArg $starter), '-ConfigPath', (& $quoteArg $svcConfig), '-ServiceName', (& $quoteArg $svcName)) -join ' '
+            $null = Start-Process -FilePath $powershell -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru
         }
     }
 }

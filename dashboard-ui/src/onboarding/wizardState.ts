@@ -22,7 +22,7 @@ import {
 
 export type CfKeyReturn = {
   page: 'cf_config' | 'attach';
-  reason?: 'expired' | 'missing';
+  reason?: 'expired' | 'missing' | 'forbidden';
 };
 
 export const nextPage: Partial<Record<Page, Page>> = {

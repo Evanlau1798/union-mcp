@@ -29,7 +29,7 @@ export function CloudflareKeyStep({
   onLockChange,
   onFooterChange,
 }: {
-  reason?: 'expired' | 'missing';
+  reason?: 'expired' | 'missing' | 'forbidden';
   onManual?: () => void;
   onSkipManual?: () => void;
   onVerified: (result: { persisted: boolean; ephemeralToken?: string }) => void;
@@ -80,7 +80,7 @@ export function CloudflareKeyStep({
     <>
       {reason && (
         <p role="alert" className="setup-error text-[13px]">
-          {cfLabel(reason === 'expired' ? 'expiredBanner' : 'missingBanner')}
+          {cfLabel(reason === 'forbidden' ? 'errForbidden' : reason === 'expired' ? 'expiredBanner' : 'missingBanner')}
         </p>
       )}
       <p className="muted text-[13.5px] leading-relaxed">{cfLabel('tokenNote')}</p>
@@ -162,7 +162,7 @@ export function CloudflareConfigStep({
   ephemeralToken?: string;
   draft: CfDraft;
   onDraftChange: (patch: Partial<CfDraft>) => void;
-  onNeedKey: (reason: 'expired' | 'missing') => void;
+  onNeedKey: (reason: 'expired' | 'missing' | 'forbidden') => void;
   onChangeKey: () => void;
   onManual: () => void;
   onProvisioned: (channel: ChannelView) => void;

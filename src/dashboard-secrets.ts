@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, lstatSync, statSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UnionError } from './errors.js';
@@ -71,15 +71,17 @@ export async function writeDpapiSecret(params: {
     }, timeoutMs);
     timer.unref?.();
 
-    child.stdout.on('data', chunk => { stdout += String(chunk); });
-    child.stderr.on('data', chunk => { stderr += String(chunk); });
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
     child.on('error', err => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       reject(new UnionError('SECRET_WRITE_FAILED', err.message));
     });
-    child.on('exit', code => {
+    child.on('close', code => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -138,15 +140,17 @@ export async function readDpapiSecret(params: {
     }, timeoutMs);
     timer.unref?.();
 
-    child.stdout.on('data', chunk => { stdout += String(chunk); });
-    child.stderr.on('data', chunk => { stderr += String(chunk); });
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
     child.on('error', err => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       reject(new UnionError('SECRET_READ_FAILED', err.message));
     });
-    child.on('exit', code => {
+    child.on('close', code => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -168,7 +172,23 @@ export function deleteDpapiSecret(params: {
   targetPath: string;
   allowedRoot: string;
 }): boolean {
-  const resolvedTarget = resolveDpapiTarget(params.targetPath, params.allowedRoot);
+  const resolvedRoot = path.resolve(absolutePath(params.allowedRoot));
+  const resolvedTarget = resolveDpapiTarget(params.targetPath, resolvedRoot);
+  let cur = path.dirname(resolvedTarget);
+  while (isWithin(cur, resolvedRoot)) {
+    let dirSt;
+    try { dirSt = lstatSync(cur); } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return false;
+      throw err;
+    }
+    if (dirSt.isSymbolicLink()) {
+      throw new UnionError('INVALID_PATH', 'Reparse points are not allowed in secret paths.');
+    }
+    if (cur === resolvedRoot) break;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
   let st;
   try {
     st = lstatSync(resolvedTarget);
@@ -178,6 +198,11 @@ export function deleteDpapiSecret(params: {
   }
   if (!st.isFile() || st.isSymbolicLink()) {
     throw new UnionError('INVALID_PATH', 'Secret file path must reference a regular file.');
+  }
+  const realRoot = realpathSync.native(resolvedRoot);
+  const realDir = realpathSync.native(path.dirname(resolvedTarget));
+  if (!isWithin(realDir, realRoot)) {
+    throw new UnionError('INVALID_PATH', 'Secret file path escapes the configured artifacts root.');
   }
   unlinkSync(resolvedTarget);
   return true;

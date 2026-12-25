@@ -174,6 +174,14 @@ export class CloudflareTokenStore {
   }
 
   markExpired(): void {
+    this.markStatus('expired');
+  }
+
+  markForbidden(): void {
+    this.markStatus('forbidden');
+  }
+
+  private markStatus(status: 'expired' | 'forbidden'): void {
     const st = this.getStatusFn(this.targetPath);
     if (!st.configured) {
       this.cache = null;
@@ -182,7 +190,7 @@ export class CloudflareTokenStore {
     this.cache = {
       updated_at: st.updated_at,
       checked_at: this.now(),
-      status: 'expired',
+      status,
       expires_on: this.cache?.expires_on ?? null,
     };
   }
