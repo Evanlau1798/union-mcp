@@ -295,3 +295,43 @@ export function createCloudflareTokenStore(artifactsRoot: string): CloudflareTok
     allowedRoot: artifactsRoot,
   });
 }
+
+export function oauthConfig(existing?: Record<string, unknown>, addUri?: string) {
+  const prevDcr = (existing?.dynamic_client_registration && typeof existing.dynamic_client_registration === 'object'
+    ? existing.dynamic_client_registration : {}) as Record<string, unknown>;
+  const prevUris = Array.isArray(prevDcr.allowed_uris)
+    ? prevDcr.allowed_uris.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+    : [];
+  const allowed_uris = addUri && !prevUris.includes(addUri) ? [...prevUris, addUri] : prevUris;
+  return {
+    ...(existing ?? {}),
+    enabled: true,
+    dynamic_client_registration: {
+      ...prevDcr,
+      enabled: true,
+      allow_any_on_localhost: typeof prevDcr.allow_any_on_localhost === 'boolean' ? prevDcr.allow_any_on_localhost : false,
+      allow_any_on_loopback: typeof prevDcr.allow_any_on_loopback === 'boolean' ? prevDcr.allow_any_on_loopback : false,
+      allowed_uris,
+    },
+  };
+}
+
+export function sanitizeAppForPut(current: Record<string, unknown>, nextOauth: Record<string, unknown>): Record<string, unknown> {
+  const { id: _id, uid: _uid, aud: _aud, created_at: _c, updated_at: _u, policies, ...rest } = current;
+  const cleanedPolicies = Array.isArray(policies)
+    ? policies.map(item => {
+      if (!item || typeof item !== 'object') return item;
+      const p = item as Record<string, unknown>;
+      if (p.reusable === true && typeof p.id === 'string') {
+        return { id: p.id, ...(typeof p.precedence === 'number' ? { precedence: p.precedence } : {}) };
+      }
+      const { uid: _pu, created_at: _pc, updated_at: _pu2, reusable: _pr, ...inline } = p;
+      return inline;
+    })
+    : undefined;
+  return {
+    ...rest,
+    ...(cleanedPolicies ? { policies: cleanedPolicies } : {}),
+    oauth_configuration: nextOauth,
+  };
+}

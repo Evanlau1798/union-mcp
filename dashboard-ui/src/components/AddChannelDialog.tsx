@@ -13,6 +13,7 @@ import { Verification } from '@/onboarding/Verification';
 import {
   CloudflareConfigStep, CloudflareKeyStep, CloudflareRedirectHelper, type CfAutoFooter,
 } from '@/onboarding/CloudflareAuto';
+import { isCfKeyAuthError, mapCfError, validRedirectUriInput } from '@/onboarding/CloudflareRedirect';
 import { cfLabel, CLOUDFLARE_TOKENS_MANAGE_URL } from '@/onboarding/cfAutoWords';
 import {
   check, emptyCfDraft, initial, isAutoCloudflareChannel, loadChannelProgress, loadCheckpoint, matches,
@@ -82,6 +83,8 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   const [usedEphemeralCf, setUsedEphemeralCf] = useState(false);
   const [skipCfAuto, setSkipCfAuto] = useState(false);
   const [forceCfAuto, setForceCfAuto] = useState(false);
+  const [redirectSaving, setRedirectSaving] = useState(false);
+  const [redirectAddedNotice, setRedirectAddedNotice] = useState(false);
   const [offer, setOffer] = useState<Offer>();
   const [done, setDone] = useState(false);
   const [error, showError] = useState<{ message: string; field?: string }>();
@@ -94,7 +97,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   const shell = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const clients = useClients(['key', 'token', 'summary', 'id', 'cf_config'].includes(page));
-  const locked = clients.installing || submitting || autoBusy || checkingKey;
+  const locked = clients.installing || submitting || autoBusy || checkingKey || redirectSaving;
   const portCheck = usePortCheck(page === 'tunnel' || page === 'cf_config', form);
   const fields = {
     portCheck, form, update: (input: Partial<Values>) => {
@@ -149,6 +152,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   }
   function go(step: Page) {
     setError('');
+    if (step !== 'check') setRedirectAddedNotice(false);
     setTrail(old => [...old, step]);
   }
   async function enterCloudflareRoute(fromZone: boolean) {
@@ -255,6 +259,43 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
       cfFooter.onAction();
       return;
     }
+    if (page === 'attach' && channel && showAutoRedirect && redirectUriDraft.trim()) {
+      const trimmed = redirectUriDraft.trim();
+      if (!validRedirectUriInput(trimmed)) {
+        showError({ field: 'cf-auto-redirect', message: cfLabel('errInvalidRedirect') });
+        return;
+      }
+      const accountId = typeof channel.config.cf_account_id === 'string' ? channel.config.cf_account_id : undefined;
+      const appId = typeof channel.config.cf_access_app_id === 'string' ? channel.config.cf_access_app_id : undefined;
+      const hostname = (() => {
+        try { return typeof channel.config.public_url === 'string' ? new URL(channel.config.public_url).hostname : undefined; }
+        catch { return undefined; }
+      })();
+      pending.current = true;
+      setRedirectSaving(true);
+      setError('');
+      try {
+        await api.cfRedirectUri({
+          ...(ephemeralCfToken ? { api_token: ephemeralCfToken } : {}),
+          redirect_uri: trimmed,
+          ...(accountId && appId ? { account_id: accountId, app_id: appId } : hostname ? { hostname } : {}),
+        });
+        setRedirectUriDraft('');
+        setRedirectAddedNotice(true);
+        setTrail(old => [...old, 'check']);
+      } catch (err) {
+        const authFailure = isCfKeyAuthError(err);
+        if (authFailure) {
+          openCfKey({ page: 'attach', reason: authFailure });
+        } else {
+          setError(mapCfError(err));
+        }
+      } finally {
+        setRedirectSaving(false);
+        pending.current = false;
+      }
+      return;
+    }
     if (next) return go(next);
     if (page !== 'summary') return;
     pending.current = true; setSubmitting(true); setError('');
@@ -275,18 +316,22 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     }).catch(() => {});
   }, [save]);
 
+  const showAutoRedirect = Boolean(channel && (forceCfAuto || isAutoCloudflareChannel(channel)) && !skipCfAuto);
+  const hasPendingRedirect = page === 'attach' && showAutoRedirect && Boolean(redirectUriDraft.trim());
   const action = missing ? clients.installing ? t('正在安裝…') : clients.found ? label('installNext') :
     clients.found === null ? label('reload') : t('檢查中...') :
     page === 'summary' ? submitting ? label('creating') :
     kind !== 'stdio_local' && form.start && !form.later ? label('createStart') : label('create')
-    : page === 'attach' ? label(tunnel && !recheck ? 'pluginReady' : 'tryNow')
+    : page === 'attach' ? (redirectSaving ? cfLabel('redirectSaving') : hasPendingRedirect ? cfLabel('redirectNextBtn') : label(tunnel && !recheck ? 'pluginReady' : 'tryNow'))
     : page === 'activate' ? label('active') : label('next');
   const backButton = trail.length > 1 && !done &&
     <GlassDialogAction onClick={back} disabled={locked}>{label('back')}</GlassDialogAction>;
-  const redirectHelper = channel && (forceCfAuto || isAutoCloudflareChannel(channel)) && !skipCfAuto ? (
+  const redirectHelper = showAutoRedirect ? (
     <CloudflareRedirectHelper
-      channel={channel} ephemeralToken={ephemeralCfToken} uri={redirectUriDraft}
-      onUriChange={setRedirectUriDraft} onTokenExpired={reason => openCfKey({ page: 'attach', reason })}
+      uri={redirectUriDraft}
+      disabled={redirectSaving}
+      invalid={error?.field === 'cf-auto-redirect'}
+      onUriChange={v => { setRedirectUriDraft(v); setError(''); }}
     />
   ) : undefined;
   const enableAutoRedirect = channel?.kind === 'http_cloudflare' && !redirectHelper ? () => {
@@ -384,8 +429,15 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                 </button>
               )}
             </>}
-            {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified}
-              inspect={onRequest && (request => { onOpenChange(false); onRequest(request); })} />}
+            {page === 'check' && channel && <>
+              {redirectAddedNotice && !done && (
+                <p role="status" className="rounded-xl bg-emerald-500/12 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  {cfLabel('redirectAddedStep4', title(platform))}
+                </p>
+              )}
+              <Verification platform={platform} channel={channel} complete={verified}
+                inspect={onRequest && (request => { onOpenChange(false); onRequest(request); })} />
+            </>}
             {done && usedEphemeralCf && (
               <p className="muted text-xs leading-relaxed">
                 {cfLabel('revokeEphemeralHint')}{' '}

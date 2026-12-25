@@ -12,7 +12,9 @@ import {
   cfCall,
   cfRequest,
   cfTokenSchema,
+  oauthConfig,
   safeCfError,
+  sanitizeAppForPut,
   type CloudflareTokenStore,
   type FetchLike,
 } from './dashboard-cloudflare-token.js';
@@ -146,26 +148,6 @@ export async function inspectCloudflare(
       suggested_email: email && z.email().safeParse(email).success ? email : null,
     };
   });
-}
-
-function oauthConfig(existing?: Record<string, unknown>, addUri?: string) {
-  const prevDcr = (existing?.dynamic_client_registration && typeof existing.dynamic_client_registration === 'object'
-    ? existing.dynamic_client_registration : {}) as Record<string, unknown>;
-  const prevUris = Array.isArray(prevDcr.allowed_uris)
-    ? prevDcr.allowed_uris.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
-    : [];
-  const allowed_uris = addUri && !prevUris.includes(addUri) ? [...prevUris, addUri] : prevUris;
-  return {
-    ...(existing ?? {}),
-    enabled: true,
-    dynamic_client_registration: {
-      ...prevDcr,
-      enabled: true,
-      allow_any_on_localhost: typeof prevDcr.allow_any_on_localhost === 'boolean' ? prevDcr.allow_any_on_localhost : false,
-      allow_any_on_loopback: typeof prevDcr.allow_any_on_loopback === 'boolean' ? prevDcr.allow_any_on_loopback : false,
-      allowed_uris,
-    },
-  };
 }
 
 export async function provisionCloudflare(
@@ -377,10 +359,9 @@ export async function addCloudflareRedirectUri(
     const existingOauth = (current.oauth_configuration && typeof current.oauth_configuration === 'object'
       ? current.oauth_configuration : undefined) as Record<string, unknown> | undefined;
     const nextOauth = oauthConfig(existingOauth, parsed.redirect_uri);
-    const { id: _id, uid: _uid, aud: _aud, created_at: _c, updated_at: _u, ...rest } = current;
     await cfCall(
       fetchImpl, token, 'PUT', `/accounts/${accountId}/access/apps/${appId}`,
-      { ...rest, oauth_configuration: nextOauth },
+      sanitizeAppForPut(current, nextOauth),
     );
     return { account_id: accountId, app_id: appId, allowed_uris: nextOauth.dynamic_client_registration.allowed_uris };
   });
