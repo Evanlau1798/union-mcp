@@ -12,8 +12,10 @@ function mainBinding(command: string, newline: string) {
   return ['mcp:', '  commands:', '    - channel: main', '      command: '+JSON.stringify(command)].join(newline);
 }
 
+const HEALTH_BINDING = ['health:', '  listen_addr: "127.0.0.1:0"'];
+
 export function tunnelYaml(id: string, command: string, newline = '\r\n') {
-  return ['control_plane:', '  tunnel_id: '+JSON.stringify(id), mainBinding(command,newline), ''].join(newline);
+  return ['control_plane:', '  tunnel_id: '+JSON.stringify(id), ...HEALTH_BINDING, mainBinding(command,newline), ''].join(newline);
 }
 
 // Rewrite only Union's own single-channel binding, never an arbitrary YAML command.
@@ -37,8 +39,9 @@ export function replaceTunnelBinding(text: string, profile: string, next: string
 }
 
 export function repairTunnelYaml(text: string, id: string, profile: string, next: string) {
-  // Only the complete legacy template can be upgraded automatically on Start.
-  const match=text.match(/^control_plane:(\r?\n)  tunnel_id: (".*")\1mcp:\1  command: ".*"\1$/);
+  // Only Union's own complete legacy templates (single-command or missing ephemeral health port) upgrade on Start.
+  const match=text.match(/^control_plane:(\r?\n)  tunnel_id: (".*")\1(?:(?:health:\1  listen_addr: "127\.0\.0\.1:0"\1)?mcp:\1  command: ".*"|mcp:\1  commands:\1    - channel: main\1      command: ".*")\1$/);
   if (!match || match[2] !== JSON.stringify(id)) return;
-  return replaceTunnelBinding(text,profile,next);
+  if (!replaceTunnelBinding(text,profile,next)) return;
+  return tunnelYaml(id,next,match[1]);
 }

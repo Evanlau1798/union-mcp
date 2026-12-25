@@ -294,6 +294,10 @@ test('profile check rejects changed command or unverified executables without ex
   assert.deepEqual(await post(req),{profile:'unchecked'});
   await writeFile(file,profile.replace('  commands:\r\n    - channel: main\r\n      command:', '  command:'));
   assert.deepEqual(await post(req),{profile:'legacy'});
+  await writeFile(file,profile.replace('health:\r\n  listen_addr: "127.0.0.1:0"\r\n', ''));
+  assert.deepEqual(await post(req),{profile:'legacy'});
+  await writeFile(file,profile.replace('"127.0.0.1:0"', '"127.0.0.1:18080"'));
+  assert.deepEqual(await post(req),{profile:'changed'});
   await writeFile(file,profile+'extra: unsupported\n');
   assert.deepEqual(await post(req),{profile:'changed'});
   assert.ok((await readFile(file,'utf8')).includes('unsupported'));

@@ -210,6 +210,7 @@ test('OpenAI channel registers a list of named commands and keeps credentials ou
   assert.equal(f.service.dpapi_env_var,'CONTROL_PLANE_API_KEY');
   assert.deepEqual(f.secrets,[secret]);
   assert.ok(!f.read().includes(secret));
+  assert.match(f.read(),/^health:\r?\n  listen_addr: "127\.0\.0\.1:0"\r?$/m);
   const expected=[path.join(f.app,'node.exe'),path.join(f.app,'scripts','profile.mjs'),f.profile,path.join(f.app,'dist','server.js')];
   assert.equal(binding(f.read()),expected.map(arg=>JSON.stringify(arg.replaceAll('\\','/'))).join(' '));
   assert.equal(rewriteTunnel(f.read(),f.profile,f.app),f.read());
@@ -225,15 +226,23 @@ test('existing managed channels recover on start or restart without touching sec
   await play('start');
   const current=f.read();
   binding(current);
+  assert.match(current,/^health:\r?\n  listen_addr: "127\.0\.0\.1:0"\r?$/m);
   await play('restart');
+  assert.equal(f.read(),current);
+  const withoutHealth=current.replace(/^health:\r?\n  listen_addr: "127\.0\.0\.1:0"\r?\n/m,'');
+  assert.notEqual(withoutHealth,current);
+  writeFileSync(f.config,withoutHealth);
+  await play('start');
   assert.equal(f.read(),current);
   writeFileSync(f.config,legacy(f.profile));
   await play('restart');
   assert.equal(binding(f.read()),binding(current));
+  assert.match(f.read(),/^health:\r?\n  listen_addr: "127\.0\.0\.1:0"\r?$/m);
   assert.ok(f.read().includes(tunnelId));
   assert.deepEqual(f.secrets,[secret]);
-  assert.deepEqual(f.calls,['stop','start','restart','restart']);
-  for (const custom of [old+'# custom\n',legacy(f.profile+'.other'),old.replace(tunnelId,'another-id')]){
+  assert.deepEqual(f.calls,['stop','start','restart','start','restart']);
+  const customHealth=current.replace('"127.0.0.1:0"','"127.0.0.1:18080"');
+  for (const custom of [old+'# custom\n',legacy(f.profile+'.other'),old.replace(tunnelId,'another-id'),customHealth]){
     writeFileSync(f.config,custom);
     await play('start');
     assert.equal(f.read(),custom);
