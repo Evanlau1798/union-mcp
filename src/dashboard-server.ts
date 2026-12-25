@@ -8,6 +8,7 @@ import {WorkDispatch} from './work-dispatch.js';
 import {DashboardMail} from './dashboard-mail.js';
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
 import { restartDashboardStack, type DashboardLauncher } from './dashboard-restart.js';
+import { startAutostartChannels } from './dashboard-autostart.js';
 import {createDashboardRoutes} from './dashboard-routes.js';
 import {readSiteTheme} from './dashboard-preferences.js';
 import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
@@ -43,6 +44,7 @@ export type DashboardServerOptions = {
   staticDir: string;
   trayStatusPath?: string;
   trayShutdownEventName?: string;
+  autoStartChannels?: boolean;
   onSystemRestart?: (launcher?: DashboardLauncher) => Promise<void>;
   onSystemShutdown?: () => void;
   nodeExecutable?: string;
@@ -422,6 +424,9 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   if(!preview)mail?.start();
   boundPort = (server.address() as AddressInfo).port;
   if (!preview&&existsSync(lanHandoff)) void lan.resume(lanHandoff);
+  if (options.autoStartChannels && !inspectOnly && preview !== 'work') {
+    void startAutostartChannels({ store, channels, isClosing: () => Boolean(closing), onChannelStarted: () => { cachedServices = null; serviceRevision++; refreshServices(true); } });
+  }
 
   // Initial prune, tray status export, and background timers
   const prune=()=>{

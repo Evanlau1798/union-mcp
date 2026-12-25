@@ -24,8 +24,6 @@ $svcConfig = if ([IO.File]::Exists($managedPath)) { $managedPath } elseif ([IO.F
 $starter = Join-Path $PSScriptRoot 'start-services.ps1'
 
 if ($svcConfig -and [IO.File]::Exists($starter)) {
-    $cfgObj = [IO.File]::ReadAllText($svcConfig) | ConvertFrom-Json
-    $names = @($cfgObj.services | ForEach-Object { $_.name })
     $powershell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
     $quoteArg = {
         param([string]$v)
@@ -36,15 +34,17 @@ if ($svcConfig -and [IO.File]::Exists($starter)) {
             return $slashes + $slashes
         }) + '"'
     }
-    foreach ($svcName in @('union-dashboard', 'union-tray')) {
-        if ($names -contains $svcName) {
-            $argLine = @(
-                '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
-                '-File', (& $quoteArg $starter),
-                '-ConfigPath', (& $quoteArg $svcConfig),
-                '-ServiceName', (& $quoteArg $svcName)
-            ) -join ' '
-            $null = Start-Process -FilePath $powershell -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru
+    if ([IO.File]::Exists($autostartPath)) {
+        $argLine = @('-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-File', (& $quoteArg $starter), '-ConfigPath', (& $quoteArg $autostartPath)) -join ' '
+        $null = Start-Process -FilePath $powershell -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru
+    } else {
+        $cfgObj = [IO.File]::ReadAllText($svcConfig) | ConvertFrom-Json
+        $names = @($cfgObj.services | ForEach-Object { $_.name })
+        foreach ($svcName in @('union-dashboard', 'union-tray')) {
+            if ($names -contains $svcName) {
+                $argLine = @('-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-File', (& $quoteArg $starter), '-ConfigPath', (& $quoteArg $svcConfig), '-ServiceName', (& $quoteArg $svcName)) -join ' '
+                $null = Start-Process -FilePath $powershell -ArgumentList $argLine -WindowStyle Hidden -Wait -PassThru
+            }
         }
     }
 }

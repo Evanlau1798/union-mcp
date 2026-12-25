@@ -186,6 +186,7 @@ async function main(): Promise<void> {
     autostartPath: cfg.autostartPath,
     managedServicesPath: cfg.managedServicesPath,
     staticDir: cfg.staticDir,
+    autoStartChannels: true,
     onSystemRestart: prepareRestart,
     onSystemShutdown: shutdown,
   });

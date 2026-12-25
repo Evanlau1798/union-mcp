@@ -109,7 +109,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   const tunnel = kind === 'stdio_openai_tunnel';
   const next = page === 'tunnel' && form.external ? 'summary' : nextPage[page];
   const missing = requiredClient(page, fields);
-  const problem = page === 'attach' && channel ? nextChannelStep(channel) : undefined;
+  const problem = (page === 'attach' || (page === 'check' && !done)) && channel ? nextChannelStep(channel) : undefined;
   const diagnosis = useDiagnostics(channel, page === 'attach' && !problem);
   const blocked = !!problem || diagnosis.block;
   const recheck = page === 'attach' && channel?.setup_checks?.some(c => c.platform === platform);
@@ -430,13 +430,16 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
               )}
             </>}
             {page === 'check' && channel && <>
-              {redirectAddedNotice && !done && (
-                <p role="status" className="rounded-xl bg-emerald-500/12 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                  {cfLabel('redirectAddedStep4', title(platform))}
-                </p>
-              )}
-              <Verification platform={platform} channel={channel} complete={verified}
-                inspect={onRequest && (request => { onOpenChange(false); onRequest(request); })} />
+              <ChannelRecovery channel={channel} />
+              {!problem && <>
+                {redirectAddedNotice && !done && (
+                  <p role="status" className="rounded-xl bg-emerald-500/12 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    {cfLabel('redirectAddedStep4', title(platform))}
+                  </p>
+                )}
+                <Verification platform={platform} channel={channel} complete={verified}
+                  inspect={onRequest && (request => { onOpenChange(false); onRequest(request); })} />
+              </>}
             </>}
             {done && usedEphemeralCf && (
               <p className="muted text-xs leading-relaxed">
