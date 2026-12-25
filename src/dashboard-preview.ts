@@ -35,7 +35,7 @@ const workActions=new Set([
 ]);
 const setupActions=new Set([
   '/api/connection-check','/api/tunnel-clients','/api/channels','/api/control/freeze','/api/downstream/disconnect',
-  '/api/cloudflare/inspect','/api/cloudflare/provision','/api/cloudflare/redirect-uri',
+  '/api/cloudflare/token','/api/cloudflare/inspect','/api/cloudflare/provision','/api/cloudflare/redirect-uri',
 ]);
 
 export function previewAllows(mode:Preview|undefined,pathname:string,method:string){
@@ -48,5 +48,6 @@ export function previewAllows(mode:Preview|undefined,pathname:string,method:stri
   if(method==='POST')return setupActions.has(pathname)||
     /^\/api\/channels\/[^/]+\/(pause|service\/(start|stop|restart))$/.test(pathname)||
     /^\/api\/jobs\/[^/]+\/cancel$/.test(pathname)||/^\/api\/contexts\/[^/]+\/close$/.test(pathname);
+  if(method==='DELETE'&&pathname==='/api/cloudflare/token')return true;
   return (method==='PATCH'||method==='DELETE')&&/^\/api\/channels\/[^/]+$/.test(pathname);
 }

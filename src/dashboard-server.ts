@@ -337,7 +337,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   const canSchedule=()=>!closing&&!restarting&&!existsSync(options.autostartPath+'.update.lock')&&
     !['running','unknown','rollback_failed'].includes(updates.read().job?.status??'');
   const handleApi=createDashboardRoutes({preview,isolatedScheduler,work,mail,lan,auth,store,channels,updates,canSchedule,
-    repoRoot:options.repoRoot,port:()=>boundPort,
+    repoRoot:options.repoRoot,artifactsRoot:options.artifactsRoot,port:()=>boundPort,
     overview:()=>buildOverview(),sseClients,invalidateServices:()=>{cachedServices=null;serviceRevision++;refreshServices(true);},
     writeTrayStatus:()=>writeTrayStatus(true),broadcast:()=>{void broadcastSnapshot(true);},
     restart:async report=>{

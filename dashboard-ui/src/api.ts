@@ -1,4 +1,5 @@
 import { connectText } from './components/connectionCopy';
+import { cfLabel } from './onboarding/cfAutoWords';
 import { t, type Language, type LanguageState } from '@/i18n';
 import type { RestartProgress } from '../../src/dashboard-restart';
 import type { Policy, Activity, AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
@@ -91,6 +92,8 @@ function formatApiErrorMessage(data: Record<string, unknown>, fallbackStatus: nu
     case 'INVALID_LANGUAGE': return { message: t('請選擇支援的語言') };
     case 'LANGUAGE_READ_FAILED': return { message: t('無法讀取語言偏好') };
     case 'LANGUAGE_WRITE_FAILED': return { message: t('無法儲存語言偏好') };
+    case 'CF_TOKEN_MISSING': return { message: cfLabel('missingBanner') };
+    case 'CF_TOKEN_EXPIRED': return { message: cfLabel('expiredBanner') };
   }
   const msg = typeof data.message === 'string' ? data.message : `HTTP ${fallbackStatus}`;
   return { message: msg, issues: rawIssues };
@@ -141,6 +144,13 @@ export type LanStatus = {
   url?: string;
   fingerprint?: string;
   until?: number | null;
+};
+
+export type CfTokenStatus = {
+  configured: boolean;
+  status: 'missing' | 'configured' | 'valid' | 'expired' | 'invalid' | 'forbidden' | 'unreachable';
+  updated_at: number | null;
+  expires_on: string | null;
 };
 
 export const api = {
@@ -246,16 +256,25 @@ export const api = {
 
   tunnelClients:()=>request<{openai:string|null;cloudflared:string|null;ego?:string|null;ego_status?:'installed'|'missing'|'unknown'}>('/api/tunnel-clients'),
   installTunnel:(client:string)=>request<{path:string}>('/api/tunnel-clients',{method:'POST',body:JSON.stringify({client})}),
-  cfInspect:(api_token:string)=>request<{
+  cfTokenStatus:(opts?:{verify?:boolean;force?:boolean})=>{
+    const qs=new URLSearchParams();
+    if(opts?.verify)qs.set('verify','1');
+    if(opts?.force)qs.set('force','1');
+    const suffix=qs.toString()?`?${qs.toString()}`:'';
+    return request<CfTokenStatus>(`/api/cloudflare/token${suffix}`);
+  },
+  cfTokenSave:(api_token:string)=>request<CfTokenStatus>('/api/cloudflare/token',{method:'POST',body:JSON.stringify({api_token})}),
+  cfTokenDelete:()=>request<CfTokenStatus&{deleted:boolean}>('/api/cloudflare/token',{method:'DELETE'}),
+  cfInspect:(api_token?:string)=>request<{
     accounts:{id:string;name:string;team_domain:string|null}[];
     zones:{id:string;name:string;account_id:string}[];
     suggested_email:string|null;
-  }>('/api/cloudflare/inspect',{method:'POST',body:JSON.stringify({api_token})}),
+  }>('/api/cloudflare/inspect',{method:'POST',body:JSON.stringify(api_token?{api_token}:{})}),
   cfProvision:(payload:Record<string,unknown>)=>request<{
     channel:ChannelView;
     cloudflare:{account_id:string;app_id:string;tunnel_id:string;hostname:string;team_domain:string};
   }>('/api/cloudflare/provision',{method:'POST',body:JSON.stringify(payload)}),
-  cfRedirectUri:(payload:{api_token:string;redirect_uri:string;account_id?:string;app_id?:string;hostname?:string})=>request<{
+  cfRedirectUri:(payload:{api_token?:string;redirect_uri:string;account_id?:string;app_id?:string;hostname?:string})=>request<{
     app_id:string;allowed_uris:string[];
   }>('/api/cloudflare/redirect-uri',{method:'POST',body:JSON.stringify(payload)}),
   createChannel(payload: Record<string, unknown>): Promise<{ channel: ChannelView }> {

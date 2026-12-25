@@ -10,6 +10,15 @@ import {
   addCloudflareRedirectUri,
   CLOUDFLARE_TOKEN_TEMPLATE_URL,
 } from '../dist/dashboard-cloudflare.js';
+import {
+  CloudflareTokenStore,
+  verifyCloudflareToken,
+} from '../dist/dashboard-cloudflare-token.js';
+import {
+  writeDpapiSecret,
+  readDpapiSecret,
+  deleteDpapiSecret,
+} from '../dist/dashboard-secrets.js';
 import { previewAllows } from '../dist/dashboard-preview.js';
 import { TelemetryStore } from '../dist/telemetry-store.js';
 import { DashboardChannelManager } from '../dist/dashboard-channels.js';
@@ -47,6 +56,10 @@ function makeFakeCf(overrides = {}) {
     assert.equal(init.headers?.Authorization, 'Bearer ' + API_TOKEN);
     calls.push({ method, path: u.pathname + u.search, body });
 
+    if (method === 'GET' && u.pathname === '/client/v4/user/tokens/verify') {
+      if (overrides.verifyStatus) return cfJson({ id: 'tok-1', status: overrides.verifyStatus, expires_on: overrides.expiresOn ?? '2099-01-01T00:00:00Z' });
+      return cfJson({ id: 'tok-1', status: 'active', expires_on: overrides.expiresOn ?? '2099-01-01T00:00:00Z' });
+    }
     if (method === 'GET' && u.pathname === '/client/v4/accounts') {
       return cfJson([{ id: ACCOUNT_ID, name: 'Demo Account' }]);
     }
@@ -182,7 +195,11 @@ test('Cloudflare token template URL requests exact 5 minimal permissions', () =>
     { key: 'dns', type: 'edit' },
   ]);
   assert.equal(previewAllows('onboarding', '/api/cloudflare/provision', 'POST'), true);
+  assert.equal(previewAllows('onboarding', '/api/cloudflare/token', 'POST'), true);
+  assert.equal(previewAllows('onboarding', '/api/cloudflare/token', 'DELETE'), true);
   assert.equal(previewAllows('work', '/api/cloudflare/provision', 'POST'), false);
+  assert.equal(previewAllows('work', '/api/cloudflare/token', 'POST'), false);
+  assert.equal(previewAllows('work', '/api/cloudflare/token', 'DELETE'), false);
 });
 
 test('inspectCloudflare returns non-secret accounts, team domain, active zones and suggested email', async () => {
@@ -233,6 +250,7 @@ test('provisionCloudflare creates Access + Owner Allow FIRST, then Tunnel, Ingre
   assert.equal(res.channel.config.public_url, 'https://muse-p7.example.com');
   assert.equal(res.channel.config.issuer, 'https://demo-team.cloudflareaccess.com');
   assert.equal(res.channel.config.onboarding_platform, 'muse');
+  assert.equal(res.channel.config.cf_mode, 'auto');
   assert.equal(res.channel.config.cf_account_id, ACCOUNT_ID);
   assert.equal(res.channel.config.cf_access_app_id, APP_ID);
   const httpCfg = JSON.parse(readFileSync(res.channel.config.http_config_path, 'utf8'));
@@ -362,4 +380,104 @@ test('provisionCloudflare falls back to PUT for Managed OAuth when POST rejects 
   );
   assert.equal(res.cloudflare.hostname, 'fallback.example.com');
   assert.ok(cf.calls.some(c => c.method === 'PUT' && c.path.endsWith(`/access/apps/${APP_ID}`)));
+});
+
+test('CloudflareTokenStore verifies, caches, uses saved token across calls, detects expiry, and deletes cleanly', async t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'union-cf-tok-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let stored = null;
+  let updatedAt = null;
+  let nowMs = 1_700_000_000_000;
+  let expired = false;
+  let verifyHits = 0;
+
+  const baseCf = makeFakeCf({ apps: [{ id: APP_ID, domain: 'saved.example.com' }] });
+  const fetchImpl = async (url, init) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/client/v4/user/tokens/verify') {
+      verifyHits++;
+      if (expired) return cfJson({ id: 'tok-1', status: 'expired' }, 200);
+    }
+    if (expired) return cfJson(null, 401);
+    return baseCf.fetchImpl(url, init);
+  };
+
+  const store = new CloudflareTokenStore({
+    targetPath: path.join(root, 'dashboard', 'cloudflare-api-key.dpapi'),
+    allowedRoot: root,
+    fetchImpl,
+    now: () => nowMs,
+    getStatus: () => stored ? { configured: true, updated_at: updatedAt } : { configured: false, updated_at: null },
+    readSecret: async () => stored,
+    writeSecret: async ({ secret }) => { stored = secret; updatedAt = nowMs; return { written: true, updated_at: updatedAt }; },
+    deleteSecret: () => { const had = stored !== null; stored = null; updatedAt = null; return had; },
+  });
+
+  // Missing initially -> operations without api_token fail with CF_TOKEN_MISSING
+  assert.equal((await store.getStatus({ verify: true })).status, 'missing');
+  await assert.rejects(inspectCloudflare({}, fetchImpl, store), e => e.code === 'CF_TOKEN_MISSING');
+
+  // Save token -> verifies and caches valid status, never exposes raw token
+  const saved = await store.saveToken(API_TOKEN);
+  assert.equal(saved.configured, true);
+  assert.equal(saved.status, 'valid');
+  assert.equal(saved.expires_on, '2099-01-01T00:00:00Z');
+  assert.equal(JSON.stringify(saved).includes(API_TOKEN), false);
+  assert.equal(verifyHits, 1);
+
+  // Within cache TTL -> does not hit Cloudflare verify again unless force=true
+  assert.equal((await store.getStatus({ verify: true })).status, 'valid');
+  assert.equal(verifyHits, 1);
+  assert.equal((await store.getStatus({ verify: true, force: true })).status, 'valid');
+  assert.equal(verifyHits, 2);
+
+  // Saved token powers inspect + redirect-uri with omitted api_token
+  const inspected = await inspectCloudflare({}, fetchImpl, store);
+  assert.equal(inspected.zones[0].name, 'example.com');
+  const redir = await addCloudflareRedirectUri(
+    { hostname: 'saved.example.com', redirect_uri: 'https://muse.ai/cb' },
+    fetchImpl,
+    store,
+  );
+  assert.ok(redir.allowed_uris.includes('https://muse.ai/cb'));
+
+  // Upstream 401 marks store expired and surfaces CF_TOKEN_EXPIRED
+  expired = true;
+  await assert.rejects(
+    addCloudflareRedirectUri({ account_id: ACCOUNT_ID, app_id: APP_ID, redirect_uri: 'https://muse.ai/cb2' }, fetchImpl, store),
+    e => e.code === 'CF_TOKEN_EXPIRED',
+  );
+  assert.equal((await store.getStatus({ verify: true })).status, 'expired');
+
+  // Direct expiry check detects past expires_on timestamp
+  const pastCheck = await verifyCloudflareToken(
+    API_TOKEN,
+    async () => cfJson({ id: 'tok-2', status: 'active', expires_on: '2020-01-01T00:00:00Z' }),
+    () => nowMs,
+  );
+  assert.equal(pastCheck.status, 'expired');
+
+  // Delete clears token and status
+  const del = store.deleteToken();
+  assert.equal(del.deleted, true);
+  assert.equal(del.configured, false);
+  assert.equal((await store.getStatus({ verify: true })).status, 'missing');
+});
+
+test('Windows DPAPI secret write, read, and delete round-trip', { skip: process.platform !== 'win32' }, async t => {
+  const root = mkdtempSync(path.join(tmpdir(), 'union-dpapi-rt-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'dashboard', 'cloudflare-api-key.dpapi');
+  assert.equal(await readDpapiSecret({ targetPath: file, allowedRoot: root }), null);
+  await writeDpapiSecret({ targetPath: file, allowedRoot: root, secret: API_TOKEN });
+  assert.notEqual(readFileSync(file, 'utf8').includes(API_TOKEN), true);
+  const decrypted = await readDpapiSecret({ targetPath: file, allowedRoot: root });
+  assert.equal(decrypted, API_TOKEN);
+  assert.equal(deleteDpapiSecret({ targetPath: file, allowedRoot: root }), true);
+  assert.equal(deleteDpapiSecret({ targetPath: file, allowedRoot: root }), false);
+  assert.equal(await readDpapiSecret({ targetPath: file, allowedRoot: root }), null);
+  await assert.rejects(
+    readDpapiSecret({ targetPath: path.join(root, '..', 'outside.dpapi'), allowedRoot: root }),
+    e => e.code === 'INVALID_PATH',
+  );
 });

@@ -8,8 +8,11 @@ import { label } from './words';
 
 export const platforms = ['chatgpt', 'muse', 'grok', 'gemini', 'other'] as const;
 export type Platform = typeof platforms[number] | 'desktop';
-export type Page = 'platform' | 'other' | 'route' | 'reuse' | 'domain' | 'missing' | 'zone' | 'activate' | 'cf_auto'
-  | 'host' | 'identity' | 'access' | 'tunnel' | 'token' | 'id' | 'key' | 'desktop' | 'summary' | 'attach' | 'check';
+export const pages = [
+  'platform', 'other', 'route', 'reuse', 'domain', 'missing', 'zone', 'activate', 'cf_key', 'cf_config',
+  'host', 'identity', 'access', 'tunnel', 'token', 'id', 'key', 'desktop', 'summary', 'attach', 'check',
+] as const;
+export type Page = typeof pages[number];
 
 export const platformNames = {
   chatgpt: 'ChatGPT', muse: 'Muse', grok: 'Grok', gemini: 'Gemini', other: 'MCP', desktop: 'MCP',
@@ -31,6 +34,13 @@ export function matches(channel: ChannelView, p: Platform) {
   return (channel.kind === 'stdio_local' ? p === 'desktop' : p !== 'desktop') && !!clientSettings(channel);
 }
 
+export function isAutoCloudflareChannel(channel: ChannelView): boolean {
+  if (channel.kind !== 'http_cloudflare') return false;
+  if (channel.config.cf_mode === 'manual') return false;
+  if (channel.config.cf_mode === 'auto') return true;
+  return typeof channel.config.cf_account_id === 'string' || typeof channel.config.cf_access_app_id === 'string';
+}
+
 export function suggestion(kind: ChannelKind, channels: ChannelView[], p: Platform) {
   const base = kind === 'http_cloudflare' && p !== 'other' ? platformNames[p] : names[kind];
   for (let i = 1; ; i++) {
@@ -49,8 +59,26 @@ export function initial() {
 }
 
 export type Values = ReturnType<typeof initial>;
+export type SafeValues = Omit<Values, 'secret'>;
+export type CfDraft = {
+  accountId: string;
+  zoneId: string;
+  subdomain: string;
+  email: string;
+  channelName: string;
+};
+export function emptyCfDraft(platform: Platform): CfDraft {
+  return {
+    accountId: '',
+    zoneId: '',
+    subdomain: platform === 'muse' ? 'muse-mcp' : 'union-mcp',
+    email: '',
+    channelName: '',
+  };
+}
+
 export type Fields = {
-  portCheck: {port?: number; error?: string; reset: () => void};
+  portCheck: { port?: number; error?: string; reset: () => void };
   invalid: boolean; invalidField?: string; form: Values; update: (fields: Partial<Values>) => void; clients: Clients; channels: ChannelView[];
 };
 
@@ -63,70 +91,244 @@ export function publicOrigin(value: string) {
   } catch { /* Invalid origin. */ }
 }
 
-export function payload(kind: ChannelKind, {form: f, channels, clients}: Fields, platform: Platform) {
+export function payload(kind: ChannelKind, { form: f, channels, clients }: Fields, platform: Platform) {
   const common = {
-    kind, name: f.name.trim() || suggestion(kind, channels, platform), ...(f.slug.trim() ? {slug: f.slug.trim()} : {}),
+    kind, name: f.name.trim() || suggestion(kind, channels, platform), ...(f.slug.trim() ? { slug: f.slug.trim() } : {}),
   };
   if (kind === 'stdio_local') return common;
   const base = { ...common, autostart: f.autostart, start_immediately: f.start && !f.later };
   const path = clientPath(f.client);
   if (kind === 'stdio_openai_tunnel') return {
     ...base, tunnel_id: f.tunnel.trim(), openai_tunnel_executable: path || clients.found?.openai,
-    ...(!f.later && {openai_api_key: f.secret.trim()}),
-    providers: {antigravity_enabled: f.history ? '1' : '0'},
+    ...(!f.later && { openai_api_key: f.secret.trim() }),
+    providers: { antigravity_enabled: f.history ? '1' : '0' },
   };
   return {
     ...base, port: Number(f.port), public_url: publicOrigin(f.origin), issuer: normalizeIssuer(f.issuer),
     audience: f.audience.trim(), allowed_email: f.email.trim(),
-    ...(platform !== 'desktop' && {onboarding_platform: platform}),
-    ...(!f.external && {cloudflared_executable: path || clients.found?.cloudflared}),
-    ...(!f.external && !f.later && {cloudflare_tunnel_token: normalizeCloudflareTunnelToken(f.secret)}),
+    ...(platform !== 'desktop' && { onboarding_platform: platform }),
+    cf_mode: 'manual' as const,
+    ...(!f.external && { cloudflared_executable: path || clients.found?.cloudflared }),
+    ...(!f.external && !f.later && { cloudflare_tunnel_token: normalizeCloudflareTunnelToken(f.secret) }),
   };
 }
 
-// Owned by the mounted authenticated dashboard, never serialized. Whitelist
-// fields so that a future credential cannot silently become part of a draft.
-export type SetupDraft = ReturnType<typeof makeDraft>;
-export function makeDraft(p: Platform, kind: ChannelKind, trail: Page[], f: Values) {
-  const {name, slug, autostart, start, later, external, port, origin, issuer, audience, email,
-    restrict, tunnel, client, history} = f;
-  // A fresh client check and a new secret are required before creation.
-  const again = trail.at(-1) === 'summary' && (kind === 'stdio_openai_tunnel' ||
-    (kind === 'http_cloudflare' && !external));
-  const steps = again ? trail.slice(0, -1) : trail;
+// Whitelist non-secret fields so credentials can never be persisted in browser storage.
+export type SetupDraft = {
+  p: Platform;
+  kind: ChannelKind;
+  cfMode?: 'auto' | 'manual';
+  trail: Page[];
+  page: Page;
+  channelId?: string;
+  channelCreatedAt?: number;
+  values: SafeValues;
+  cfDraft?: CfDraft;
+  redirectUriDraft?: string;
+  updatedAt: number;
+};
+
+function sanitizeValues(f: Partial<Values> | undefined): SafeValues {
+  const base = initial();
   return {
-    p, kind, trail: steps, page: steps.at(-1),
-    values: {name, slug, autostart, start, later, external, port, origin, issuer, audience, email,
-      restrict, tunnel, client, history},
+    name: typeof f?.name === 'string' ? f.name : base.name,
+    slug: typeof f?.slug === 'string' ? f.slug : base.slug,
+    autostart: typeof f?.autostart === 'boolean' ? f.autostart : base.autostart,
+    start: typeof f?.start === 'boolean' ? f.start : base.start,
+    later: typeof f?.later === 'boolean' ? f.later : base.later,
+    external: typeof f?.external === 'boolean' ? f.external : base.external,
+    port: typeof f?.port === 'string' ? f.port : base.port,
+    origin: typeof f?.origin === 'string' ? f.origin : base.origin,
+    issuer: typeof f?.issuer === 'string' ? f.issuer : base.issuer,
+    audience: typeof f?.audience === 'string' ? f.audience : base.audience,
+    email: typeof f?.email === 'string' ? f.email : base.email,
+    restrict: typeof f?.restrict === 'boolean' ? f.restrict : base.restrict,
+    tunnel: typeof f?.tunnel === 'string' ? f.tunnel : base.tunnel,
+    client: typeof f?.client === 'string' ? f.client : base.client,
+    history: typeof f?.history === 'boolean' ? f.history : base.history,
   };
 }
 
-// After a reload, only the route and safe restart point are available.
-const storageKey = 'union-setup-step-v1';
-// Never skip an access check. Restore the closest step before sensitive input.
-function safePage(kind: ChannelKind, page?: Page): Page {
-  if (kind === 'stdio_local') return 'desktop';
-  if (kind === 'stdio_openai_tunnel') return 'id';
-  if (page === 'zone' || page === 'activate' || page === 'cf_auto') return page === 'cf_auto' ? 'zone' : page;
-  return page && ['host','identity','access','tunnel','token','summary'].includes(page) ? 'host' : 'domain';
+function sanitizeCfDraft(raw: Partial<CfDraft> | undefined, p: Platform): CfDraft | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const fallback = emptyCfDraft(p);
+  return {
+    accountId: typeof raw.accountId === 'string' ? raw.accountId : fallback.accountId,
+    zoneId: typeof raw.zoneId === 'string' ? raw.zoneId : fallback.zoneId,
+    subdomain: typeof raw.subdomain === 'string' ? raw.subdomain : fallback.subdomain,
+    email: typeof raw.email === 'string' ? raw.email : fallback.email,
+    channelName: typeof raw.channelName === 'string' ? raw.channelName : fallback.channelName,
+  };
 }
-export function saveStep(p?: Platform, kind?: ChannelKind, channel?: ChannelView, page?: Page) {
+
+export function makeDraft(
+  p: Platform,
+  kind: ChannelKind,
+  trail: Page[],
+  f: Values,
+  opts?: { cfMode?: 'auto' | 'manual'; cfDraft?: CfDraft; channel?: ChannelView; redirectUriDraft?: string },
+): SetupDraft {
+  const values = sanitizeValues(f);
+  // Summary requires a live runtime secret if one has not been deferred or bypassed.
+  const needsSecretAgain = trail.at(-1) === 'summary' && !values.later && (
+    kind === 'stdio_openai_tunnel' || (kind === 'http_cloudflare' && !values.external)
+  );
+  const steps = needsSecretAgain ? trail.slice(0, -1) : trail;
+  const page = steps.at(-1) ?? 'platform';
+  return {
+    p,
+    kind,
+    ...(opts?.cfMode ? { cfMode: opts.cfMode } : {}),
+    trail: steps,
+    page,
+    ...(opts?.channel ? { channelId: opts.channel.channel_id, channelCreatedAt: opts.channel.created_at } : {}),
+    values,
+    ...(opts?.cfDraft ? { cfDraft: sanitizeCfDraft(opts.cfDraft, p) } : {}),
+    ...(opts?.redirectUriDraft ? { redirectUriDraft: opts.redirectUriDraft } : {}),
+    updatedAt: Date.now(),
+  };
+}
+
+const CHECKPOINT_KEY = 'union-setup-checkpoint-v2';
+const LEGACY_SESSION_KEY = 'union-setup-step-v1';
+const CHANNEL_PROGRESS_KEY = 'union-channel-progress-v1';
+const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+function isValidPlatform(v: unknown): v is Platform {
+  return v === 'desktop' || (typeof v === 'string' && (platforms as readonly string[]).includes(v));
+}
+function isValidKind(v: unknown): v is ChannelKind {
+  return v === 'http_cloudflare' || v === 'stdio_openai_tunnel' || v === 'stdio_local';
+}
+function isValidPage(v: unknown): v is Page {
+  return typeof v === 'string' && (pages as readonly string[]).includes(v);
+}
+
+export function saveCheckpoint(draft?: SetupDraft) {
   try {
-    if (!p || !kind) { sessionStorage.removeItem(storageKey); return; }
-    sessionStorage.setItem(storageKey, JSON.stringify({
-      p, kind, channel: channel?.channel_id, created: channel?.created_at, page: safePage(kind,page),
-    }));
+    sessionStorage.removeItem(LEGACY_SESSION_KEY);
+    if (!draft) {
+      localStorage.removeItem(CHECKPOINT_KEY);
+      return;
+    }
+    localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(draft));
   } catch { /* Storage disabled. */ }
 }
-export function resumeStep(channels: ChannelView[]) {
+
+export function loadCheckpoint(channels: ChannelView[]): { draft: SetupDraft; channel?: ChannelView } | undefined {
   try {
-    const data = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null');
-    const p: Platform = data?.p;
-    if (!platforms.includes(data?.p) && p !== 'desktop') return;
-    const kind: ChannelKind = data.kind;
-    if (kind !== 'http_cloudflare' && kind !== 'stdio_openai_tunnel' && kind !== 'stdio_local') return;
-    if (kind === 'stdio_openai_tunnel' && p !== 'chatgpt' || (kind === 'stdio_local') !== (p === 'desktop')) return;
-    const channel = channels.find(c => c.channel_id === data.channel && c.created_at === data.created && matches(c, p));
-    if (!data.channel || channel) return {p, kind, channel, page: safePage(kind,data.page)};
-  } catch { /* Discard unrecognized or unavailable state. */ }
+    const raw = JSON.parse(localStorage.getItem(CHECKPOINT_KEY) ?? 'null');
+    if (!raw || typeof raw !== 'object') return undefined;
+    if (!isValidPlatform(raw.p) || !isValidKind(raw.kind)) return undefined;
+    if (raw.kind === 'stdio_openai_tunnel' && raw.p !== 'chatgpt') return undefined;
+    if ((raw.kind === 'stdio_local') !== (raw.p === 'desktop')) return undefined;
+    if (typeof raw.updatedAt === 'number' && Date.now() - raw.updatedAt > MAX_AGE_MS) {
+      localStorage.removeItem(CHECKPOINT_KEY);
+      return undefined;
+    }
+    const rawTrail = Array.isArray(raw.trail) ? raw.trail.filter(isValidPage) : [];
+    const trail: Page[] = rawTrail.length ? rawTrail : (isValidPage(raw.page) ? [raw.page] : ['platform']);
+    const values = sanitizeValues(raw.values);
+    const needsSecretAgain = trail.at(-1) === 'summary' && !values.later && (
+      raw.kind === 'stdio_openai_tunnel' || (raw.kind === 'http_cloudflare' && !values.external)
+    );
+    const cleanTrail = needsSecretAgain ? trail.slice(0, -1) : trail;
+    const page = cleanTrail.at(-1) ?? 'platform';
+    const channelId = typeof raw.channelId === 'string' ? raw.channelId : undefined;
+    const channelCreatedAt = typeof raw.channelCreatedAt === 'number' ? raw.channelCreatedAt : undefined;
+    let channel: ChannelView | undefined;
+    if (channelId) {
+      channel = channels.find(c =>
+        c.channel_id === channelId &&
+        (channelCreatedAt === undefined || c.created_at === channelCreatedAt) &&
+        matches(c, raw.p),
+      );
+      if (!channel) return undefined;
+    }
+    const cfMode = raw.cfMode === 'auto' || raw.cfMode === 'manual' ? raw.cfMode : undefined;
+    const draft: SetupDraft = {
+      p: raw.p,
+      kind: raw.kind,
+      ...(cfMode ? { cfMode } : {}),
+      trail: cleanTrail,
+      page,
+      ...(channel ? { channelId: channel.channel_id, channelCreatedAt: channel.created_at } : {}),
+      values,
+      ...(raw.cfDraft ? { cfDraft: sanitizeCfDraft(raw.cfDraft, raw.p) } : {}),
+      ...(typeof raw.redirectUriDraft === 'string' ? { redirectUriDraft: raw.redirectUriDraft } : {}),
+      updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+    };
+    return { draft, channel };
+  } catch {
+    return undefined;
+  }
+}
+
+export type ChannelProgress = {
+  platform: Platform;
+  page: 'attach' | 'check';
+  redirectUriDraft?: string;
+  updatedAt: number;
+};
+
+function channelKey(channel: Pick<ChannelView, 'channel_id' | 'created_at'>) {
+  return `${channel.channel_id}:${channel.created_at}`;
+}
+
+function readProgressMap(): Record<string, ChannelProgress> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CHANNEL_PROGRESS_KEY) ?? '{}');
+    return raw && typeof raw === 'object' ? raw as Record<string, ChannelProgress> : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveChannelProgress(
+  channel: Pick<ChannelView, 'channel_id' | 'created_at'>,
+  progress: Omit<ChannelProgress, 'updatedAt'>,
+) {
+  try {
+    const map = readProgressMap();
+    map[channelKey(channel)] = { ...progress, updatedAt: Date.now() };
+    const entries = Object.entries(map)
+      .sort((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0))
+      .slice(0, 20);
+    localStorage.setItem(CHANNEL_PROGRESS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch { /* Storage disabled. */ }
+}
+
+export function loadChannelProgress(channel: Pick<ChannelView, 'channel_id' | 'created_at'>): ChannelProgress | undefined {
+  try {
+    const entry = readProgressMap()[channelKey(channel)];
+    if (!entry || !isValidPlatform(entry.platform)) return undefined;
+    if (entry.page !== 'attach' && entry.page !== 'check') return undefined;
+    if (typeof entry.updatedAt === 'number' && Date.now() - entry.updatedAt > MAX_AGE_MS) return undefined;
+    return {
+      platform: entry.platform,
+      page: entry.page,
+      ...(typeof entry.redirectUriDraft === 'string' ? { redirectUriDraft: entry.redirectUriDraft } : {}),
+      updatedAt: entry.updatedAt,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function clearChannelProgress(channelId: string, createdAt?: number) {
+  try {
+    const map = readProgressMap();
+    let changed = false;
+    for (const key of Object.keys(map)) {
+      if (createdAt !== undefined ? key === `${channelId}:${createdAt}` : key.startsWith(`${channelId}:`)) {
+        delete map[key];
+        changed = true;
+      }
+    }
+    if (changed) localStorage.setItem(CHANNEL_PROGRESS_KEY, JSON.stringify(map));
+    const cp = JSON.parse(localStorage.getItem(CHECKPOINT_KEY) ?? 'null');
+    if (cp && cp.channelId === channelId && (createdAt === undefined || cp.channelCreatedAt === createdAt)) {
+      localStorage.removeItem(CHECKPOINT_KEY);
+    }
+  } catch { /* Storage disabled. */ }
 }

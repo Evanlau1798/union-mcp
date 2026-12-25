@@ -6,6 +6,7 @@ import { pendingRestart } from '@/useRestart';
 import { useNavigation } from '@/navigation';
 import { RestartControl } from './RestartControl';
 import { LanAccess } from './LanAccess';
+import { CloudflareKeySetting } from './CloudflareKeySetting';
 import { Preferences } from './Preferences';
 import { WorkSettings } from '@/work-admin/WorkSettings';
 import { onboardingPreview, workEnabled } from '@/features';
@@ -171,6 +172,7 @@ export function SettingsView({
               <span className="min-w-0 truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
               <GlassButton size="sm" pull={false} material="tinted" type="button" className="chip link" onClick={()=>void onLogout()}>{t('登出')}</GlassButton>
             </div>
+            <CloudflareKeySetting />
           </div>
         </section>
         {recentCommands.length > 0 ? (

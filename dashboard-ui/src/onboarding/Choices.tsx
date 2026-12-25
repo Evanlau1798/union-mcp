@@ -5,7 +5,7 @@ import type { ChannelKind, ChannelView } from '@/types';
 import { Avatar } from '@/work-admin/Avatar';
 import { nextChannelStep } from '@/components/ChannelRecovery';
 import { FieldLink } from '@/components/ChannelSetup';
-import { matches, names, platforms, resumeStep, title, type Page, type Platform, type SetupDraft } from './flow';
+import { loadCheckpoint, matches, names, platforms, title, type Page, type Platform, type SetupDraft } from './flow';
 import { label } from './words';
 import { cfLabel } from './cfAutoWords';
 import { progressOf, progressTitle } from './SetupSession';
@@ -33,19 +33,32 @@ function logo(p: Platform) {
   if (p === 'gemini') return <svg width="28" viewBox="0 0 32 32" aria-hidden="true">
     <path fill="#5585ed" d="M16 0Q18 14 32 16Q18 18 16 32Q14 18 0 16Q14 14 16 0Z" />
   </svg>;
-  return <Avatar agent={{name: title(p)}} />;
+  return <Avatar agent={{ name: title(p) }} />;
 }
 
-export function Choices({ page, platform, channels, resume, go, select, useChannel, choose, draft }: {
+export function Choices({
+  page, platform, channels, resume, go, select, useChannel, choose, startCfAuto, resumeDraft, draft,
+}: {
   draft?: SetupDraft;
-  page: Page; platform: Platform; channels: ChannelView[]; resume?: ChannelView; go: (step: Page) => void;
-  select: (p: Platform) => void; useChannel: (p: Platform, channel: ChannelView) => void;
+  page: Page;
+  platform: Platform;
+  channels: ChannelView[];
+  resume?: ChannelView;
+  go: (step: Page) => void;
+  select: (p: Platform) => void;
+  useChannel: (p: Platform, channel: ChannelView) => void;
   choose: (p: Platform, kind: ChannelKind, step?: Page) => void;
+  startCfAuto: () => void;
+  resumeDraft: (saved: { draft: SetupDraft; channel?: ChannelView }) => void;
 }) {
-  const saved = resume ? undefined : draft ? { ...draft, channel: undefined } : resumeStep(channels);
-  const progress = progressOf(draft);
-  const subtitle = saved?.channel ? nextChannelStep(saved.channel) ?? label('verify', title(saved.p))
-    : progress?.name ? progressTitle({...progress, name: ''}) : undefined;
+  const checkpoint = resume ? undefined : draft
+    ? { draft, channel: draft.channelId ? channels.find(c => c.channel_id === draft.channelId && c.created_at === draft.channelCreatedAt) : undefined }
+    : loadCheckpoint(channels);
+  const saved = checkpoint && checkpoint.draft.page !== 'platform' ? checkpoint : undefined;
+  const progress = progressOf(saved?.draft);
+  const subtitle = saved?.channel
+    ? nextChannelStep(saved.channel) ?? label('verify', title(saved.draft.p))
+    : progress?.name ? progressTitle({ ...progress, name: '' }) : undefined;
   const reusable = channels.filter(c => matches(c, platform));
   const pending = reusable.some(nextChannelStep);
   const cloud = channels.some(c => matches(c, 'other'));
@@ -58,12 +71,11 @@ export function Choices({ page, platform, channels, resume, go, select, useChann
     case 'platform':
       return <>
         <p className="muted">{label('platformHint')}</p>
-        {saved && <button type="button" className="setup-draft" onClick={() => saved.channel
-          ? useChannel(saved.p, saved.channel) : choose(saved.p, saved.kind, saved.page)}>
+        {saved && <button type="button" className="setup-draft" onClick={() => resumeDraft(saved)}>
           <span className="grid min-w-0 gap-1 wrap-anywhere">
             {saved.channel ? label('continueChannel', saved.channel.name) :
               progress ? label('continueChannel', progress.name || progressTitle(progress)) :
-              label('restartDraft', title(saved.p) + ' · ' + names[saved.kind])}
+              label('restartDraft', title(saved.draft.p) + ' · ' + names[saved.draft.kind])}
             {subtitle && <span className="muted text-[13px] leading-snug">{subtitle}</span>}
           </span>
           <HugeiconsIcon aria-hidden icon={ArrowRight01Icon} size={16} className="muted" />
@@ -128,7 +140,7 @@ export function Choices({ page, platform, channels, resume, go, select, useChann
         {page === 'zone' ? <div className="connection-choices">
           <div className="setup-recommend">
             <small>{label('recommended')}</small>
-            <Choice name={cfLabel('autoChoice')} hint={cfLabel('autoHint')} onClick={() => go('cf_auto')} />
+            <Choice name={cfLabel('autoChoice')} hint={cfLabel('autoHint')} onClick={startCfAuto} />
           </div>
           <Choice name={cfLabel('manualChoice')} hint={cfLabel('manualHint')} onClick={() => go('host')} />
           <Choice name={label('no') + ' / ' + label('unsure')} onClick={() => go('activate')} />

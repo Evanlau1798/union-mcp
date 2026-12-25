@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { GlassButton, GlassCard } from '@/components/liquid-glass';
-import { title, type Page, type Platform, type SetupDraft } from './flow';
+import { loadCheckpoint, title, type Page, type Platform, type SetupDraft } from './flow';
 import { label } from './words';
 import { cfLabel } from './cfAutoWords';
 
@@ -12,7 +12,10 @@ const SetupContext = createContext<{
 }>({report: () => {}});
 
 export function SetupSession({ children }: { children: ReactNode }) {
-  const [progress, report] = useState<Progress>();
+  const [progress, report] = useState<Progress | undefined>(() => {
+    const saved = loadCheckpoint([]);
+    return saved && !saved.draft.channelId ? progressOf(saved.draft) : undefined;
+  });
   const state = useMemo(() => ({progress, report}), [progress]);
   return <SetupContext.Provider value={state}>{children}</SetupContext.Provider>;
 }
@@ -21,7 +24,8 @@ export const useSetupSession = () => useContext(SetupContext);
 
 export function progressOf(draft?: SetupDraft): Progress | undefined {
   if (!draft?.page) return;
-  return { name: draft.values.name.trim(), platform: draft.p, page: draft.page,
+  const name = draft.values.name.trim() || draft.cfDraft?.channelName?.trim() || '';
+  return { name, platform: draft.p, page: draft.page,
     tunnel: draft.kind === 'stdio_openai_tunnel' };
 }
 
@@ -35,7 +39,7 @@ export function captions(platform: Platform, tunnel: boolean, resume: boolean) {
   return {
     platform:label(resume ? 'existingPlatform' : 'platform'), other: label('other'),
     route:label('chooseRoute'), reuse:label('chooseExisting'), domain:label('domain'), missing:label('domain'),
-    zone:label('zone'), activate:label('install', 'Cloudflare'), cf_auto:cfLabel('autoTitle'), host:label('host'), identity:label('identity'),
+    zone:label('zone'), activate:label('install', 'Cloudflare'), cf_key:cfLabel('keyTitle'), cf_config:cfLabel('configTitle'), host:label('host'), identity:label('identity'),
     access:label('accessInfo'), tunnel:label('route'), token:label('token'), id:label('startTunnel'), key:label('key'),
     desktop:label('desktop'), summary:label('summary'),
     attach:tunnel ? label('addPlugin') : label('clientLink', title(platform)),

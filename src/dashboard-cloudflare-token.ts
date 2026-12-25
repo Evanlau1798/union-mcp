@@ -1,0 +1,297 @@
+import path from 'node:path';
+import * as z from 'zod/v4';
+import { UnionError } from './errors.js';
+import {
+  deleteDpapiSecret,
+  getSecretStatus,
+  readDpapiSecret,
+  writeDpapiSecret,
+  type SecretStatus,
+} from './dashboard-secrets.js';
+
+export const CF_API = 'https://api.cloudflare.com/client/v4';
+export const CF_TIMEOUT_MS = 15_000;
+
+export const cfTokenSchema = z.string().trim().min(10).max(512).refine(
+  v => !/[\s\x00-\x1f\x7f"'`$]/.test(v),
+  'Invalid Cloudflare API token format.',
+);
+
+export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+export type CfEnvelope<T> = { success?: boolean; errors?: { code?: number; message?: string }[]; result?: T };
+
+export function safeCfError(errors: { code?: number; message?: string }[] | undefined, fallback: string) {
+  const msg = errors?.map(e => typeof e.message === 'string' ? e.message.trim() : '').filter(Boolean).join('; ');
+  return msg ? msg.slice(0, 220) : fallback;
+}
+
+export async function cfRequest<T>(
+  fetchImpl: FetchLike,
+  token: string,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  endpoint: string,
+  body?: unknown,
+): Promise<{ status: number; data: CfEnvelope<T> }> {
+  const res = await fetchImpl(CF_API + endpoint, {
+    method,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(CF_TIMEOUT_MS),
+    headers: {
+      Authorization: 'Bearer ' + token,
+      Accept: 'application/json',
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await res.json().catch(() => ({})) as CfEnvelope<T>;
+  return { status: res.status, data };
+}
+
+export async function cfCall<T>(
+  fetchImpl: FetchLike,
+  token: string,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  endpoint: string,
+  body?: unknown,
+): Promise<T> {
+  const { status, data } = await cfRequest<T>(fetchImpl, token, method, endpoint, body);
+  if (status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
+  if (status === 403) throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks required permissions: ' + safeCfError(data.errors, 'Forbidden'));
+  if (status < 200 || status >= 300 || data.success === false) {
+    throw new UnionError('CF_UPSTREAM', safeCfError(data.errors, `Cloudflare API failed (HTTP ${status}).`));
+  }
+  return data.result as T;
+}
+
+export type CfTokenHealth = 'missing' | 'configured' | 'valid' | 'expired' | 'invalid' | 'forbidden' | 'unreachable';
+
+export type CfTokenStatusResponse = {
+  configured: boolean;
+  status: CfTokenHealth;
+  updated_at: number | null;
+  expires_on: string | null;
+};
+
+export async function verifyCloudflareToken(
+  token: string,
+  fetchImpl: FetchLike = fetch,
+  now: () => number = () => Date.now(),
+): Promise<{ valid: boolean; status: Exclude<CfTokenHealth, 'missing' | 'configured'>; expires_on: string | null }> {
+  try {
+    const verifyRes = await cfRequest<{ id?: string; status?: string; expires_on?: string }>(
+      fetchImpl, token, 'GET', '/user/tokens/verify',
+    );
+    const expiresOn = typeof verifyRes.data.result?.expires_on === 'string' && verifyRes.data.result.expires_on.trim()
+      ? verifyRes.data.result.expires_on.trim()
+      : null;
+
+    if (verifyRes.status === 401) {
+      return { valid: false, status: 'expired', expires_on: expiresOn };
+    }
+    if (verifyRes.status >= 200 && verifyRes.status < 300 && verifyRes.data.success !== false) {
+      const tokenState = typeof verifyRes.data.result?.status === 'string'
+        ? verifyRes.data.result.status.trim().toLowerCase()
+        : '';
+      if (tokenState === 'expired') return { valid: false, status: 'expired', expires_on: expiresOn };
+      if (tokenState && tokenState !== 'active') return { valid: false, status: 'invalid', expires_on: expiresOn };
+      if (expiresOn) {
+        const expMs = Date.parse(expiresOn);
+        if (Number.isFinite(expMs) && expMs <= now()) {
+          return { valid: false, status: 'expired', expires_on: expiresOn };
+        }
+      }
+    } else if (verifyRes.status !== 403 && verifyRes.status !== 404) {
+      return { valid: false, status: 'unreachable', expires_on: expiresOn };
+    }
+
+    const zoneRes = await cfRequest<unknown>(fetchImpl, token, 'GET', '/zones?status=active&per_page=1');
+    if (zoneRes.status === 401) return { valid: false, status: 'expired', expires_on: expiresOn };
+    if (zoneRes.status === 403) return { valid: false, status: 'forbidden', expires_on: expiresOn };
+    if (zoneRes.status >= 200 && zoneRes.status < 300 && zoneRes.data.success !== false) {
+      return { valid: true, status: 'valid', expires_on: expiresOn };
+    }
+    return { valid: false, status: 'unreachable', expires_on: expiresOn };
+  } catch {
+    return { valid: false, status: 'unreachable', expires_on: null };
+  }
+}
+
+export type CloudflareTokenStoreOptions = {
+  targetPath: string;
+  allowedRoot: string;
+  fetchImpl?: FetchLike;
+  readSecret?: typeof readDpapiSecret;
+  writeSecret?: typeof writeDpapiSecret;
+  deleteSecret?: typeof deleteDpapiSecret;
+  getStatus?: typeof getSecretStatus;
+  now?: () => number;
+  cacheTtlMs?: number;
+};
+
+type CachedCheck = {
+  updated_at: number | null;
+  checked_at: number;
+  status: Exclude<CfTokenHealth, 'missing' | 'configured'>;
+  expires_on: string | null;
+};
+
+export class CloudflareTokenStore {
+  readonly targetPath: string;
+  private readonly allowedRoot: string;
+  private readonly fetchImpl: FetchLike;
+  private readonly readSecret: typeof readDpapiSecret;
+  private readonly writeSecret: typeof writeDpapiSecret;
+  private readonly deleteSecret: typeof deleteDpapiSecret;
+  private readonly getStatusFn: typeof getSecretStatus;
+  private readonly now: () => number;
+  private readonly cacheTtlMs: number;
+  private cache: CachedCheck | null = null;
+
+  constructor(opts: CloudflareTokenStoreOptions) {
+    this.targetPath = opts.targetPath;
+    this.allowedRoot = opts.allowedRoot;
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.readSecret = opts.readSecret ?? readDpapiSecret;
+    this.writeSecret = opts.writeSecret ?? writeDpapiSecret;
+    this.deleteSecret = opts.deleteSecret ?? deleteDpapiSecret;
+    this.getStatusFn = opts.getStatus ?? getSecretStatus;
+    this.now = opts.now ?? (() => Date.now());
+    this.cacheTtlMs = opts.cacheTtlMs ?? 60_000;
+  }
+
+  private isCacheFresh(st: SecretStatus): boolean {
+    if (!this.cache || this.cache.updated_at !== st.updated_at) return false;
+    if (this.now() - this.cache.checked_at >= this.cacheTtlMs) return false;
+    if (this.cache.expires_on) {
+      const expMs = Date.parse(this.cache.expires_on);
+      if (Number.isFinite(expMs) && expMs <= this.now()) return false;
+    }
+    return true;
+  }
+
+  invalidateCache(): void {
+    this.cache = null;
+  }
+
+  markExpired(): void {
+    const st = this.getStatusFn(this.targetPath);
+    if (!st.configured) {
+      this.cache = null;
+      return;
+    }
+    this.cache = {
+      updated_at: st.updated_at,
+      checked_at: this.now(),
+      status: 'expired',
+      expires_on: this.cache?.expires_on ?? null,
+    };
+  }
+
+  async readToken(): Promise<string | null> {
+    try {
+      return await this.readSecret({ targetPath: this.targetPath, allowedRoot: this.allowedRoot });
+    } catch {
+      return null;
+    }
+  }
+
+  async resolveToken(explicitToken?: string): Promise<{ token: string; fromSaved: boolean }> {
+    if (typeof explicitToken === 'string' && explicitToken.trim().length > 0) {
+      return { token: cfTokenSchema.parse(explicitToken), fromSaved: false };
+    }
+    const saved = await this.readToken();
+    if (!saved) {
+      throw new UnionError('CF_TOKEN_MISSING', 'No saved Cloudflare API token is available.');
+    }
+    return { token: cfTokenSchema.parse(saved), fromSaved: true };
+  }
+
+  async getStatus(opts?: { verify?: boolean; force?: boolean; fetchImpl?: FetchLike }): Promise<CfTokenStatusResponse> {
+    const st = this.getStatusFn(this.targetPath);
+    if (!st.configured) {
+      this.cache = null;
+      return { configured: false, status: 'missing', updated_at: null, expires_on: null };
+    }
+    if (!opts?.verify) {
+      const fresh = this.isCacheFresh(st);
+      return {
+        configured: true,
+        status: fresh ? this.cache!.status : 'configured',
+        updated_at: st.updated_at,
+        expires_on: fresh ? this.cache!.expires_on : null,
+      };
+    }
+    if (!opts.force && this.isCacheFresh(st)) {
+      return {
+        configured: true,
+        status: this.cache!.status,
+        updated_at: st.updated_at,
+        expires_on: this.cache!.expires_on,
+      };
+    }
+    const token = await this.readToken();
+    if (!token) {
+      this.cache = null;
+      return { configured: false, status: 'missing', updated_at: null, expires_on: null };
+    }
+    const check = await verifyCloudflareToken(token, opts.fetchImpl ?? this.fetchImpl, this.now);
+    this.cache = {
+      updated_at: st.updated_at,
+      checked_at: this.now(),
+      status: check.status,
+      expires_on: check.expires_on,
+    };
+    return {
+      configured: true,
+      status: check.status,
+      updated_at: st.updated_at,
+      expires_on: check.expires_on,
+    };
+  }
+
+  async saveToken(rawToken: string, fetchImpl?: FetchLike): Promise<CfTokenStatusResponse> {
+    const token = cfTokenSchema.parse(rawToken);
+    const check = await verifyCloudflareToken(token, fetchImpl ?? this.fetchImpl, this.now);
+    if (check.status === 'expired' || check.status === 'invalid') {
+      throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected or expired.');
+    }
+    if (check.status === 'forbidden') {
+      throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks required permissions.');
+    }
+    if (check.status === 'unreachable') {
+      throw new UnionError('CF_UPSTREAM', 'Could not reach Cloudflare to verify this API token.');
+    }
+    const written = await this.writeSecret({
+      targetPath: this.targetPath,
+      allowedRoot: this.allowedRoot,
+      secret: token,
+    });
+    const st = this.getStatusFn(this.targetPath);
+    const updatedAt = st.updated_at ?? written.updated_at;
+    this.cache = {
+      updated_at: updatedAt,
+      checked_at: this.now(),
+      status: 'valid',
+      expires_on: check.expires_on,
+    };
+    return {
+      configured: true,
+      status: 'valid',
+      updated_at: updatedAt,
+      expires_on: check.expires_on,
+    };
+  }
+
+  deleteToken(): CfTokenStatusResponse & { deleted: boolean } {
+    this.cache = null;
+    const deleted = this.deleteSecret({ targetPath: this.targetPath, allowedRoot: this.allowedRoot });
+    return { deleted, configured: false, status: 'missing', updated_at: null, expires_on: null };
+  }
+}
+
+export function createCloudflareTokenStore(artifactsRoot: string): CloudflareTokenStore {
+  return new CloudflareTokenStore({
+    targetPath: path.join(artifactsRoot, 'dashboard', 'cloudflare-api-key.dpapi'),
+    allowedRoot: artifactsRoot,
+  });
+}

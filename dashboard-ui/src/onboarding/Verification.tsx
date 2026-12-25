@@ -5,7 +5,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { GlassButton } from '@/components/liquid-glass';
 import { t } from '@/i18n';
 import { Launch } from './Platform';
-import { check, saveStep, title, type Platform } from './flow';
+import { check, clearChannelProgress, title, type Platform } from './flow';
 import { label } from './words';
 
 type Ticket = {id: string; code: string; expires_at: number};
@@ -64,7 +64,7 @@ export function Verification({platform, channel, complete, inspect}: {
         if (ctrl.signal.aborted) return;
         if (state.state === 'verified') {
           if (state.channel_id !== channel_id || state.platform !== platform) throw new Error();
-          saveStep();
+          clearChannelProgress(channel.channel_id, channel.created_at);
           complete(current.id);
         }
         result(state);

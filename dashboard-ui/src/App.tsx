@@ -28,6 +28,7 @@ import { useTheme } from './theme';
 import { WorkView } from './work/WorkView';
 import { onboardingPreview, workEnabled } from './features';
 import { label as onboarding } from './onboarding/words';
+import { clearChannelProgress } from './onboarding/flow';
 import type { AuthState, ChannelView, OverviewSnapshot } from './types';
 
 export function App() {
@@ -243,6 +244,7 @@ export function App() {
   const handleDeleteChannel = async (channelId: string) => {
     try {
       await api.deleteChannel(channelId);
+      clearChannelProgress(channelId);
       await refreshOverview();
       toast.success(t('已移除通道 {0}', channelId));
     } catch (err) {

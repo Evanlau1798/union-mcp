@@ -1,5 +1,6 @@
 import {previewAllows,type Preview} from './dashboard-preview.js';
 import {serveCloudflare} from './dashboard-cloudflare.js';
+import {createCloudflareTokenStore,type CloudflareTokenStore} from './dashboard-cloudflare-token.js';
 import {serveConnectionCheck} from './dashboard-check.js';
 import type {WorkStore} from './work-store.js';
 import {serveWork} from './dashboard-work.js';
@@ -51,11 +52,15 @@ const disconnectMcpSchema = z.object({
 }).strict();
 
 
-type Dependencies={isolatedScheduler?:boolean;canSchedule?:()=>boolean;preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;
+type Dependencies={isolatedScheduler?:boolean;canSchedule?:()=>boolean;preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;artifactsRoot?:string;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
  writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
 export function createDashboardRoutes(deps:Dependencies){
  const {store,channels,sseClients}=deps;
+ let cfTokenStore: CloudflareTokenStore | undefined;
+ const getCfTokenStore = () => cfTokenStore ??= createCloudflareTokenStore(
+   deps.artifactsRoot ?? (typeof deps.auth?.authPath === 'string' ? path.dirname(path.dirname(deps.auth.authPath)) : path.resolve(deps.repoRoot || process.cwd(), '.artifacts')),
+ );
  const inspectOnly=process.env.UNION_MCP_WORK_PREVIEW==='1';
  const externalScheduler=!deps.isolatedScheduler&&!deps.preview&&!inspectOnly;
  const boot_id=crypto.randomUUID();
@@ -206,7 +211,7 @@ export function createDashboardRoutes(deps:Dependencies){
       if(lifecycleBusy||channelBusy){sendJson(res,409,{code:'CHANNEL_BUSY',message:'通道設定正在儲存，請稍後更新。'});return;}
       sendJson(res,202,await deps.updates.install(body.expected_commit, body.request_id));return;
     }
-    if (pathname.startsWith('/api/cloudflare/') && method === 'POST') return serveCloudflare(pathname,req,res,auth,session,store,channels,mutateChannel,boundPort,!remote,()=>{deps.invalidateServices();deps.broadcast();});
+    if (pathname.startsWith('/api/cloudflare/') && ['GET', 'POST', 'DELETE'].includes(method)) return serveCloudflare(url,req,res,auth,session,store,channels,getCfTokenStore(),mutateChannel,boundPort,!remote,()=>{deps.invalidateServices();deps.broadcast();});
     if (pathname==='/api/connection-check' && method==='POST') return serveConnectionCheck(req,res,auth,session,store,channels,
       async work=>{const result=await mutateChannel(work);deps.invalidateServices();deps.broadcast();return result;},deps.work,!remote);
     if (pathname === '/api/auth/logout' && method === 'POST') {

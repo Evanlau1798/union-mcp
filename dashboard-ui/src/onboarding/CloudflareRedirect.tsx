@@ -5,22 +5,11 @@ import type { ChannelView } from '@/types';
 import { GlassButton, GlassInput } from '@/components/liquid-glass';
 import { FieldLink } from '@/components/ChannelSetup';
 import { label } from './words';
-import {
-  cfLabel,
-  CLOUDFLARE_TOKEN_TEMPLATE_URL,
-  CLOUDFLARE_TOKENS_MANAGE_URL,
-} from './cfAutoWords';
-
-export type CfAutoSession = {
-  apiToken: string;
-  accountId: string;
-  appId: string;
-  hostname: string;
-};
+import { cfLabel } from './cfAutoWords';
 
 export function mapCfError(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === 'CF_UNAUTHORIZED') return cfLabel('errUnauthorized');
+    if (err.code === 'CF_UNAUTHORIZED' || err.code === 'CF_TOKEN_EXPIRED') return cfLabel('errUnauthorized');
     if (err.code === 'CF_FORBIDDEN') return cfLabel('errForbidden');
     if (err.code === 'HOSTNAME_IN_USE' || err.code === 'ACCESS_APP_EXISTS' || err.code === 'HOST_IN_USE') {
       return cfLabel('errHostnameUsed');
@@ -32,48 +21,58 @@ export function mapCfError(err: unknown): string {
   return err instanceof Error ? err.message : cfLabel('errUnauthorized');
 }
 
+export function isCfKeyAuthError(err: unknown): 'expired' | 'missing' | undefined {
+  if (!(err instanceof ApiError)) return undefined;
+  if (err.code === 'CF_TOKEN_MISSING') return 'missing';
+  if (err.code === 'CF_TOKEN_EXPIRED' || err.code === 'CF_UNAUTHORIZED' || err.code === 'CF_FORBIDDEN') {
+    return 'expired';
+  }
+  return undefined;
+}
+
 export function CloudflareRedirectHelper({
   channel,
-  session,
-  onSession,
-  onClear,
+  ephemeralToken,
+  uri,
+  onUriChange,
+  onTokenExpired,
 }: {
   channel: ChannelView;
-  session?: CfAutoSession;
-  onSession?: (next: CfAutoSession) => void;
-  onClear: () => void;
+  ephemeralToken?: string;
+  uri: string;
+  onUriChange: (next: string) => void;
+  onTokenExpired: (reason: 'expired' | 'missing') => void;
 }) {
-  const [uri, setUri] = useState('');
-  const [localToken, setLocalToken] = useState('');
   const [saving, setSaving] = useState(false);
   const [savedUris, setSavedUris] = useState<string[]>([]);
   const [error, setError] = useState('');
 
-  const accountId = session?.accountId ?? (typeof channel.config.cf_account_id === 'string' ? channel.config.cf_account_id : undefined);
-  const appId = session?.appId ?? (typeof channel.config.cf_access_app_id === 'string' ? channel.config.cf_access_app_id : undefined);
-  const hostname = session?.hostname ?? (() => {
+  const accountId = typeof channel.config.cf_account_id === 'string' ? channel.config.cf_account_id : undefined;
+  const appId = typeof channel.config.cf_access_app_id === 'string' ? channel.config.cf_access_app_id : undefined;
+  const hostname = (() => {
     try { return typeof channel.config.public_url === 'string' ? new URL(channel.config.public_url).hostname : undefined; }
     catch { return undefined; }
   })();
-  const effectiveToken = session?.apiToken || localToken.trim();
 
   async function saveUri() {
     const trimmed = uri.trim();
-    if (!trimmed || !effectiveToken) return;
+    if (!trimmed) return;
     setError('');
     setSaving(true);
     try {
       const res = await api.cfRedirectUri({
-        api_token: effectiveToken,
+        ...(ephemeralToken ? { api_token: ephemeralToken } : {}),
         redirect_uri: trimmed,
         ...(accountId && appId ? { account_id: accountId, app_id: appId } : hostname ? { hostname } : {}),
       });
       setSavedUris(res.allowed_uris);
-      setUri('');
-      if (!session && onSession && hostname) {
-        onSession({ apiToken: effectiveToken, accountId: accountId ?? '', appId: res.app_id, hostname });
-      }
+      onUriChange('');
     } catch (err) {
+      const authFailure = isCfKeyAuthError(err);
+      if (authFailure) {
+        onTokenExpired(authFailure);
+        return;
+      }
       setError(mapCfError(err));
     } finally {
       setSaving(false);
@@ -83,32 +82,6 @@ export function CloudflareRedirectHelper({
   return (
     <div className="grid min-w-0 gap-2">
       <label htmlFor="cf-auto-redirect" className="text-[13px] font-medium">{cfLabel('redirectTitle')}</label>
-      {!session && (
-        <div className="grid min-w-0 gap-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor="cf-resume-token" className="muted text-xs">{cfLabel('tokenLabel')}</label>
-            <a className="muted text-xs underline underline-offset-2" href={CLOUDFLARE_TOKEN_TEMPLATE_URL} target="_blank" rel="noopener noreferrer">
-              {cfLabel('openCfLogin')} ↗
-            </a>
-          </div>
-          <GlassInput
-            id="cf-resume-token"
-            type="password"
-            size="lg"
-            material="tinted"
-            optics={{ shadow: 0 }}
-            className="w-full"
-            autoComplete="new-password"
-            clearable={false}
-            spellCheck={false}
-            disabled={saving}
-            placeholder={cfLabel('tokenPlaceholder')}
-            value={localToken}
-            onValueChange={v => { setLocalToken(v); setError(''); }}
-          />
-          <p className="muted text-xs leading-relaxed">{cfLabel('resumeTokenHint')}</p>
-        </div>
-      )}
       <div className="flex flex-wrap items-center gap-2">
         <GlassInput
           id="cf-auto-redirect"
@@ -121,14 +94,14 @@ export function CloudflareRedirectHelper({
           disabled={saving}
           placeholder={cfLabel('redirectPlaceholder')}
           value={uri}
-          onValueChange={v => { setUri(v); setError(''); }}
+          onValueChange={v => { onUriChange(v); setError(''); }}
         />
         <GlassButton
           type="button"
           size="md"
           material="clear"
           pull={false}
-          disabled={saving || !effectiveToken || !uri.trim().startsWith('https://')}
+          disabled={saving || !uri.trim().startsWith('https://')}
           onClick={() => void saveUri()}
         >
           {saving ? cfLabel('redirectSaving') : cfLabel('redirectBtn')}
@@ -141,16 +114,6 @@ export function CloudflareRedirectHelper({
         </p>
       )}
       {error && <p role="alert" className="setup-error text-xs">{error}</p>}
-      <div className="flex flex-wrap items-center gap-3">
-        <a className="muted text-xs underline underline-offset-2" href={CLOUDFLARE_TOKENS_MANAGE_URL} target="_blank" rel="noopener noreferrer">
-          {cfLabel('openTokens')} ↗
-        </a>
-        {session && (
-          <button type="button" className="muted cursor-pointer text-xs underline underline-offset-2" onClick={onClear}>
-            {cfLabel('clearToken')}
-          </button>
-        )}
-      </div>
       <details>
         <summary>{cfLabel('manualCallback')}</summary>
         <p>{label('exact')}</p>
