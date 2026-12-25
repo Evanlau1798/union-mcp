@@ -20,10 +20,12 @@ export function usesExternalTunnel(channel: ChannelView) {
 
 const cf = 'https://dash.cloudflare.com/?to=/:account/one/';
 const links: Record<string, [() => string, string, string?]> = {
-  domains: [() => 'Cloudflare', 'https://dash.cloudflare.com/'],
+  domains: [() => c('domainsOverview'), 'https://dash.cloudflare.com/?to=/:account/domains', 'Domains → Overview'],
   public_url: [() => 'Cloudflare Tunnels', 'https://dash.cloudflare.com/?to=/:account/tunnels', 'Networking → Tunnels'],
+  new_tunnel: [() => c('newTunnel'), 'https://dash.cloudflare.com/?to=/:account/tunnels/create', 'Networking → Tunnels → Create a tunnel'],
   issuer: [() => c('teamSettings'), cf + 'settings', 'Zero Trust → Settings → Team name and domain'],
   audience: [() => c('applications'), cf + 'access-controls/apps', 'Zero Trust → Access controls → Applications'],
+  new_application: [() => c('newApplication'), cf + 'access-controls/apps/self-hosted/add', 'Zero Trust → Access controls → Applications → Add an application → Self-hosted'],
   otp: [() => c('identityProviders'), cf + 'integrations/identity-providers', 'Zero Trust → Integrations → Identity providers'],
   tunnel_id: [() => 'OpenAI Tunnels', 'https://platform.openai.com/settings/organization/tunnels', 'Settings → Organization → Tunnels'],
   openai_api_key: [() => c('keys'), 'https://platform.openai.com/settings/organization/api-keys', 'API keys'],

@@ -170,7 +170,7 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
         <p>{label('hostHint')}</p>
         <StepExample name="cf-application" />
         {platform === 'muse' && <p className="muted text-[13px]">{label('hostCheck')}</p>}
-        <Field id="setup-host" invalid={fields.invalid} name={label('origin')} required link="audience" hint={say('site')} inputMode="url"
+        <Field id="setup-host" invalid={fields.invalid} name={label('origin')} required link="new_application" hint={say('site')} inputMode="url"
           placeholder="https://mcp.example.com" value={f.origin} onValueChange={origin => update(publicOrigin(origin) === publicOrigin(f.origin) ? {origin} :
             {origin, audience:'', restrict:false, secret:'', later:false})} />
         {host && <Transfer name="Public hostname" value={host} />}
@@ -200,7 +200,7 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
     case 'tunnel':
       body = <>
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <bdi>{host}</bdi><FieldLink field="public_url" />
+          <bdi>{host}</bdi><FieldLink field={f.external ? 'public_url' : 'new_tunnel'} />
         </div>
         <Switch size="sm" label={label('external')} checked={f.external} disabled={clients.installing}
           onChange={external => update({external, secret: '', later: false, client: ''})} />
