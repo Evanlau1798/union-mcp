@@ -194,6 +194,7 @@ export function FormSteps({ page, kind, platform, fields, reuse }: {
         <Field id="setup-issuer" invalid={fields.invalid && fields.invalidField !== 'setup-aud'} name={label('team')} link="issuer" help="issuer" required inputMode="url"
           placeholder="https://your-team.cloudflareaccess.com" value={f.issuer} onValueChange={issuer => update({issuer: issuer.trim()})} />
         <Field id="setup-aud" invalid={fields.invalidField === 'setup-aud'} name={label('aud')} link="audience" help="audience" required maxLength={256} pattern=".*\S.*"
+          placeholder={t('貼上 64 字元 AUD 雜湊標籤')}
           value={f.audience} onValueChange={audience => update({audience: audience.trim()})} />
       </>;
       break;

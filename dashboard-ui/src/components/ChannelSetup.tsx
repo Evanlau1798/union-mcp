@@ -30,7 +30,7 @@ const links: Record<string, [() => string, string, (string | RouteStep[])?]> = {
   public_url: [() => 'Cloudflare Tunnels', 'https://dash.cloudflare.com/?to=/:account/tunnels', [cfZeroTrust, 'Networking → Tunnels']],
   new_tunnel: [() => c('newTunnel'), 'https://dash.cloudflare.com/?to=/:account/tunnels/create', [cfZeroTrust, cfTunnels, 'Create a tunnel']],
   issuer: [() => c('teamSettings'), cf + 'settings', [cfZeroTrust, 'Settings → Team name and domain']],
-  audience: [() => c('applications'), cf + 'access-controls/apps', [cfZeroTrust, 'Access controls → Applications']],
+  audience: [() => c('applications'), cf + 'access-controls/apps', [cfZeroTrust, cfApps, 'Edit → Advanced settings → AUD tag']],
   new_application: [() => c('newApplication'), cf + 'access-controls/apps/self-hosted/add', [cfZeroTrust, cfApps, 'Add an application → Self-hosted']],
   otp: [() => c('identityProviders'), cf + 'integrations/identity-providers', [cfZeroTrust, 'Integrations → Identity providers']],
   tunnel_id: [() => 'OpenAI Tunnels', 'https://platform.openai.com/settings/organization/tunnels', [openAISettings, 'Organization → Tunnels']],

@@ -54,10 +54,10 @@ const copy = {
     'Zero Trust → Settings → Team name and domain からチームドメインをコピーして貼り付けます。',
   ],
   audience: [
-    '到 Zero Trust → Access controls → Applications，編輯此主機的應用程式，在「其他設定」（Additional settings）複製 Application Audience (AUD) Tag。',
-    'Go to Zero Trust → Access controls → Applications. Edit the app for this hostname and copy the Application Audience (AUD) Tag from Additional settings.',
-    '到 Zero Trust → Access controls → Applications，编辑此主机的应用，在“其他设置”（Additional settings）复制 Application Audience (AUD) Tag。',
-    'Zero Trust → Access controls → Applications で対象ホストのアプリを編集し、「その他の設定」（Additional settings）から Application Audience (AUD) Tag をコピーします。',
+    '需先儲存新應用程式才會產生 AUD。到 Zero Trust → Access controls → Applications，點該應用程式的「設定／編輯」→ 切到「其他設定」（Advanced / Additional settings）分頁 → 點開「AUD 標籤」（AUD tag），複製 64 字元「應用程式受眾 (AUD) 標籤」。',
+    'Save the new application first so Cloudflare generates an AUD tag. Open Zero Trust → Access controls → Applications, select Configure / Edit on this app → Advanced (or Additional) settings → AUD tag, and copy the 64-character Application Audience (AUD) Tag.',
+    '需先保存新应用才会生成 AUD。到 Zero Trust → Access controls → Applications，点击该应用的“配置／编辑”→ 切换到“其他设置”（Advanced / Additional settings）标签页 → 点开“AUD 标签”（AUD tag），复制 64 字符的“应用程序受众 (AUD) 标签”。',
+    'AUD は新しいアプリを保存した後に生成されます。Zero Trust → Access controls → Applications で対象アプリの「構成／編集」を開き、「詳細設定／その他の設定」（Advanced / Additional settings）タブ →「AUD タグ」（AUD tag）から 64 文字の Application Audience (AUD) Tag をコピーしてください。',
   ],
   external: ['使用現有的外部 Tunnel', 'Use an existing external tunnel', '使用现有的外部 Tunnel', '既存の外部 Tunnel を使う'],
   externalHelp: [
