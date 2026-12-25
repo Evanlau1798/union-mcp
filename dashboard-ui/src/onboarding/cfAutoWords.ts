@@ -75,16 +75,22 @@ const phrases = {
     '作成した Cloudflare API トークンを貼り付け',
   ],
   connectBtn: [
-    '連線並讀取帳號與網域',
-    'Connect and load accounts & domains',
-    '连接并读取账号与域名',
-    '接続してアカウントとドメインを取得',
+    '下一步：讀取網域',
+    'Next: Load domains',
+    '下一步：读取域名',
+    '次へ：ドメインを取得',
   ],
   connecting: [
-    '正在連線 Cloudflare 讀取帳號與網域…',
+    '正在連線 Cloudflare…',
     'Connecting to Cloudflare…',
-    '正在连接 Cloudflare 读取账号与域名…',
+    '正在连接 Cloudflare…',
     'Cloudflare に接続中…',
+  ],
+  changeToken: [
+    '更換權杖',
+    'Change token',
+    '更换令牌',
+    'トークンを変更',
   ],
   step2Title: [
     '步驟 2：填寫子網域與本人登入信箱',

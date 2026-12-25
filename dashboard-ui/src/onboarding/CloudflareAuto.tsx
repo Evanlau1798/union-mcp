@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '@/api';
+import { t } from '@/i18n';
 import type { ChannelView } from '@/types';
-import { GlassButton, GlassInput } from '@/components/liquid-glass';
+import { GlassButton, GlassInput, GlassSelect } from '@/components/liquid-glass';
 import type { Clients } from '@/components/ChannelClients';
 import { suggestion, type Platform } from './flow';
 import { label } from './words';
@@ -16,6 +17,12 @@ export type CfAutoSession = {
   accountId: string;
   appId: string;
   hostname: string;
+};
+
+export type CfAutoFooter = {
+  label: string;
+  disabled: boolean;
+  onAction: () => void;
 };
 
 type InspectData = Awaited<ReturnType<typeof api.cfInspect>>;
@@ -44,6 +51,7 @@ export function CloudflareAuto({
   onProvisioned,
   onManual,
   onLockChange,
+  onFooterChange,
 }: {
   platform: Platform;
   channels: ChannelView[];
@@ -52,6 +60,7 @@ export function CloudflareAuto({
   onProvisioned: (channel: ChannelView, session: CfAutoSession) => void;
   onManual: () => void;
   onLockChange: (locked: boolean) => void;
+  onFooterChange: (footer?: CfAutoFooter) => void;
 }) {
   const [token, setToken] = useState('');
   const [inspecting, setInspecting] = useState(false);
@@ -82,8 +91,12 @@ export function CloudflareAuto({
     ? channels.some(c => c.kind === 'http_cloudflare' && c.config.public_url === `https://${hostname}`)
     : false;
   const needClient = !clients.found?.cloudflared;
+  const busy = inspecting || provisioning || clients.installing;
 
-  async function handleInspect() {
+  const inspectRef = useRef<() => Promise<void>>(async () => {});
+  const provisionRef = useRef<() => Promise<void>>(async () => {});
+
+  inspectRef.current = async () => {
     const trimmed = token.trim();
     if (trimmed.length < 10 || /\s/.test(trimmed)) {
       setError(cfLabel('errUnauthorized'));
@@ -91,6 +104,7 @@ export function CloudflareAuto({
     }
     setError('');
     setInspecting(true);
+    onLockChange(true);
     try {
       const res = await api.cfInspect(trimmed);
       setData(res);
@@ -104,10 +118,11 @@ export function CloudflareAuto({
       setError(mapCfError(err));
     } finally {
       setInspecting(false);
+      onLockChange(false);
     }
-  }
+  };
 
-  async function handleProvision() {
+  provisionRef.current = async () => {
     if (!account || !account.team_domain || !zone) return;
     if (!SUBDOMAIN_RE.test(cleanSub)) {
       setError(cfLabel('errInvalidSubdomain'));
@@ -156,30 +171,53 @@ export function CloudflareAuto({
       setProvisioning(false);
       onLockChange(false);
     }
-  }
+  };
 
-  const busy = inspecting || provisioning || clients.installing;
+  const canProvision = Boolean(
+    !busy && account?.team_domain && hostname && !localDuplicate && portCheck.port && email.trim(),
+  );
 
-  return (
-    <div className="grid min-w-0 gap-3.5">
-      <section className="grid min-w-0 gap-2.5 rounded-2xl bg-(--wash) p-3.5">
-        <strong className="text-[13.5px] font-semibold">{cfLabel('step1Title')}</strong>
-        <p className="muted text-xs leading-relaxed">{cfLabel('tokenNote')}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={CLOUDFLARE_TOKEN_TEMPLATE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#007aff] px-4 py-2 text-[13px] font-medium text-white no-underline hover:opacity-90"
+  useEffect(() => {
+    if (!data) {
+      onFooterChange({
+        label: inspecting ? cfLabel('connecting') : cfLabel('connectBtn'),
+        disabled: busy || token.trim().length < 10,
+        onAction: () => { void inspectRef.current(); },
+      });
+    } else {
+      onFooterChange({
+        label: provisioning || clients.installing
+          ? cfLabel('provisioning')
+          : cfLabel(needClient ? 'installAndProvision' : 'provisionBtn'),
+        disabled: !canProvision,
+        onAction: () => { void provisionRef.current(); },
+      });
+    }
+    return () => onFooterChange(undefined);
+  }, [data, busy, inspecting, provisioning, clients.installing, needClient, token, canProvision, onFooterChange]);
+
+  if (!data) {
+    return (
+      <>
+        <p className="muted text-[13.5px] leading-relaxed">{cfLabel('tokenNote')}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <GlassButton
+            asChild
+            size="md"
+            material="tinted"
+            pull={false}
+            className="bg-[#007aff] text-white"
           >
-            {cfLabel('openCfLogin')} <span aria-hidden="true">↗</span>
-          </a>
-          <button type="button" className="setup-link text-xs" disabled={busy} onClick={onManual}>
+            <a href={CLOUDFLARE_TOKEN_TEMPLATE_URL} target="_blank" rel="noopener noreferrer">
+              {cfLabel('openCfLogin')} ↗
+            </a>
+          </GlassButton>
+          <button type="button" className="setup-link text-[13px]" disabled={busy} onClick={onManual}>
             {cfLabel('switchManual')}
           </button>
         </div>
-        <div className="grid min-w-0 gap-1.5 pt-1">
-          <label htmlFor="cf-auto-token" className="text-xs font-medium">{cfLabel('tokenLabel')}</label>
+        <div className="grid min-w-0 gap-1.5">
+          <label htmlFor="cf-auto-token" className="text-[13px] font-medium">{cfLabel('tokenLabel')}</label>
           <GlassInput
             id="cf-auto-token"
             type="password"
@@ -195,118 +233,114 @@ export function CloudflareAuto({
             onValueChange={v => { setToken(v); setError(''); }}
           />
         </div>
-        <div>
-          <GlassButton
-            type="button"
-            size="sm"
-            material="tinted"
-            pull={false}
-            className="chip primary min-h-10!"
-            disabled={busy || token.trim().length < 10}
-            onClick={() => void handleInspect()}
-          >
-            {inspecting ? cfLabel('connecting') : cfLabel('connectBtn')}
-          </GlassButton>
+        {error && <p className="setup-error text-[13px]" role="alert">{error}</p>}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="muted">
+          {account?.team_domain
+            ? <>{cfLabel('teamDomain')}：<code className="font-mono text-current">{account.team_domain}</code></>
+            : cfLabel('account')}
+        </span>
+        <button
+          type="button"
+          className="setup-link min-h-8! text-xs"
+          disabled={busy}
+          onClick={() => { setData(null); setError(''); }}
+        >
+          {cfLabel('changeToken')}
+        </button>
+      </div>
+
+      {data.accounts.length > 1 && (
+        <GlassSelect
+          label={cfLabel('account')}
+          disabled={busy}
+          value={account?.id ?? null}
+          options={data.accounts.map(a => ({ value: a.id, label: a.name }))}
+          onValueChange={id => {
+            if (!id) return;
+            setAccountId(id);
+            const firstZone = data.zones.find(z => z.account_id === id);
+            setZoneId(firstZone?.id ?? '');
+            setError('');
+          }}
+        />
+      )}
+
+      {account && !account.team_domain && (
+        <div className="grid gap-2 rounded-2xl bg-(--wash) p-3 text-xs">
+          <p role="alert">{cfLabel('noZeroTrust')}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <a className="setup-link" href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">
+              {cfLabel('openZeroTrust')} ↗
+            </a>
+            <button type="button" className="setup-link" disabled={busy} onClick={() => void inspectRef.current()}>
+              {label('reload')}
+            </button>
+          </div>
         </div>
-      </section>
+      )}
 
-      {data && (
-        <section className="grid min-w-0 gap-2.5 rounded-2xl bg-(--wash) p-3.5">
-          <strong className="text-[13.5px] font-semibold">{cfLabel('step2Title')}</strong>
+      {zones.length === 0 ? (
+        <p role="alert" className="setup-error text-[13px]">{cfLabel('noZones')}</p>
+      ) : (
+        <>
+          <GlassSelect
+            label={cfLabel('domain')}
+            disabled={busy}
+            value={zone?.id ?? null}
+            options={zones.map(z => ({ value: z.id, label: z.name }))}
+            onValueChange={id => { if (id) { setZoneId(id); setError(''); } }}
+          />
 
-          {data.accounts.length > 1 && (
-            <label className="grid gap-1 text-xs font-medium">
-              <span>{cfLabel('account')}</span>
-              <select
-                className="min-h-10 rounded-xl border border-current/15 bg-transparent px-3 py-2 text-[13px]"
-                disabled={busy}
-                value={account?.id ?? ''}
-                onChange={e => {
-                  const id = e.target.value;
-                  setAccountId(id);
-                  const firstZone = data.zones.find(z => z.account_id === id);
-                  setZoneId(firstZone?.id ?? '');
-                }}
-              >
-                {data.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </label>
-          )}
+          <div className="grid min-w-0 gap-1">
+            <label htmlFor="cf-auto-sub" className="text-[13px] font-medium">{cfLabel('subdomain')}</label>
+            <GlassInput
+              id="cf-auto-sub"
+              size="lg"
+              material="tinted"
+              optics={{ shadow: 0 }}
+              clearLabel={t('清除')}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={busy}
+              placeholder={cfLabel('subdomainPlaceholder')}
+              value={subdomain}
+              onValueChange={v => { setSubdomain(v); setError(''); }}
+            />
+            {hostname && (
+              <span className="muted text-xs">
+                {cfLabel('previewUrl')}：<strong className="font-mono">https://{hostname}</strong>
+              </span>
+            )}
+          </div>
 
-          {account && !account.team_domain ? (
-            <div className="grid gap-2 rounded-xl border border-current/15 p-3 text-xs">
-              <p role="alert">{cfLabel('noZeroTrust')}</p>
-              <div className="flex flex-wrap items-center gap-3">
-                <a className="setup-link" href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">
-                  {cfLabel('openZeroTrust')} ↗
-                </a>
-                <button type="button" className="setup-link" disabled={busy} onClick={() => void handleInspect()}>
-                  {label('reload')}
-                </button>
-              </div>
-            </div>
-          ) : account?.team_domain ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="muted">{cfLabel('teamDomain')}</span>
-              <code className="font-mono text-[12px]">{account.team_domain}</code>
-            </div>
-          ) : null}
+          <div className="grid min-w-0 gap-1">
+            <label htmlFor="cf-auto-email" className="text-[13px] font-medium">{cfLabel('ownerEmail')}</label>
+            <GlassInput
+              id="cf-auto-email"
+              type="email"
+              size="lg"
+              material="tinted"
+              optics={{ shadow: 0 }}
+              autoComplete="email"
+              disabled={busy}
+              placeholder="you@example.com"
+              value={email}
+              onValueChange={v => { setEmail(v); setError(''); }}
+            />
+          </div>
 
-          {zones.length === 0 ? (
-            <p role="alert" className="text-xs">{cfLabel('noZones')}</p>
-          ) : (
-            <>
-              <label className="grid gap-1 text-xs font-medium">
-                <span>{cfLabel('domain')}</span>
-                <select
-                  className="min-h-10 rounded-xl border border-current/15 bg-transparent px-3 py-2 text-[13px]"
-                  disabled={busy}
-                  value={zone?.id ?? ''}
-                  onChange={e => { setZoneId(e.target.value); setError(''); }}
-                >
-                  {zones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
-                </select>
-              </label>
-
+          <details>
+            <summary>{label('advanced')}</summary>
+            <div className="grid min-w-0 gap-2.5 pt-1">
               <div className="grid min-w-0 gap-1">
-                <label htmlFor="cf-auto-sub" className="text-xs font-medium">{cfLabel('subdomain')}</label>
-                <GlassInput
-                  id="cf-auto-sub"
-                  size="lg"
-                  material="tinted"
-                  optics={{ shadow: 0 }}
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={busy}
-                  placeholder={cfLabel('subdomainPlaceholder')}
-                  value={subdomain}
-                  onValueChange={v => { setSubdomain(v); setError(''); }}
-                />
-                {hostname && (
-                  <span className="muted text-xs">
-                    {cfLabel('previewUrl')}: <strong className="font-mono">https://{hostname}</strong>
-                  </span>
-                )}
-              </div>
-
-              <div className="grid min-w-0 gap-1">
-                <label htmlFor="cf-auto-email" className="text-xs font-medium">{cfLabel('ownerEmail')}</label>
-                <GlassInput
-                  id="cf-auto-email"
-                  type="email"
-                  size="lg"
-                  material="tinted"
-                  optics={{ shadow: 0 }}
-                  autoComplete="email"
-                  disabled={busy}
-                  placeholder="you@example.com"
-                  value={email}
-                  onValueChange={v => { setEmail(v); setError(''); }}
-                />
-              </div>
-
-              <div className="grid min-w-0 gap-1">
-                <label htmlFor="cf-auto-name" className="text-xs font-medium">{cfLabel('channelName')}</label>
+                <label htmlFor="cf-auto-name" className="text-[13px] font-medium">{cfLabel('channelName')}</label>
                 <GlassInput
                   id="cf-auto-name"
                   size="lg"
@@ -318,33 +352,17 @@ export function CloudflareAuto({
                   onValueChange={setChannelName}
                 />
               </div>
-
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="muted">{cfLabel('localPort')}</span>
                 <span className="font-mono">{portCheck.port ? `http://127.0.0.1:${portCheck.port}` : label('portCheck')}</span>
               </div>
-
-              <div>
-                <GlassButton
-                  type="button"
-                  material="tinted"
-                  pull={false}
-                  className="chip primary min-h-11!"
-                  disabled={busy || !account?.team_domain || !hostname || localDuplicate || !portCheck.port || !email.trim()}
-                  onClick={() => void handleProvision()}
-                >
-                  {provisioning || clients.installing
-                    ? cfLabel('provisioning')
-                    : cfLabel(needClient ? 'installAndProvision' : 'provisionBtn')}
-                </GlassButton>
-              </div>
-            </>
-          )}
-        </section>
+            </div>
+          </details>
+        </>
       )}
 
       {error && <p className="setup-error text-[13px]" role="alert">{error}</p>}
-    </div>
+    </>
   );
 }
 
@@ -382,10 +400,10 @@ export function CloudflareRedirectHelper({
   }
 
   return (
-    <section className="grid min-w-0 gap-2 rounded-2xl bg-(--wash) p-3 text-xs">
+    <section className="grid min-w-0 gap-2 rounded-2xl bg-(--wash) p-3.5 text-xs">
       <strong className="text-[13px] font-semibold">{cfLabel('redirectTitle')}</strong>
       <p className="muted leading-relaxed">{cfLabel('redirectHint')}</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <GlassInput
           aria-label={cfLabel('redirectTitle')}
           size="md"
@@ -400,10 +418,10 @@ export function CloudflareRedirectHelper({
         />
         <GlassButton
           type="button"
-          size="sm"
+          size="md"
           material="tinted"
           pull={false}
-          className="chip primary min-h-10!"
+          className="bg-[#007aff] text-white"
           disabled={saving || !uri.trim().startsWith('https://')}
           onClick={() => void saveUri()}
         >
@@ -417,10 +435,10 @@ export function CloudflareRedirectHelper({
       )}
       {error && <p role="alert" className="setup-error">{error}</p>}
       <div className="flex flex-wrap items-center gap-3 pt-1">
-        <a className="setup-link text-xs" href={CLOUDFLARE_TOKENS_MANAGE_URL} target="_blank" rel="noopener noreferrer">
+        <a className="setup-link min-h-8! text-xs" href={CLOUDFLARE_TOKENS_MANAGE_URL} target="_blank" rel="noopener noreferrer">
           {cfLabel('openTokens')} ↗
         </a>
-        <button type="button" className="setup-link text-xs" onClick={onClear}>
+        <button type="button" className="setup-link min-h-8! text-xs" onClick={onClear}>
           {cfLabel('clearToken')}
         </button>
       </div>

@@ -124,20 +124,31 @@ async function lookupTeamDomain(fetchImpl: FetchLike, token: string, accountId: 
 
 export async function inspectCloudflare(raw: unknown, fetchImpl: FetchLike = fetch) {
   const { api_token } = inspectSchema.parse(raw);
-  const [accountsRaw, zonesRaw, userRes] = await Promise.all([
-    cfCall<{ id: string; name: string }[]>(fetchImpl, api_token, 'GET', '/accounts?per_page=50'),
-    cfCall<{ id: string; name: string; status?: string; account?: { id?: string } }[]>(fetchImpl, api_token, 'GET', '/zones?status=active&per_page=50'),
+  const [accountsRes, zonesRaw, userRes] = await Promise.all([
+    cfRequest<{ id: string; name: string }[]>(fetchImpl, api_token, 'GET', '/accounts?per_page=50').catch(() => null),
+    cfCall<{ id: string; name: string; status?: string; account?: { id?: string; name?: string } }[]>(fetchImpl, api_token, 'GET', '/zones?status=active&per_page=50'),
     cfRequest<{ email?: string }>(fetchImpl, api_token, 'GET', '/user').catch(() => null),
   ]);
-  const accountList = Array.isArray(accountsRaw) ? accountsRaw.filter(a => HEX32.test(a.id)).slice(0, 10) : [];
-  const accounts = await Promise.all(accountList.map(async a => ({
-    id: a.id,
-    name: String(a.name || a.id).slice(0, 120),
-    team_domain: await lookupTeamDomain(fetchImpl, api_token, a.id),
-  })));
+  if (accountsRes?.status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
+  const accountMap = new Map<string, string>();
+  const accountsFromList = accountsRes && accountsRes.status >= 200 && accountsRes.status < 300 && Array.isArray(accountsRes.data.result)
+    ? accountsRes.data.result : [];
+  for (const a of accountsFromList) {
+    if (a?.id && HEX32.test(a.id)) accountMap.set(a.id.toLowerCase(), String(a.name || a.id).slice(0, 120));
+  }
   const zones = (Array.isArray(zonesRaw) ? zonesRaw : [])
     .filter(z => HEX32.test(z.id) && typeof z.name === 'string' && z.account?.id && HEX32.test(z.account.id))
-    .map(z => ({ id: z.id, name: z.name.toLowerCase(), account_id: z.account!.id! }));
+    .map(z => {
+      const aid = z.account!.id!.toLowerCase();
+      if (!accountMap.has(aid)) accountMap.set(aid, String(z.account?.name || aid).slice(0, 120));
+      return { id: z.id, name: z.name.toLowerCase(), account_id: aid };
+    });
+  const accountList = [...accountMap.entries()].slice(0, 10);
+  const accounts = await Promise.all(accountList.map(async ([id, name]) => ({
+    id,
+    name,
+    team_domain: await lookupTeamDomain(fetchImpl, api_token, id),
+  })));
   const email = typeof userRes?.data?.result?.email === 'string' ? userRes.data.result.email.trim() : '';
   return {
     accounts,

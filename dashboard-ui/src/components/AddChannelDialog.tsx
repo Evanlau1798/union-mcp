@@ -10,7 +10,7 @@ import { Choices } from '@/onboarding/Choices';
 import { FormSteps, duplicate, issue, requiredClient } from '@/onboarding/FormSteps';
 import { PlatformSetup } from '@/onboarding/Platform';
 import { Verification } from '@/onboarding/Verification';
-import { CloudflareAuto, CloudflareRedirectHelper, type CfAutoSession } from '@/onboarding/CloudflareAuto';
+import { CloudflareAuto, CloudflareRedirectHelper, type CfAutoFooter, type CfAutoSession } from '@/onboarding/CloudflareAuto';
 import { cfLabel, CLOUDFLARE_TOKENS_MANAGE_URL } from '@/onboarding/cfAutoWords';
 import {
   check, initial, makeDraft, matches, payload, saveStep, title, type Page, type Platform, type SetupDraft, type Values,
@@ -99,6 +99,7 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
   const [created, setCreated] = useState<ChannelView | undefined>(single ? resume : undefined);
   const [submitting, setSubmitting] = useState(false);
   const [autoBusy, setAutoBusy] = useState(false);
+  const [cfFooter, setCfFooter] = useState<CfAutoFooter>();
   const [cfSession, setCfSession] = useState<CfAutoSession>();
   const [usedCfAuto, setUsedCfAuto] = useState(false);
   const [offer, setOffer] = useState<Offer>();
@@ -223,6 +224,10 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
       } finally { pending.current = false; }
       return;
     }
+    if (page === 'cf_auto' && cfFooter && !cfFooter.disabled) {
+      cfFooter.onAction();
+      return;
+    }
     if (next) return go(next);
     if (page !== 'summary') return;
     pending.current = true;
@@ -294,6 +299,7 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
               clients={clients}
               portCheck={portCheck}
               onLockChange={setAutoBusy}
+              onFooterChange={setCfFooter}
               onManual={() => go('host')}
               onProvisioned={(ch, session) => {
                 save(undefined);
@@ -342,6 +348,8 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
           {backButton && <div className="setup-mobile-back">{backButton}</div>}
           {page === 'check' || page === 'missing' || blocked ?
             <GlassDialogClose variant={done ? 'solid' : 'quiet'}>{done ? t('完成') : page === 'check' ? label('skip') : label('later')}</GlassDialogClose> :
+            page === 'cf_auto' && cfFooter ?
+              <GlassDialogClose variant="solid" type="submit" disabled={cfFooter.disabled}>{cfFooter.label}</GlassDialogClose> :
             missing && clients.found === null ? <GlassDialogAction onClick={clients.refresh}>{action}</GlassDialogAction> :
             (next || page === 'summary') && <GlassDialogClose variant="solid" type="submit"
               disabled={locked || (!!missing && !clients.found) || (page === 'tunnel' && !portCheck.port) || !!duplicate(page, fields)}>{action}</GlassDialogClose>}

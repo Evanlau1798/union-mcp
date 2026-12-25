@@ -194,6 +194,20 @@ test('inspectCloudflare returns non-secret accounts, team domain, active zones a
     suggested_email: 'owner@example.com',
   });
   assert.equal(JSON.stringify(out).includes(API_TOKEN), false);
+
+  // Scoped user tokens often return [] or 403 on /accounts while /zones carries zone.account.id.
+  const baseFetch = cf.fetchImpl;
+  const scopedFetch = async (url, init) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/client/v4/accounts') return cfJson([]);
+    if (u.pathname === '/client/v4/zones') {
+      return cfJson([{ id: ZONE_ID, name: 'example.com', status: 'active', account: { id: ACCOUNT_ID, name: 'Zone Account' } }]);
+    }
+    return baseFetch(url, init);
+  };
+  const scoped = await inspectCloudflare({ api_token: API_TOKEN }, scopedFetch);
+  assert.deepEqual(scoped.accounts, [{ id: ACCOUNT_ID, name: 'Zone Account', team_domain: 'demo-team.cloudflareaccess.com' }]);
+  assert.equal(scoped.zones[0].account_id, ACCOUNT_ID);
 });
 
 test('provisionCloudflare creates Access + Owner Allow FIRST, then Tunnel, Ingress, DNS and local channel', async t => {
