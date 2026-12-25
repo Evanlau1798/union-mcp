@@ -7,6 +7,7 @@ import { nextChannelStep } from '@/components/ChannelRecovery';
 import { FieldLink } from '@/components/ChannelSetup';
 import { matches, names, platforms, resumeStep, title, type Page, type Platform, type SetupDraft } from './flow';
 import { label } from './words';
+import { cfLabel } from './cfAutoWords';
 import { progressOf, progressTitle } from './SetupSession';
 
 export function Choice({ name, hint, icon, onClick }: {
@@ -125,7 +126,11 @@ export function Choices({ page, platform, channels, resume, go, select, useChann
         <p>{label(page === 'zone' ? 'zoneCheck' : 'zoneHelp')}</p>
         <FieldLink field="domains" />
         {page === 'zone' ? <div className="connection-choices">
-          <Choice name={label('active')} onClick={() => go('host')} />
+          <div className="setup-recommend">
+            <small>{label('recommended')}</small>
+            <Choice name={cfLabel('autoChoice')} hint={cfLabel('autoHint')} onClick={() => go('cf_auto')} />
+          </div>
+          <Choice name={cfLabel('manualChoice')} hint={cfLabel('manualHint')} onClick={() => go('host')} />
           <Choice name={label('no') + ' / ' + label('unsure')} onClick={() => go('activate')} />
         </div> : <p className="muted">{label('pendingZone')}</p>}
       </>;

@@ -1,4 +1,5 @@
 import {previewAllows,type Preview} from './dashboard-preview.js';
+import {serveCloudflare} from './dashboard-cloudflare.js';
 import {serveConnectionCheck} from './dashboard-check.js';
 import type {WorkStore} from './work-store.js';
 import {serveWork} from './dashboard-work.js';
@@ -205,6 +206,7 @@ export function createDashboardRoutes(deps:Dependencies){
       if(lifecycleBusy||channelBusy){sendJson(res,409,{code:'CHANNEL_BUSY',message:'通道設定正在儲存，請稍後更新。'});return;}
       sendJson(res,202,await deps.updates.install(body.expected_commit, body.request_id));return;
     }
+    if (pathname.startsWith('/api/cloudflare/') && method === 'POST') return serveCloudflare(pathname,req,res,auth,session,store,channels,mutateChannel,boundPort,!remote,()=>{deps.invalidateServices();deps.broadcast();});
     if (pathname==='/api/connection-check' && method==='POST') return serveConnectionCheck(req,res,auth,session,store,channels,
       async work=>{const result=await mutateChannel(work);deps.invalidateServices();deps.broadcast();return result;},deps.work,!remote);
     if (pathname === '/api/auth/logout' && method === 'POST') {

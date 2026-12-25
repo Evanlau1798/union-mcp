@@ -10,6 +10,8 @@ import { Choices } from '@/onboarding/Choices';
 import { FormSteps, duplicate, issue, requiredClient } from '@/onboarding/FormSteps';
 import { PlatformSetup } from '@/onboarding/Platform';
 import { Verification } from '@/onboarding/Verification';
+import { CloudflareAuto, CloudflareRedirectHelper, type CfAutoSession } from '@/onboarding/CloudflareAuto';
+import { cfLabel, CLOUDFLARE_TOKENS_MANAGE_URL } from '@/onboarding/cfAutoWords';
 import {
   check, initial, makeDraft, matches, payload, saveStep, title, type Page, type Platform, type SetupDraft, type Values,
 } from '@/onboarding/flow';
@@ -96,6 +98,9 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
   const [form, setForm] = useState(() => ({ ...initial(), ...saved?.values }));
   const [created, setCreated] = useState<ChannelView | undefined>(single ? resume : undefined);
   const [submitting, setSubmitting] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [cfSession, setCfSession] = useState<CfAutoSession>();
+  const [usedCfAuto, setUsedCfAuto] = useState(false);
   const [offer, setOffer] = useState<Offer>();
   const [done, setDone] = useState(false);
   const [error, showError] = useState<{message:string; field?:string}>();
@@ -107,9 +112,9 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
   const heading = useRef<HTMLHeadingElement>(null);
   const shell = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const clients = useClients(['key', 'token', 'summary', 'id'].includes(page));
-  const locked = clients.installing || submitting;
-  const portCheck = usePortCheck(page === 'tunnel', form);
+  const clients = useClients(['key', 'token', 'summary', 'id', 'cf_auto'].includes(page));
+  const locked = clients.installing || submitting || autoBusy;
+  const portCheck = usePortCheck(page === 'tunnel' || page === 'cf_auto', form);
   const fields = { portCheck, form, update: (input: Partial<Values>) => {
     setError('');
     setForm(old => ({ ...old, ...input }));
@@ -134,8 +139,12 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
     scroller.current?.scrollTo(0,0);
   }, [page, done]);
 
+  useEffect(() => {
+    if (!open) setCfSession(undefined);
+  }, [open]);
+
   useLayoutEffect(() => {
-    if (!open || resume || created || ['platform','attach','check'].includes(page)) return;
+    if (!open || resume || created || ['platform','attach','check','cf_auto'].includes(page)) return;
     if (page === 'other' || page === 'route' || page === 'reuse') {
       // The route is undecided. Retain just the choice, never the last platform's inputs.
       saveStep();
@@ -185,7 +194,7 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
   }
   function back() {
     const previous = trail[trail.length-2];
-    if (page === 'attach') setCreated(undefined);
+    if (page === 'attach') { setCreated(undefined); setCfSession(undefined); }
     if (previous === 'platform' || previous === 'route' || previous === 'reuse' || previous === 'other') {
       setForm(initial());
       save(undefined);
@@ -234,6 +243,7 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
   }
   const verified = useCallback((id:string) => {
     setDone(true);
+    setCfSession(undefined);
     void check<{initial:boolean;local:boolean;ego_status?:string}>({action:'finish', id}).then(r=>{
       if(r.initial && r.ego_status==='missing')setOffer({id,local:r.local});
     }).catch(() => {});
@@ -277,6 +287,26 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
         <div className="setup-body" key={page}>
           <Choices {...{page, platform, channels, resume, go, select, choose, draft}} useChannel={attach} />
           <FormSteps {...{page, platform, kind, fields}} reuse={ch => attach(platform, ch)} />
+          {page === 'cf_auto' && (
+            <CloudflareAuto
+              platform={platform}
+              channels={channels}
+              clients={clients}
+              portCheck={portCheck}
+              onLockChange={setAutoBusy}
+              onManual={() => go('host')}
+              onProvisioned={(ch, session) => {
+                save(undefined);
+                setForm(initial());
+                setCreated(ch);
+                setCfSession(session);
+                setUsedCfAuto(true);
+                saveStep(platform, ch.kind, ch);
+                setTrail(['attach']);
+                onCreated(ch);
+              }}
+            />
+          )}
           {page === 'attach' && channel && <>
             {diagnosis.pane}
             <ChannelRecovery channel={channel}/>
@@ -289,9 +319,20 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
                 </div>
               </details>
             </> : <PlatformSetup channel={channel} platform={platform} />)}
+            {!blocked && cfSession && (
+              <CloudflareRedirectHelper session={cfSession} onClear={() => setCfSession(undefined)} />
+            )}
           </>}
           {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified}
             inspect={onRequest && (request => {onOpenChange(false); onRequest(request);})} />}
+          {done && usedCfAuto && (
+            <p className="muted text-xs leading-relaxed">
+              {cfLabel('revokeHint')}{' '}
+              <a className="setup-link text-xs" href={CLOUDFLARE_TOKENS_MANAGE_URL} target="_blank" rel="noopener noreferrer">
+                {cfLabel('openTokens')} ↗
+              </a>
+            </p>
+          )}
           {offer && done && channel && <BrowserOffer channel={channel} offer={offer}/>}
           {error && <p className="setup-error" role="alert" id="setup-error" ref={alert}>{error.message}</p>}
         </div>

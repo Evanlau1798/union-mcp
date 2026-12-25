@@ -8,7 +8,7 @@ import { label } from './words';
 
 export const platforms = ['chatgpt', 'muse', 'grok', 'gemini', 'other'] as const;
 export type Platform = typeof platforms[number] | 'desktop';
-export type Page = 'platform' | 'other' | 'route' | 'reuse' | 'domain' | 'missing' | 'zone' | 'activate'
+export type Page = 'platform' | 'other' | 'route' | 'reuse' | 'domain' | 'missing' | 'zone' | 'activate' | 'cf_auto'
   | 'host' | 'identity' | 'access' | 'tunnel' | 'token' | 'id' | 'key' | 'desktop' | 'summary' | 'attach' | 'check';
 
 export const platformNames = {
@@ -106,7 +106,7 @@ const storageKey = 'union-setup-step-v1';
 function safePage(kind: ChannelKind, page?: Page): Page {
   if (kind === 'stdio_local') return 'desktop';
   if (kind === 'stdio_openai_tunnel') return 'id';
-  if (page === 'zone' || page === 'activate') return page;
+  if (page === 'zone' || page === 'activate' || page === 'cf_auto') return page === 'cf_auto' ? 'zone' : page;
   return page && ['host','identity','access','tunnel','token','summary'].includes(page) ? 'host' : 'domain';
 }
 export function saveStep(p?: Platform, kind?: ChannelKind, channel?: ChannelView, page?: Page) {

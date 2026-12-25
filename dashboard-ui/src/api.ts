@@ -246,6 +246,18 @@ export const api = {
 
   tunnelClients:()=>request<{openai:string|null;cloudflared:string|null;ego?:string|null;ego_status?:'installed'|'missing'|'unknown'}>('/api/tunnel-clients'),
   installTunnel:(client:string)=>request<{path:string}>('/api/tunnel-clients',{method:'POST',body:JSON.stringify({client})}),
+  cfInspect:(api_token:string)=>request<{
+    accounts:{id:string;name:string;team_domain:string|null}[];
+    zones:{id:string;name:string;account_id:string}[];
+    suggested_email:string|null;
+  }>('/api/cloudflare/inspect',{method:'POST',body:JSON.stringify({api_token})}),
+  cfProvision:(payload:Record<string,unknown>)=>request<{
+    channel:ChannelView;
+    cloudflare:{account_id:string;app_id:string;tunnel_id:string;hostname:string;team_domain:string};
+  }>('/api/cloudflare/provision',{method:'POST',body:JSON.stringify(payload)}),
+  cfRedirectUri:(payload:{api_token:string;account_id:string;app_id:string;redirect_uri:string})=>request<{
+    app_id:string;allowed_uris:string[];
+  }>('/api/cloudflare/redirect-uri',{method:'POST',body:JSON.stringify(payload)}),
   createChannel(payload: Record<string, unknown>): Promise<{ channel: ChannelView }> {
     return request('/api/channels', {
       method: 'POST',

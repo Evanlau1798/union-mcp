@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { GlassButton, GlassCard } from '@/components/liquid-glass';
 import { title, type Page, type Platform, type SetupDraft } from './flow';
 import { label } from './words';
+import { cfLabel } from './cfAutoWords';
 
 // Mounted with the signed-in console. Only a title and step are shared outside the wizard.
 type Progress = { name: string; platform: Platform; page: Page; tunnel: boolean };
@@ -34,7 +35,7 @@ export function captions(platform: Platform, tunnel: boolean, resume: boolean) {
   return {
     platform:label(resume ? 'existingPlatform' : 'platform'), other: label('other'),
     route:label('chooseRoute'), reuse:label('chooseExisting'), domain:label('domain'), missing:label('domain'),
-    zone:label('zone'), activate:label('install', 'Cloudflare'), host:label('host'), identity:label('identity'),
+    zone:label('zone'), activate:label('install', 'Cloudflare'), cf_auto:cfLabel('autoTitle'), host:label('host'), identity:label('identity'),
     access:label('accessInfo'), tunnel:label('route'), token:label('token'), id:label('startTunnel'), key:label('key'),
     desktop:label('desktop'), summary:label('summary'),
     attach:tunnel ? label('addPlugin') : label('clientLink', title(platform)),
