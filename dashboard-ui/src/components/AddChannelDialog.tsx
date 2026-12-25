@@ -321,13 +321,18 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
               <details>
                 <summary>{label('pluginSteps')}</summary>
                 <div className="grid min-w-0 gap-3">
-                  <PlatformSetup channel={channel} platform={platform} />
+                  <PlatformSetup
+                    channel={channel}
+                    platform={platform}
+                    autoRedirect={cfSession ? <CloudflareRedirectHelper session={cfSession} onClear={() => setCfSession(undefined)} /> : undefined}
+                  />
                 </div>
               </details>
-            </> : <PlatformSetup channel={channel} platform={platform} />)}
-            {!blocked && cfSession && (
-              <CloudflareRedirectHelper session={cfSession} onClear={() => setCfSession(undefined)} />
-            )}
+            </> : <PlatformSetup
+              channel={channel}
+              platform={platform}
+              autoRedirect={cfSession ? <CloudflareRedirectHelper session={cfSession} onClear={() => setCfSession(undefined)} /> : undefined}
+            />)}
           </>}
           {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified}
             inspect={onRequest && (request => {onOpenChange(false); onRequest(request);})} />}

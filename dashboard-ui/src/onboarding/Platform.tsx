@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ChannelView } from '@/types';
 import { ArchiveDownload } from '@/components/ChatGPTSetup';
 import { canExport } from '@/components/chatgptArchive';
@@ -24,7 +25,7 @@ export function Launch({platform, configure}: { platform: Platform; configure?: 
   </OfficialLink>;
 }
 
-export function PlatformSetup({ platform, channel }: { platform: Platform; channel: ChannelView }) {
+export function PlatformSetup({ platform, channel, autoRedirect }: { platform: Platform; channel: ChannelView; autoRedirect?: ReactNode }) {
   if (channel.kind === 'stdio_openai_tunnel') {
     const id = channel.config.tunnel_id;
     return <>
@@ -76,12 +77,13 @@ export function PlatformSetup({ platform, channel }: { platform: Platform; chann
   return <>
     <p>{label(platform === 'chatgpt' ? 'chatWeb' : platform === 'desktop' || platform === 'other' ? 'linkWeb' : platform, title(platform))}</p>
     <Launch platform={platform} configure />
-    {platform === 'muse' && <Transfer name={label('privateChat')} value={label('museInvite',settings)} />}
-    <Transfer name="MCP URL" value={settings} />
-    <details open={platform === 'chatgpt' || platform === 'muse'}>
+    {platform === 'muse'
+      ? <Transfer name={label('privateChat')} value={label('museInvite',settings)} />
+      : <Transfer name="MCP URL" value={settings} />}
+    {autoRedirect ?? <details open={platform === 'chatgpt' || platform === 'muse'}>
       <summary>{label('callback')}</summary>
       <p>{label('exact')}</p>
       <FieldLink field="audience" />
-    </details>
+    </details>}
   </>;
 }

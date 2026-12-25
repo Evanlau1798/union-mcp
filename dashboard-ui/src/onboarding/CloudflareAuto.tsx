@@ -224,6 +224,7 @@ export function CloudflareAuto({
             size="lg"
             material="tinted"
             optics={{ shadow: 0 }}
+            className="w-full"
             autoComplete="new-password"
             clearable={false}
             spellCheck={false}
@@ -305,6 +306,7 @@ export function CloudflareAuto({
               size="lg"
               material="tinted"
               optics={{ shadow: 0 }}
+              className="w-full"
               clearLabel={t('清除')}
               autoComplete="off"
               spellCheck={false}
@@ -328,6 +330,7 @@ export function CloudflareAuto({
               size="lg"
               material="tinted"
               optics={{ shadow: 0 }}
+              className="w-full"
               autoComplete="email"
               disabled={busy}
               placeholder="you@example.com"
@@ -346,6 +349,7 @@ export function CloudflareAuto({
                   size="lg"
                   material="tinted"
                   optics={{ shadow: 0 }}
+                  className="w-full"
                   autoComplete="off"
                   disabled={busy}
                   value={channelName}
@@ -400,16 +404,16 @@ export function CloudflareRedirectHelper({
   }
 
   return (
-    <section className="grid min-w-0 gap-2 rounded-2xl bg-(--wash) p-3.5 text-xs">
-      <strong className="text-[13px] font-semibold">{cfLabel('redirectTitle')}</strong>
-      <p className="muted leading-relaxed">{cfLabel('redirectHint')}</p>
+    <div className="grid min-w-0 gap-1.5">
+      <label htmlFor="cf-auto-redirect" className="text-[13px] font-medium">{cfLabel('redirectTitle')}</label>
       <div className="flex flex-wrap items-center gap-2">
         <GlassInput
-          aria-label={cfLabel('redirectTitle')}
-          size="md"
+          id="cf-auto-redirect"
+          size="lg"
           material="tinted"
           optics={{ shadow: 0 }}
           className="min-w-0 flex-1"
+          clearLabel={t('清除')}
           spellCheck={false}
           disabled={saving}
           placeholder={cfLabel('redirectPlaceholder')}
@@ -419,29 +423,29 @@ export function CloudflareRedirectHelper({
         <GlassButton
           type="button"
           size="md"
-          material="tinted"
+          material="clear"
           pull={false}
-          className="bg-[#007aff] text-white"
           disabled={saving || !uri.trim().startsWith('https://')}
           onClick={() => void saveUri()}
         >
           {saving ? cfLabel('redirectSaving') : cfLabel('redirectBtn')}
         </GlassButton>
       </div>
+      <p className="muted text-xs leading-relaxed">{cfLabel('redirectHint')}</p>
       {savedUris.length > 0 && (
-        <p role="status" className="font-medium text-emerald-700 dark:text-emerald-300">
+        <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
           {cfLabel('redirectSaved')}
         </p>
       )}
-      {error && <p role="alert" className="setup-error">{error}</p>}
-      <div className="flex flex-wrap items-center gap-3 pt-1">
-        <a className="setup-link min-h-8! text-xs" href={CLOUDFLARE_TOKENS_MANAGE_URL} target="_blank" rel="noopener noreferrer">
+      {error && <p role="alert" className="setup-error text-xs">{error}</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <a className="muted text-xs underline underline-offset-2" href={CLOUDFLARE_TOKENS_MANAGE_URL} target="_blank" rel="noopener noreferrer">
           {cfLabel('openTokens')} ↗
         </a>
-        <button type="button" className="setup-link min-h-8! text-xs" onClick={onClear}>
+        <button type="button" className="muted cursor-pointer text-xs underline underline-offset-2" onClick={onClear}>
           {cfLabel('clearToken')}
         </button>
       </div>
-    </section>
+    </div>
   );
 }
