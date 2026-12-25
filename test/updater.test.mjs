@@ -21,6 +21,7 @@ const stdio = import.meta.resolve('@modelcontextprotocol/server/stdio');
 const zod = import.meta.resolve('zod/v4');
 
 async function fixture(t) {
+  await mkdir(path.join(root, '.artifacts'), { recursive: true });
   const dir = await mkdtemp(path.join(root, '.artifacts', 'updater-'));
   const repo = path.join(dir, 'repo space 中文 & test');await mkdir(repo);
   const remote = path.join(dir, 'remote.git');await exec(git, ['init', '--bare', remote], options);

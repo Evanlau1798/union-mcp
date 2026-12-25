@@ -2,7 +2,7 @@ import './enable-work.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {linkSync,mkdtempSync,mkdirSync,renameSync,rmSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
+import {linkSync,mkdtempSync,mkdirSync,realpathSync,renameSync,rmSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {Readable} from 'node:stream';
@@ -18,7 +18,7 @@ import {serveWork} from '../dist/dashboard-work.js';
 process.env.UNION_MCP_WAKE_COORDINATION='enforce';
 
 function makeEnv(t){
-  const dir=mkdtempSync(join(tmpdir(),'union-cond-'));
+  const dir=realpathSync.native(mkdtempSync(join(tmpdir(),'union-cond-')));
   const projDir=join(dir,'project');
   const outsideDir=join(dir,'outside');
   mkdirSync(projDir,{recursive:true});

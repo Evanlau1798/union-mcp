@@ -17,6 +17,7 @@ test('Write-Only DPAPI writes encrypted file and WindowsServiceController starts
   skip: process.platform !== 'win32' ? 'Requires native Windows DPAPI and PowerShell' : false,
   timeout: 60_000,
 }, async (t) => {
+  await mkdir(path.join(repoRoot, '.artifacts'), { recursive: true });
   const dir = await mkdtemp(path.join(repoRoot, '.artifacts', 'dash-dpapi-test-'));
   const logsDir = path.join(dir, 'logs');
   await mkdir(logsDir, { recursive: true });

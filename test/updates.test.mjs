@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,7 @@ const available = {
 };
 
 test('only an explicitly clean build revision is accepted', async t => {
+  await mkdir(path.join(root, '.artifacts'), { recursive: true });
   const dir = await mkdtemp(path.join(root, '.artifacts', 'update-provenance-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'build-info.json');
@@ -29,6 +30,7 @@ test('only an explicitly clean build revision is accepted', async t => {
 });
 
 test('maintenance cannot pass an admitted request, and holds new calls until released', async t => {
+  await mkdir(path.join(root, '.artifacts'), { recursive: true });
   const dir = await mkdtemp(path.join(root, '.artifacts', 'update-admission-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let release, started;
@@ -68,6 +70,7 @@ test('server instructions remain stable across update statuses for connector sch
 });
 
 test('MCP initialization, context and task close report updates and the end-of-task user reminder', async t => {
+  await mkdir(path.join(root, '.artifacts'), { recursive: true });
   const dir = await mkdtemp(path.join(root, '.artifacts', 'update-notice-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const host = new UnionHost({ harnessDirectory: path.join(root, 'harness'), stateDirectory: dir,

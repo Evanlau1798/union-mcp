@@ -2,7 +2,7 @@ import './enable-work.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {Readable} from 'node:stream';
@@ -269,7 +269,7 @@ test('failure, timeout, unknown safety hold, late result, cancel, and group memb
 
 test('scheduled chain approval never grants local project read/write, command, or full-access consent; synthetic project requires separate explicit grant',async t=>{
   const {db,actor,roomA,fake}=await setupLab(t);
-  const dir=mkdtempSync(join(tmpdir(),'union-p6-proj-'));
+  const dir=realpathSync.native(mkdtempSync(join(tmpdir(),'union-p6-proj-')));
   const projDir=join(dir,'repo');
   mkdirSync(projDir,{recursive:true});
   writeFileSync(join(projDir,'README.md'),'v1','utf8');

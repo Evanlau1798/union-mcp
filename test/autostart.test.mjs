@@ -35,6 +35,7 @@ async function waitFor(read, predicate, timeout = 15000) {
 }
 
 test('Windows autostart adopts existing services and serializes concurrent starts', { skip: process.platform !== 'win32', timeout: 120000 }, async t => {
+  await mkdir(path.join(root, '.artifacts'), { recursive: true });
   const folder = await mkdtemp(path.join(root, '.artifacts', 'autostart-test-'));
   const work = path.join(folder, 'space 中文 & (fixture)');
   await mkdir(work);
@@ -239,6 +240,7 @@ setInterval(()=>{},1000);
 });
 
 test('Windows logon registration uses absolute paths, the current user and IgnoreNew', { skip: process.platform !== 'win32', timeout: 60000 }, async t => {
+  await mkdir(path.join(root, '.artifacts'), { recursive: true });
   const folder = await mkdtemp(path.join(root, '.artifacts', 'autostart-registration-'));
   const configFile = path.join(folder, 'config.json');
   const taskName = 'Union MCP verification-' + path.basename(folder);

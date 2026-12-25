@@ -28,7 +28,7 @@ export function dpapi(input: Buffer, operation: 'Protect' | 'Unprotect'): Promis
     const child = execFile(
       'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
       ['-NoProfile', '-NonInteractive', '-Command', script],
-      { windowsHide: true, timeout: 15000, maxBuffer: 8192 },
+      { windowsHide: true, timeout: 45000, maxBuffer: 8192 },
       (err, output) => (err ? reject(Error('DPAPI failed')) : resolve(Buffer.from(output.trim(), 'base64'))),
     );
     child.stdin?.on('error', reject);

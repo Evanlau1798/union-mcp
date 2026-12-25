@@ -15,6 +15,7 @@ const options={windowsHide:true,timeout:45000,env:{...process.env,PSModulePath:p
 const native={skip:process.platform!=='win32',timeout:120000};
 
 async function fixture(t){
+  await mkdir(path.join(root,'.artifacts'),{recursive:true});
   const folder=await mkdtemp(path.join(root,'.artifacts','daemon-startup-'));
   const home=path.join(folder,'home 中文'),executable=path.join(home,'codex.exe');
   await mkdir(home);await copyFile(process.execPath,executable);await writeFile(path.join(home,'package.json'),'{"type":"commonjs"}');
