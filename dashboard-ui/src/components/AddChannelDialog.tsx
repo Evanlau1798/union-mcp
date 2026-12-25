@@ -81,6 +81,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   const [ephemeralCfToken, setEphemeralCfToken] = useState<string>();
   const [usedEphemeralCf, setUsedEphemeralCf] = useState(false);
   const [skipCfAuto, setSkipCfAuto] = useState(false);
+  const [forceCfAuto, setForceCfAuto] = useState(false);
   const [offer, setOffer] = useState<Offer>();
   const [done, setDone] = useState(false);
   const [error, showError] = useState<{ message: string; field?: string }>();
@@ -128,7 +129,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
 
   useEffect(() => {
     if (!open || done || page !== 'attach' || !channel || blocked || recheck || skipCfAuto || ephemeralCfToken) return;
-    if (!isAutoCloudflareChannel(channel)) return;
+    if (!forceCfAuto && !isAutoCloudflareChannel(channel)) return;
     let active = true;
     void api.cfTokenStatus({ verify: true })
       .then(status => {
@@ -282,12 +283,16 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     : page === 'activate' ? label('active') : label('next');
   const backButton = trail.length > 1 && !done &&
     <GlassDialogAction onClick={back} disabled={locked}>{label('back')}</GlassDialogAction>;
-  const redirectHelper = channel && isAutoCloudflareChannel(channel) && !skipCfAuto ? (
+  const redirectHelper = channel && (forceCfAuto || isAutoCloudflareChannel(channel)) && !skipCfAuto ? (
     <CloudflareRedirectHelper
       channel={channel} ephemeralToken={ephemeralCfToken} uri={redirectUriDraft}
       onUriChange={setRedirectUriDraft} onTokenExpired={reason => openCfKey({ page: 'attach', reason })}
     />
   ) : undefined;
+  const enableAutoRedirect = channel?.kind === 'http_cloudflare' && !redirectHelper ? () => {
+    setSkipCfAuto(false);
+    setForceCfAuto(true);
+  } : undefined;
 
   return <div className="setup-shell" ref={shell}>
     <aside className="setup-side">
@@ -369,10 +374,10 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                 <details>
                   <summary>{label('pluginSteps')}</summary>
                   <div className="grid min-w-0 gap-3">
-                    <PlatformSetup channel={channel} platform={platform} autoRedirect={redirectHelper} />
+                    <PlatformSetup channel={channel} platform={platform} autoRedirect={redirectHelper} onEnableAutoRedirect={enableAutoRedirect} />
                   </div>
                 </details>
-              </> : <PlatformSetup channel={channel} platform={platform} autoRedirect={redirectHelper} />)}
+              </> : <PlatformSetup channel={channel} platform={platform} autoRedirect={redirectHelper} onEnableAutoRedirect={enableAutoRedirect} />)}
               {!blocked && resume && channel.kind === 'http_cloudflare' && (
                 <button type="button" className="setup-link min-h-8! text-xs" onClick={() => { setCreated(undefined); setTrail(['platform']); }}>
                   {label('restartChoice')}

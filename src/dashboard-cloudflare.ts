@@ -377,12 +377,12 @@ export async function addCloudflareRedirectUri(
     const existingOauth = (current.oauth_configuration && typeof current.oauth_configuration === 'object'
       ? current.oauth_configuration : undefined) as Record<string, unknown> | undefined;
     const nextOauth = oauthConfig(existingOauth, parsed.redirect_uri);
-    const { created_at: _c, updated_at: _u, ...rest } = current;
+    const { id: _id, uid: _uid, aud: _aud, created_at: _c, updated_at: _u, ...rest } = current;
     await cfCall(
       fetchImpl, token, 'PUT', `/accounts/${accountId}/access/apps/${appId}`,
       { ...rest, oauth_configuration: nextOauth },
     );
-    return { app_id: appId, allowed_uris: nextOauth.dynamic_client_registration.allowed_uris };
+    return { account_id: accountId, app_id: appId, allowed_uris: nextOauth.dynamic_client_registration.allowed_uris };
   });
 }
 
@@ -459,7 +459,21 @@ export async function serveCloudflare(
         return;
       }
       if (pathname === '/api/cloudflare/redirect-uri') {
-        sendJson(res, 200, await addCloudflareRedirectUri(body, fetch, tokenStore));
+        const out = await addCloudflareRedirectUri(body, fetch, tokenStore);
+        const host = body && typeof body === 'object' && typeof (body as Record<string, unknown>).hostname === 'string'
+          ? String((body as Record<string, unknown>).hostname).trim().toLowerCase()
+          : undefined;
+        if (host) {
+          const match = store.listChannels().find(c => c.kind === 'http_cloudflare' && c.config.public_url === `https://${host}`);
+          if (match && (!match.config.cf_account_id || !match.config.cf_access_app_id)) {
+            store.upsertChannel({
+              ...match,
+              config: { ...match.config, cf_mode: 'auto', cf_account_id: out.account_id, cf_access_app_id: out.app_id },
+            });
+            afterMutate();
+          }
+        }
+        sendJson(res, 200, out);
         return;
       }
     }

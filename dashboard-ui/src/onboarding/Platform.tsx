@@ -8,6 +8,7 @@ import { connectText as say } from '@/components/connectionCopy';
 import { StepExample } from './StepExample';
 import { Transfer } from './FormSteps';
 import { label } from './words';
+import { cfLabel } from './cfAutoWords';
 import { title, type Platform } from './flow';
 
 const service = {
@@ -25,7 +26,11 @@ export function Launch({platform, configure}: { platform: Platform; configure?: 
   </OfficialLink>;
 }
 
-export function PlatformSetup({ platform, channel, autoRedirect }: { platform: Platform; channel: ChannelView; autoRedirect?: ReactNode }) {
+export function PlatformSetup({
+  platform, channel, autoRedirect, onEnableAutoRedirect,
+}: {
+  platform: Platform; channel: ChannelView; autoRedirect?: ReactNode; onEnableAutoRedirect?: () => void;
+}) {
   if (channel.kind === 'stdio_openai_tunnel') {
     const id = channel.config.tunnel_id;
     return <>
@@ -82,6 +87,11 @@ export function PlatformSetup({ platform, channel, autoRedirect }: { platform: P
       : <Transfer name="MCP URL" value={settings} />}
     {autoRedirect ?? <details open={platform === 'chatgpt' || platform === 'muse'}>
       <summary>{label('callback')}</summary>
+      {onEnableAutoRedirect && (
+        <button type="button" className="setup-link mb-2 text-[13px]" onClick={onEnableAutoRedirect}>
+          {cfLabel('useApiCallback')} →
+        </button>
+      )}
       <p>{label('exact')}</p>
       <FieldLink field="audience" />
     </details>}

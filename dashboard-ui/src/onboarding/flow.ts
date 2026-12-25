@@ -35,10 +35,7 @@ export function matches(channel: ChannelView, p: Platform) {
 }
 
 export function isAutoCloudflareChannel(channel: ChannelView): boolean {
-  if (channel.kind !== 'http_cloudflare') return false;
-  if (channel.config.cf_mode === 'manual') return false;
-  if (channel.config.cf_mode === 'auto') return true;
-  return typeof channel.config.cf_account_id === 'string' || typeof channel.config.cf_access_app_id === 'string';
+  return channel.kind === 'http_cloudflare' && channel.config.cf_mode !== 'manual';
 }
 
 export function suggestion(kind: ChannelKind, channels: ChannelView[], p: Platform) {

@@ -168,6 +168,7 @@ const phrases = {
   ],
   openTokens: ['前往 Cloudflare 管理金鑰', 'Manage keys in Cloudflare', '前往 Cloudflare 管理密钥', 'Cloudflare でキーを管理'],
   manualCallback: ['改為手動在 Cloudflare 新增', 'Or add manually in Cloudflare', '改为手动在 Cloudflare 添加', 'Cloudflare で手動追加する'],
+  useApiCallback: ['改由 Union 透過 Cloudflare API 自動加入', 'Add automatically via Cloudflare API', '改由 Union 通过 Cloudflare API 自动添加', 'Cloudflare API で自動追加する'],
   errUnauthorized: ['Cloudflare 拒絕了這組 API 金鑰，請確認是否複製完整或已過期。', 'Cloudflare rejected this API key. Check that it is complete and active.', 'Cloudflare 拒绝了此 API 密钥，请确认是否复制完整或已过期。', 'Cloudflare がこの API キーを拒否しました。内容と有効期限を確認してください。'],
   errForbidden: ['此 API 金鑰權限不足，請透過上方連結保留全部 5 項權限重新建立。', 'This API key is missing required permissions. Re-create it using the link above with all 5 permissions.', '此 API 密钥权限不足，请通过上方链接保留全部 5 项权限重新创建。', '必要な権限が不足しています。上のリンクから 5 つの権限を含めて再作成してください。'],
   errHostnameUsed: ['此子網域在 Cloudflare 已有 DNS 紀錄或 Access 應用程式，請換一個全新子網域名稱。', 'This subdomain already has a DNS record or Access app in Cloudflare. Choose an unused subdomain.', '此子域名在 Cloudflare 已有 DNS 记录或 Access 应用，请换一个全新子域名前缀。', 'このサブドメインはすでに Cloudflare で使用中です。別の名前を指定してください。'],
