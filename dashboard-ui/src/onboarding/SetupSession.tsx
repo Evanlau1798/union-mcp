@@ -52,7 +52,7 @@ export function FirstConnection({ start, later }: { start: (resume: boolean) => 
   return (
     <div className="page-scroll h-full overflow-y-auto px-4 sm:px-6">
       <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center py-5 md:pb-16">
-        <GlassCard nativeBackdrop material="tinted" className="panel intro-connect">
+        <GlassCard material="tinted" className="panel intro-connect">
           <span className="intro-mark"><img src="/union.svg?v=2" width="58" height="58" alt="" /></span>
           <h1 className="text-balance text-[clamp(1.6rem,3vw,2.2rem)] leading-tight font-semibold tracking-tight">{label('welcome')}</h1>
           <p className="muted min-w-0 max-w-md text-[15px] leading-relaxed wrap-anywhere">

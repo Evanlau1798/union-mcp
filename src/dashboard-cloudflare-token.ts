@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isIP } from 'node:net';
 import * as z from 'zod/v4';
 import { UnionError } from './errors.js';
 import {
@@ -304,13 +305,68 @@ export function createCloudflareTokenStore(artifactsRoot: string): CloudflareTok
   });
 }
 
-export function oauthConfig(existing?: Record<string, unknown>, addUri?: string) {
+export function validRedirectUri(raw: string) {
+  if (raw.includes('*')) return false;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:' || u.username || u.password || u.hash) return false;
+    const rawHost = u.hostname.toLowerCase();
+    const h = rawHost.replace(/\.$/, '');
+    if (rawHost.startsWith('[') || rawHost.endsWith(']') || rawHost.startsWith('.') || rawHost.includes('..') || !h || !h.includes('.') || h === 'localhost' || h.endsWith('.localhost') || isIP(h) !== 0) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function platformDefaultRedirectUris(platform?: string): string[] {
+  if (platform === 'chatgpt') {
+    return [
+      'https://chatgpt.com/connector_platform_oauth_redirect',
+      'https://chatgpt.com/connector/oauth/*',
+    ];
+  }
+  if (platform === 'gemini') {
+    return ['https://vertexaisearch.cloud.google.com/oauth-redirect'];
+  }
+  return [];
+}
+
+export function inferSuggestedEmail(
+  userEmail: unknown,
+  accounts: readonly { name: string }[],
+  existingEmails: readonly unknown[] = [],
+): string | null {
+  const validEmail = (candidate: unknown): string | null => {
+    if (typeof candidate !== 'string') return null;
+    const trimmed = candidate.trim();
+    return trimmed && z.email().safeParse(trimmed).success ? trimmed : null;
+  };
+  const direct = validEmail(userEmail);
+  if (direct) return direct;
+  for (const acc of accounts) {
+    const match = /^([^\s'’]+@[^\s'’]+)['’]s\s+account$/i.exec(acc.name.trim());
+    const parsed = validEmail(match?.[1]);
+    if (parsed) return parsed;
+  }
+  for (const existing of existingEmails) {
+    const parsed = validEmail(existing);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+export function oauthConfig(existing?: Record<string, unknown>, addUris?: string | readonly string[]) {
   const prevDcr = (existing?.dynamic_client_registration && typeof existing.dynamic_client_registration === 'object'
     ? existing.dynamic_client_registration : {}) as Record<string, unknown>;
   const prevUris = Array.isArray(prevDcr.allowed_uris)
     ? prevDcr.allowed_uris.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
     : [];
-  const allowed_uris = addUri && !prevUris.includes(addUri) ? [...prevUris, addUri] : prevUris;
+  const toAdd = typeof addUris === 'string' ? [addUris] : Array.isArray(addUris) ? addUris : [];
+  const allowed_uris = [...prevUris];
+  for (const uri of toAdd) {
+    if (uri && !allowed_uris.includes(uri)) allowed_uris.push(uri);
+  }
   return {
     ...(existing ?? {}),
     enabled: true,

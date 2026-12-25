@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isIP } from 'node:net';
 import * as z from 'zod/v4';
 import { UnionError } from './errors.js';
 import { readJsonBody, sendJson } from './dashboard-http.js';
@@ -12,9 +11,12 @@ import {
   cfCall,
   cfRequest,
   cfTokenSchema,
+  inferSuggestedEmail,
   oauthConfig,
+  platformDefaultRedirectUris,
   safeCfError,
   sanitizeAppForPut,
+  validRedirectUri,
   type CloudflareTokenStore,
   type FetchLike,
 } from './dashboard-cloudflare-token.js';
@@ -32,6 +34,7 @@ export const CLOUDFLARE_TOKEN_TEMPLATE_URL =
     { key: 'access_acct', type: 'read' },
     { key: 'zone', type: 'read' },
     { key: 'dns', type: 'edit' },
+    { key: 'user_details', type: 'read' },
   ])) +
   '&accountId=*&zoneId=all&name=Union%20MCP%20Setup';
 
@@ -52,20 +55,6 @@ const provisionSchema = z.object({
   onboarding_platform: z.enum(['chatgpt', 'muse', 'grok', 'gemini', 'other']).optional(),
   cloudflared_executable: z.string().min(1).max(1024).optional(),
 }).strict();
-
-function validRedirectUri(raw: string) {
-  if (raw.includes('*')) return false;
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== 'https:' || u.username || u.password || u.hash) return false;
-    const rawHost = u.hostname.toLowerCase();
-    const h = rawHost.replace(/\.$/, '');
-    if (rawHost.startsWith('[') || rawHost.endsWith(']') || rawHost.startsWith('.') || rawHost.includes('..') || !h || !h.includes('.') || h === 'localhost' || h.endsWith('.localhost') || isIP(h) !== 0) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const redirectUriSchema = z.object({
   api_token: cfTokenSchema.optional(),
@@ -117,6 +106,7 @@ export async function inspectCloudflare(
   raw: unknown,
   fetchImpl: FetchLike = fetch,
   tokenStore?: CloudflareTokenStore,
+  store?: TelemetryStore,
 ) {
   const { api_token } = inspectSchema.parse(raw ?? {});
   return await withResolvedToken(api_token, tokenStore, async token => {
@@ -145,11 +135,13 @@ export async function inspectCloudflare(
       name,
       team_domain: await lookupTeamDomain(fetchImpl, token, id),
     })));
-    const email = typeof userRes?.data?.result?.email === 'string' ? userRes.data.result.email.trim() : '';
+    const existingEmails = store
+      ? store.listChannels().filter(c => c.kind === 'http_cloudflare').map(c => c.config.allowed_email)
+      : [];
     return {
       accounts,
       zones,
-      suggested_email: email && z.email().safeParse(email).success ? email : null,
+      suggested_email: inferSuggestedEmail(userRes?.data?.result?.email, accounts, existingEmails),
     };
   });
 }
@@ -221,8 +213,11 @@ export async function provisionCloudflare(
     let tunnelId: string | undefined;
     let dnsRecordId: string | undefined;
     let created: Awaited<ReturnType<DashboardChannelManager['createChannel']>>;
+    let appliedUris: string[] = [];
 
     try {
+      const initialUris = platformDefaultRedirectUris(input.onboarding_platform);
+      appliedUris = initialUris;
       const baseApp = {
         name: `Union MCP (${hostname})`.slice(0, 120),
         domain: hostname,
@@ -232,7 +227,7 @@ export async function provisionCloudflare(
       let appResult: { id?: string; aud?: string };
       const firstTry = await cfRequest<{ id?: string; aud?: string }>(
         fetchImpl, token, 'POST', `/accounts/${input.account_id}/access/apps`,
-        { ...baseApp, oauth_configuration: oauthConfig() },
+        { ...baseApp, oauth_configuration: oauthConfig(undefined, initialUris) },
       );
       if (firstTry.status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
       if (firstTry.status === 403) throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks required permissions: ' + safeCfError(firstTry.data.errors, 'Forbidden'));
@@ -248,10 +243,28 @@ export async function provisionCloudflare(
         const fetched = await cfCall<Record<string, unknown>>(
           fetchImpl, token, 'GET', `/accounts/${input.account_id}/access/apps/${appId}`,
         );
-        await cfCall(
-          fetchImpl, token, 'PUT', `/accounts/${input.account_id}/access/apps/${appId}`,
-          sanitizeAppForPut(fetched, oauthConfig()),
-        );
+        const exactUris = initialUris.filter(u => !u.includes('*'));
+        const candidates = initialUris.some(u => u.includes('*')) ? [initialUris, exactUris, []] : [initialUris, []];
+        let applied = false;
+        for (const uris of candidates) {
+          const putTry = await cfRequest(
+            fetchImpl, token, 'PUT', `/accounts/${input.account_id}/access/apps/${appId}`,
+            sanitizeAppForPut(fetched, oauthConfig(undefined, uris)),
+          );
+          if (putTry.status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
+          if (putTry.status === 403) throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks required permissions: ' + safeCfError(putTry.data.errors, 'Forbidden'));
+          if (putTry.status >= 200 && putTry.status < 300 && putTry.data.success !== false) {
+            appliedUris = uris;
+            applied = true;
+            break;
+          }
+          if (putTry.status !== 400) {
+            throw new UnionError('CF_UPSTREAM', safeCfError(putTry.data.errors, `Failed to configure Managed OAuth (HTTP ${putTry.status}).`));
+          }
+        }
+        if (!applied) {
+          throw new UnionError('CF_UPSTREAM', 'Failed to configure Managed OAuth on Cloudflare Access application.');
+        }
       } else {
         throw new UnionError('CF_UPSTREAM', safeCfError(firstTry.data.errors, `Failed to create Access app (HTTP ${firstTry.status}).`));
       }
@@ -337,7 +350,10 @@ export async function provisionCloudflare(
     return {
       channel: created.channel,
       started,
-      cloudflare: { account_id: input.account_id, app_id: appId, tunnel_id: tunnelId, hostname, team_domain: teamDomain },
+      cloudflare: {
+        account_id: input.account_id, app_id: appId, tunnel_id: tunnelId,
+        hostname, team_domain: teamDomain, preconfigured_redirect_uris: appliedUris,
+      },
     };
   });
 }
@@ -447,7 +463,7 @@ export async function serveCloudflare(
     if (method === 'POST') {
       const body = await readJsonBody(req);
       if (pathname === '/api/cloudflare/inspect') {
-        sendJson(res, 200, await inspectCloudflare(body, fetch, tokenStore));
+        sendJson(res, 200, await inspectCloudflare(body, fetch, tokenStore, store));
         return;
       }
       if (pathname === '/api/cloudflare/provision') {

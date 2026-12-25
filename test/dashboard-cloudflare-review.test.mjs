@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  inspectCloudflare,
   provisionCloudflare,
   addCloudflareRedirectUri,
 } from '../dist/dashboard-cloudflare.js';
@@ -11,6 +12,7 @@ import {
   CloudflareTokenStore,
   sanitizeAppForPut,
   oauthConfig,
+  platformDefaultRedirectUris,
 } from '../dist/dashboard-cloudflare-token.js';
 import { deleteDpapiSecret } from '../dist/dashboard-secrets.js';
 import { TelemetryStore } from '../dist/telemetry-store.js';
@@ -242,4 +244,109 @@ test('I2: deleteDpapiSecret refuses ancestor symlink/junction pointing outside a
     () => deleteDpapiSecret({ targetPath: path.join(linkDir, 'secret.dpapi'), allowedRoot: root }),
     e => e.code === 'INVALID_PATH',
   );
+});
+
+test('inspectCloudflare falls back to Cloudflare default account email name and existing channels when /user is 403', async t => {
+  const { store } = makeManager(t);
+  const fetchWithAccountEmail = async (url) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/client/v4/accounts') return cfJson([{ id: ACCOUNT_ID, name: "owner.fallback@example.com's Account" }]);
+    if (u.pathname === '/client/v4/zones') return cfJson([{ id: ZONE_ID, name: 'example.com', status: 'active', account: { id: ACCOUNT_ID } }]);
+    if (u.pathname.endsWith('/access/organizations')) return cfJson({ auth_domain: 'team.cloudflareaccess.com' });
+    if (u.pathname === '/client/v4/user') return cfJson(null, 403);
+    return cfJson(null, 404);
+  };
+  const fromAccount = await inspectCloudflare({ api_token: API_TOKEN }, fetchWithAccountEmail, undefined, store);
+  assert.equal(fromAccount.suggested_email, 'owner.fallback@example.com');
+
+  store.upsertChannel({
+    channel_id: 'existing-cf',
+    name: 'Existing CF',
+    kind: 'http_cloudflare',
+    managed: true,
+    autostart: true,
+    paused: false,
+    service_name: 'union-http-existing-cf',
+    state_directory: null,
+    config: { allowed_email: 'saved.channel@example.com', public_url: 'https://old.example.com' },
+  });
+  const fetchNoAccountEmail = async (url) => {
+    const u = new URL(String(url));
+    if (u.pathname === '/client/v4/accounts') return cfJson([{ id: ACCOUNT_ID, name: 'Workspace Org' }]);
+    if (u.pathname === '/client/v4/zones') return cfJson([{ id: ZONE_ID, name: 'example.com', status: 'active', account: { id: ACCOUNT_ID } }]);
+    if (u.pathname.endsWith('/access/organizations')) return cfJson({ auth_domain: 'team.cloudflareaccess.com' });
+    if (u.pathname === '/client/v4/user') return cfJson(null, 403);
+    return cfJson(null, 404);
+  };
+  const fromChannel = await inspectCloudflare({ api_token: API_TOKEN }, fetchNoAccountEmail, undefined, store);
+  assert.equal(fromChannel.suggested_email, 'saved.channel@example.com');
+});
+
+test('provisionCloudflare pre-registers ChatGPT and Gemini OAuth redirect URIs and falls back if wildcard rejected', async t => {
+  assert.deepEqual(platformDefaultRedirectUris('chatgpt'), [
+    'https://chatgpt.com/connector_platform_oauth_redirect',
+    'https://chatgpt.com/connector/oauth/*',
+  ]);
+  assert.deepEqual(platformDefaultRedirectUris('gemini'), [
+    'https://vertexaisearch.cloud.google.com/oauth-redirect',
+  ]);
+  assert.deepEqual(platformDefaultRedirectUris('muse'), []);
+
+  const { manager, store, cfExe } = makeManager(t);
+  const postedOauth = [];
+  let rejectWildcard = false;
+  const makeFetch = () => async (url, init = {}) => {
+    const u = new URL(String(url));
+    const method = (init.method || 'GET').toUpperCase();
+    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    if (method === 'GET' && u.pathname === `/client/v4/zones/${ZONE_ID}`) return cfJson({ id: ZONE_ID, name: 'example.com', status: 'active', account: { id: ACCOUNT_ID } });
+    if (method === 'GET' && u.pathname.endsWith('/access/organizations')) return cfJson({ auth_domain: 'team.cloudflareaccess.com' });
+    if (method === 'GET' && u.pathname.endsWith('/dns_records')) return cfJson([]);
+    if (method === 'GET' && u.pathname.endsWith('/access/apps')) return cfJson([]);
+    if (method === 'POST' && u.pathname.endsWith('/access/apps')) {
+      const uris = body?.oauth_configuration?.dynamic_client_registration?.allowed_uris ?? [];
+      if (rejectWildcard && uris.some(item => item.includes('*'))) return cfJson(null, 400);
+      if (body?.oauth_configuration) postedOauth.push(uris);
+      return cfJson({ id: APP_ID, aud: AUD_TAG, domain: body.domain, name: body.name, type: 'self_hosted' });
+    }
+    if (method === 'GET' && u.pathname.endsWith(`/access/apps/${APP_ID}`)) {
+      return cfJson({ id: APP_ID, aud: AUD_TAG, name: 'Union MCP', domain: 'union-mcp-chatgpt.example.com', type: 'self_hosted' });
+    }
+    if (method === 'PUT' && u.pathname.endsWith(`/access/apps/${APP_ID}`)) {
+      const uris = body?.oauth_configuration?.dynamic_client_registration?.allowed_uris ?? [];
+      if (rejectWildcard && uris.some(item => item.includes('*'))) return cfJson(null, 400);
+      postedOauth.push(uris);
+      return cfJson({ id: APP_ID, aud: AUD_TAG, ...body });
+    }
+    if (method === 'POST' && u.pathname.endsWith('/policies')) return cfJson({ id: 'pol-1' });
+    if (method === 'POST' && u.pathname.endsWith('/cfd_tunnel')) return cfJson({ id: TUNNEL_ID });
+    if (method === 'PUT' && u.pathname.endsWith('/configurations')) return cfJson({});
+    if (method === 'GET' && u.pathname.endsWith('/token')) return cfJson(TUNNEL_TOKEN);
+    if (method === 'POST' && u.pathname.endsWith('/dns_records')) return cfJson({ id: DNS_ID });
+    return cfJson(null, 404);
+  };
+
+  await provisionCloudflare(
+    {
+      api_token: API_TOKEN, account_id: ACCOUNT_ID, zone_id: ZONE_ID, subdomain: 'union-mcp-chatgpt',
+      allowed_email: 'owner@example.com', port: 28581, name: 'ChatGPT CF',
+      onboarding_platform: 'chatgpt', autostart: false, start_immediately: false, cloudflared_executable: cfExe,
+    },
+    { channels: manager, store, boundPort: 55905, fetchImpl: makeFetch() },
+  );
+  assert.deepEqual(postedOauth.at(-1), [
+    'https://chatgpt.com/connector_platform_oauth_redirect',
+    'https://chatgpt.com/connector/oauth/*',
+  ]);
+
+  rejectWildcard = true;
+  await provisionCloudflare(
+    {
+      api_token: API_TOKEN, account_id: ACCOUNT_ID, zone_id: ZONE_ID, subdomain: 'union-mcp-chatgpt-2',
+      allowed_email: 'owner@example.com', port: 28591, name: 'ChatGPT CF 2',
+      onboarding_platform: 'chatgpt', autostart: false, start_immediately: false, cloudflared_executable: cfExe,
+    },
+    { channels: manager, store, boundPort: 55905, fetchImpl: makeFetch() },
+  );
+  assert.deepEqual(postedOauth.at(-1), ['https://chatgpt.com/connector_platform_oauth_redirect']);
 });

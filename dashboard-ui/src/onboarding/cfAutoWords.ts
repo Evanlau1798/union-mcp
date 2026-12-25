@@ -8,6 +8,7 @@ export const CLOUDFLARE_TOKEN_TEMPLATE_URL =
     { key: 'access_acct', type: 'read' },
     { key: 'zone', type: 'read' },
     { key: 'dns', type: 'edit' },
+    { key: 'user_details', type: 'read' },
   ])) +
   '&accountId=*&zoneId=all&name=Union%20MCP%20Setup';
 
@@ -21,10 +22,10 @@ const phrases = {
     'Cloudflare を自動設定する',
   ],
   autoHint: [
-    '開啟 Cloudflare 授權 5 項最小權限。填寫子網域與信箱後，自動建立 Access、Managed OAuth、Tunnel 與 DNS。',
-    'Authorize 5 minimal permissions in Cloudflare. Enter a subdomain and email to create Access, Managed OAuth, Tunnel and DNS.',
-    '打开 Cloudflare 授权 5 项最小权限。填写子域名和邮箱后，自动创建 Access、Managed OAuth、Tunnel 与 DNS。',
-    '5 つの最小権限を許可すると、サブドメインとメールだけで Access・OAuth・Tunnel・DNS を自動作成します。',
+    '開啟 Cloudflare 授權 6 項最小權限。填寫或確認自動帶入的子網域與信箱後，自動建立 Access、Managed OAuth、Tunnel 與 DNS。',
+    'Authorize 6 minimal permissions in Cloudflare. Confirm the auto-filled subdomain and email to create Access, Managed OAuth, Tunnel and DNS.',
+    '打开 Cloudflare 授权 6 项最小权限。填写或确认自动填入的子域名和邮箱后，自动创建 Access、Managed OAuth、Tunnel 与 DNS。',
+    '6 つの最小権限を許可すると、自動入力されたサブドメインとメールを確認するだけで Access・OAuth・Tunnel・DNS を自動作成します。',
   ],
   manualChoice: [
     '手動在 Cloudflare 逐步設定',
@@ -57,10 +58,10 @@ const phrases = {
     'Cloudflare にログインしてキーを作成',
   ],
   tokenNote: [
-    '點擊後會開啟 Cloudflare 並預勾 5 項最小權限（Tunnel、Access、Zero Trust 讀取、網域讀取、DNS）。建議將金鑰以本機 DPAPI 加密儲存，方便之後新增或接續通道時直接使用，隨時可在設定頁移除。',
-    'Opens Cloudflare with 5 minimal permissions pre-selected (Tunnel, Access, Zero Trust read, Zone read, DNS). Storing the key encrypted locally with DPAPI is recommended for adding or resuming channels later, and you can remove it anytime in Settings.',
-    '点击后会打开 Cloudflare 并预选 5 项最小权限（Tunnel、Access、Zero Trust 读取、域名读取、DNS）。建议将密钥以本机 DPAPI 加密保存，方便之后新增或接续通道时直接使用，随时可在设置页移除。',
-    '5 つの最小権限が選択された Cloudflare 画面を開きます。ローカルに DPAPI 暗号化保存しておくと、今後のチャンネル追加や再開にそのまま使え、設定画面からいつでも削除できます。',
+    '點擊後會開啟 Cloudflare 並預勾 6 項最小權限（Tunnel、Access、Zero Trust 讀取、網域讀取、DNS、帳號信箱讀取）。建議將金鑰以本機 DPAPI 加密儲存，方便之後新增或接續通道時直接使用，隨時可在設定頁移除。',
+    'Opens Cloudflare with 6 minimal permissions pre-selected (Tunnel, Access, Zero Trust read, Zone read, DNS, User details read for your email). Storing the key encrypted locally with DPAPI is recommended for adding or resuming channels later, and you can remove it anytime in Settings.',
+    '点击后会打开 Cloudflare 并预选 6 项最小权限（Tunnel、Access、Zero Trust 读取、域名读取、DNS、账号邮箱读取）。建议将密钥以本机 DPAPI 加密保存，方便之后新增或接续通道时直接使用，随时可在设置页移除。',
+    '6 つの最小権限（Tunnel・Access・Zero Trust 読み取り・ドメイン読み取り・DNS・メールアドレス読み取り）が選択された Cloudflare 画面を開きます。ローカルに DPAPI 暗号化保存しておくと、今後のチャンネル追加や再開にそのまま使え、設定画面からいつでも削除できます。',
   ],
   expiredBanner: [
     '已儲存的 Cloudflare API 金鑰已過期或失效，請更新後自動返回先前進度。',
@@ -139,7 +140,7 @@ const phrases = {
     '有効なドメインが見つかりません。先に Cloudflare でドメインを有効化してください。',
   ],
   subdomain: ['自訂子網域名稱（小寫英數與 -）', 'Subdomain (lowercase letters, digits and -)', '自定义子域名前缀（小写字母、数字和 -）', 'サブドメイン（小文字英数字と -）'],
-  subdomainPlaceholder: ['例如：muse-mcp', 'e.g. muse-mcp', '例如：muse-mcp', '例：muse-mcp'],
+  subdomainPlaceholder: ['例如：union-mcp-gemini', 'e.g. union-mcp-gemini', '例如：union-mcp-gemini', '例：union-mcp-gemini'],
   previewUrl: ['將建立的受保護網址', 'Protected URL to create', '将创建的受保护网址', '作成される保護付き URL'],
   ownerEmail: ['本人允許登入信箱（僅允許此信箱登入）', 'Owner email (sole Allow policy)', '本人允许登录邮箱（仅允许此邮箱登录）', '許可する本人メールアドレス'],
   channelName: ['通道名稱（選填）', 'Channel name (optional)', '通道名称（选填）', 'チャンネル名（任意）'],
@@ -181,7 +182,7 @@ const phrases = {
   manualCallback: ['改為手動在 Cloudflare 新增', 'Or add manually in Cloudflare', '改为手动在 Cloudflare 添加', 'Cloudflare で手動追加する'],
   useApiCallback: ['改由 Union 透過 Cloudflare API 自動加入', 'Add automatically via Cloudflare API', '改由 Union 通过 Cloudflare API 自动添加', 'Cloudflare API で自動追加する'],
   errUnauthorized: ['Cloudflare 拒絕了這組 API 金鑰，請確認是否複製完整或已過期。', 'Cloudflare rejected this API key. Check that it is complete and active.', 'Cloudflare 拒绝了此 API 密钥，请确认是否复制完整或已过期。', 'Cloudflare がこの API キーを拒否しました。内容と有効期限を確認してください。'],
-  errForbidden: ['此 API 金鑰權限不足，請透過上方連結保留全部 5 項權限重新建立。', 'This API key is missing required permissions. Re-create it using the link above with all 5 permissions.', '此 API 密钥权限不足，请通过上方链接保留全部 5 项权限重新创建。', '必要な権限が不足しています。上のリンクから 5 つの権限を含めて再作成してください。'],
+  errForbidden: ['此 API 金鑰權限不足，請透過上方連結保留全部 6 項權限重新建立。', 'This API key is missing required permissions. Re-create it using the link above with all 6 permissions.', '此 API 密钥权限不足，请通过上方链接保留全部 6 项权限重新创建。', '必要な権限が不足しています。上のリンクから 6 つの権限を含めて再作成してください。'],
   errHostnameUsed: ['此子網域在 Cloudflare 已有 DNS 紀錄或 Access 應用程式，請換一個全新子網域名稱。', 'This subdomain already has a DNS record or Access app in Cloudflare. Choose an unused subdomain.', '此子域名在 Cloudflare 已有 DNS 记录或 Access 应用，请换一个全新子域名前缀。', 'このサブドメインはすでに Cloudflare で使用中です。別の名前を指定してください。'],
   errInvalidSubdomain: ['子網域名稱請使用小寫英數與連字號（開頭與結尾須為英數）。', 'Use lowercase letters, digits and hyphens for the subdomain.', '子域名前缀请使用小写字母、数字与连字符（首尾须为字母或数字）。', 'サブドメインには小文字の英数字とハイフンを使用してください。'],
   errInvalidEmail: ['請輸入有效的本人登入信箱。', 'Enter a valid owner email address.', '请输入有效的本人登录邮箱。', '有効なメールアドレスを入力してください。'],

@@ -1,6 +1,7 @@
 import {previewAllows,type Preview} from './dashboard-preview.js';
 import {serveCloudflare} from './dashboard-cloudflare.js';
 import {createCloudflareTokenStore,type CloudflareTokenStore} from './dashboard-cloudflare-token.js';
+import {serveSystemUninstall} from './dashboard-uninstall.js';
 import {serveConnectionCheck} from './dashboard-check.js';
 import type {WorkStore} from './work-store.js';
 import {serveWork} from './dashboard-work.js';
@@ -22,39 +23,17 @@ import type {DashboardUpdates} from './dashboard-updates.js';
 import {UnionError} from './errors.js';
 import {sanitizeRequestPreviews} from './telemetry-display-redact.js';
 import { requestBots } from './dashboard-requests.js';
-const loginSchema = z.object({
-  username: z.string().min(1).max(128),
-  password: z.string().min(1).max(256),
-}).strict();
-
-const freezeSchema = z.object({
-  frozen: z.boolean(),
-  reason: z.string().max(256).optional(),
-}).strict();
-
-const pauseSchema = z.object({
-  paused: z.boolean(),
-}).strict();
-
-const cancelJobSchema = z.object({
-  backend_instance: z.string().min(1).max(128),
-}).strict();
-
-const closeContextSchema = z.object({
-  backend_instance: z.string().min(1).max(128),
-  cancel_jobs: z.boolean().default(true),
-}).strict();
-
-const disconnectMcpSchema = z.object({
-  backend_instance: z.string().min(1).max(128),
-  server_id: z.string().min(1).max(128),
-  instance_id: z.string().min(1).max(128).default('default'),
-}).strict();
+const loginSchema = z.object({ username: z.string().min(1).max(128), password: z.string().min(1).max(256) }).strict();
+const freezeSchema = z.object({ frozen: z.boolean(), reason: z.string().max(256).optional() }).strict();
+const pauseSchema = z.object({ paused: z.boolean() }).strict();
+const cancelJobSchema = z.object({ backend_instance: z.string().min(1).max(128) }).strict();
+const closeContextSchema = z.object({ backend_instance: z.string().min(1).max(128), cancel_jobs: z.boolean().default(true) }).strict();
+const disconnectMcpSchema = z.object({ backend_instance: z.string().min(1).max(128), server_id: z.string().min(1).max(128), instance_id: z.string().min(1).max(128).default('default') }).strict();
 
 
 type Dependencies={isolatedScheduler?:boolean;canSchedule?:()=>boolean;preview?:Preview;work?:WorkStore;mail?:DashboardMail;lan:DashboardLan;auth:DashboardAuthManager;store:TelemetryStore;channels:DashboardChannelManager;updates:DashboardUpdates;repoRoot:string;artifactsRoot?:string;runChannelMutation?:<T>(work:()=>Promise<T>|T)=>Promise<T>;
  port:()=>number;overview:()=>Promise<Record<string,unknown>>;sseClients:Set<ServerResponse>;invalidateServices:()=>void;
- writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>};
+ writeTrayStatus:()=>void;broadcast:()=>void;signalTrayShutdown:()=>Promise<boolean>;shutdown:()=>void;restart:(report:ReportRestart)=>Promise<number>;uninstall?:(removeData:boolean)=>Promise<Record<string,unknown>>};
 export function createDashboardRoutes(deps:Dependencies){
  const {store,channels,sseClients}=deps;
  let cfTokenStore: CloudflareTokenStore | undefined;
@@ -419,14 +398,20 @@ export function createDashboardRoutes(deps:Dependencies){
       sendJson(res, 202, result);
       return;
     }
+    if (pathname === '/api/system/uninstall' && method === 'POST') {
+      await serveSystemUninstall(req, res, {
+        remote: Boolean(remote), busy: lifecycleBusy || channelBusy || deps.updates.read().job?.status === 'running',
+        confirmPassword, markLifecycleBusy: () => { lifecycleBusy = true; }, clearLifecycleBusy: () => { lifecycleBusy = false; },
+        uninstall: deps.uninstall, shutdown: deps.shutdown,
+      });
+      return;
+    }
     if (pathname === '/api/system/shutdown' && method === 'POST') {
       if (lifecycleBusy || channelBusy || deps.updates.read().job?.status === 'running') throw new UnionError('CHANNEL_BUSY', '控制台正在處理其他操作。');
       lifecycleBusy = true;
       const traySignaled = await deps.signalTrayShutdown().catch(() => false);
       sendJson(res, 200, { shutting_down: true, tray_signaled: traySignaled });
-      const timer = setTimeout(() => {
-        deps.shutdown();
-      }, 200);
+      const timer = setTimeout(() => { deps.shutdown(); }, 200);
       timer.unref?.();
       return;
     }

@@ -144,6 +144,11 @@ function Panel(props: Props & {
         else setError(w('無法再次顯示權杖，請重發。'));
         setView(op.task_id || !origin ? 'profile' : 'connect');
         edit(id);
+      } else if (op.action === 'delete_agent') {
+        setSelected(undefined);
+        edit(undefined);
+        target?.toggle(false);
+        toast.success(w('已移除 Bot'));
       } else if (receipt.pending || receipt.token || receipt.instruction) show(receipt);
       else if (op.action === 'profile') toast.success(t('已儲存。'));
       else if (op.action === 'pair' || op.action === 'rotate' || (receipt.agent_id && op.action === 'approve'))

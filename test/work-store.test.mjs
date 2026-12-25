@@ -425,3 +425,30 @@ test('a single waited delivery includes its own routing, never another messageâ€
  await user('send',{room_id,text:'another'});
  assert.equal((await wait()).delivery,undefined);
 });
+test('delete_agent removes idle bots with all related state while rejecting active work, codex, and non-user callers',async t=>{
+ const {db,user,call,x,y,room_id,a}=await layout(t);
+ install(db.db);
+ await user('profile',{agent_id:x,bio:'To be removed'});
+ const emptyDm=await user('room',{peer_id:x});
+ const child=await user('pair',{name:'ChildBot',parent_id:x});
+ const {task_id}=await user('task',{room_id,agent_id:x,title:'Active task'});
+ await assert.rejects(call(y,'delete_agent',{agent_id:x}));
+ await assert.rejects(user('delete_agent',{agent_id:'codex'}));
+ await assert.rejects(user('delete_agent',{agent_id:'missing-bot'}));
+ await assert.rejects(user('delete_agent',{agent_id:x}),/active work/i);
+ await call(x,'report',{task_id,status:'completed',text:'done'});
+ await user('delete_agent',{agent_id:x});
+ assert.throws(()=>db.authenticate(a.token));
+ const snap=await user('snapshot');
+ assert.equal(snap.agents.some(item=>item.id===x),false);
+ assert.equal(snap.agents.find(item=>item.id===child.agent_id)?.parent_id,null);
+ assert.equal(snap.rooms.some(r=>r.id===emptyDm.room_id),false);
+ assert.equal(db.db.prepare('SELECT 1 FROM profiles WHERE id=?').get(x),undefined);
+ assert.equal(db.db.prepare('SELECT 1 FROM members WHERE actor=?').get(x),undefined);
+ // Non-empty DM room is archived rather than silently dropping chat history.
+ const busyDm=await user('room',{peer_id:y});
+ await user('send',{room_id:busyDm.room_id,text:'keep history'});
+ await user('delete_agent',{agent_id:y});
+ const archivedDm=db.db.prepare('SELECT archived FROM rooms WHERE id=?').get(busyDm.room_id);
+ assert.equal(archivedDm.archived,1);
+});

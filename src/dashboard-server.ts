@@ -8,6 +8,7 @@ import {WorkDispatch} from './work-dispatch.js';
 import {DashboardMail} from './dashboard-mail.js';
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
 import { restartDashboardStack, type DashboardLauncher } from './dashboard-restart.js';
+import { runSystemUninstall } from './dashboard-uninstall.js';
 import { startAutostartChannels } from './dashboard-autostart.js';
 import {createDashboardRoutes} from './dashboard-routes.js';
 import {readSiteTheme} from './dashboard-preferences.js';
@@ -350,6 +351,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       catch (error) { restarting = false; throw error; }
     },
     signalTrayShutdown:()=>preview ? Promise.resolve(false) : signalTrayShutdown(options.trayShutdownEventName),
+    uninstall:removeData=>runSystemUninstall({repoRoot:options.repoRoot,artifactsRoot:options.artifactsRoot,managedServicesPath:options.managedServicesPath,autostartPath:options.autostartPath,removeData,services,signalTrayShutdown:()=>preview ? Promise.resolve(false) : signalTrayShutdown(options.trayShutdownEventName)}),
     shutdown:()=>{if(options.onSystemShutdown)options.onSystemShutdown();else void handleClose();}});
 
   async function serve(req: IncomingMessage, res: ServerResponse, remote?: DashboardAuthManager) {

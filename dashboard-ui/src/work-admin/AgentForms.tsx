@@ -258,6 +258,7 @@ function Profile({ agent, change }: { agent: Agent; change: Change }) {
 
 export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: Agent[]; change: Change }) {
   const [rotate, setRotate] = useState(false);
+  const [removing, setRemoving] = useState(false);
   if (agent.id === 'codex') return <Profile agent={agent} change={change} />;
   const parent = agents.find(a => a.id === agent.parent_id);
   const children = agents.filter(a => a.parent_id === agent.id);
@@ -275,11 +276,13 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
           onChange={keep => change({ ...archive, keep })} />
       </div>
       <div className="flex flex-wrap justify-end gap-2">
-        {!agent.channel_only && !agent.archived && !rotate && <GlassButton {...chip} onClick={() => setRotate(true)}>{w('重新配對')}</GlassButton>}
-        <GlassButton {...chip} className={agent.archived ? 'chip link' : 'chip danger'}
+        {!agent.channel_only && !agent.archived && !rotate && <GlassButton {...chip} onClick={() => { setRemoving(false); setRotate(true); }}>{w('重新配對')}</GlassButton>}
+        <GlassButton {...chip} className={agent.archived ? 'chip link' : 'chip'}
           onClick={() => change({ ...archive, archived: !agent.archived })}>{agent.archived ? w('還原') : w('封存')}</GlassButton>
+        {!removing && <GlassButton {...chip} className="chip danger"
+          onClick={() => { setRotate(false); setRemoving(true); }}>{w('移除 Bot')}</GlassButton>}
       </div>
-      {!agent.channel_only && rotate && !agent.archived && <div className="space-y-2">
+      {!agent.channel_only && rotate && !agent.archived && <div className="space-y-2 rounded-2xl bg-(--wash) p-3">
         <p role="alert">{w('重發後，原權杖立即失效。')} {agent.scope == null && w('原網址和事件訂閱將立即失效。')}</p>
         <div className="flex justify-end gap-2">
           <GlassButton {...chip} onClick={() => setRotate(false)}>{t('取消')}</GlassButton>
@@ -287,6 +290,16 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
             setRotate(false);
             change({ action: 'rotate', agent_id: agent.id });
           }}>{t('確認')}</GlassButton>
+        </div>
+      </div>}
+      {removing && <div className="space-y-2 rounded-2xl bg-(--wash) p-3">
+        <p role="alert">{w('移除此 Bot 會立即撤銷其連線、權杖與事件訂閱，且無法復原。歷史私訊將封存保留。')}</p>
+        <div className="flex justify-end gap-2">
+          <GlassButton {...chip} onClick={() => setRemoving(false)}>{t('取消')}</GlassButton>
+          <GlassButton {...chip} className="chip danger" onClick={() => {
+            setRemoving(false);
+            change({ action: 'delete_agent', agent_id: agent.id });
+          }}>{t('確認移除')}</GlassButton>
         </div>
       </div>}
       {!agent.archived && <Wake agent={agent} change={change} />}

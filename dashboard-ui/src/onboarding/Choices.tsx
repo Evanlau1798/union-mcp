@@ -62,7 +62,7 @@ export function Choices({
   const reusable = channels.filter(c => matches(c, platform));
   const pending = reusable.some(nextChannelStep);
   const cloud = channels.some(c => matches(c, 'other'));
-  const other = <Choice name="Cloudflare" hint={label('remoteHint')} icon={symbol(Globe02Icon)}
+  const other = <Choice name="Cloudflare" hint={label(platform === 'chatgpt' ? 'chatCloudflareHint' : 'remoteHint')} icon={symbol(Globe02Icon)}
     onClick={() => choose(platform, 'http_cloudflare')} />;
   const tunnel = <Choice name="OpenAI Tunnel" hint={label('tunnelHint')} icon={logo('chatgpt')}
     onClick={() => choose('chatgpt', 'stdio_openai_tunnel')} />;
@@ -110,13 +110,16 @@ export function Choices({
           choose(platform, platform === 'desktop' ? 'stdio_local' : 'http_cloudflare')}>{label('new')}</button>
       </>;
     case 'route':
-      return <>
+      return <div className="connection-choices">
         <div className="setup-recommend">
-          <small>{label('recommended')}</small>
+          <small>{label('routePassiveBadge')}</small>
           {tunnel}
         </div>
-        <details><summary>{label('otherChoices')}</summary>{other}</details>
-      </>;
+        <div className="setup-recommend">
+          <small>{label('routeActiveBadge')}</small>
+          {other}
+        </div>
+      </div>;
     case 'domain':
       return <>
         <p>{label('domainWhy', title(platform))}</p>

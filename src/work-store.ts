@@ -1,5 +1,5 @@
 import {reserveInbox} from './work-inbox-schema.js';
-import { removeChat } from './work-delete.js';
+import { removeAgent, removeChat } from './work-delete.js';
 import {routeDiscussion} from './work-discussion.js';
 import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './work-attachments.js';
 import {canReadFile,initSharing,readChat,linkMessage,allowsDepth,groupBots,findRoom,share,listShares,enqueue,mail} from './work-sharing.js';
@@ -209,6 +209,12 @@ export class WorkStore extends WorkDevelopment {
         return {agent_id:id};
       }
       return {agent_id:id,token};
+    }
+    if(action==='delete_agent'){
+      check(user);
+      const id=str(i.agent_id);
+      removeAgent(this.db,id);
+      return {agent_id:id,deleted:true};
     }
     if(['rotate','archive_agent','profile','rename','wake','wake_report'].includes(action)){
       const id=str(i.agent_id||actor);

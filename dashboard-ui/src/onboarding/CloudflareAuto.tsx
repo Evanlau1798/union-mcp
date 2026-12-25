@@ -4,7 +4,7 @@ import { t } from '@/i18n';
 import type { ChannelView } from '@/types';
 import { GlassButton, GlassInput, GlassSelect, Switch } from '@/components/liquid-glass';
 import type { Clients } from '@/components/ChannelClients';
-import { suggestion, type CfDraft, type Platform } from './flow';
+import { defaultSubdomain, suggestion, type CfDraft, type Platform } from './flow';
 import { label } from './words';
 import { cfLabel, CLOUDFLARE_TOKEN_TEMPLATE_URL } from './cfAutoWords';
 import { isCfKeyAuthError, mapCfError } from './CloudflareRedirect';
@@ -390,7 +390,7 @@ export function CloudflareConfigStep({
                   autoComplete="off"
                   spellCheck={false}
                   disabled={busy}
-                  placeholder={cfLabel('subdomainPlaceholder')}
+                  placeholder={defaultSubdomain(platform, channels)}
                   value={draft.subdomain}
                   onValueChange={v => { onDraftChange({ subdomain: v }); setError(''); }}
                 />

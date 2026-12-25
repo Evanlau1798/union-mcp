@@ -188,7 +188,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   }
   function choose(p: Platform, route: ChannelKind, step?: Page) {
     setKind(route); setPlatform(p); setCreated(undefined); setSkipCfAuto(false); setForceCfAuto(false);
-    setRedirectUriDraft(''); setForm(initial()); setCfDraft(emptyCfDraft(p)); setError('');
+    setRedirectUriDraft(''); setForm(initial()); setCfDraft(emptyCfDraft(p, channels)); setError('');
     if (step) { setTrail(old => (old[old.length - 1] === step ? old : [...old, step])); return; }
     if (route === 'http_cloudflare') { void enterCloudflareRoute(false); return; }
     const target: Page = route === 'stdio_local' ? 'desktop' : 'id';
@@ -204,7 +204,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
       setTrail(!nextChannelStep(saved.channel) && !recheckCh && d.page === 'check' ? ['attach', 'check'] : ['attach']);
       return;
     }
-    setCreated(undefined); setForm({ ...initial(), ...d.values }); setCfDraft(d.cfDraft ?? emptyCfDraft(d.p));
+    setCreated(undefined); setForm({ ...initial(), ...d.values }); setCfDraft(d.cfDraft ?? emptyCfDraft(d.p, channels));
     if (d.page === 'cf_key') setCfKeyReturn({ page: 'cf_config' });
     setTrail(restoredSteps(d, channels));
   }
@@ -220,7 +220,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   }
   function select(p: Platform) {
     if (resume) return attach(p, resume);
-    setPlatform(p); setForm(initial()); setCfDraft(emptyCfDraft(p));
+    setPlatform(p); setForm(initial()); setCfDraft(emptyCfDraft(p, channels));
     setKind(p === 'desktop' ? 'stdio_local' : p === 'chatgpt' ? 'stdio_openai_tunnel' : 'http_cloudflare');
     if (page === 'missing') setTrail(['platform']);
     if (p === 'other' && page === 'platform') return go('other');
@@ -243,7 +243,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     }
     if (page === 'attach') { setCreated(undefined); setEphemeralCfToken(undefined); setSkipCfAuto(false); setForceCfAuto(false); }
     if (previous === 'platform' || previous === 'route' || previous === 'reuse' || previous === 'other') {
-      setForm(initial()); setCfDraft(emptyCfDraft(platform)); save(undefined); saveCheckpoint(undefined);
+      setForm(initial()); setCfDraft(emptyCfDraft(platform, channels)); save(undefined); saveCheckpoint(undefined);
     } else if (page === 'key' || page === 'token') {
       fields.update({ secret: '', later: false });
     }
@@ -414,7 +414,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                 onChangeKey={() => openCfKey({ page: 'cf_config' })}
                 onManual={() => go('host')} onLockChange={setAutoBusy} onFooterChange={setCfFooter}
                 onProvisioned={ch => {
-                  save(undefined); setForm(initial()); setCfDraft(emptyCfDraft(platform));
+                  save(undefined); setForm(initial()); setCfDraft(emptyCfDraft(platform, channels));
                   setCreated(ch); setRedirectUriDraft(''); setSkipCfAuto(false); setForceCfAuto(false);
                   setTrail(['attach']); onCreated(ch);
                 }}

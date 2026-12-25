@@ -41,7 +41,7 @@ export function CopyButton({value,keepTogether,label,onCopy,compact,success,inli
     : value;
   return <>
     <GlassButton size="sm" pull={false} material="tinted" type="button" autoFocus={autoFocus}
-      className={`reset-command min-w-0 rounded-2xl ${compact ? '' : 'w-full font-mono'} ${className}`}
+      className={`reset-command min-w-0 max-w-full rounded-2xl ${compact ? '' : 'w-full shrink font-mono'} ${className}`}
       disabled={disabled} aria-label={label} title={label} onClick={copy}>
       {copied > 0 ? <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 shrink-0 text-emerald-700 dark:text-emerald-400">
         <path d="m2.5 8 3.3 3.5 7.7-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>

@@ -5,6 +5,7 @@ import './SettingsView.css';
 import { pendingRestart } from '@/useRestart';
 import { useNavigation } from '@/navigation';
 import { RestartControl } from './RestartControl';
+import { UninstallControl } from './UninstallControl';
 import { LanAccess } from './LanAccess';
 import { CloudflareKeySetting } from './CloudflareKeySetting';
 import { Preferences } from './Preferences';
@@ -36,6 +37,7 @@ type Props = {
   onCancelJob: (jobId: string, backendInstance: string) => Promise<void>;
   onDisconnectMcp: (backendInstance: string, serverId: string, instanceId: string) => Promise<void>;
   onSystemShutdown: () => Promise<void>;
+  onSystemUninstallAccepted: (removedData: boolean) => void;
 };
 
 type ConfirmSpec = {
@@ -69,7 +71,7 @@ const GROUP_CARD = 'panel divide-y divide-black/[0.07] overflow-hidden dark:divi
 
 export function SettingsView({
   auth, onLogout, theme, onThemeChange, snapshot, onToggleFreeze, onToggleChannelPause,
-  onCloseContext, onCancelJob, onDisconnectMcp, onSystemShutdown,
+  onCloseContext, onCancelJob, onDisconnectMcp, onSystemShutdown, onSystemUninstallAccepted,
 }: Props) {
   const { groups, saveNote } = settingsLabels(useLanguage().resolved);
   const { guard } = useNavigation();
@@ -215,8 +217,8 @@ export function SettingsView({
               </span>
             </div>
 
-            <div className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
-              <span className="shrink-0 text-[#1D1D1F] dark:text-[#F5F5F7]">{t('重設指令')}</span>
+            <div className="flex flex-col gap-2 px-5 py-3 text-sm">
+              <span className="text-[#1D1D1F] dark:text-[#F5F5F7]">{t('重設指令')}</span>
               <CopyButton value={initCommand} label={t('複製重設指令')} success={t('已複製重設指令')} />
             </div>
           </div>
@@ -281,6 +283,7 @@ export function SettingsView({
                   {busyKey === 'system-shutdown' ? t('停機中...') : t('關閉控制台')}
                 </GlassButton>
               </div>
+              {!onboardingPreview && <UninstallControl disabled={busyKey !== null} onUninstallAccepted={onSystemUninstallAccepted} />}
             </div>
           </section>
 

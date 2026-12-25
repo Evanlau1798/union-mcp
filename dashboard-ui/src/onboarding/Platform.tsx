@@ -17,12 +17,14 @@ const service = {
 };
 export function Launch({platform, configure}: { platform: Platform; configure?: boolean }) {
   const url = configure && platform === 'chatgpt' ? 'https://chatgpt.com/plugins' :
-    configure && platform === 'grok' ? 'https://grok.com/connectors' : service[platform];
+    configure && platform === 'grok' ? 'https://grok.com/connectors' :
+    configure && platform === 'gemini' ? 'https://gemini.google.com/customize/connectors' : service[platform];
   if (!url) return null;
   const route = !configure ? undefined : platform === 'chatgpt' ? say('plugins') :
-    platform === 'grok' ? 'Connectors' : undefined;
+    platform === 'grok' ? 'Connectors' : platform === 'gemini' ? 'Settings → Connectors' : undefined;
   return <OfficialLink className="setup-link" url={url} route={route}>
-    {configure && platform === 'chatgpt' ? say('plugins') : label('open', title(platform))}
+    {configure && platform === 'chatgpt' ? say('plugins') :
+      configure && platform === 'gemini' ? label('geminiConnectors') : label('open', title(platform))}
   </OfficialLink>;
 }
 
@@ -79,13 +81,59 @@ export function PlatformSetup({
       </dl>
     </details>
   </>;
+  if (platform === 'chatgpt') {
+    return <>
+      <Launch platform={platform} configure />
+      <ol className="setup-plugin-steps">
+        <li>
+          <p>{label('chatWeb')}</p>
+          <Transfer name={label('mcpServerUrl')} value={settings} />
+        </li>
+        <li><p>{label('chatWebOAuth')}</p></li>
+        <li><p>{label(autoRedirect ? 'chatWebAutoCb' : 'chatWebManualCb')}</p></li>
+      </ol>
+      {autoRedirect ?? <details open>
+        <summary>{label('callback')}</summary>
+        {onEnableAutoRedirect && (
+          <button type="button" className="setup-link mb-2 text-[13px]" onClick={onEnableAutoRedirect}>
+            {cfLabel('useApiCallback')} →
+          </button>
+        )}
+        <p>{label('exact')}</p>
+        <FieldLink field="audience" />
+      </details>}
+    </>;
+  }
+  if (platform === 'gemini') {
+    return <>
+      <Launch platform={platform} configure />
+      <ol className="setup-plugin-steps">
+        <li>
+          <p>{label('gemini')}</p>
+          <Transfer name={label('mcpServerUrl')} value={settings} />
+        </li>
+        <li><p>{label('geminiOAuthNote')}</p></li>
+        <li><p>{label('geminiCallbackNote')}</p></li>
+      </ol>
+      {autoRedirect ?? <details>
+        <summary>{label('callback')}</summary>
+        {onEnableAutoRedirect && (
+          <button type="button" className="setup-link mb-2 text-[13px]" onClick={onEnableAutoRedirect}>
+            {cfLabel('useApiCallback')} →
+          </button>
+        )}
+        <p>{label('exact')}</p>
+        <FieldLink field="audience" />
+      </details>}
+    </>;
+  }
   return <>
-    <p>{label(platform === 'chatgpt' ? 'chatWeb' : platform === 'desktop' || platform === 'other' ? 'linkWeb' : platform, title(platform))}</p>
+    <p>{label(platform === 'desktop' || platform === 'other' ? 'linkWeb' : platform, title(platform))}</p>
     <Launch platform={platform} configure />
     {platform === 'muse'
       ? <Transfer name={label('privateChat')} value={label('museInvite',settings)} />
       : <Transfer name="MCP URL" value={settings} />}
-    {autoRedirect ?? <details open={platform === 'chatgpt' || platform === 'muse'}>
+    {autoRedirect ?? <details open={platform === 'muse'}>
       <summary>{label('callback')}</summary>
       {onEnableAutoRedirect && (
         <button type="button" className="setup-link mb-2 text-[13px]" onClick={onEnableAutoRedirect}>

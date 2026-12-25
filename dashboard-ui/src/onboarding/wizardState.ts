@@ -109,7 +109,7 @@ export function initialWizardState(params: {
     kind,
     trail,
     form: { ...initial(), ...initialDraft?.values },
-    cfDraft: initialDraft?.cfDraft ?? emptyCfDraft(platform),
+    cfDraft: initialDraft?.cfDraft ?? emptyCfDraft(platform, channels),
     redirectUriDraft: initialDraft?.redirectUriDraft ?? channelProgress?.redirectUriDraft ?? '',
     created,
     cfKeyReturn: initialDraft?.page === 'cf_key' ? { page: 'cf_config' } : undefined,

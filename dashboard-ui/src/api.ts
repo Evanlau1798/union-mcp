@@ -322,4 +322,12 @@ export const api = {
   systemShutdown(): Promise<{ shutting_down: boolean; tray_signaled: boolean }> {
     return request('/api/system/shutdown', { method: 'POST', body: '{}' });
   },
+
+  systemUninstall(password: string, remove_data: boolean): Promise<{ uninstalling: boolean; state: 'accepted'; remove_data: boolean; portable: boolean }> {
+    return request('/api/system/uninstall', {
+      method: 'POST',
+      body: JSON.stringify({ password, remove_data }),
+      signal: AbortSignal.timeout(15000),
+    });
+  },
 };

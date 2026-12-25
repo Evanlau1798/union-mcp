@@ -63,3 +63,50 @@ export function removeChat(db:DatabaseSync,room:string,removeRoom:boolean){
   run('DELETE FROM members WHERE room=?');
   run('DELETE FROM rooms WHERE id=?');
 }
+
+// Runs inside the same immediate transaction as the user action and its receipt.
+export function removeAgent(db:DatabaseSync,id:string){
+  check(id!=='codex'&&id!=='user','Built-in agent cannot be deleted.');
+  check(db.prepare('SELECT 1 FROM agents WHERE id=?').get(id),'Agent not found.');
+  const exists=(table:string)=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
+  const busy="status IN ('queued','running','waiting')";
+  const guard=db.prepare(`SELECT 1 FROM tasks WHERE agent_id=:id AND ${busy}
+    UNION ALL SELECT 1 FROM commands WHERE task IN (SELECT id FROM tasks WHERE agent_id=:id)
+      AND state IN ('attaching','dispatching','queued')`);
+  check(!guard.get({id}),'Stop or transfer active work first.');
+
+  if(exists('automation_targets')){
+    db.prepare('UPDATE automation_targets SET revoked=1 WHERE actor=?').run(id);
+  }
+  if(exists('automation_rule_steps')){
+    db.prepare('UPDATE automation_rule_steps SET revoked=1 WHERE actor=?').run(id);
+  }
+  if(exists('automation_agent_grants')){
+    db.prepare("UPDATE automation_agent_grants SET revoked=1,permissions='[]',approved_at=NULL WHERE actor=?").run(id);
+  }
+
+  const dmRooms=db.prepare(`SELECT r.id,
+      EXISTS(SELECT 1 FROM messages m WHERE m.room_id=r.id) AS has_msg,
+      EXISTS(SELECT 1 FROM tasks t WHERE t.room_id=r.id) AS has_task
+    FROM rooms r JOIN members m ON m.room=r.id WHERE r.kind='dm' AND m.actor=?`).all(id);
+  for(const row of dmRooms){
+    const roomId=String(row.id);
+    if(!row.has_msg&&!row.has_task){
+      removeChat(db,roomId,true);
+    }else{
+      db.prepare('UPDATE rooms SET archived=1 WHERE id=?').run(roomId);
+    }
+  }
+
+  for(const table of [
+    'work_waiting','work_silent','work_event_preferences','work_notifications',
+    'work_event_logs','work_event_tests','work_recovery','work_handling',
+    'work_reads','work_scheduled_senders','work_scheduled_mail','work_pickups',
+    'work_transmissions','work_mail_attempts','delivery','approvals','receipts','members',
+  ]){
+    if(exists(table))db.prepare(`DELETE FROM ${table} WHERE actor=?`).run(id);
+  }
+  db.prepare('UPDATE agents SET parent_id=NULL WHERE parent_id=?').run(id);
+  db.prepare('DELETE FROM profiles WHERE id=?').run(id);
+  db.prepare('DELETE FROM agents WHERE id=?').run(id);
+}

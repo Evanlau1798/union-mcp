@@ -1,7 +1,7 @@
 import { t, applyLanguage, languageState, useLanguage } from '@/i18n';
 import { GlassAppearance } from './components/liquid-glass/appearance';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { RefreshIcon, ShutDownIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
+import { RefreshIcon, WifiDisconnected01Icon } from '@hugeicons/core-free-icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { sweepAction } from './components/liquid-glass/glass-action-button';
@@ -15,6 +15,7 @@ import { OverviewView } from './components/OverviewView';
 import { SessionsView } from './components/SessionsView';
 import { SettingsPage } from './components/SettingsPage';
 import { SettingsView } from './components/SettingsView';
+import { SystemEndedScreen, type EndedState } from './components/SystemEndedScreen';
 import { NavigationContext, tabs, useDashboardNavigation } from './navigation';
 import { TopBar } from './components/TopBar';
 import { TrafficView } from './components/TrafficView';
@@ -39,7 +40,7 @@ export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
-  const [shutdownDone, setShutdownDone] = useState(false);
+  const [ended, setEnded] = useState<EndedState | null>(null);
   const [snapshot, setSnapshot] = useState<OverviewSnapshot | null>(null);
   const [streamError, setStreamError] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -80,7 +81,7 @@ export function App() {
     try {
       const state = await api.me();
       setConnectionError(null);
-      setShutdownDone(false);
+      setEnded(null);
       setAuth(state);
       if (!state.authenticated) {
         const result = restartResult(state.boot_id);
@@ -115,7 +116,7 @@ export function App() {
   }, [markUnauthorized]);
 
   useEffect(() => {
-    if (!auth?.authenticated || shutdownDone || loggingOut) return;
+    if (!auth?.authenticated || ended || loggingOut) return;
     let closed = false;
     let source: EventSource | null = null;
     let retryTimer: number | undefined;
@@ -186,7 +187,7 @@ export function App() {
       source?.close();
       setConnected(false);
     };
-  }, [auth?.authenticated, shutdownDone, loggingOut, markUnauthorized]);
+  }, [auth?.authenticated, ended, loggingOut, markUnauthorized]);
 
   const handleApiError = (err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -299,11 +300,15 @@ export function App() {
   const handleSystemShutdown = async () => {
     try {
       await api.systemShutdown();
-      setShutdownDone(true);
+      setEnded('shutdown');
       setConnected(false);
     } catch (err) {
       handleApiError(err, t('維護停機失敗'));
     }
+  };
+  const handleSystemUninstallAccepted = (requestedRemoveData: boolean) => {
+    setEnded(requestedRemoveData ? 'uninstall-clean' : 'uninstall-keep');
+    setConnected(false);
   };
 
   const handleLogout = async () => {
@@ -330,25 +335,8 @@ export function App() {
     <GlassAppearance value={theme}>
       <GlassToaster side={tab === 'work' ? 'top' : 'bottom'} align="end" title={t('通知')} labels={{ less: t('收合'), clear: t('清除') }} />
 
-      {shutdownDone ? (
-        <div className="grid h-dvh place-items-center p-6">
-          <GlassCard className="flex w-full max-w-md flex-col items-center gap-4 p-7 text-center">
-            <div className="flex size-11 items-center justify-center rounded-2xl bg-[#F2F2F7] text-[#1D1D1F] dark:bg-[#2C2C2E] dark:text-[#F5F5F7]">
-              <HugeiconsIcon icon={ShutDownIcon} className="size-5" />
-            </div>
-            <div>
-              <h1 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                {onboardingPreview ? onboarding('previewStopped') : t('Dashboard 與工作列圖示已安全停機')}
-              </h1>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73] dark:text-[#98989D]">
-                {onboardingPreview ? onboarding('previewOpen') : t('所有運作中的 MCP 通道未受影響。您現在可以關閉此瀏覽器分頁；日後若需重新開啟，請點選 Windows 開始功能表的「Union MCP」。')}
-              </p>
-            </div>
-            <GlassButton size="md" material="clear" icon={<HugeiconsIcon icon={RefreshIcon} />} onClick={() => void loadAuth()}>
-              {t('檢查是否已重新啟動')}
-            </GlassButton>
-          </GlassCard>
-        </div>
+      {ended ? (
+        <SystemEndedScreen state={ended} onRecheck={() => void loadAuth()} />
       ) : connectionError && !auth ? (
         <div className="grid h-dvh place-items-center p-6">
           <GlassCard className="flex w-full max-w-md flex-col items-center gap-4 p-7 text-center">
@@ -474,6 +462,7 @@ export function App() {
                   onCancelJob={handleCancelJob}
                   onDisconnectMcp={handleDisconnectMcp}
                   onSystemShutdown={handleSystemShutdown}
+                  onSystemUninstallAccepted={handleSystemUninstallAccepted}
                 />
               </SettingsPage>
             </>}

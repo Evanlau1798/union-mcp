@@ -14,7 +14,7 @@ import { BotDiagnostics } from '@/work-admin/BotDiagnostics';
 import { workEnabled } from '@/features';
 import { GlassButton, GlassSelect, GlassInput } from './liquid-glass';
 
-const searchOptics = { shadow: 0.25, cursorLight: false };
+const searchOptics = { shadow: 0.25 };
 const statuses = () => [
   ['', t('全部')],
   ['running', t('執行中')],

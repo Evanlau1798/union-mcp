@@ -7,3 +7,4 @@ export { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupSeparator } fro
 export { GlassSelect } from './glass-select'
 export { GlassInput } from './glass-input'
 export { Switch } from './controls/Switch'
+export { Checkbox } from './controls/Checkbox'

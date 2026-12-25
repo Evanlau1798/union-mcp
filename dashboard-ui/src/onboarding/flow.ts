@@ -64,11 +64,29 @@ export type CfDraft = {
   email: string;
   channelName: string;
 };
-export function emptyCfDraft(platform: Platform): CfDraft {
+export function defaultSubdomain(platform: Platform, channels: readonly ChannelView[] = []): string {
+  const base = platform === 'other' || platform === 'desktop' ? 'union-mcp' : `union-mcp-${platform}`;
+  const used = new Set<string>();
+  for (const ch of channels) {
+    if (ch.kind !== 'http_cloudflare' || typeof ch.config.public_url !== 'string') continue;
+    try {
+      const host = new URL(ch.config.public_url).hostname.toLowerCase();
+      const first = host.split('.')[0];
+      if (first) used.add(first);
+    } catch { /* Ignore malformed URL. */ }
+  }
+  if (!used.has(base)) return base;
+  for (let i = 2; ; i++) {
+    const candidate = `${base}-${i}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
+export function emptyCfDraft(platform: Platform, channels: readonly ChannelView[] = []): CfDraft {
   return {
     accountId: '',
     zoneId: '',
-    subdomain: platform === 'muse' ? 'muse-mcp' : 'union-mcp',
+    subdomain: defaultSubdomain(platform, channels),
     email: '',
     channelName: '',
   };

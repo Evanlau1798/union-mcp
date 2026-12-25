@@ -183,7 +183,7 @@ function makeManager(t, opts = {}) {
   return { root, store, manager, cfExe, secrets };
 }
 
-test('Cloudflare token template URL requests exact 5 minimal permissions', () => {
+test('Cloudflare token template URL requests exact 6 minimal permissions including user email read', () => {
   const u = new URL(CLOUDFLARE_TOKEN_TEMPLATE_URL);
   assert.equal(u.origin + u.pathname, 'https://dash.cloudflare.com/profile/api-tokens');
   const perms = JSON.parse(u.searchParams.get('permissionGroupKeys'));
@@ -193,6 +193,7 @@ test('Cloudflare token template URL requests exact 5 minimal permissions', () =>
     { key: 'access_acct', type: 'read' },
     { key: 'zone', type: 'read' },
     { key: 'dns', type: 'edit' },
+    { key: 'user_details', type: 'read' },
   ]);
   assert.equal(previewAllows('onboarding', '/api/cloudflare/provision', 'POST'), true);
   assert.equal(previewAllows('onboarding', '/api/cloudflare/token', 'POST'), true);
