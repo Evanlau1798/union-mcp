@@ -5,6 +5,7 @@ import {hasSafetyHold} from './grants.js';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {dispatchPrivate,grantFor} from './private.js';
+import {advanceChainSteps,nextStepDueAt} from './steps.js';
 import {advance,findRule,installScheduler,invalidate,recordRun,transaction,type Rule} from './store.js';
 import {intervalKey,nextOccurrences} from './calendar.js';
 
@@ -13,10 +14,11 @@ export function head(db:DatabaseSync,external=true,now=Date.now()){
   const paused=db.prepare('SELECT paused FROM automation_control WHERE id=1').get()?.paused;
   const queued=!paused&&(db.prepare("SELECT 1 FROM automation_runs WHERE state='queued' LIMIT 1").get()||hasPendingEvents(db,external));
   const condDue=paused?undefined:nextConditionDueAt(db,now);
+  const stepDue=nextStepDueAt(db,external);
   const sched=paused?undefined:queued||outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
-  const first=sched==null?condDue:condDue==null?Number(sched):Math.min(Number(sched),condDue);
   const deadline=db.prepare('SELECT deadline FROM automation_pending ORDER BY deadline LIMIT 1').get()?.deadline;
-  return deadline==null?first:first==null?deadline:Math.min(Number(first),Number(deadline));
+  const times=[sched,condDue,stepDue,deadline].filter((v):v is number|bigint=>v!=null).map(Number);
+  return times.length?Math.min(...times):undefined;
 }
 
 function occurrence(rule:Rule,now:number){
@@ -63,6 +65,7 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
     const sw=db.prepare('SELECT resumed,version FROM automation_switch WHERE id=1').get()!;
     const resumed=Number(sw.resumed),switchVersion=Number(sw.version);
     const adjusted=acquired.paused?0:refreshZones(db,now,resumed,switchVersion);
+    const stepChanged=advanceChainSteps(db,now,!!acquired.paused,external);
     const condChanged=acquired.paused?0:commitConditionProbes(db,condProbes,now);
     const queued=acquired.paused||adjusted===16?[]:db.prepare("SELECT id,rule_id,version FROM automation_runs WHERE state='queued' ORDER BY seq LIMIT 16").all();
     for(const item of queued){
@@ -144,8 +147,8 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       advance(db,rule,slot.next);
     }
     if(!available())throw new Error('Scheduler maintenance');
-    if(rows.length||timedOut.changes||adjusted||queued.length||eventChanged||condChanged)invalidate(db);
-    return rows.length+adjusted+queued.length+eventHandled+condChanged+Number(timedOut.changes);
+    if(rows.length||timedOut.changes||adjusted||queued.length||eventChanged||condChanged||stepChanged)invalidate(db);
+    return rows.length+adjusted+queued.length+eventHandled+condChanged+stepChanged+Number(timedOut.changes);
   });
 }
 

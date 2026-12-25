@@ -9,10 +9,13 @@ export type CalendarTrigger=
  |{type:'once';zone:string;time:string;date:string;offset?:string};
 export type Trigger=CalendarTrigger|{type:'event';source:string}|{type:'condition';source:string};
 export type Target={actor:string;room:string;text:string};
+export type RunStep={step_key:string;purpose:string;actor?:string|null;room:string;state:string;reason?:string|null;
+  message_id?:number|null;reply_id?:number|null;transport?:string|null;retrieved_at?:number|null;acknowledged_at?:number|null};
 export type Run={id:string;version?:number;occurrence_key?:string;unseen?:number;state:string;reason?:string;scheduled_at:number;queued_at:number;completed_at?:number;
-  skipped:number;transport?:string;retrieved_at?:number;acknowledged_at?:number;message_id?:number;reply_id?:number;room_id?:string};
+  skipped:number;transport?:string;retrieved_at?:number;acknowledged_at?:number;message_id?:number;reply_id?:number;room_id?:string;steps?:RunStep[]};
 export type AgentPermission='pause'|'resume'|'run'|'cancel'|'update'|'delete';
-export type Rule={id:string;private_target?:boolean;version:number;title:string;trigger:Trigger;target?:Target;next_at:number|null;quota:number|null;
+export type StepSummary={step_key:string;depends_on?:string;purpose:string;actor?:string;room:string;text:string};
+export type Rule={id:string;private_target?:boolean;version:number;title:string;trigger:Trigger;target?:Target;steps?:StepSummary[];next_at:number|null;quota:number|null;
   used:number;expires:number|null;approved:number;state:'active'|'paused'|'draft'|'ended';last?:Run;unseen?:number;misfire:'latest'|'skip';
   condition_state?:{status:string;reason?:string|null;updated:number};
   agent_grant?:{permissions:AgentPermission[];proposed:boolean;approved:boolean}};
@@ -30,7 +33,7 @@ export function errorText(err:unknown) {
   LOCAL_ONLY:'本機限定',VERSION_CONFLICT:'資料已更新',LIMIT_REACHED:'已達上限',PAUSED:'暫停中',
   NOT_ACTIVE:'未啟用',NOT_RUNNING:'已取消',ONCE_CONSUMED:'已結束',MAINTENANCE:'維護中',
   SAFETY_HOLD:'已拒絕',PERMISSION_DENIED:'本機限定',SOURCE_DISABLED:'事件來源已停用',REPO_NOT_ALLOWED:'事件來源已停用',
-  CONDITION_UNAVAILABLE:'條件不可用',
+  CONDITION_UNAVAILABLE:'條件不可用',STEP_CYCLE:'無效規則',
   LOCAL_REMINDERS_ONLY:'隔離提示',PREVIEW_ONLY:'隔離提示',MISSING_BUDGET:'無效規則'};
  return a(err instanceof ApiError&&codes[err.code]||'操作失敗');
 }
@@ -49,6 +52,21 @@ export function result(run:Run,privateTarget?:boolean):Word{
  if(run.retrieved_at||run.acknowledged_at)return '已取件';
  if(run.transport==='accepted')return '未查收';
  if(run.transport==='sent')return '已送出';
+ return '待送出';
+}
+export function stepResult(step:RunStep):Word{
+ if(step.state==='succeeded')return step.reply_id?'已回覆':'已完成';
+ if(step.reason==='safety_hold'||step.transport==='refused'||step.transport==='stopped')return '已拒絕';
+ if(step.state==='unknown'||step.state==='failed'||step.transport==='unknown'||step.transport==='failed')return '需確認';
+ if(step.state==='cancelled')return '已取消';
+ if(step.reason==='busy'||step.reason==='overlap')return '忙碌';
+ if(step.reason==='chain'||step.reason==='expired')return '已達上限';
+ if(step.reason==='isolated')return '隔離提示';
+ if(step.state==='held')return '無收件端';
+ if(step.state==='timed_out')return '逾時';
+ if(step.retrieved_at||step.acknowledged_at)return '已取件';
+ if(step.transport==='accepted')return '未查收';
+ if(step.state==='dispatched'||step.transport==='sent')return '已送出';
  return '待送出';
 }
 export const stateLabel={active:'啟用中',paused:'已暫停',draft:'草稿',ended:'已結束'} as const;

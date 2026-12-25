@@ -16,8 +16,8 @@ const sourceToggle=z.strictObject({source:z.string().min(1).max(64),enabled:z.bo
 // Trusted LAN clients can pause an existing schedule and check its progress.
 // Titles may be derived from private text, even before the first delivery.
 function lanView(payload:Record<string,unknown>):Record<string,unknown>{
-  const {target,agent_grant,condition_state,room_id,message_id,reply_id,occurrence_key,...view}=payload;
-  if(target||view.private_title){view.private_target=true;view.title=''}
+  const {target,steps,agent_grant,condition_state,room_id,message_id,reply_id,occurrence_key,...view}=payload;
+  if(target||view.private_title||(steps&&'trigger' in view)){view.private_target=true;view.title=''}
   if(view.trigger&&typeof view.trigger==='object'){
     const t=view.trigger as {type?:string;source?:string};
     if(t.type==='event'||t.type==='condition')view.trigger={type:t.type,source:t.source};
@@ -62,10 +62,11 @@ export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessa
       respond(id&&!sub?findRule(db,id):listRules(db,url.searchParams,id));
     }else if(req.method==='POST'&&sub!=='runs'){
       const body=await readJsonBody(req);
-      if(!external&&body&&typeof body==='object'&&('target' in body||
+      if(!external&&body&&typeof body==='object'&&('target' in body||'steps' in body||
         ('trigger' in body&&body.trigger&&typeof body.trigger==='object'&&(body.trigger as {source?:string}).source==='github.issues')||
         id&&(!('action' in body)||!['cancel','delete','pause','ack'].includes(String(body.action)))&&
         (db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=?').get(id)||
+          db.prepare('SELECT 1 FROM automation_rule_steps WHERE rule_id=? LIMIT 1').get(id)||
           db.prepare("SELECT 1 FROM automation_rules WHERE id=? AND json_extract(trigger,'$.source')='github.issues'").get(id))))
         throw new ScheduleError(403,'LOCAL_REMINDERS_ONLY');
       let confirmed=false;
@@ -74,7 +75,9 @@ export async function serveAutomations(db:DatabaseSync,url:URL,req:IncomingMessa
       if(local&&sub==='actions'&&id&&!replayed&&body&&typeof body==='object'&&'action' in body&&body.action==='enable'){
         const perms='permissions' in body&&Array.isArray(body.permissions)?body.permissions:undefined;
         const grants=perms!==undefined&&(perms.length>0||!db.prepare('SELECT 1 FROM automation_agent_grants WHERE rule_id=? AND revoked IS NULL').get(id));
-        if(grants||db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=? AND approved IS NULL').get(id)){
+        if(grants||db.prepare('SELECT 1 FROM automation_targets WHERE rule_id=? AND approved IS NULL').get(id)||
+          db.prepare('SELECT 1 FROM automation_rule_steps WHERE rule_id=? AND (approved IS NULL OR revoked IS NOT NULL) LIMIT 1').get(id)||
+          ('password' in body&&body.password!==undefined)){
           if(!confirm?.(body)){
             if(!res.headersSent)sendJson(res,403,{code:'CONFIRM_TARGET'});
             return true;

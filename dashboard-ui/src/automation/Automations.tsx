@@ -8,7 +8,7 @@ import type {Session} from '../work/data';
 import {Editor} from './Editor';
 import {languageState} from '../i18n';
 import {a,format,type Word} from './words';
-import {base,post,errorText,useList,stateLabel,result,type AgentPermission,type Rule,type Run,type Route,type useMeta} from './data';
+import {base,post,errorText,useList,stateLabel,result,stepResult,type AgentPermission,type Rule,type Run,type Route,type useMeta} from './data';
 import './automation.css';
 
 const allPermissions:readonly AgentPermission[]=['pause','resume','run','cancel','update','delete'];
@@ -16,12 +16,13 @@ const permWord=(p:AgentPermission)=>('權限_'+p) as Word;
 
 type Props={
  route:Route;open:(route:Route)=>void;drawer:()=>void;message:(room:string,id:number)=>void;
- session:Session;names:Map<string,string>;version:string;reload:()=>void;meta:ReturnType<typeof useMeta>;
+ session:Session;names:Map<string,string>;rooms?:Map<string,{name:string}>;version:string;reload:()=>void;meta:ReturnType<typeof useMeta>;
  onUnauthorized:()=>void;
 };
 type Prompt={title:Word;detail:Word;rule?:Rule;run?:Run;password?:boolean;grant?:boolean;submit:(password?:string,permissions?:AgentPermission[])=>Promise<void>};
 const group=(r:Rule)=>r.unseen?0:r.state==='active'?1:r.state==='draft'?2:r.state==='paused'?3:4;
 const isNonCalendar=(t?:Rule['trigger'])=>t?.type==='event'||t?.type==='condition';
+const isExternal=(r?:Rule)=>!!(r?.target||r?.steps?.length);
 
 function cadence({trigger:t}:Rule){
  if(t.type==='event'||t.type==='condition')return t.source;
@@ -32,8 +33,8 @@ function cadence({trigger:t}:Rule){
  return [label,time,t.zone].join(' · ');
 }
 
-function Consent({prompt,busy,error,close,recipient}:{
- prompt:Prompt;busy:boolean;error:string;close:()=>void;recipient:(r:Rule)=>string;
+function Consent({prompt,busy,error,close,recipient,stepTarget}:{
+ prompt:Prompt;busy:boolean;error:string;close:()=>void;recipient:(r:Rule)=>string;stepTarget:(s:{actor?:string|null;room:string})=>string;
 }){
  const {rule,run,password,grant,title,detail,submit}=prompt;
  const [selectedPerms,setSelectedPerms]=useState<AgentPermission[]>([]);
@@ -52,6 +53,7 @@ function Consent({prompt,busy,error,close,recipient}:{
       <strong>{recipient(rule)}</strong>
       {rule.agent_grant?.proposed&&<p>{a('代理提案')}</p>}
       <p>{rule.target?.text??(rule.private_target?a('私訊提醒'):rule.title)}</p>
+      {rule.steps?.map(s=><p key={s.step_key}>{stepTarget(s)} · {s.text}</p>)}
       {run&&<p>{a('本次')} · {format(run.scheduled_at)}</p>}
       {run?rule.next_at!=null&&<p>{a('下一次')} · {format(rule.next_at)}</p>:<p>{cadence(rule)}</p>}
       {rule.quota!=null&&<p>{a('執行上限')} · {rule.quota}</p>}
@@ -71,7 +73,7 @@ function Consent({prompt,busy,error,close,recipient}:{
  </GlassDialog>;
 }
 
-export function Automations({route,open,drawer,message,session,names,version,reload,meta,onUnauthorized}:Props){
+export function Automations({route,open,drawer,message,session,names,rooms,version,reload,meta,onUnauthorized}:Props){
  const {id,edit,destination}=route;
  const {data}=meta;
  const list=useList<Rule>('rules','',version,onUnauthorized);
@@ -121,7 +123,8 @@ export function Automations({route,open,drawer,message,session,names,version,rel
  const choices=data?.destinations.map(d=>({...d,label:names.get(d.actor)??a('不可用')}))??[];
  const retry=()=>{fail('');reload()};
  const display=(r?:Rule)=>r?.private_target?a('私訊提醒'):r?.title;
- const to=(r:Rule)=>r.private_target?a('本機限定'):r.target?names.get(r.target.actor)??a('不可用'):a('提醒我');
+ const stepTarget=(s:{actor?:string|null;room:string})=>s.actor?names.get(s.actor)??a('不可用'):rooms?.get(s.room)?.name??a('不可用');
+ const to=(r:Rule)=>r.private_target?a('本機限定'):r.steps?.length?r.steps.map(stepTarget).join(' → '):r.target?names.get(r.target.actor)??a('不可用'):a('提醒我');
  async function perform(fn:()=>Promise<void>){
    if(lock.current)return;
    lock.current=true;working(true);fail('');
@@ -145,7 +148,7 @@ export function Automations({route,open,drawer,message,session,names,version,rel
      ask(undefined);
      if(action==='delete')open({});
    });
-   if(action==='enable'&&rule.target&&!rule.approved)ask({title:'確認私訊',detail:'私訊提示',rule,password:true,grant:!isNonCalendar(rule.trigger),submit});
+   if(action==='enable'&&(rule.target||rule.steps?.length)&&!rule.approved)ask({title:'確認私訊',detail:'私訊提示',rule,password:true,grant:!isNonCalendar(rule.trigger)&&!rule.steps?.length,submit});
    else if(action==='delete')ask({title:'刪除',detail:'刪除說明',rule,submit});
    else if(action==='cancel')ask({title:'停止這一次',detail:'停止說明',rule,run,submit});
    else if(action==='run')ask({title:'現在執行一次',detail:'手動說明',rule,submit});
@@ -220,7 +223,7 @@ export function Automations({route,open,drawer,message,session,names,version,rel
           onClick={e=>{focused.current=e.currentTarget;open({id:r.id})}}>
           <strong>{display(r)}</strong>{!!r.unseen&&<b>{r.unseen}</b>}
           <span>{to(r)} · {r.next_at?a('下一次')+' '+format(r.next_at):a(stateLabel[r.state])}</span>
-          {r.last&&<span>{a('上次執行')} · {a(result(r.last,r.private_target))}</span>}
+          {r.last&&<span>{a('上次執行')} · {a(result(r.last,r.private_target||isExternal(r)))}</span>}
         </button>
       </div>)}
       {list.more&&<button className="wk-link" onClick={list.more}>{a('顯示更多')}</button>}
@@ -232,13 +235,14 @@ export function Automations({route,open,drawer,message,session,names,version,rel
         <h3>{title}</h3>
       </div>}
       {(!data||id&&!selected)?<p>{a(id&&direct?.id===id?'暫無資料':'載入中')}</p>:
-       edit&&(consumed||selected?.private_target||isNonCalendar(selected?.trigger))?<p>{a(consumed?'已結束':selected?.trigger.type==='condition'?'條件規則不可編輯':selected?.trigger.type==='event'?'事件規則不可編輯':'本機限定')}</p>:edit?<Editor key={(id??destination??'new')+':'+selected?.version} rule={selected} meta={data} room={destination}
+       edit&&(consumed||selected?.private_target||isNonCalendar(selected?.trigger)||!!selected?.steps?.length)?<p>{a(consumed?'已結束':selected?.steps?.length?'多步規則不可編輯':selected?.trigger.type==='condition'?'條件規則不可編輯':selected?.trigger.type==='event'?'事件規則不可編輯':'本機限定')}</p>:edit?<Editor key={(id??destination??'new')+':'+selected?.version} rule={selected} meta={data} room={destination}
         session={session} choices={choices} save={save} cancel={()=>open({id})} busy={disabled} error={error} onUnauthorized={onUnauthorized}/>:
        selected?<div className="au-scroll" key={selected.id}>
         <div className="au-copy">
          <p>{to(selected)}</p>
          <h3>{display(selected)}</h3>
          {selected.target&&selected.target.text!==selected.title&&<p>{selected.target.text}</p>}
+         {selected.steps?.map(s=><p key={s.step_key}>{stepTarget(s)} · {s.text}</p>)}
          <p>{cadence(selected)}</p>
          {selected.condition_state?.status==='unavailable'&&<p role="alert">{a('條件不可用')}</p>}
          {selected.condition_state?.status==='insufficient_samples'&&<p role="status">{a('條件樣本不足')}</p>}
@@ -249,28 +253,29 @@ export function Automations({route,open,drawer,message,session,names,version,rel
          {data.local&&selected.agent_grant&&<p>{a('代理權限')} · {selected.agent_grant.permissions.length
            ?selected.agent_grant.permissions.map(p=>a(permWord(p))).join(languageState().resolved==='en'?', ':'、'):a('無管理權限')}</p>}
          {data.local&&selected.agent_grant?.proposed&&selected.state==='draft'&&<p role="status">{a('代理提案')}</p>}
-         {selected.target&&!data.external&&<p>{a(data.isolated?'不可外送':'不可用')}</p>}
+         {isExternal(selected)&&!data.external&&<p>{a(data.isolated?'不可外送':'不可用')}</p>}
          {!data.local&&(!selected.approved||isNonCalendar(selected.trigger))&&<p>{a('本機限定')}</p>}
          <div className="au-actions">
-          {!consumed&&!selected.private_target&&!isNonCalendar(selected.trigger)&&(!selected.target||data.external)&&<GlassButton {...chip} disabled={disabled} onClick={()=>open({id,edit:true})}>{a('編輯')}</GlassButton>}
+          {!consumed&&!selected.private_target&&!isNonCalendar(selected.trigger)&&!selected.steps?.length&&(!selected.target||data.external)&&<GlassButton {...chip} disabled={disabled} onClick={()=>open({id,edit:true})}>{a('編輯')}</GlassButton>}
           {selected.state==='active'?<GlassButton {...chip} disabled={disabled} onClick={()=>act(selected,'pause')}>{a('暫停')}</GlassButton>:
-           selected.state!=='ended'&&!oncePast&&!selected.private_target&&(data.local||(!!selected.approved&&!isNonCalendar(selected.trigger)))&&<GlassButton {...primary} disabled={disabled||!!selected.target&&!data.external}
+           selected.state!=='ended'&&!oncePast&&!selected.private_target&&(data.local||(!!selected.approved&&!isNonCalendar(selected.trigger)))&&<GlassButton {...primary} disabled={disabled||isExternal(selected)&&!data.external}
             onClick={()=>act(selected,'enable')}>{a(selected.state==='draft'?'啟用':'恢復')}</GlassButton>}
           {data.local&&!!selected.approved&&!data.paused&&runnable&&(selected.state==='active'||missedOnce||oncePast)&&
-            <GlassButton {...chip} disabled={disabled||!!selected.target&&!data.external} onClick={()=>act(selected,'run')}>{a('現在執行一次')}</GlassButton>}
+            <GlassButton {...chip} disabled={disabled||isExternal(selected)&&!data.external} onClick={()=>act(selected,'run')}>{a('現在執行一次')}</GlassButton>}
           {data.local&&<GlassButton {...chip} disabled={disabled} onClick={()=>act(selected,'delete')}>{a('刪除')}</GlassButton>}
          </div>
         </div>
         <h3>{a('執行紀錄')}</h3>
         {history.failed?warning:!history.items?<p>{a('載入中')}</p>:!history.items.length?<p>{a('沒有紀錄')}</p>:null}
         {history.items?.map(run=><div className="au-run" key={run.id}>
-          <strong>{a(result(run,selected.private_target))}</strong><time>{format(run.scheduled_at)}</time>
+          <strong>{a(result(run,selected.private_target||isExternal(selected)))}</strong><time>{format(run.scheduled_at)}</time>
+          {run.steps?.map(st=><p key={st.step_key}>{stepTarget(st)} · {a(stepResult(st))}{st.message_id&&<> <button className="wk-link" onClick={()=>message(st.room,st.reply_id??st.message_id!)}>{a(st.reply_id?'查看回覆':'查看訊息')}</button></>}</p>)}
           {!!run.skipped&&<p>{a('略過次數')} · {run.skipped}</p>}
           {!!run.retrieved_at&&<p>{a('取件時間')} · {format(run.retrieved_at)}</p>}
           {!!run.acknowledged_at&&<p>{a('已確認讀取')} · {format(run.acknowledged_at)}</p>}
           {run.state==='timed_out'&&run.transport==='accepted'&&!run.retrieved_at&&!run.acknowledged_at&&<p>{a('未取證')}</p>}
           {(run.state==='timed_out'||result(run)==='未查收')&&<p>{a('等候提示')}</p>}
-          {run.room_id&&run.message_id&&<button className="wk-link" onClick={()=>message(run.room_id!,run.reply_id??run.message_id!)}>
+          {!run.steps?.length&&run.room_id&&run.message_id&&<button className="wk-link" onClick={()=>message(run.room_id!,run.reply_id??run.message_id!)}>
            {a(run.reply_id?'查看回覆':'查看訊息')}</button>}
           {(run.state==='dispatched'||run.state==='queued')&&<button className="wk-link" disabled={disabled} onClick={()=>act(selected,'cancel',run)}>{a('停止這一次')}</button>}
           {!!run.unseen&&(data.local||(!selected.private_target&&!isNonCalendar(selected.trigger)))&&<button className="wk-link" disabled={disabled} onClick={()=>act(selected,'ack',run)}>{a('已處理')}</button>}
@@ -280,6 +285,6 @@ export function Automations({route,open,drawer,message,session,names,version,rel
         <div className="au-empty"><strong>{a('自動化簡介')}</strong><p>{a(sorted.length?'未選擇':'服務正常')}</p></div>}
     </div>
    </div>
-   {prompt&&<Consent key={prompt.title+':'+(prompt.rule?.id??'')+':'+(prompt.rule?.version??'')} recipient={to} prompt={prompt} busy={busy} error={error} close={()=>{ask(undefined);fail('')}}/>}
+   {prompt&&<Consent key={prompt.title+':'+(prompt.rule?.id??'')+':'+(prompt.rule?.version??'')} recipient={to} stepTarget={stepTarget} prompt={prompt} busy={busy} error={error} close={()=>{ask(undefined);fail('')}}/>}
  </section>;
 }

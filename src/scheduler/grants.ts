@@ -107,9 +107,14 @@ export function ackRun(db:DatabaseSync,runId:string,now:number){
 }
 
 export function unknownCond(db:DatabaseSync){
-  const state=hasTable(db,'work_wake_decisions')
-    ?"(r.state='unknown' OR (w.state='unknown' AND r.state!='completed'))"
-    :"r.state='unknown'";
+  const wake=hasTable(db,'work_wake_decisions');
+  const stepWake=wake&&hasTable(db,'automation_step_origins')
+    ?" OR EXISTS(SELECT 1 FROM automation_step_origins so JOIN work_wake_decisions sw ON sw.msg=so.msg AND sw.actor=so.actor WHERE so.run_id=r.id AND so.reply_id IS NULL AND sw.state='unknown' AND r.state!='completed')":'';
+  const stepState=hasTable(db,'automation_steps')
+    ?" OR EXISTS(SELECT 1 FROM automation_steps st WHERE st.run_id=r.id AND st.state='unknown')":'';
+  const state=wake
+    ?`(r.state='unknown' OR (w.state='unknown' AND r.state!='completed')${stepState}${stepWake})`
+    :`(r.state='unknown'${stepState})`;
   return `(${state} AND r.version>=coalesce((SELECT content_version FROM automation_rule_epochs e WHERE e.rule_id=r.rule_id),1) AND NOT EXISTS(SELECT 1 FROM automation_acked a WHERE a.run_id=r.id))`;
 }
 
@@ -125,17 +130,23 @@ export function attentionCount(db:DatabaseSync,ruleId?:string){
 
 export function hasSafetyHold(db:DatabaseSync,ruleId:string){
   const epoch=contentEpoch(db,ruleId);
+  const stepUnknown=hasTable(db,'automation_steps')
+    ?" OR EXISTS(SELECT 1 FROM automation_steps st WHERE st.run_id=r.id AND st.state='unknown')":'';
   if(!hasTable(db,'work_wake_decisions')){
     return !!db.prepare(`SELECT 1 FROM automation_runs r
-      WHERE r.rule_id=? AND r.version>=? AND r.state='unknown'
+      WHERE r.rule_id=? AND r.version>=? AND (r.state='unknown'${stepUnknown})
         AND NOT EXISTS(SELECT 1 FROM automation_acked a WHERE a.run_id=r.id) LIMIT 1`).get(ruleId,epoch);
   }
+  const stepWakeHold=hasTable(db,'automation_step_origins')
+    ?` OR EXISTS(SELECT 1 FROM automation_step_origins so JOIN work_wake_decisions sw ON sw.msg=so.msg AND sw.actor=so.actor
+        WHERE so.run_id=r.id AND (sw.state IN ('refused','stopped')
+          OR (sw.state='unknown' AND so.reply_id IS NULL AND r.state!='completed' AND NOT EXISTS(SELECT 1 FROM automation_acked a WHERE a.run_id=r.id))))`:'';
   return !!db.prepare(`SELECT 1 FROM automation_runs r
     LEFT JOIN automation_origins o ON o.run_id=r.id
     LEFT JOIN work_wake_decisions w ON w.msg=o.msg AND w.actor=o.actor
     WHERE r.rule_id=? AND r.version>=? AND (
-      w.state IN ('refused','stopped')
-      OR ((r.state='unknown' OR (w.state='unknown' AND r.state!='completed'))
+      w.state IN ('refused','stopped')${stepWakeHold}
+      OR ((r.state='unknown'${stepUnknown} OR (w.state='unknown' AND r.state!='completed'))
         AND NOT EXISTS(SELECT 1 FROM automation_acked a WHERE a.run_id=r.id))
     ) LIMIT 1`).get(ruleId,epoch);
 }

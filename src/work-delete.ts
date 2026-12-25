@@ -30,6 +30,18 @@ export function removeChat(db:DatabaseSync,room:string,removeRoom:boolean){
       run('DELETE FROM automation_targets WHERE room=?');
     }
   }
+  if(exists('automation_rule_steps')){
+    run('UPDATE automation_rule_steps SET revoked=1 WHERE room=?');
+    const srules='SELECT DISTINCT rule_id FROM automation_rule_steps WHERE room=?';
+    run(`UPDATE automation_replays SET result=NULL WHERE rule_id IN (${srules})`);
+    if(removeRoom){
+      if(exists('automation_event_cursors'))run(`DELETE FROM automation_event_cursors WHERE rule_id IN (${srules})`);
+      if(exists('automation_conditions'))run(`DELETE FROM automation_conditions WHERE rule_id IN (${srules})`);
+      run(`UPDATE automation_rules SET state='deleted',title='',trigger='{}',next_at=NULL,approved=0
+        WHERE id IN (${srules})`);
+      run(`DELETE FROM automation_rule_steps WHERE rule_id IN (${srules})`);
+    }
+  }
   db.prepare('DELETE FROM work_shares WHERE source=? OR target=?').run(room,room);
   run('DELETE FROM delivery WHERE msg IN (SELECT id FROM messages WHERE room_id=?)');
   // Images, attachments, streaming items and notifications follow their owning message.

@@ -3,6 +3,7 @@ import * as z from 'zod/v4';
 import {advanceAgentGrant,attentionCount,audit,revokeAgentGrant} from './grants.js';
 import {resetActiveConditionWindows} from './conditions.js';
 import {advanceAllEventCursors} from './events.js';
+import {advanceStepGrants,ensureStepCancelTrigger} from './steps.js';
 import {ClockError,nextOccurrences} from './calendar.js';
 import {ScheduleError} from './errors.js';
 import {advance,findRule,invalidate,transaction,type Rule} from './store.js';
@@ -46,8 +47,10 @@ export function armedVersion(db:DatabaseSync,id:string){
 }
 
 export function controlState(db:DatabaseSync){
+  const hasSteps=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='automation_steps'").get();
+  const stepOut=hasSteps?"+(SELECT count(*) FROM automation_runs r WHERE r.state='dispatched' AND EXISTS(SELECT 1 FROM automation_steps st WHERE st.run_id=r.id))":'';
   const row=db.prepare(`SELECT c.paused,s.version,
-    (SELECT count(*) FROM automation_pending)+(SELECT count(*) FROM automation_runs WHERE state='queued') outstanding
+    (SELECT count(*) FROM automation_pending)+(SELECT count(*) FROM automation_runs WHERE state='queued')${stepOut} outstanding
     FROM automation_control c JOIN automation_switch s USING(id) WHERE c.id=1`).get()!;
   return {attention:attentionCount(db),version:Number(row.version),paused:!!row.paused,drained:row.paused===2,outstanding:Number(row.outstanding)};
 }
@@ -82,6 +85,7 @@ export function updateControl(db:DatabaseSync,body:unknown,local:boolean,availab
     }else if(name==='drain'){
       // Only run-owned deliveries are cancelled by automation_cancel. Preserve the receipt
       // even when the external transport cannot confirm whether the message was received.
+      ensureStepCancelTrigger(db);
       db.prepare(`UPDATE automation_runs SET state='cancelled',reason='drained',completed_at=?
         WHERE state IN ('queued','dispatched')`).run(now);
       resetActiveConditionWindows(db,now);
@@ -127,10 +131,14 @@ export function adjust(db:DatabaseSync,rule:Rule,now:number,resumed:number){
       WHERE id=?`).run(tz,Number(revoke),rule.id);
     if(revoke){
       db.prepare('UPDATE automation_targets SET approved=NULL WHERE rule_id=?').run(rule.id);
+      if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='automation_rule_steps'").get()){
+        db.prepare('UPDATE automation_rule_steps SET approved=NULL WHERE rule_id=?').run(rule.id);
+      }
       revokeAgentGrant(db,rule.id);
     }else{
       db.prepare('UPDATE automation_targets SET approved=? WHERE rule_id=? AND approved=? AND revoked IS NULL')
         .run(rule.version+1,rule.id,rule.version);
+      advanceStepGrants(db,rule.id,rule.version,rule.version+1);
       advanceAgentGrant(db,rule.id,rule.version,rule.version+1);
     }
   }else{

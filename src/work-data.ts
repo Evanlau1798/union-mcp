@@ -322,8 +322,11 @@ export class WorkData {
     const messages=this.rows(this.all(sql+' ORDER BY id DESC LIMIT 120',...params).reverse());
     if(actor==='user'){
       attachReceipts(this.db,messages);
+      const hasStepOrig=!!this.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='automation_step_origins'");
       for(const m of messages)if(m.sender_id==='automation')m.automation=this.get(
-        'SELECT r.rule_id,o.run_id,o.title FROM automation_origins o JOIN automation_runs r ON r.id=o.run_id WHERE o.msg=?',Number(m.id));
+        'SELECT r.rule_id,o.run_id,o.title FROM automation_origins o JOIN automation_runs r ON r.id=o.run_id WHERE o.msg=?',Number(m.id))
+        ??(hasStepOrig?this.get(
+          "SELECT r.rule_id,o.run_id,rl.title FROM automation_step_origins o JOIN automation_runs r ON r.id=o.run_id JOIN automation_rules rl ON rl.id=r.rule_id WHERE o.msg=? AND rl.state!='deleted' AND rl.title!=''",Number(m.id)):undefined);
     }
     const peers=new Set(rooms.flatMap(r=>r.members));
     const agents=this.all(`SELECT id,name,CASE WHEN scope IS NULL THEN platform ELSE 'Work client' END AS platform,

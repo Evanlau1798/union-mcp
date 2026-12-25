@@ -13,6 +13,7 @@ const labels={
  事件來源已停用:['This event source is disabled.','此事件来源已停用。','このイベントソースは無効です。','此事件來源已停用。'],
  事件規則不可編輯:['Event rules cannot be edited here.','事件规则暂不支持在此编辑。','イベントルールはここでは編集できません。','事件規則暫不支援在此編輯。'],
  條件規則不可編輯:['Condition rules cannot be edited here.','条件规则暂不支持在此编辑。','条件ルールはここでは編集できません。','條件規則暫不支援在此編輯。'],
+ 多步規則不可編輯:['Multi-step rules cannot be edited here.','多步规则暂不支持在此编辑。','マルチステップルールはここでは編集できません。','多步規則暫不支援在此編輯。'],
  條件不可用:['This condition target is unavailable.','此条件目标不可用。','この条件の対象は利用できません。','這個條件目標目前不可用。'],
  條件樣本不足:['Not enough recent samples yet.','近期样本不足。','最近のサンプルが不足しています。','近期取樣不足。'],
  未啟用:['This reminder is not active.','此提醒目前未启用。','このリマインダーは現在無効です。','此提醒目前未啟用。'],

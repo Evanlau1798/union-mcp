@@ -229,7 +229,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
       error={error} saved={()=>bump(v=>v+1)}/>}
     {data && edit && <RoomEditor reload={reload} agents={data.agents} edit={edit} close={() => setEdit(undefined)}
       enter={enter} change={change}/>}
-    {location?.automation ? <Automations route={location.automation} open={automate} meta={meta} names={names}
+    {location?.automation ? <Automations route={location.automation} open={automate} meta={meta} names={names} rooms={directory}
       version={version} session={session} drawer={showDrawer} reload={reload} onUnauthorized={onUnauthorized} message={(room,message)=>navigate({room,message})}/> :
     !local && !id && data ? <Welcome attention={meta.data?.attention} automate={()=>automate()} first={first} agents={data.agents} rooms={data.rooms} change={change} enter={enter}
       back={showDrawer} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :

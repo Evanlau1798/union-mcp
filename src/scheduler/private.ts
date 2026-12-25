@@ -127,7 +127,7 @@ function installHooks(db:DatabaseSync){
   ensureCancelTrigger(db);
 }
 
-function current(db:DatabaseSync,{actor,room}:Pick<Destination,'room'|'actor'>){
+export function current(db:DatabaseSync,{actor,room}:Pick<Destination,'room'|'actor'>){
   if(!coordinating())return;
   return db.prepare(`SELECT c.id connection,i.generation FROM work_connections c
     JOIN work_identity i USING(id) JOIN agents a ON a.id=c.actor JOIN rooms r ON r.id=?
@@ -170,7 +170,7 @@ function live(db:DatabaseSync,t:Grant){
   const c=current(db,t);
   return c&&c.connection===t.connection&&c.generation===t.generation&&!('revoked' in t&&t.revoked);
 }
-function reachable(db:DatabaseSync,t:Omit<Grant,'text'|'approved'>,now:number){
+export function reachable(db:DatabaseSync,t:Omit<Grant,'text'|'approved'>,now:number){
   if(hasTable(db,'work_event_links')&&db.prepare(`SELECT 1 ${eligible} AND s.actor=? AND s.kind='work.direct_message'
     AND (s.room IS NULL OR s.room=?) AND EXISTS(SELECT 1 FROM work_scheduled_senders x
       WHERE x.actor=s.actor AND x.subscription=s.id AND x.route='webhook' AND x.epoch=s.version
@@ -203,6 +203,14 @@ export function approveTarget(db:DatabaseSync,rule:Rule,approved:boolean){
   if(!live(db,t)||!reachable(db,t,Date.now()))throw new ScheduleError(409,'INACTIVE_TARGET');
   db.prepare('UPDATE automation_targets SET approved=? WHERE rule_id=?').run(rule.version+1,rule.id);
 }
+export function hasConcurrencyConflict(db:DatabaseSync,actor:string){
+  const hasStepTbl=hasTable(db,'automation_steps');
+  if(db.prepare('SELECT 1 FROM automation_pending p JOIN automation_origins o USING(run_id) WHERE o.actor=?').get(actor))return true;
+  if(hasStepTbl&&db.prepare("SELECT 1 FROM automation_steps WHERE state='dispatched' AND actor=?").get(actor))return true;
+  const singleActive=Number(db.prepare('SELECT count(*) n FROM automation_pending').get()!.n);
+  const stepActive=hasStepTbl?Number(db.prepare("SELECT count(*) n FROM automation_steps WHERE state='dispatched'").get()!.n):0;
+  return singleActive+stepActive>=2;
+}
 export function dispatchPrivate(db:DatabaseSync,rule:Rule,run:string,t:Grant,now:number,external:boolean){
   const hold=(reason:string)=>{
     db.prepare("UPDATE automation_runs SET state='held',reason=?,completed_at=? WHERE id=?").run(reason,now,run);
@@ -213,9 +221,7 @@ export function dispatchPrivate(db:DatabaseSync,rule:Rule,run:string,t:Grant,now
   if(t.approved!==rule.version||!live(db,t))return hold('identity');
   if(!reachable(db,t,now))return hold('receiver');
   if(db.prepare("SELECT 1 FROM automation_runs WHERE rule_id=? AND state='dispatched'").get(rule.id))return hold('overlap');
-  if(db.prepare(`SELECT 1 FROM automation_pending p JOIN automation_origins o USING(run_id)
-    WHERE o.actor=?`).get(t.actor)||db.prepare('SELECT 1 FROM automation_pending LIMIT 1 OFFSET 1').get())
-    return hold('busy');
+  if(hasConcurrencyConflict(db,t.actor))return hold('busy');
   const depth=Number(db.prepare("SELECT depth FROM messages WHERE room_id=? AND kind='message' ORDER BY id DESC LIMIT 1").get(t.room)?.depth??0)+1;
   if(!allowsDepth(db,depth))return hold('chain');
   db.prepare('INSERT INTO automation_pending VALUES(?,?)').run(run,Math.min(now+900000,rule.expires!));
