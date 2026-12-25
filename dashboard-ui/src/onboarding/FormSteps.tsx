@@ -13,7 +13,7 @@ import { channelText as c } from '@/components/channelCopy';
 import { check, names, publicOrigin, suggestion, type Fields, type Page, type Platform } from './flow';
 import { StepExample } from './StepExample';
 import { label } from './words';
-import { validTunnelCredential } from '../../../src/tunnel-credential';
+import { extractCloudflareTunnelToken, normalizeCloudflareTunnelToken, validTunnelCredential } from '../../../src/tunnel-credential';
 
 export function Transfer({ name, value }: { name: string; value: string }) {
   return <div className="grid min-w-0 gap-1">
@@ -102,7 +102,8 @@ export function issue(page: Page, fields: Fields) {
 
   if (page === 'key' || page === 'token') {
     if (!clients.found && requiredClient(page, fields)) return c('choose');
-    if (!f.later && !validTunnelCredential(f.secret))
+    const candidate = page === 'token' ? normalizeCloudflareTunnelToken(f.secret) : f.secret;
+    if (!f.later && !validTunnelCredential(candidate))
       return label(page === 'key' ? 'invalidKey' : 'noRawToken');
   }
 }
@@ -110,14 +111,20 @@ export function issue(page: Page, fields: Fields) {
 function Credentials({ type, fields }: { type: 'cloudflared' | 'openai'; fields: Fields }) {
   const { clients, update, form: f } = fields;
   const cf = type === 'cloudflared';
+  const [extracted, setExtracted] = useState(false);
   return <>
     <TunnelClient client={type} installHint={f.later ? label('laterNeedsClient') : label('needClient',cf ? 'cloudflared' : 'OpenAI Tunnel Client')} clients={clients} disabled={false} value={f.client} onChange={client => update({client})} />
     {!f.later && <Field id="setup-key" invalid={fields.invalid} name={cf ? 'Tunnel Token' : say('runtimeKey')}
       link={cf ? 'cloudflare_tunnel_token' : 'openai_api_key'} type="password" autoComplete="new-password"
-      required clearable={false} hint={cf ? label('tokenHint') : label('secret')} maxLength={16384} spellCheck={false}
-      value={f.secret} onValueChange={secret => update({secret})} />}
+      required clearable={false} hint={cf ? label('tokenHint') : label('secret')} maxLength={16600} spellCheck={false}
+      value={f.secret} onValueChange={raw => {
+        const parsed = cf ? extractCloudflareTunnelToken(raw) : null;
+        setExtracted(Boolean(parsed));
+        update({secret: parsed ?? raw});
+      }} />}
+    {cf && !f.later && extracted && <p role="status" className="muted text-[13px]">{label('tokenExtracted')}</p>}
     <label className="setup-opt">
-      <input type="checkbox" checked={f.later} onChange={e => update({later: e.target.checked, secret: ''})} />
+      <input type="checkbox" checked={f.later} onChange={e => { setExtracted(false); update({later: e.target.checked, secret: ''}); }} />
       {label('saveLater')}
     </label>
     {f.later && <p className="muted">{label('laterHint')}</p>}

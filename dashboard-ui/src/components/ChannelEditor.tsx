@@ -1,6 +1,6 @@
 import { t } from '@/i18n';
 import { label as onboarding } from '@/onboarding/words';
-import { validTunnelCredential } from '../../../src/tunnel-credential';
+import { extractCloudflareTunnelToken, normalizeCloudflareTunnelToken, validTunnelCredential } from '../../../src/tunnel-credential';
 import { onboardingPreview, workEnabled } from '@/features';
 import { channelText as c } from './channelCopy';
 import { clientPath, EgoProvider, TunnelClient, useClients } from './ChannelClients';
@@ -162,11 +162,12 @@ export function ChannelEditor({
         patch.providers = Object.fromEntries(Object.entries(updated).filter(([, v]) => v.trim()));
       }
       if (secret && !external) {
-        if (!validTunnelCredential(secret)) {
+        const normalized = http ? normalizeCloudflareTunnelToken(secret) : secret.trim();
+        if (!validTunnelCredential(normalized)) {
           setError(onboarding(http ? 'noRawToken' : 'invalidKey'));
           return;
         }
-        patch[http ? 'cloudflare_tunnel_token' : 'openai_api_key'] = secret.trim();
+        patch[http ? 'cloudflare_tunnel_token' : 'openai_api_key'] = normalized;
       }
     }
     setSaving(true);
@@ -319,7 +320,9 @@ export function ChannelEditor({
                     <p className="text-xs text-[#86868B]">{t('工具提供者設定由原啟動檔管理。')}</p>
                   )}
                   {client &&
-                    input(http ? 'cloudflare_tunnel_token' : 'openai_api_key', t('新憑證（留白表示保留，僅寫入加密檔案）'), secret, setSecret, 'password')}
+                    input(http ? 'cloudflare_tunnel_token' : 'openai_api_key', t('新憑證（留白表示保留，僅寫入加密檔案）'), secret, raw => {
+                      setSecret(http ? (extractCloudflareTunnelToken(raw) ?? raw) : raw);
+                    }, 'password')}
                   {channel.service_names.length > 0 && (
                     <Switch
                       label={onboardingPreview ? onboarding('previewStart') : t('開機自動啟動')}

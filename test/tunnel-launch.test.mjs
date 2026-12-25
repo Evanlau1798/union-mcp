@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseProfile} from '../scripts/profile.mjs';
 import {rewriteTunnel} from '../scripts/portable-update.mjs';
+import {extractCloudflareTunnelToken,normalizeCloudflareTunnelToken} from '../dist/tunnel-credential.js';
 import {DashboardChannelManager} from '../dist/dashboard-channels.js';
 import {TelemetryStore} from '../dist/telemetry-store.js';
 
@@ -53,6 +54,43 @@ test('creating or resuming a channel rejects admin keys and copied commands befo
   assert.deepEqual(f.secrets,[secret]);
   await f.manager.updateChannel('openai',{openai_api_key:'  sk-proj-valid\r\n'});
   assert.deepEqual(f.secrets,[secret,'sk-proj-valid']);
+});
+
+test('Cloudflare tunnel token extraction accepts official install commands and rejects malformed input',async t=>{
+  const tok='eyJhIjoiMTIzNDU2Nzg5MCIsInQiOiJhYmNkZWYiLCJzIjoic3ludGhldGljIn0=';
+  for(const cmd of [
+    `cloudflared.exe service install ${tok}`,
+    `  .\\cloudflared.exe   service install ${tok}  `,
+    `sudo cloudflared service install "${tok}"`,
+    `cloudflared tunnel run --token ${tok}`,
+    `cloudflared.exe tunnel --no-autoupdate run --token=${tok}`,
+  ]){
+    assert.equal(extractCloudflareTunnelToken(cmd),tok);
+    assert.equal(normalizeCloudflareTunnelToken(cmd),tok);
+  }
+  assert.equal(extractCloudflareTunnelToken(tok),null);
+  assert.equal(normalizeCloudflareTunnelToken(`  ${tok}  `),tok);
+  for(const bad of [
+    `cloudflared.exe service install ${tok} && whoami`,
+    `cloudflared.exe service install ${tok}\nsecond`,
+    'cloudflared.exe service install --help',
+    'cloudflared.exe service install sk-admin-synthetic',
+    `other.exe service install ${tok}`,
+  ]){
+    assert.equal(extractCloudflareTunnelToken(bad),null);
+  }
+  const f=await channel(t);
+  const cfExe=path.join(f.root,'cloudflared.exe');
+  writeFileSync(cfExe,'fake-cloudflared');
+  const base={kind:'http_cloudflare',name:'CF',slug:'cf-cmd',autostart:false,start_immediately:false,
+    port:28555,public_url:'https://cf.example.com',issuer:'https://team.cloudflareaccess.com',
+    audience:'aud-synthetic',allowed_email:'owner@example.com',cloudflared_executable:cfExe};
+  await f.manager.createChannel({...base,cloudflare_tunnel_token:`cloudflared.exe service install ${tok}`});
+  assert.equal(f.secrets.at(-1),tok);
+  await assert.rejects(
+    f.manager.updateChannel('cf-cmd',{cloudflare_tunnel_token:`cloudflared.exe service install ${tok} && echo hi`}),
+    e=>e.name==='ZodError',
+  );
 });
 
 test('another managed channel cannot accidentally take the same main binding',async t=>{

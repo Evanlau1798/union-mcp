@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import {validTunnelCredential} from './tunnel-credential.js';
+import {normalizeCloudflareTunnelToken,validTunnelCredential} from './tunnel-credential.js';
 import type {SecretStatus,writeDpapiSecret} from './dashboard-secrets.js';
 import type {ServiceController,ManagedServiceStatus} from './dashboard-services.js';
 import type {ChannelRecord,TelemetryStore} from './telemetry-store.js';
@@ -9,6 +9,8 @@ const httpsOrigin = z.url().refine(value => {
   return url.protocol === 'https:' && url.origin === value;
 });
 const credential = z.string().trim().refine(validTunnelCredential, 'Provide the runtime credential only.').optional();
+const cloudflareCredential = z.string().trim().transform(normalizeCloudflareTunnelToken)
+  .refine(validTunnelCredential, 'Provide the runtime credential only.').optional();
 const channelName = z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/);
 
 export const optionalProvidersSchema = z.object({
@@ -39,7 +41,7 @@ const createHttpChannelSchema = z.object({
   allowed_email: z.email().max(320),
   cloudflared_executable: z.string().min(1).max(1024).optional(),
   cloudflared_metrics_port: z.number().int().min(1024).max(65535).optional(),
-  cloudflare_tunnel_token: credential,
+  cloudflare_tunnel_token: cloudflareCredential,
   providers: optionalProvidersSchema,
 }).strict();
 
@@ -75,7 +77,7 @@ export const updateChannelSchema = z.object({
     slow_ms:z.number().int().min(1).max(3600000).nullable().optional(),images:z.boolean().optional(),
   }).strict().optional(),
   autostart: z.boolean().optional(),
-  cloudflare_tunnel_token: credential,
+  cloudflare_tunnel_token: cloudflareCredential,
   openai_api_key: credential,
   providers: optionalProvidersSchema,
   port: createHttpChannelSchema.shape.port.optional(),

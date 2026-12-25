@@ -3,6 +3,7 @@ import { request } from '@/api';
 import { clientSettings } from '@/components/ConnectionGuide';
 import { clientPath, type Clients } from '@/components/ChannelClients';
 import { normalizeIssuer } from '@/components/ChannelSetup';
+import { normalizeCloudflareTunnelToken } from '../../../src/tunnel-credential';
 import { label } from './words';
 
 export const platforms = ['chatgpt', 'muse', 'grok', 'gemini', 'other'] as const;
@@ -78,7 +79,7 @@ export function payload(kind: ChannelKind, {form: f, channels, clients}: Fields,
     ...base, port: Number(f.port), public_url: publicOrigin(f.origin), issuer: normalizeIssuer(f.issuer),
     audience: f.audience.trim(), allowed_email: f.email.trim(),
     ...(!f.external && {cloudflared_executable: path || clients.found?.cloudflared}),
-    ...(!f.external && !f.later && {cloudflare_tunnel_token: f.secret.trim()}),
+    ...(!f.external && !f.later && {cloudflare_tunnel_token: normalizeCloudflareTunnelToken(f.secret)}),
   };
 }
 

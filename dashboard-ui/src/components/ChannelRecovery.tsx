@@ -5,7 +5,7 @@ import { GlassButton, GlassInput } from './liquid-glass';
 import { FieldLink, usesExternalTunnel } from './ChannelSetup';
 import { connectText as say } from './connectionCopy';
 import { label as onboarding } from '@/onboarding/words';
-import { validTunnelCredential } from '../../../src/tunnel-credential';
+import { extractCloudflareTunnelToken, normalizeCloudflareTunnelToken, validTunnelCredential } from '../../../src/tunnel-credential';
 
 type Controls = {
   channels: ChannelView[];
@@ -43,6 +43,7 @@ export function ChannelRecovery({ channel }: { channel: ChannelView }) {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [value, setValue] = useState('');
+  const [extracted, setExtracted] = useState(false);
   const [error, setError] = useState(false);
   const reason = channelProblem(channel);
   if (!reason) return null;
@@ -50,17 +51,19 @@ export function ChannelRecovery({ channel }: { channel: ChannelView }) {
   const field = openai ? 'openai_api_key' : 'cloudflare_tunnel_token';
   const label = openai ? say('runtimeKey') : 'Cloudflare Tunnel Token';
   const save = reason === 'noSecret';
-  const invalid = save && !!value && !validTunnelCredential(value);
+  const normalized = openai ? value.trim() : normalizeCloudflareTunnelToken(value);
+  const invalid = save && !!value && !validTunnelCredential(normalized);
   const restart = reason === 'applyRestart';
   async function apply() {
-    if (pending.current || invalid || (save && !value.trim())) return;
+    if (pending.current || invalid || (save && !normalized)) return;
     pending.current = true;
     setBusy(true);
     setError(false);
     try {
-      if (save) await edit?.(channel.channel_id, { [field]: value.trim() });
+      if (save) await edit?.(channel.channel_id, { [field]: normalized });
       else await run?.(channel.channel_id, restart ? 'restart' : 'start');
       setValue('');
+      setExtracted(false);
     } catch { setError(true); }
     finally { pending.current = false; setBusy(false); }
   }
@@ -72,7 +75,13 @@ export function ChannelRecovery({ channel }: { channel: ChannelView }) {
         <div className="flex flex-wrap items-center justify-between gap-2"><span>{label}</span><FieldLink field={field} /></div>
         <GlassInput type="password" aria-label={label} aria-invalid={invalid} className="min-w-0 w-full" autoComplete="new-password" disabled={busy}
           placeholder={say('secure')} clearable={false} value={value}
-          onValueChange={value => { setValue(value); setError(false); }} />
+          onValueChange={raw => {
+            const parsed = openai ? null : extractCloudflareTunnelToken(raw);
+            setExtracted(Boolean(parsed));
+            setValue(parsed ?? raw);
+            setError(false);
+          }} />
+        {!openai && extracted && <p role="status" className="muted text-xs">{onboarding('tokenExtracted')}</p>}
         {invalid && <p role="alert">{onboarding(openai ? 'invalidKey' : 'noRawToken')}</p>}
       </>}
       {reason !== 'paused' && (save ? edit : run) &&
