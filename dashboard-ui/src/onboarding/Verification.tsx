@@ -4,7 +4,6 @@ import type { ChannelView, RequestView } from '@/types';
 import { CopyButton } from '@/components/CopyButton';
 import { GlassButton } from '@/components/liquid-glass';
 import { t } from '@/i18n';
-import { useDiagnostics } from './Diagnostics';
 import { Launch } from './Platform';
 import { check, saveStep, title, type Platform } from './flow';
 import { label } from './words';
@@ -14,24 +13,39 @@ type State = {state: 'expired' | 'locked' | 'pending' | 'unavailable' | 'interru
   state:'verified'; request_id:string; verified_at:number; platform:Platform; channel_id:string;
 };
 
-export function Verification({platform, channel, complete, canDiagnose, inspect}: {
-  platform: Platform; channel: ChannelView; canDiagnose: boolean; complete: (id:string) => void; inspect?: (request: RequestView) => void;
+function WaitingGraphic() {
+  return (
+    <svg className="setup-waiting-art" viewBox="0 0 72 44" width="72" height="44" fill="none" aria-hidden="true">
+      <rect x="3" y="8" width="22" height="17" rx="5" stroke="currentColor" strokeWidth="1.8" opacity="0.88" />
+      <path d="M9 25l-2 5 6-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" opacity="0.88" />
+      <line x1="8" y1="14" x2="20" y2="14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" opacity="0.65" />
+      <line x1="8" y1="19" x2="16" y2="19" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" opacity="0.45" />
+      <circle className="setup-waiting-dot d1" cx="31" cy="17" r="2.2" fill="currentColor" />
+      <circle className="setup-waiting-dot d2" cx="38" cy="17" r="2.2" fill="currentColor" />
+      <circle className="setup-waiting-dot d3" cx="45" cy="17" r="2.2" fill="currentColor" />
+      <circle className="setup-waiting-ring" cx="59" cy="18" r="10" stroke="currentColor" strokeWidth="1.5" />
+      <rect x="51" y="10" width="16" height="13" rx="3" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M55 27h8M59 23v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <circle className="setup-waiting-core" cx="59" cy="16.5" r="2.3" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function Verification({platform, channel, complete, inspect}: {
+  platform: Platform; channel: ChannelView; complete: (id:string) => void; inspect?: (request: RequestView) => void;
 }) {
   const [ticket, set] = useState<Ticket>();
   const [status, result] = useState<State>();
   const [attempt, retry] = useState(0);
   const [failed, fail] = useState(false);
-  const [time, elapsed]=useState(0);
-  const [test, inspectChannel]=useState(false);
+  const [slow, setSlow] = useState(false);
   const channel_id = channel.channel_id;
-  const diagnosis=useDiagnostics(channel,canDiagnose && test && status?.state==='pending');
-  useEffect(()=>{
-    elapsed(0); inspectChannel(false);
-    if(status?.state!=='pending')return;
-    const prompt=window.setTimeout(()=>elapsed(15),15000);
-    const slow=window.setTimeout(()=>elapsed(60),60000);
-    return ()=>{window.clearTimeout(prompt);window.clearTimeout(slow);};
-  },[status?.state,attempt]);
+  useEffect(() => {
+    setSlow(false);
+    if (status?.state !== 'pending') return;
+    const timer = window.setTimeout(() => setSlow(true), 60000);
+    return () => window.clearTimeout(timer);
+  }, [status?.state, attempt]);
   useEffect(() => {
     const ctrl = new AbortController();
     let current: Ticket | undefined;
@@ -96,11 +110,18 @@ export function Verification({platform, channel, complete, canDiagnose, inspect}
         {label('validUntil', new Date(ticket.expires_at).toLocaleTimeString(document.documentElement.lang || undefined))}
       </time>
     </div>
+    <div className="setup-waiting" role="status" aria-live="polite">
+      <WaitingGraphic />
+      <div className="setup-waiting-copy">
+        <strong>{label('waitingTitle')}</strong>
+        <span>{label('waitingDetail')}</span>
+      </div>
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-x-2">
       <Launch platform={platform} />
-      <p role="status" className="muted text-[13px]">{label('pending')}</p>
     </div>
     {platform==='chatgpt' && <p className="muted text-[13px]">{label('reviewVerify')}</p>}
+    {slow && <p className="muted text-[13px]" role="status">{label('checkManually')}</p>}
     <details><summary>{label('testHelp')}</summary>
       {platform==='chatgpt' && <p>{label('chatSearch')}</p>}
       {channel.kind==='stdio_openai_tunnel' && <p>{label('desktopOnly')}</p>}
@@ -110,8 +131,5 @@ export function Verification({platform, channel, complete, canDiagnose, inspect}
       <p>{label('oldHelp')}</p>
       <CopyButton inlineFeedback keepTogether={ticket.code} label={label('copyTest')} value={'Union MCP context({"action":"open","cwd":".","task":"Union MCP verify '+ticket.code+'"})'} />
     </details>
-    {time === 60 && <span className="muted">{label(canDiagnose ? 'stillWaiting' : 'checkManually')}</span>}
-    {time > 0 && canDiagnose && (test ? diagnosis.pane :
-      <button type="button" className="setup-link" onClick={()=>inspectChannel(true)}>{label('diagnose')}</button>)}
   </>;
 }

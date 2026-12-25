@@ -290,7 +290,7 @@ function Wizard({open, first, resume, continueDraft, channels, onCreated, onRequ
               </details>
             </> : <PlatformSetup channel={channel} platform={platform} />)}
           </>}
-          {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified} canDiagnose={diagnosis.canDiagnose}
+          {page === 'check' && channel && <Verification platform={platform} channel={channel} complete={verified}
             inspect={onRequest && (request => {onOpenChange(false); onRequest(request);})} />}
           {offer && done && channel && <BrowserOffer channel={channel} offer={offer}/>}
           {error && <p className="setup-error" role="alert" id="setup-error" ref={alert}>{error.message}</p>}

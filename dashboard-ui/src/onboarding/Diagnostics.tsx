@@ -51,11 +51,12 @@ export function useDiagnostics(channel: ChannelView | undefined, enabled:boolean
 
   const block=!!id&&(!outcome||['invalid','exposed','legacy','changed'].includes(outcome));
   const canDiagnose=channel?.kind!=='stdio_local' && outcome!=='unchecked' && outcome!=='accessNeeded' && outcome!=='exposed';
+  const healthy=outcome==='parsed'||outcome==='accessOK';
   const retry=()=>{update(undefined);rerun(n=>n+1);};
   const pane=id&&channel?<div className="setup-inspect">
     <span role="status">{label(outcome==='notReachable' && channel.kind==='http_cloudflare' ? 'noRoute' : outcome??'running')}</span>
     {outcome==='legacy'&&<RestartSetup channel={channel} finished={retry}/>}
-    {outcome && canDiagnose&&
+    {outcome && canDiagnose && !healthy &&
       <button type="button" className="setup-link" onClick={retry}>{label('diagnose')}</button>}
   </div>:null;
   return {block,pane,canDiagnose};

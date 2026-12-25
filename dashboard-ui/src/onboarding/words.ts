@@ -142,6 +142,8 @@ const phrases = {
   challenge: ["請用 Union MCP 驗證連線 {0}，成功後只回覆 {0}。","Use Union MCP to verify the connection with code {0}. On success, reply only with {0}.","请用 Union MCP 验证连接 {0}，成功后只回复 {0}。","Union MCP で接続コード {0} を確認し、成功したら {0} だけを返信してください。"],
   copyTest: ["複製測試訊息","Copy test message","复制测试消息","テストメッセージをコピー"],
   pending: ["等待這台電腦收到測試。請以此頁顯示「連線已確認」為準。","Waiting for this computer to receive the test. Look for “Connection verified” here.","等待此电脑收到测试。请以此页显示“连接已确认”为准。","パソコンでテストの受信を待っています。この画面に「接続を確認しました」と表示されたら成功です。"],
+  waitingTitle: ["正在等待發送驗證訊息…","Waiting for verification message…","正在等待发送验证消息…","確認メッセージの送信を待っています…"],
+  waitingDetail: ["Union MCP 正在背景持續自動檢查，通過後會自動放行，不需額外點擊檢查。","Union MCP checks automatically in the background and continues as soon as verification passes.","Union MCP 正在后台持续自动检查，通过后会自动放行，无需额外点击检查。","Union MCP が自動で継続確認しています。確認が完了すると自動で次に進みます。"],
   locked: ["驗證碼嘗試次數已達上限。","Too many attempts for this code.","验证码尝试次数已达上限。","このコードの試行回数が上限に達しました。"],
   expired: ["驗證碼已過期。","The code expired.","验证码已过期。","コードの有効期限が切れました。"],
   interrupted: ["與控制台的連線中斷。重新連線後，請取得新驗證碼。","Connection to the dashboard was interrupted. Reconnect, then get a new code.","与控制台的连接中断。重新连接后，请获取新验证码。","コントロールパネルとの接続が切れました。再接続して新しいコードを取得してください。"],
