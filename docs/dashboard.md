@@ -89,7 +89,7 @@ For background messages, open **Channels → Bots** separately. Select an existi
 
 In Work you can create a group or start a local task. On a phone the menu opens the conversation list. Select a message's delivery status to check each recipient. A notification confirms only that the service accepted it. If a bot is waiting for setup, follow the link to finish pairing or restart the affected channel. If it read the message, check its own platform for pending requests before sending again.
 
-The public v1.2.2 release hides Work. See [Work configuration](configuration.md#work-on-local-and-remote-hosts) for the development build and opt-out controls.
+The public v1.3.0 release hides Work. See [Work configuration](configuration.md#work-on-local-and-remote-hosts) for the development build and opt-out controls.
 
 For an existing Dots subscription or a paired Muse receiver, **Message delivery → Advanced delivery options → Text replies only** provides a prompt to copy into the private setup chat. It asks the receiver to use a text-only context for new notifications. Each context can read one addressed text, acknowledge it or reply in its original conversation. With **Keep listening after a reply** enabled and the receiver's agreement, the bot can wait for the next text in that conversation in intervals of up to 20 seconds. Empty waits never extend the 10-minute window or make the bot available in unrelated rooms. Tasks, images, attachments and computer tools require separate authorization and do not become accessible through these contexts.
 

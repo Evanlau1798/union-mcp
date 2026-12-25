@@ -59,7 +59,7 @@ For any task, specify exact names with `for_tools` to bundle the static guides f
 
 ## 2. Complete 22-Tool Reference
 
-This reference covers the `union-mcp-1.2.2` base catalog of 9 read-only and 13 write/action tools. A channel with Antigravity history disabled omits three read-only tools. Work-enabled hosts add [collaboration tools](../harness/guides/work.md). Use `tools/list` on the channel for the active catalog.
+This reference covers the `union-mcp-1.3.0` base catalog of 9 read-only and 13 write/action tools. A channel with Antigravity history disabled omits three read-only tools. Work-enabled hosts add [collaboration tools](../harness/guides/work.md). Use `tools/list` on the channel for the active catalog.
 
 ### Context, Reading, and Discovery
 
