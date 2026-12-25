@@ -240,10 +240,9 @@ export async function provisionCloudflare(
         const fetched = await cfCall<Record<string, unknown>>(
           fetchImpl, token, 'GET', `/accounts/${input.account_id}/access/apps/${appId}`,
         );
-        const { created_at: _c, updated_at: _u, ...rest } = fetched;
         await cfCall(
           fetchImpl, token, 'PUT', `/accounts/${input.account_id}/access/apps/${appId}`,
-          { ...rest, oauth_configuration: oauthConfig() },
+          sanitizeAppForPut(fetched, oauthConfig()),
         );
       } else {
         throw new UnionError('CF_UPSTREAM', safeCfError(firstTry.data.errors, `Failed to create Access app (HTTP ${firstTry.status}).`));

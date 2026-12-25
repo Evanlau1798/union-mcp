@@ -379,7 +379,10 @@ test('provisionCloudflare falls back to PUT for Managed OAuth when POST rejects 
     { channels: manager, boundPort: 55905, fetchImpl: cf.fetchImpl },
   );
   assert.equal(res.cloudflare.hostname, 'fallback.example.com');
-  assert.ok(cf.calls.some(c => c.method === 'PUT' && c.path.endsWith(`/access/apps/${APP_ID}`)));
+  const putCall = cf.calls.find(c => c.method === 'PUT' && c.path.endsWith(`/access/apps/${APP_ID}`));
+  assert.ok(putCall);
+  assert.equal('id' in putCall.body, false);
+  assert.equal('aud' in putCall.body, false);
 });
 
 test('CloudflareTokenStore verifies, caches, uses saved token across calls, detects expiry, and deletes cleanly', async t => {
