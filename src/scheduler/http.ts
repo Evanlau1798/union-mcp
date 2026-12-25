@@ -16,11 +16,11 @@ const sourceToggle=z.strictObject({source:z.string().min(1).max(64),enabled:z.bo
 // Trusted LAN clients can pause an existing schedule and check its progress.
 // Titles may be derived from private text, even before the first delivery.
 function lanView(payload:Record<string,unknown>):Record<string,unknown>{
-  const {target,agent_grant,room_id,message_id,reply_id,occurrence_key,...view}=payload;
+  const {target,agent_grant,condition_state,room_id,message_id,reply_id,occurrence_key,...view}=payload;
   if(target||view.private_title){view.private_target=true;view.title=''}
-  if(view.trigger&&typeof view.trigger==='object'&&(view.trigger as {type?:string}).type==='event'){
-    const t=view.trigger as {type:string;source:string};
-    view.trigger={type:t.type,source:t.source};
+  if(view.trigger&&typeof view.trigger==='object'){
+    const t=view.trigger as {type?:string;source?:string};
+    if(t.type==='event'||t.type==='condition')view.trigger={type:t.type,source:t.source};
   }
   for(const key of ['rules','runs'])if(Array.isArray(view[key]))view[key]=view[key].map(lanView);
   for(const key of ['last','run'])if(view[key])view[key]=lanView(view[key] as Record<string,unknown>);

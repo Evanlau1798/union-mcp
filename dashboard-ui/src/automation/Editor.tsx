@@ -11,7 +11,7 @@ function localTime(date:Date){
  return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
 }
 function seed(rule:Rule|undefined,room?:string){
- const t=rule?.trigger.type==='event'?undefined:rule?.trigger;
+ const t=rule?.trigger.type==='event'||rule?.trigger.type==='condition'?undefined:rule?.trigger;
  const tomorrow=new Date();
  if(tomorrow.getHours()>=9)tomorrow.setDate(tomorrow.getDate()+1);
  tomorrow.setHours(9,0,0,0);

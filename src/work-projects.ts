@@ -94,6 +94,19 @@ export function changeProject(db:DatabaseSync,body:unknown){
         db.prepare(`UPDATE tasks SET status='stopped' WHERE status='queued' AND id IN
           (SELECT task FROM commands WHERE action='start' AND msg IN (${pending}))`).run(root);
         db.prepare("UPDATE commands SET state='cancelled' WHERE msg IN ("+pending+")").run(root);
+        if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='automation_conditions'").get()){
+          const now=Date.now();
+          const affected=db.prepare(`SELECT c.rule_id,r.version FROM automation_conditions c JOIN automation_rules r ON r.id=c.rule_id
+            WHERE r.state='active' AND c.kind='file' AND c.status!='unavailable' AND json_extract(r.trigger,'$.source')='condition.file'
+              AND json_extract(r.trigger,'$.project_id')=?`).all(data.id) as Array<{rule_id:string;version:number}>;
+          const upd=db.prepare("UPDATE automation_conditions SET status='unavailable',reason='project_revoked',pending_at=NULL,updated=? WHERE rule_id=?");
+          const hasAudit=!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='automation_audit'").get();
+          const log=hasAudit?db.prepare("INSERT INTO automation_audit(created,rule_id,version,source,action,outcome,reason) VALUES(?,?,?,'system','condition_unavailable','unavailable','project_revoked')"):undefined;
+          for(const r of affected){upd.run(now,r.rule_id);log?.run(now,r.rule_id,r.version)}
+          if(affected.length&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='automation_control'").get()){
+            db.exec('UPDATE automation_control SET revision=revision+1 WHERE id=1');
+          }
+        }
       }
     }
     db.exec('UPDATE config SET rev=rev+1;COMMIT');

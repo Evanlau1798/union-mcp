@@ -1,4 +1,5 @@
 import {adjust,armedVersion,outdated,refreshZones} from './control.js';
+import {collectConditionProbes,commitConditionProbes,nextConditionDueAt,startFileWatchers,type SystemSampler} from './conditions.js';
 import {advanceEventCursor,fetchEventsAfter,hasPendingEvents,matchEvent,nextPendingEventCursors,recordRunLineage} from './events.js';
 import {hasSafetyHold} from './grants.js';
 import {randomUUID} from 'node:crypto';
@@ -8,17 +9,19 @@ import {advance,findRule,installScheduler,invalidate,recordRun,transaction,type 
 import {intervalKey,nextOccurrences} from './calendar.js';
 
 const due="state='active' AND next_at IS NOT NULL";
-export function head(db:DatabaseSync,external=true){
+export function head(db:DatabaseSync,external=true,now=Date.now()){
   const paused=db.prepare('SELECT paused FROM automation_control WHERE id=1').get()?.paused;
   const queued=!paused&&(db.prepare("SELECT 1 FROM automation_runs WHERE state='queued' LIMIT 1").get()||hasPendingEvents(db,external));
-  const first=paused?undefined:queued||outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
+  const condDue=paused?undefined:nextConditionDueAt(db,now);
+  const sched=paused?undefined:queued||outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
+  const first=sched==null?condDue:condDue==null?Number(sched):Math.min(Number(sched),condDue);
   const deadline=db.prepare('SELECT deadline FROM automation_pending ORDER BY deadline LIMIT 1').get()?.deadline;
   return deadline==null?first:first==null?deadline:Math.min(Number(first),Number(deadline));
 }
 
 function occurrence(rule:Rule,now:number){
   const trigger=rule.trigger;
-  if(trigger.type==='event')return;
+  if(trigger.type==='event'||trigger.type==='condition')return;
   const from=rule.next_at!;
   if(trigger.type==='interval'){
     const step=trigger.minutes*60000;
@@ -40,10 +43,15 @@ function occurrence(rule:Rule,now:number){
   return {defer:current.at,skipped};
 }
 
-export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>true,external=true){
+export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>true,external=true,sampler?:SystemSampler){
   installScheduler(db);
-  const first=head(db,external);
+  const first=head(db,external,now);
   if(first==null||Number(first)>now||!available())return 0;
+  // Standby processes skip disk hashing and OS metric sampling while another process holds an unexpired lease.
+  const lease=db.prepare('SELECT owner,until FROM automation_control WHERE id=1').get();
+  if(lease&&lease.owner!==null&&lease.owner!==owner&&Number(lease.until)>now)return 0;
+  // File hashing and OS metric sampling run strictly outside SQLite write transactions.
+  const condProbes=collectConditionProbes(db,now,sampler);
   return transaction(db,()=>{
     const acquired=db.prepare(`UPDATE automation_control SET owner=?,until=?,
       epoch=epoch+CASE WHEN owner IS ? AND until>? THEN 0 ELSE 1 END
@@ -55,6 +63,7 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
     const sw=db.prepare('SELECT resumed,version FROM automation_switch WHERE id=1').get()!;
     const resumed=Number(sw.resumed),switchVersion=Number(sw.version);
     const adjusted=acquired.paused?0:refreshZones(db,now,resumed,switchVersion);
+    const condChanged=acquired.paused?0:commitConditionProbes(db,condProbes,now);
     const queued=acquired.paused||adjusted===16?[]:db.prepare("SELECT id,rule_id,version FROM automation_runs WHERE state='queued' ORDER BY seq LIMIT 16").all();
     for(const item of queued){
       const runId=String(item.id),ruleId=String(item.rule_id);
@@ -78,7 +87,7 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       for(const cursor of cursors){
         if(eventHandled>=16)break;
         const rule=findRule(db,cursor.rule_id);
-        if(rule.state!=='active'||rule.trigger.type!=='event')continue;
+        if(rule.state!=='active'||(rule.trigger.type!=='event'&&rule.trigger.type!=='condition'))continue;
         const events=fetchEventsAfter(db,cursor.source_id,cursor.last_seq,16-eventHandled);
         for(const ev of events){
           advanceEventCursor(db,rule.id,ev.seq);
@@ -117,7 +126,7 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
     const rows=acquired.paused||adjusted===16?[]:db.prepare(`SELECT id FROM automation_rules WHERE ${due} AND next_at<=? ORDER BY next_at,id LIMIT 16`).all(now);
     for(const {id} of rows){
       const rule=findRule(db,String(id));
-      if(rule.trigger.type==='event')continue;
+      if(rule.trigger.type==='event'||rule.trigger.type==='condition')continue;
       if(rule.next_at!<=resumed&&armedVersion(db,rule.id)<switchVersion){adjust(db,rule,now,resumed);continue}
       const slot=occurrence(rule,now);
       if(!slot){
@@ -135,8 +144,8 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       advance(db,rule,slot.next);
     }
     if(!available())throw new Error('Scheduler maintenance');
-    if(rows.length||timedOut.changes||adjusted||queued.length||eventChanged)invalidate(db);
-    return rows.length+adjusted+queued.length+eventHandled+Number(timedOut.changes);
+    if(rows.length||timedOut.changes||adjusted||queued.length||eventChanged||condChanged)invalidate(db);
+    return rows.length+adjusted+queued.length+eventHandled+condChanged+Number(timedOut.changes);
   });
 }
 
@@ -149,7 +158,9 @@ export function startScheduler(path:string,available:()=>boolean,external=true){
     db.exec('PRAGMA busy_timeout=40; PRAGMA foreign_keys=ON');
     installScheduler(db);
   }catch(error){db.close();throw error}
+  const watchers=startFileWatchers(db,()=>{if(!closed)schedule(50)},available);
   function schedule(ms:number){
+    clearTimeout(timer);
     timer=setTimeout(poll,Math.max(1,Math.min(ms,30000)));
     timer.unref();
   }
@@ -158,14 +169,17 @@ export function startScheduler(path:string,available:()=>boolean,external=true){
     clearTimeout(timer);
     timer=undefined;
     try{
-      const first=head(db,external);
-      if(first==null)return;
+      const syncRetry=watchers.sync();
       const now=Date.now();
-      if(Number(first)>now)return schedule(Number(first)-now);
+      const first=head(db,external,now);
+      if(first==null){if(syncRetry!=null)schedule(syncRetry);return}
+      if(Number(first)>now)return schedule(syncRetry!=null?Math.min(Number(first)-now,syncRetry):Number(first)-now);
       if(!available())return schedule(1000);
       const count=tick(db,owner,now,available,external);
       const next=head(db,external);
-      if(next!=null)schedule(Math.max(count?5:500,Number(next)-Date.now()));
+      const nextDelay=next!=null?Math.max(count?5:500,Number(next)-Date.now()):undefined;
+      const delay=nextDelay==null?syncRetry:syncRetry==null?nextDelay:Math.min(nextDelay,syncRetry);
+      if(delay!=null)schedule(delay);
     }catch{
       // A failed transaction never takes ownership of the occurrence.
       schedule(1000);
@@ -174,6 +188,7 @@ export function startScheduler(path:string,available:()=>boolean,external=true){
   return {poll,close(){
     closed=true;
     clearTimeout(timer);
+    watchers.close();
     try{
       if(db.prepare('SELECT 1 FROM automation_control WHERE owner=?').get(owner))
         db.prepare('UPDATE automation_control SET owner=NULL,until=NULL WHERE owner=?').run(owner);

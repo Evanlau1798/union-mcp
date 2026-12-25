@@ -1,10 +1,11 @@
 import type {DatabaseSync} from 'node:sqlite';
 import * as z from 'zod/v4';
 import {ScheduleError} from './errors.js';
+import {installConditions,resetActiveConditionWindows,type ConditionTrigger} from './conditions.js';
 import {githubEventTriggerSchema,hasVerifiedGitHubIntake,installGitHub} from './github.js';
 import {audit} from './grants.js';
 
-export const EVENT_SOURCES=['work.task_completed','github.issues'] as const;
+export const EVENT_SOURCES=['work.task_completed','github.issues','condition.file','condition.system'] as const;
 export type EventSource=(typeof EVENT_SOURCES)[number];
 const sourceSet=new Set<string>(EVENT_SOURCES);
 
@@ -111,6 +112,7 @@ export function installEvents(db:DatabaseSync){
     for(const src of EVENT_SOURCES)seed.run(src,src==='work.task_completed'?1:0,now);
   }
   installGitHub(db);
+  installConditions(db);
   ensureTaskTrigger(db);
 }
 
@@ -165,6 +167,8 @@ export function setSourceEnabled(db:DatabaseSync,source:string,enabled:boolean,l
       if(enabled){
         const tail=Number(db.prepare('SELECT coalesce(max(seq),0) m FROM automation_events WHERE source_id=?').get(source)!.m);
         db.prepare('UPDATE automation_event_cursors SET last_seq=max(last_seq,?) WHERE source_id=?').run(tail,source);
+      }else if(source==='condition.file'||source==='condition.system'){
+        resetActiveConditionWindows(db,now,source==='condition.file'?'file':'system');
       }
       if(enabled&&!available())throw new ScheduleError(409,'MAINTENANCE');
       audit(db,null,null,'owner','source:'+source,enabled?'enabled':'disabled');
@@ -236,8 +240,16 @@ export function advanceEventCursor(db:DatabaseSync,ruleId:string,seq:number){
   db.prepare('UPDATE automation_event_cursors SET last_seq=? WHERE rule_id=?').run(seq,ruleId);
 }
 
-export function matchEvent(db:DatabaseSync,rule:{id:string;version:number},trigger:EventTrigger,ev:EventRow,now:number):
+export function matchEvent(db:DatabaseSync,rule:{id:string;version:number},trigger:EventTrigger|ConditionTrigger,ev:EventRow,now:number):
   {ok:true;lineage:string[];depth:number;rootRun:string|null}|{ok:false}{
+  if(trigger.type==='condition'){
+    if(ev.source_id!==trigger.source||ev.entity_id!==rule.id)return {ok:false};
+    if(ev.expires_at!==null&&now>=ev.expires_at){
+      audit(db,rule.id,rule.version,'system','event_skip','skipped','expired');
+      return {ok:false};
+    }
+    return {ok:true,lineage:[],depth:0,rootRun:null};
+  }
   if(trigger.source==='github.issues'){
     if(ev.source_id!=='github.issues')return {ok:false};
     let parsed:{repo_id?:unknown;repo_epoch?:unknown;action?:unknown};

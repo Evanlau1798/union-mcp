@@ -249,7 +249,7 @@ test('P5a review regressions: compact+delete race, delegated child lineage, LAN 
   assert.equal(previewAllows('work','/api/work/automations/sources','POST'),true);
   assert.equal((await httpReq('/control',null,true)).out.sources.some(s=>s.source==='github.issues'),false);
   assert.equal((await httpReq('/sources',{source:'github.issues',enabled:true,operation_id:randomUUID()},true)).status,409);
-  assert.equal((await httpReq('/sources',{source:'condition.file',enabled:true,operation_id:randomUUID()},true)).status,400);
+  assert.equal((await httpReq('/sources',{source:'unknown.source',enabled:true,operation_id:randomUUID()},true)).status,400);
   const opOff=randomUUID(),revBefore=db.prepare('SELECT rev FROM config WHERE id=1').get().rev;
   assert.equal((await httpReq('/sources',{source:'work.task_completed',enabled:false,operation_id:opOff},true)).status,200);
   assert.ok(db.prepare('SELECT rev FROM config WHERE id=1').get().rev>revBefore);

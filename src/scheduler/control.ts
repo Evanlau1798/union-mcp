@@ -1,6 +1,7 @@
 import type {DatabaseSync} from 'node:sqlite';
 import * as z from 'zod/v4';
 import {advanceAgentGrant,attentionCount,audit,revokeAgentGrant} from './grants.js';
+import {resetActiveConditionWindows} from './conditions.js';
 import {advanceAllEventCursors} from './events.js';
 import {ClockError,nextOccurrences} from './calendar.js';
 import {ScheduleError} from './errors.js';
@@ -75,6 +76,7 @@ export function updateControl(db:DatabaseSync,body:unknown,local:boolean,availab
       .run(name==='resume'?now:null);
     if(name==='pause'){
       db.prepare("UPDATE automation_runs SET state='cancelled',reason='paused',completed_at=? WHERE state='queued'").run(now);
+      resetActiveConditionWindows(db,now);
     }else if(name==='resume'){
       advanceAllEventCursors(db);
     }else if(name==='drain'){
@@ -82,6 +84,7 @@ export function updateControl(db:DatabaseSync,body:unknown,local:boolean,availab
       // even when the external transport cannot confirm whether the message was received.
       db.prepare(`UPDATE automation_runs SET state='cancelled',reason='drained',completed_at=?
         WHERE state IN ('queued','dispatched')`).run(now);
+      resetActiveConditionWindows(db,now);
     }
     invalidate(db);
     audit(db,null,state.version+1,'owner','control:'+name,'ok');
@@ -102,7 +105,7 @@ export function outdated(db:DatabaseSync){
 // Recompute only unprocessed occurrences. A local time that has become ambiguous
 // needs the owner's choice before the one-off can be armed again.
 export function adjust(db:DatabaseSync,rule:Rule,now:number,resumed:number){
-  if(rule.trigger.type==='event'){
+  if(rule.trigger.type==='event'||rule.trigger.type==='condition'){
     db.prepare('UPDATE automation_rules SET tz=? WHERE id=?').run(tz,rule.id);
     armRule(db,rule.id);
     return;
