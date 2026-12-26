@@ -101,6 +101,10 @@ test('G0/G1 native Windows stdio initializes, gates a multi-page core and return
   transport.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
 
   const before = await client.listTools();
+  const readArms=before.tools.find(tool=>tool.name==='read').inputSchema.anyOf;
+  const fileArms=readArms.filter(a=>a.properties?.source?.properties?.kind?.const==='file');
+  assert.equal(fileArms.length,1,'single unambiguous file schema on the real MCP wire');
+  assert.ok(fileArms[0].properties.cursor && fileArms[0].properties.offset);
   assert.deepEqual(before.tools.map((tool) => tool.name).sort(), [
     'antigravity_list', 'antigravity_read', 'antigravity_status',
     'browser_use', 'codex_list', 'codex_read', 'codex_resume', 'codex_send', 'codex_status', 'codex_stop', 'codex_watch',
@@ -154,7 +158,17 @@ test('G0/G1 native Windows stdio initializes, gates a multi-page core and return
   }));
   assert.ok(ready.required_documents.every((value) => value.complete));
   assert.ok(ready.ready_capabilities.includes('read.file'));
-  assert.equal(await pages(client, fileArgs), original);
+  const bounded={...fileArgs,max_bytes:128};
+  const firstFile=data(await client.callTool({name:'read',arguments:bounded}));
+  const secondFile=data(await client.callTool({name:'read',arguments:{...bounded,cursor:firstFile.next_cursor}}));
+  assert.equal(firstFile.byte_start,0);
+  assert.equal(secondFile.snapshot_id,firstFile.snapshot_id);assert.equal(secondFile.byte_start,firstFile.byte_end);
+  assert.notEqual(secondFile.next_cursor,firstFile.next_cursor);
+  assert.equal(await pages(client,bounded,firstFile),original);
+  const zero=data(await client.callTool({name:'read',arguments:{...fileArgs,offset:0,limit:1}}));
+  assert.equal(zero.byte_start,0);
+  const invalid=await client.callTool({name:'read',arguments:{...bounded,cursor:firstFile.next_cursor,offset:0}}).catch(()=>({isError:true}));
+  assert.equal(invalid.isError,true,'cannot combine cursor with offset or limit on wire');
 
   const after = await client.listTools();
   assert.deepEqual(after.tools, before.tools, 'readiness must not change tools/list');

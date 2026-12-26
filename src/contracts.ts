@@ -45,8 +45,8 @@ const waitMs = z.number().int().min(0).max(30000).default(0);
 const readSchema = z.union([
   z.object({ context_id: id, source: z.object({ kind: z.literal('files'), paths: z.array(nativePath).min(1).max(8) }).strict() }).strict(),
   z.object({ context_id: id, source: docSource, cursor: id.optional(), max_bytes: pageSize }).strict(),
-  z.object({ context_id: id, source: fileSource, max_bytes: pageSize, offset: z.number().int().positive().optional(), limit: z.number().int().positive().max(10000).optional() }).strict(),
-  z.object({ context_id: id, source: fileSource, max_bytes: pageSize, cursor: id }).strict(),
+  z.object({ context_id: id, source: fileSource, max_bytes: pageSize, cursor: id.optional().describe('Continue the original snapshot using next_cursor; omit offset and limit.'), offset: z.number().int().nonnegative().optional(), limit: z.number().int().positive().max(10000).optional() }).strict()
+    .refine(v=>!v.cursor || (v.offset===undefined && v.limit===undefined),'File cursor cannot be combined with offset/limit.'),
 ]);
 const searchSchema = z.object({
   context_id: id,
@@ -217,7 +217,7 @@ export const toolDefinitions = {
     destructive: false,
   },
   read: {
-    description: 'Read a manifest document to EOF using its returned cursor (max_bytes can reduce the default 40 KiB page), or read a native UTF-8 file after all applicable rules were delivered. Use kind=files with paths for up to 8 first pages (check each item), or max_bytes up to 40960 for a single file. File cursors cannot be combined with offset/limit.',
+    description: 'Read a manifest document to EOF using its returned cursor (max_bytes can reduce the default 40 KiB page), or read a native UTF-8 file after all applicable rules were delivered. Use kind=files with paths for up to 8 first pages (check each item), or max_bytes up to 40960 for a single file. Line offsets are 1-based; 0 aliases the first line. File cursors cannot be combined with offset/limit. Continuation must return the same snapshot_id and byte_start equal to the previous byte_end; if not, stop rather than repeating content.',
     schema: readSchema,
     readOnly: true,
     destructive: false,

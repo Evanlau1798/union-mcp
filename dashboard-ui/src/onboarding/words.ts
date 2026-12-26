@@ -195,6 +195,7 @@ const phrases = {
   reload: ["重新偵測","Check again","重新检测","再確認"],
   restartIdle: ["閒置時重新啟動此通道","Restart this channel if idle","空闲时重启此通道","待機中ならこの接続を再起動"],
   restartBusy: ["仍有工作或未能確認重啟，請稍後再試。","Work is in progress or restart could not be confirmed. Try again later.","仍有工作或未能确认重启，请稍后再试。","処理中か、再起動を確認できません。後で再度お試しください。"],
+  browserNoRestart: ["已儲存瀏覽器設定，不需重新啟動此通道。請連線後再測試操作。","Browser configuration saved; this channel does not require a restart. Test browser access after connecting.","已保存浏览器设置，无需重新启动此通道。请连接后再测试操作。","ブラウザ設定を保存しました。このチャネルの再起動は不要です。接続後に操作を確認してください。"],
   afterRestart: ["已送出重啟要求。重新連線後，請先用 browser_use 的 guide 檢查能否取得指南，再決定要開啟的網頁。","Restart requested. Reconnect and ask browser_use for its guide before choosing a page to open.","已发送重启请求。重新连接后，先用 browser_use 的 guide 确认能取得指南，再决定要打开的网页。","再起動を要求しました。再接続後、browser_use の guide を確認してから開くページを選んでください。"],
   chatSearch: ["在新對話輸入 @ 加上外掛名稱，從「外掛程式」選取，或按輸入框旁的 ＋ 搜尋。","In a new chat, type @ and the name, then select it under Plugins. You can also search with + beside the message box.","在新对话中输入 @ 和插件名称，从“插件”中选择，也可以点输入框旁的 ＋ 搜索。","新しいチャットで @ に続けて名前を入力し、「プラグイン」から選択します。入力欄横の ＋ からも検索できます。"],
   unconfirmed: ["尚未驗證","Not verified","尚未验证","未確認"],

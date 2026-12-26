@@ -361,9 +361,18 @@ export class UnionHost implements ObservableHost {
         const request = parsed as ContextRequest;
         if(this.bot && request.action==='open' && !('mode' in request))throw new UnionError('WORK_REQUIRED','Use Work mode.');
         if ('mode' in request && request.chat_only) return this.work.open(request, requestOptions.signal, this.bot);
-        return this.withUpdate('mode' in request
-          ? await this.work.open(request, requestOptions.signal, this.bot)
-          : this.state.context(request));
+        const result='mode' in request ? await this.work.open(request, requestOptions.signal, this.bot) : this.state.context(request);
+        if(request.action!=='open')return this.withUpdate(result);
+        // Configuration facts for this process only. Never probe a provider or expose paths/identity here.
+        const status=(registered:boolean,configured:boolean,next:string)=>({registered,configured,...(!configured&&{next})});
+        return this.withUpdate({...result,provider_status:{
+          codex_desktop:status(!!this.tools.codex_read,this.providers.codex_desktop,'Channel settings → providers: set the trusted Desktop caller thread; never infer it from another session.'),
+          codex_daemon:status(!!this.tools.codex_read,this.providers.codex_daemon,'Channel settings → providers: set both the existing daemon home and executable.'),
+          antigravity:status(!!this.tools.antigravity_read,this.providers.antigravity,'Persisted history is not enabled for this channel. Only the owner can opt in via its launch settings.'),
+          ego_browser:status(!!this.tools.browser_use,this.providers.ego_browser,'Select and confirm the installed Ego executable in this channel’s setup or provider settings.'),
+          skills:{registered:!!this.tools.discover,explicit_sources:this.state.skillSources.length,catalog:'not_scanned',next:'Use discover(kind="skills") for project sources; configure UNION_MCP_SKILL_SOURCES in this channel launcher if needed.'},
+          note:'Configured is not a connectivity check. A client may expose fewer tools than this server.'
+        }});
       }
       case 'read': {
         const read = parsed as ReadRequest;

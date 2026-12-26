@@ -8,6 +8,7 @@ import { connectText as say } from '@/components/connectionCopy';
 import { StepExample } from './StepExample';
 import { Transfer } from './FormSteps';
 import { label } from './words';
+import { callbackMode } from './cfReceipt';
 import { cfLabel } from './cfAutoWords';
 import { title, type Platform } from './flow';
 
@@ -29,9 +30,9 @@ export function Launch({platform, configure}: { platform: Platform; configure?: 
 }
 
 export function PlatformSetup({
-  platform, channel, autoRedirect, onEnableAutoRedirect,
+  platform, channel, autoRedirect, onEnableAutoRedirect, confirmedUris,
 }: {
-  platform: Platform; channel: ChannelView; autoRedirect?: ReactNode; onEnableAutoRedirect?: () => void;
+  platform: Platform; channel: ChannelView; confirmedUris?: string[]; autoRedirect?: ReactNode; onEnableAutoRedirect?: () => void;
 }) {
   if (channel.kind === 'stdio_openai_tunnel') {
     const id = channel.config.tunnel_id;
@@ -90,7 +91,7 @@ export function PlatformSetup({
           <Transfer name={label('mcpServerUrl')} value={settings} />
         </li>
         <li><p>{label('chatWebOAuth')}</p></li>
-        <li><p>{label(autoRedirect ? 'chatWebAutoCb' : 'chatWebManualCb')}</p></li>
+        <li><p>{label(callbackMode(confirmedUris)==='wildcard' ? 'chatWebAutoCb' : 'chatWebManualCb')}</p></li>
       </ol>
       {autoRedirect ?? <details open>
         <summary>{label('callback')}</summary>

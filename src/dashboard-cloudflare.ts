@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
+import { compensateCloudflare, cfProvisionError, type ProvisionStage } from './dashboard-cloudflare-cleanup.js';
 import { UnionError } from './errors.js';
 import { readJsonBody, sendJson } from './dashboard-http.js';
 import type { DashboardAuthManager, DashboardSession } from './dashboard-auth.js';
@@ -14,7 +15,7 @@ import {
   inferSuggestedEmail,
   oauthConfig,
   platformDefaultRedirectUris,
-  safeCfError,
+  cfHttpError, CloudflareDiagnostic,
   sanitizeAppForPut,
   validRedirectUri,
   type CloudflareTokenStore,
@@ -83,21 +84,21 @@ async function withResolvedToken<T>(
   try {
     return await work(token);
   } catch (err) {
-    if (fromSaved && err instanceof UnionError && err.code === 'CF_UNAUTHORIZED') {
+    const code=err instanceof UnionError?(err.code==='CF_CLEANUP_INCOMPLETE'?err.details.original_code:err.code):null;
+    if (fromSaved && code==='CF_UNAUTHORIZED') {
       tokenStore?.markExpired();
-      throw new UnionError('CF_TOKEN_EXPIRED', 'Saved Cloudflare API token has expired or been revoked.');
+      if(err instanceof UnionError&&err.code==='CF_UNAUTHORIZED')throw new CloudflareDiagnostic('CF_TOKEN_EXPIRED', 'Saved Cloudflare API token has expired or been revoked.',err instanceof CloudflareDiagnostic?err.details:{});
     }
-    if (fromSaved && err instanceof UnionError && err.code === 'CF_FORBIDDEN') {
-      tokenStore?.markForbidden();
-    }
+    if (fromSaved && code==='CF_FORBIDDEN') tokenStore?.markForbidden();
     throw err;
   }
 }
 
 async function lookupTeamDomain(fetchImpl: FetchLike, token: string, accountId: string): Promise<string | null> {
   const { status, data } = await cfRequest<{ auth_domain?: string }>(fetchImpl, token, 'GET', `/accounts/${accountId}/access/organizations`);
-  if (status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
-  if (status === 403) throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks Access Organizations read permission.');
+  if (status === 401 || status === 403) throw cfHttpError(status,data);
+  if (status === 404) return null;
+  if (status < 200 || status >= 300 || data.success === false) throw cfHttpError(status,data,'Unable to inspect the Access organization');
   const domain = typeof data.result?.auth_domain === 'string' ? data.result.auth_domain.trim().toLowerCase() : '';
   return TEAM_DOMAIN.test(domain) ? domain : null;
 }
@@ -113,9 +114,9 @@ export async function inspectCloudflare(
     const [accountsRes, zonesRaw, userRes] = await Promise.all([
       cfRequest<{ id: string; name: string }[]>(fetchImpl, token, 'GET', '/accounts?per_page=50').catch(() => null),
       cfCall<{ id: string; name: string; status?: string; account?: { id?: string; name?: string } }[]>(fetchImpl, token, 'GET', '/zones?status=active&per_page=50'),
-      cfRequest<{ email?: string }>(fetchImpl, token, 'GET', '/user').catch(() => null),
+      cfRequest<{ email?: string; verified?:boolean }>(fetchImpl, token, 'GET', '/user').catch(() => null),
     ]);
-    if (accountsRes?.status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
+    if (accountsRes?.status === 401) throw cfHttpError(accountsRes.status,accountsRes.data);
     const accountMap = new Map<string, string>();
     const accountsFromList = accountsRes && accountsRes.status >= 200 && accountsRes.status < 300 && Array.isArray(accountsRes.data.result)
       ? accountsRes.data.result : [];
@@ -130,19 +131,25 @@ export async function inspectCloudflare(
         return { id: z.id, name: z.name.toLowerCase(), account_id: aid };
       });
     const accountList = [...accountMap.entries()].slice(0, 10);
-    const accounts = await Promise.all(accountList.map(async ([id, name]) => ({
-      id,
-      name,
-      team_domain: await lookupTeamDomain(fetchImpl, token, id),
-    })));
-    const existingEmails = store
-      ? store.listChannels().filter(c => c.kind === 'http_cloudflare').map(c => c.config.allowed_email)
-      : [];
-    return {
-      accounts,
-      zones,
-      suggested_email: inferSuggestedEmail(userRes?.data?.result?.email, accounts, existingEmails),
-    };
+    const owner = userRes && userRes.status >= 200 && userRes.status < 300 && userRes.data.success !== false && userRes.data.result?.verified !== false
+      ? inferSuggestedEmail(userRes.data.result?.email, []) : null;
+    const channels = store?.listChannels().filter(c => c.kind === 'http_cloudflare') ?? [];
+    const accounts = await Promise.all(accountList.map(async ([id, name]) => {
+      const emails = channels.filter(c => c.config.cf_account_id === id).map(c => c.config.allowed_email);
+      const suggested_email = owner ?? inferSuggestedEmail(null, [{ name }], emails);
+      let team_domain: string | null = null;
+      let organization_status = 'ready';
+      try {
+        team_domain = await lookupTeamDomain(fetchImpl, token, id);
+        if (!team_domain) organization_status = 'missing';
+      } catch (err) {
+        if (err instanceof UnionError && err.code === 'CF_UNAUTHORIZED') throw err;
+        organization_status = err instanceof UnionError && err.code === 'CF_FORBIDDEN' ? 'forbidden' : 'unavailable';
+      }
+      return { id, name, team_domain, organization_status, suggested_email,
+        email_source: owner ? 'user' : suggested_email ? 'account' : null };
+    }));
+    return { accounts, zones, suggested_email: owner ?? (accounts.length === 1 ? accounts[0].suggested_email : null) };
   });
 }
 
@@ -214,7 +221,7 @@ export async function provisionCloudflare(
     let dnsRecordId: string | undefined;
     let created: Awaited<ReturnType<DashboardChannelManager['createChannel']>>;
     let appliedUris: string[] = [];
-
+    let stage:ProvisionStage='access_app';
     try {
       const initialUris = platformDefaultRedirectUris(input.onboarding_platform);
       appliedUris = initialUris;
@@ -229,8 +236,7 @@ export async function provisionCloudflare(
         fetchImpl, token, 'POST', `/accounts/${input.account_id}/access/apps`,
         { ...baseApp, oauth_configuration: oauthConfig(undefined, initialUris) },
       );
-      if (firstTry.status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
-      if (firstTry.status === 403) throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks required permissions: ' + safeCfError(firstTry.data.errors, 'Forbidden'));
+      if (firstTry.status === 401||firstTry.status === 403) throw cfHttpError(firstTry.status,firstTry.data);
       if (firstTry.status >= 200 && firstTry.status < 300 && firstTry.data.success !== false && firstTry.data.result?.id) {
         appResult = firstTry.data.result;
         appId = appResult.id;
@@ -238,8 +244,9 @@ export async function provisionCloudflare(
         appResult = await cfCall<{ id?: string; aud?: string }>(
           fetchImpl, token, 'POST', `/accounts/${input.account_id}/access/apps`, baseApp,
         );
-        if (!appResult?.id) throw new UnionError('CF_UPSTREAM', 'Cloudflare Access app did not return an ID.');
+        if (!appResult?.id) throw cfProvisionError('access_identity_missing');
         appId = appResult.id;
+        stage='oauth';
         const fetched = await cfCall<Record<string, unknown>>(
           fetchImpl, token, 'GET', `/accounts/${input.account_id}/access/apps/${appId}`,
         );
@@ -251,60 +258,65 @@ export async function provisionCloudflare(
             fetchImpl, token, 'PUT', `/accounts/${input.account_id}/access/apps/${appId}`,
             sanitizeAppForPut(fetched, oauthConfig(undefined, uris)),
           );
-          if (putTry.status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
-          if (putTry.status === 403) throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks required permissions: ' + safeCfError(putTry.data.errors, 'Forbidden'));
+          if (putTry.status === 401||putTry.status === 403) throw cfHttpError(putTry.status,putTry.data);
           if (putTry.status >= 200 && putTry.status < 300 && putTry.data.success !== false) {
             appliedUris = uris;
             applied = true;
             break;
           }
           if (putTry.status !== 400) {
-            throw new UnionError('CF_UPSTREAM', safeCfError(putTry.data.errors, `Failed to configure Managed OAuth (HTTP ${putTry.status}).`));
+            throw cfHttpError(putTry.status,putTry.data,'Failed to configure Managed OAuth');
           }
         }
         if (!applied) {
-          throw new UnionError('CF_UPSTREAM', 'Failed to configure Managed OAuth on Cloudflare Access application.');
+          throw cfProvisionError('oauth_rejected');
         }
       } else {
-        throw new UnionError('CF_UPSTREAM', safeCfError(firstTry.data.errors, `Failed to create Access app (HTTP ${firstTry.status}).`));
+        throw cfHttpError(firstTry.status,firstTry.data,'Failed to create Access app');
       }
       if (!appId || typeof appResult.aud !== 'string' || !appResult.aud.trim()) {
-        throw new UnionError('CF_UPSTREAM', 'Cloudflare Access app missing ID or AUD tag.');
+        throw cfProvisionError('access_identity_missing');
       }
       const aud = appResult.aud.trim();
 
+      stage='access_policy';
       await cfCall(
         fetchImpl, token, 'POST', `/accounts/${input.account_id}/access/apps/${appId}/policies`,
         { name: 'Union MCP Owner Allow', decision: 'allow', include: [{ email: { email: input.allowed_email } }] },
       );
 
+      stage='tunnel';
       const tunnelName = `union-mcp-${input.subdomain}`.slice(0, 63);
       const createdTunnel = await cfCall<{ id?: string }>(
         fetchImpl, token, 'POST', `/accounts/${input.account_id}/cfd_tunnel`,
         { name: tunnelName, config_src: 'cloudflare' },
       );
-      if (!createdTunnel?.id) throw new UnionError('CF_UPSTREAM', 'Cloudflare Tunnel creation did not return an ID.');
+      if (!createdTunnel?.id) throw cfProvisionError('tunnel_identity_missing');
       tunnelId = createdTunnel.id;
 
+      stage='tunnel_config';
       await cfCall(
         fetchImpl, token, 'PUT', `/accounts/${input.account_id}/cfd_tunnel/${tunnelId}/configurations`,
         { config: { ingress: [{ hostname, service: `http://127.0.0.1:${input.port}` }, { service: 'http_status:404' }] } },
       );
 
+      stage='tunnel_token';
       const tunnelToken = await cfCall<string>(
         fetchImpl, token, 'GET', `/accounts/${input.account_id}/cfd_tunnel/${tunnelId}/token`,
       );
       if (typeof tunnelToken !== 'string' || !validTunnelCredential(tunnelToken)) {
-        throw new UnionError('CF_UPSTREAM', 'Cloudflare returned an invalid tunnel token.');
+        throw cfProvisionError('tunnel_token_invalid');
       }
 
+      stage='dns';
       const dnsCreated = await cfCall<{ id?: string }>(
         fetchImpl, token, 'POST', `/zones/${input.zone_id}/dns_records`,
         { type: 'CNAME', name: hostname, content: `${tunnelId}.cfargotunnel.com`, proxied: true, ttl: 1 },
       );
-      if (!dnsCreated?.id) throw new UnionError('CF_UPSTREAM', 'Cloudflare DNS CNAME creation failed.');
+      if (!dnsCreated?.id) throw cfProvisionError('dns_identity_missing');
       dnsRecordId = dnsCreated.id;
 
+      stage='local_channel';
       const create = () => deps.channels.createChannel({
         kind: 'http_cloudflare',
         name: input.name,
@@ -322,19 +334,14 @@ export async function provisionCloudflare(
         cf_access_app_id: appId,
         cloudflared_executable: exe,
         cloudflare_tunnel_token: tunnelToken,
-      });
+      }, { acceptedRedirectUris:appliedUris });
       created = await (deps.mutate ? deps.mutate(create) : create());
     } catch (err) {
-      if (dnsRecordId) {
-        await cfRequest(fetchImpl, token, 'DELETE', `/zones/${input.zone_id}/dns_records/${dnsRecordId}`).catch(() => {});
-      }
-      if (tunnelId) {
-        await cfRequest(fetchImpl, token, 'DELETE', `/accounts/${input.account_id}/cfd_tunnel/${tunnelId}?cascade=true`).catch(() => {});
-      }
-      if (appId) {
-        await cfRequest(fetchImpl, token, 'DELETE', `/accounts/${input.account_id}/access/apps/${appId}`).catch(() => {});
-      }
-      throw err;
+      return compensateCloudflare(fetchImpl,token,err,stage,[
+        {kind:'dns',id:dnsRecordId,route:`/zones/${input.zone_id}/dns_records/${dnsRecordId}`},
+        {kind:'tunnel',id:tunnelId,route:`/accounts/${input.account_id}/cfd_tunnel/${tunnelId}?cascade=true`},
+        {kind:'access_app',id:appId,route:`/accounts/${input.account_id}/access/apps/${appId}`},
+      ]);
     }
 
     let started = false;
@@ -415,9 +422,8 @@ const CF_STATUS: Record<string, number> = {
   INVALID_ZONE: 400,
   UNSAFE_PORT: 400,
   CF_NOT_FOUND: 404,
-  CF_UPSTREAM: 502,
+  CF_UPSTREAM: 502, CF_CLEANUP_INCOMPLETE: 502, CF_LOCAL_SAVE_FAILED: 500,
 };
-
 export async function serveCloudflare(
   url: URL,
   req: IncomingMessage,
@@ -481,7 +487,8 @@ export async function serveCloudflare(
     sendJson(res, 404, { code: 'NOT_FOUND', message: 'Unknown Cloudflare route.' });
   } catch (err) {
     if (err instanceof UnionError && Object.hasOwn(CF_STATUS, err.code)) {
-      sendJson(res, CF_STATUS[err.code]!, { code: err.code, message: err.message });
+      sendJson(res, CF_STATUS[err.code]!, { code: err.code, message: err.message,
+        ...(err instanceof CloudflareDiagnostic?{details:err.details}:{}) });
       return;
     }
     throw err;

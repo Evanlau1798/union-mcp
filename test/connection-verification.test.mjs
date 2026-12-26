@@ -187,8 +187,9 @@ test('only a verified first setup can offer browser integration, once per instal
 });
 
 test('an existing installation never gets an initial setup offer and too many incorrect codes lock this challenge',async t=>{
-  const {create,post,start,status}=await fixture(t);
+  const {create,post,start,status,store}=await fixture(t);
   const host=create('alpha');
+  store.upsertChannel({...store.getChannel('alpha'),managed:true});
   assert.equal((await post({action:'begin'})).initial,false);
   const check=await start();
   for(let i=0;i<8;i++)await assert.rejects(host.call('context',verify(check.code==='AAA-AA'?'BBB-BB':'AAA-AA')));
@@ -196,7 +197,9 @@ test('an existing installation never gets an initial setup offer and too many in
   assert.equal((await status(check)).state,'locked');
   const fresh=await start();
   await host.call('context',verify(fresh.code));
-  assert.equal((await post({action:'finish',id:fresh.id})).initial,false);
+  const completed=await post({action:'finish',id:fresh.id});
+  assert.equal(completed.initial,false);
+  assert.equal(completed.browser_eligible,true);
 });
 
 test('only a deliberate desktop lookup returns supported app names, never paths or a fabricated client',async t=>{
@@ -242,6 +245,7 @@ test('diagnostics accepts only managed channel IDs and never treats an unsigned 
   await post(diagnose,{status:404});
   await post({...diagnose,url:'https://user-input.example'},{status:400});
   create('remote');
+  store.upsertChannel({...store.getChannel('remote'),kind:'stdio_local'}); // independent of the parent process channel
   await post(diagnose,{status:400}); // managed stdio has no HTTP origin
   store.upsertChannel({...store.getChannel('remote'),managed:false});
   await post(diagnose,{status:404});
@@ -397,6 +401,9 @@ test('later tests can never re-use the first wizard’s browser opt-in',async t=
       await (await import('node:fs/promises')).writeFile(exe,'identity fixture');
       process.env.UNION_EGO_BROWSER_EXECUTABLE=exe;
       await post({action:'browser',channel_id:'alpha',id},{status:403});
+      await post({action:'browser',channel_id:'alpha',id,expected_path:exe+'.other'},{status:409});
+      assert.equal((await post({action:'browser',channel_id:'alpha',id,expected_path:exe})).state,'saved');
+      await post({action:'browser',channel_id:'alpha',id,expected_path:exe},{status:403});
     }
   }
 });

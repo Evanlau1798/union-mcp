@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { verifiedClientForProvision, type ProvisionReceipt } from './cfReceipt';
 import { api } from '@/api';
 import { t } from '@/i18n';
 import type { ChannelView } from '@/types';
@@ -19,6 +20,7 @@ export type CfAutoFooter = {
 
 type InspectData = Awaited<ReturnType<typeof api.cfInspect>>;
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function CloudflareKeyStep({
@@ -165,10 +167,11 @@ export function CloudflareConfigStep({
   onNeedKey: (reason: 'expired' | 'missing' | 'forbidden') => void;
   onChangeKey: () => void;
   onManual: () => void;
-  onProvisioned: (channel: ChannelView) => void;
+  onProvisioned: (channel: ChannelView, receipt: ProvisionReceipt) => void;
   onLockChange: (locked: boolean) => void;
   onFooterChange: (footer?: CfAutoFooter) => void;
 }) {
+  const [chosenClient,setChosenClient]=useState('');
   const [loading, setLoading] = useState(true);
   const [provisioning, setProvisioning] = useState(false);
   const [data, setData] = useState<InspectData | null>(null);
@@ -192,12 +195,12 @@ export function CloudflareConfigStep({
         setData(res);
         const cur = draftRef.current;
         const patch: Partial<CfDraft> = {};
-        const nextAcc = res.accounts.find(a => a.id === cur.accountId) ?? res.accounts[0];
+        const nextAcc = res.accounts.find(a => a.id === cur.accountId) ?? res.accounts.find(a=>a.team_domain) ?? res.accounts[0];
         if (nextAcc && nextAcc.id !== cur.accountId) patch.accountId = nextAcc.id;
         const matchingZones = res.zones.filter(z => !nextAcc || z.account_id === nextAcc.id);
         const nextZone = matchingZones.find(z => z.id === cur.zoneId) ?? matchingZones[0];
         if (nextZone && nextZone.id !== cur.zoneId) patch.zoneId = nextZone.id;
-        if (!cur.email && res.suggested_email) patch.email = res.suggested_email;
+        if (cur.emailSource !== 'manual') { patch.email = nextAcc?.suggested_email ?? ''; patch.emailSource = 'suggested'; }
         if (Object.keys(patch).length > 0) onDraftRef.current(patch);
       })
       .catch(err => {
@@ -233,7 +236,7 @@ export function CloudflareConfigStep({
   const localDuplicate = hostname
     ? channels.some(c => c.kind === 'http_cloudflare' && c.config.public_url === `https://${hostname}`)
     : false;
-  const needClient = !clients.found?.cloudflared;
+  const needClient = !clients.found?.cloudflared && !chosenClient.trim();
   const busy = loading || provisioning || clients.installing;
   const defaultName = useMemo(() => suggestion('http_cloudflare', channels, platform), [channels, platform]);
   const channelName = draft.channelName || defaultName;
@@ -250,7 +253,7 @@ export function CloudflareConfigStep({
       return;
     }
     const cleanEmail = draft.email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    if (!EMAIL_RE.test(cleanEmail)) {
       setError(cfLabel('errInvalidEmail'));
       return;
     }
@@ -260,10 +263,8 @@ export function CloudflareConfigStep({
     setProvisioning(true);
     onLockChange(true);
     try {
-      let exe = clients.found?.cloudflared || undefined;
-      if (!exe) {
-        await clients.install('cloudflared', installedPath => { exe = installedPath; });
-      }
+      const exe=await verifiedClientForProvision(chosenClient,clients.found?.cloudflared,()=>clients.install('cloudflared',()=>{}));
+      if(!exe){setError(t('安裝失敗，請檢查網路後重試，或展開進階設定選用現有程式。'));return;}
       const res = await api.cfProvision({
         ...(ephemeralToken ? { api_token: ephemeralToken } : {}),
         account_id: account.id,
@@ -277,7 +278,7 @@ export function CloudflareConfigStep({
         start_immediately: true,
         ...(exe ? { cloudflared_executable: exe } : {}),
       });
-      onProvisioned(res.channel);
+      onProvisioned(res.channel,{started:res.started,uris:res.cloudflare.preconfigured_redirect_uris});
     } catch (err) {
       const authFailure = isCfKeyAuthError(err);
       if (authFailure) {
@@ -292,7 +293,7 @@ export function CloudflareConfigStep({
   };
 
   const canProvision = Boolean(
-    !busy && data && account?.team_domain && hostname && !localDuplicate && portCheck.port && draft.email.trim(),
+    !busy && data && account?.team_domain && hostname && !localDuplicate && portCheck.port && EMAIL_RE.test(draft.email.trim()) && (clients.found || chosenClient.trim()),
   );
 
   useEffect(() => {
@@ -346,7 +347,7 @@ export function CloudflareConfigStep({
               onValueChange={id => {
                 if (!id) return;
                 const firstZone = data.zones.find(z => z.account_id === id);
-                onDraftChange({ accountId: id, zoneId: firstZone?.id ?? '' });
+                onDraftChange({ accountId: id, zoneId: firstZone?.id ?? '', ...(draft.emailSource === 'manual' ? {} : {email: data.accounts.find(a => a.id === id)?.suggested_email ?? '', emailSource:'suggested'}) });
                 setError('');
               }}
             />
@@ -354,7 +355,7 @@ export function CloudflareConfigStep({
 
           {account && !account.team_domain && (
             <div className="grid gap-2 rounded-2xl bg-(--wash) p-3 text-xs">
-              <p role="alert">{cfLabel('noZeroTrust')}</p>
+              <p role="alert">{account.organization_status === 'forbidden' ? cfLabel('errForbidden') : account.organization_status === 'unavailable' ? cfLabel('errUpstream') : cfLabel('noZeroTrust')}</p>
               <div className="flex flex-wrap items-center gap-3">
                 <a className="setup-link" href="https://one.dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">
                   {cfLabel('openZeroTrust')} ↗
@@ -410,21 +411,29 @@ export function CloudflareConfigStep({
                   material="tinted"
                   optics={{ shadow: 0 }}
                   className="w-full"
+                  clearLabel={t('清除')}
                   autoComplete="email"
                   disabled={busy}
                   placeholder="you@example.com"
                   value={draft.email}
-                  onValueChange={v => { onDraftChange({ email: v }); setError(''); }}
+                  onValueChange={v => { onDraftChange({ email: v, emailSource: 'manual' }); setError(''); }}
                 />
+                {draft.email && <span className="muted text-xs">{cfLabel(draft.emailSource==='manual'?'manualSource':account?.email_source==='user'?'ownerSource':'accountSource')}</span>}
               </div>
 
+              {(cleanSub&&!SUBDOMAIN_RE.test(cleanSub)||localDuplicate||portCheck.error||draft.email&&!EMAIL_RE.test(draft.email.trim()))&&
+                <p role="alert">{localDuplicate?cfLabel('errHostnameUsed'):cleanSub&&!SUBDOMAIN_RE.test(cleanSub)?cfLabel('errInvalidSubdomain'):portCheck.error||cfLabel('errInvalidEmail')}
+                {portCheck.error&&<button type="button" className="setup-link ml-2" onClick={portCheck.reset}>{label('reload')}</button>}</p>}
+              {clients.found===null&&<p role="alert">{cfLabel('clientUnknown')} <button type="button" className="setup-link" onClick={clients.refresh}>{label('reload')}</button></p>}
               <details>
                 <summary>{label('advanced')}</summary>
+                <label className="grid gap-1">{t('cloudflared 執行檔路徑')}<GlassInput value={chosenClient} disabled={busy} onValueChange={setChosenClient} clearLabel={t('清除')} /></label>
                 <div className="grid min-w-0 gap-2.5 pt-1">
                   <div className="grid min-w-0 gap-1">
                     <label htmlFor="cf-auto-name" className="text-[13px] font-medium">{cfLabel('channelName')}</label>
                     <GlassInput
                       id="cf-auto-name"
+                      clearLabel={t('清除')}
                       size="lg"
                       material="tinted"
                       optics={{ shadow: 0 }}

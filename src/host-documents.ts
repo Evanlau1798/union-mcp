@@ -335,7 +335,7 @@ export class HostDocuments {
         kind: 'skills',
         status: 'catalog_unavailable',
         items: [],
-        reason: 'No skill sources are configured or present in this cwd.',
+        reason: 'No available skill source in this channel and working directory. Check the project skill directory or configure UNION_MCP_SKILL_SOURCES in this channel launcher.',
       };
     }
     const filtered = catalog.skills.filter(s =>

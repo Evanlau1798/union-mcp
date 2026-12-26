@@ -21,9 +21,21 @@ export const cfTokenSchema = z.string().trim().min(10).max(512).refine(
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export type CfEnvelope<T> = { success?: boolean; errors?: { code?: number; message?: string }[]; result?: T };
 
-export function safeCfError(errors: { code?: number; message?: string }[] | undefined, fallback: string) {
-  const msg = errors?.map(e => typeof e.message === 'string' ? e.message.trim() : '').filter(Boolean).join('; ');
-  return msg ? msg.slice(0, 220) : fallback;
+// Cloudflare error text is untrusted and can echo tokens, URLs or submitted values.
+export function cfErrorCodes(errors:unknown):number[] {
+  return Array.isArray(errors)?[...new Set(errors.slice(0,32).map(e=>e?.code).filter(
+    (code):code is number=>typeof code==='number'&&Number.isSafeInteger(code)&&code>=0&&code<=99_999_999))].slice(0,8):[];
+}
+export function safeCfError(errors:unknown,fallback:string) {
+  const codes=cfErrorCodes(errors);
+  return fallback+(codes.length?' Cloudflare error codes: '+codes.join(', ')+'.':'');
+}
+// Only diagnostics constructed from fixed templates and allowed metadata reach the HTTP details field.
+export class CloudflareDiagnostic extends UnionError {}
+export function cfHttpError(status:number,data:CfEnvelope<unknown>,fallback?:string):CloudflareDiagnostic {
+  const code=status===401?'CF_UNAUTHORIZED':status===403?'CF_FORBIDDEN':'CF_UPSTREAM';
+  const msg=status===401?'Cloudflare API token was rejected':status===403?'Cloudflare API token lacks required permissions':fallback??'Cloudflare API failed';
+  return new CloudflareDiagnostic(code,safeCfError(data.errors,msg+' (HTTP '+status+').'),{http_status:status,cf_error_codes:cfErrorCodes(data.errors)});
 }
 
 export async function cfRequest<T>(
@@ -33,7 +45,8 @@ export async function cfRequest<T>(
   endpoint: string,
   body?: unknown,
 ): Promise<{ status: number; data: CfEnvelope<T> }> {
-  const res = await fetchImpl(CF_API + endpoint, {
+  let res:Response;
+  try { res = await fetchImpl(CF_API + endpoint, {
     method,
     redirect: 'manual',
     signal: AbortSignal.timeout(CF_TIMEOUT_MS),
@@ -43,8 +56,9 @@ export async function cfRequest<T>(
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
-  const data = await res.json().catch(() => ({})) as CfEnvelope<T>;
+  }); } catch { throw new CloudflareDiagnostic('CF_UPSTREAM','Cloudflare request failed or timed out.',{cf_reason:'request_failed'}); }
+  const parsed:unknown = await res.json().catch(() => ({}));
+  const data = parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed as CfEnvelope<T>:{};
   return { status: res.status, data };
 }
 
@@ -56,11 +70,7 @@ export async function cfCall<T>(
   body?: unknown,
 ): Promise<T> {
   const { status, data } = await cfRequest<T>(fetchImpl, token, method, endpoint, body);
-  if (status === 401) throw new UnionError('CF_UNAUTHORIZED', 'Cloudflare API token was rejected.');
-  if (status === 403) throw new UnionError('CF_FORBIDDEN', 'Cloudflare API token lacks required permissions: ' + safeCfError(data.errors, 'Forbidden'));
-  if (status < 200 || status >= 300 || data.success === false) {
-    throw new UnionError('CF_UPSTREAM', safeCfError(data.errors, `Cloudflare API failed (HTTP ${status}).`));
-  }
+  if (status < 200 || status >= 300 || data.success === false) throw cfHttpError(status,data);
   return data.result as T;
 }
 
@@ -344,15 +354,17 @@ export function inferSuggestedEmail(
   };
   const direct = validEmail(userEmail);
   if (direct) return direct;
+  const choices = new Map<string, string>();
   for (const acc of accounts) {
     const match = /^([^\s'’]+@[^\s'’]+)['’]s\s+account$/i.exec(acc.name.trim());
     const parsed = validEmail(match?.[1]);
-    if (parsed) return parsed;
+    if (parsed) choices.set(parsed.toLowerCase(), parsed);
   }
   for (const existing of existingEmails) {
     const parsed = validEmail(existing);
-    if (parsed) return parsed;
+    if (parsed) choices.set(parsed.toLowerCase(), parsed);
   }
+  if (choices.size === 1) return [...choices.values()][0];
   return null;
 }
 

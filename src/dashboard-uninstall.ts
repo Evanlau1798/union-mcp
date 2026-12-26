@@ -1,13 +1,12 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { constants, copyFileSync, existsSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
-import { readAutostartFile } from './dashboard-channel-files.js';
 import { readJsonBody, sendJson } from './dashboard-http.js';
-import type { ServiceController } from './dashboard-services.js';
+import { SERVICE_NAME_PATTERN, type ServiceController } from './dashboard-services.js';
 import { UnionError } from './errors.js';
 import { isWithin } from './native.js';
 
@@ -21,6 +20,10 @@ const uninstallBodySchema = z.object({
 function plainExisting(file: string): boolean {
   try { return path.relative(path.resolve(file), realpathSync.native(file)) === ''; }
   catch { return false; }
+}
+
+function plainFile(file: string): boolean {
+  try { return plainExisting(file) && statSync(file).isFile(); } catch { return false; }
 }
 
 function hasSourceAncestor(dir: string): boolean {
@@ -96,38 +99,63 @@ export async function runSystemUninstall(opts: UninstallOptions) {
     throw new UnionError('INVALID_ARGUMENT', 'Cannot verify an installed portable Union MCP and its owned data. Source checkouts cannot be uninstalled.');
   }
   if (![opts.autostartPath, opts.managedServicesPath, scriptSrc].every(file => !existsSync(file) || plainExisting(file)) ||
-      !plainExisting(opts.autostartPath)) {
+      !plainFile(opts.autostartPath) || !plainFile(scriptSrc)) {
     throw new UnionError('INVALID_ARGUMENT', 'Uninstall cannot verify the owned service configuration paths.');
   }
-  const traySignaled = await opts.signalTrayShutdown().catch(() => false);
-
-  const seen = new Set<string>();
-  const stoppedServices: string[] = [];
+  // Parse both owned files completely before disturbing a running installation.
+  const plan: { configFile: string; name: string }[] = [];
+  const seen = new Map<string,string>();
+  const config = z.object({ services: z.array(z.object({
+    name: z.string().regex(SERVICE_NAME_PATTERN),
+    executable: z.string().refine(value=>value===value.trim() && /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])/.test(value) && !value.includes('\0')),
+    identity_arguments: z.array(z.string().refine(value=>!!value.trim()&&!value.includes('\0'))).min(1),
+  })) });
   for (const configFile of [opts.managedServicesPath, opts.autostartPath]) {
-    if (!configFile || !existsSync(configFile)) continue;
-    let list: { name: string }[] = [];
+    if (!existsSync(configFile)) continue;
     try {
-      list = readAutostartFile(configFile).services;
-    } catch {
-      throw new UnionError('SERVICE_ERROR', 'Managed service configuration could not be verified; uninstall was not launched.');
-    }
-    for (const entry of list) {
-      const name = entry.name;
-      if (!name || name.toLowerCase() === 'union-dashboard' || seen.has(name.toLowerCase())) continue;
-      seen.add(name.toLowerCase());
-      try {
-        const result = await opts.services.stopService(configFile, name);
-        if (result.stopped !== true) throw new Error('unconfirmed stop');
-        stoppedServices.push(name);
-      } catch {
-        throw new UnionError('SERVICE_ERROR', 'A managed service could not be confirmed stopped; uninstall was not launched.');
+      const names = new Set<string>();
+      const entries = config.parse(JSON.parse(readFileSync(configFile, 'utf8'))).services;
+      for (const { name,executable,identity_arguments } of entries) {
+        const key=name.toLowerCase();
+        if (names.has(key)) throw new Error('ambiguous service name');
+        names.add(key);
+        const identity=JSON.stringify([path.win32.normalize(executable).toLowerCase(),identity_arguments.map(arg=>/^(?:[A-Za-z]:[\\/]|\\\\)/.test(arg)?path.win32.normalize(arg).toLowerCase():arg)]);
+        if (seen.has(key)) {
+          if(seen.get(key)!==identity) throw new Error('conflicting service identity');
+          continue;
+        }
+        seen.set(key,identity);
+        if(key!=='union-dashboard') plan.push({ configFile, name });
       }
+    } catch {
+      throw new UnionError('SERVICE_ERROR', 'Managed service configuration could not be verified; nothing was stopped.');
     }
   }
-
+  if ((process.platform==='win32'&&!plainFile(PS)) || (!opts.spawnImpl&&process.platform!=='win32') ||
+      (plan.length>0&&['manage-service.ps1','load-service-native.ps1','ServiceIdentity.cs','ServiceNative.cs']
+        .some(file=>!plainFile(path.join(resolvedRepo,'scripts',file))))) {
+    throw new UnionError('SERVICE_ERROR','PowerShell or a required service-stop helper is missing; nothing was stopped.');
+  }
   const tempDir = tmpdir();
   const tempScript = path.join(tempDir, `union-uninstall-${randomBytes(16).toString('hex')}.ps1`);
-  copyFileSync(scriptSrc, tempScript, constants.COPYFILE_EXCL);
+  try { copyFileSync(scriptSrc, tempScript, constants.COPYFILE_EXCL); }
+  catch { throw new UnionError('SERVICE_ERROR','Could not prepare the cleanup script; nothing was stopped.'); }
+  const discardTemp=()=>{try { unlinkSync(tempScript); } catch { /* Only our exclusive new file. */ }};
+  const traySignaled = await opts.signalTrayShutdown().catch(() => false);
+  const stoppedServices: string[] = [];
+  const failure = (reason: string, unconfirmed: string[], remaining: string[]) =>
+    new UnionError('SERVICE_ERROR', reason + ' Tray signaled: ' + traySignaled + '; confirmed stopped: ' + (stoppedServices.join(', ') || 'none') + '; unconfirmed: ' + (unconfirmed.join(', ') || 'none') + '; not attempted: ' + (remaining.join(', ') || 'none') + '. Uninstall was not launched. Confirm service status, then restart stopped services and the tray from the existing installation.', {
+      tray_signaled: traySignaled, stopped_services: stoppedServices, unconfirmed_services: unconfirmed, not_attempted_services: remaining,
+    });
+  for (const [i, { configFile, name }] of plan.entries()) {
+    try {
+      if ((await opts.services.stopService(configFile, name)).stopped !== true) throw new Error('unconfirmed');
+      stoppedServices.push(name);
+    } catch {
+      discardTemp();
+      throw failure('Unable to confirm a service stop.', [name], plan.slice(i + 1).map(e => e.name));
+    }
+  }
 
   const args = [
     '-NoProfile',
@@ -157,8 +185,8 @@ export async function runSystemUninstall(opts: UninstallOptions) {
     });
     child.unref();
   } catch {
-    try { unlinkSync(tempScript); } catch { /* Best-effort cleanup of our own script. */ }
-    throw new UnionError('SERVICE_ERROR', 'The uninstall process could not be started.');
+    discardTemp();
+    throw failure('The uninstall process could not be started.', [], []);
   }
 
   return {

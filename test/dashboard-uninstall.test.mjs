@@ -12,6 +12,8 @@ import { Readable } from 'node:stream';
 const PS = 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 const UNINSTALL_PS1 = path.resolve('scripts', 'uninstall.ps1');
 
+function svc(name){return {name,executable:PS,identity_arguments:['fixture-'+name]};}
+
 function makePortableLayout(t, opts = {}) {
   const base = mkdtempSync(path.join(tmpdir(), 'union-uninst-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -21,6 +23,7 @@ function makePortableLayout(t, opts = {}) {
     : path.join(installRoot, 'runtime');
   const data = path.join(installRoot, 'data');
   mkdirSync(path.join(runtime, 'scripts'), { recursive: true });
+  for(const file of ['manage-service.ps1','load-service-native.ps1','ServiceIdentity.cs','ServiceNative.cs']) writeFileSync(path.join(runtime,'scripts',file),'# synthetic');
   mkdirSync(path.join(data, 'dashboard'), { recursive: true });
   writeFileSync(path.join(installRoot, 'Union MCP.exe'), 'synthetic-launcher');
   if (opts.versioned) writeFileSync(path.join(installRoot, 'current.txt'), 'a'.repeat(40));
@@ -123,15 +126,15 @@ test('runSystemUninstall stops non-dashboard services, signals tray, and schedul
   const autostartPath = path.join(layout.data, 'union-autostart.json');
   writeFileSync(managedPath, JSON.stringify({
     services: [
-      { name: 'union-dashboard' },
-      { name: 'union-tray' },
-      { name: 'union-http-gemini' },
+      svc('union-dashboard'),
+      svc('union-tray'),
+      svc('union-http-gemini'),
     ],
   }));
   writeFileSync(autostartPath, JSON.stringify({
     services: [
-      { name: 'union-dashboard' },
-      { name: 'cloudflare-tunnel-gemini' },
+      svc('union-dashboard'),
+      svc('cloudflare-tunnel-gemini'),
     ],
   }));
 
@@ -186,7 +189,7 @@ test('uninstall refuses a source checkout and its nested artifacts before stoppi
   const artifacts = path.join(repo, '.artifacts');
   mkdirSync(path.join(artifacts, 'dashboard'), { recursive: true });
   mkdirSync(path.join(repo, 'scripts'));
-  writeFileSync(path.join(artifacts, 'union-autostart.json'), JSON.stringify({ services: [{ name: 'union-http-test' }] }));
+  writeFileSync(path.join(artifacts, 'union-autostart.json'), JSON.stringify({ services: [svc('union-http-test')] }));
   const sentinel = path.join(artifacts, 'keep.txt');
   writeFileSync(sentinel, 'source fixture');
   writeFileSync(path.join(repo, 'scripts', 'uninstall.ps1'), '# synthetic');
@@ -282,7 +285,7 @@ test('uninstall does not launch cleanup when a managed service stop is unconfirm
   writeFileSync(path.join(layout.runtime, 'scripts', 'uninstall.ps1'), '# synthetic');
   const autostartPath = path.join(layout.data, 'union-autostart.json');
   const managedServicesPath = path.join(layout.data, 'dashboard', 'managed-services.json');
-  writeFileSync(autostartPath, JSON.stringify({ services: [{ name: 'union-http-test' }] }));
+  writeFileSync(autostartPath, JSON.stringify({ services: [svc('union-http-test')] }));
   let launched = false;
   let tempScript;
   await assert.rejects(runSystemUninstall({
@@ -402,4 +405,57 @@ test('serveSystemUninstall enforces local-only, password confirmation, busy lock
   assert.equal(JSON.parse(r3.out.body).remove_data, false);
   await new Promise(resolve => setTimeout(resolve, 350));
   assert.equal(shutdownCalled, true);
+});
+
+test('UX60 preflight parses every service list before any side effect; later failures report a safe recovery plan', async t => {
+  const l = makePortableLayout(t);
+  writeFileSync(path.join(l.runtime, 'scripts', 'uninstall.ps1'), '# synthetic');
+  const a = path.join(l.data, 'union-autostart.json'), m = path.join(l.data, 'dashboard', 'managed-services.json');
+  writeFileSync(m, JSON.stringify({services:[svc('alpha'),svc('beta'),svc('gamma')]}));
+  const side = [];
+  const opts = {repoRoot:l.runtime,artifactsRoot:l.data,managedServicesPath:m,autostartPath:a,removeData:false,
+    services:{stopService:async (_p,n)=>{side.push(n); return {stopped:n!=='beta'};}},
+    signalTrayShutdown:async()=>{side.push('tray');return true;},spawnImpl:()=>{side.push('spawn');throw Error('unexpected');}};
+  for (const malformed of ['{','{"services":"oops"}','{"services":[{}]}']) {
+    writeFileSync(a,malformed);
+    await assert.rejects(runSystemUninstall(opts));
+    assert.deepEqual(side,[]);
+  }
+  writeFileSync(a,'{"services":[]}');
+  await assert.rejects(runSystemUninstall(opts),e=> {
+    assert.deepEqual(e.details.stopped_services,['alpha']);
+    assert.deepEqual(e.details.unconfirmed_services,['beta']);
+    assert.deepEqual(e.details.not_attempted_services,['gamma']);
+    assert.match(e.message,/restart/i); return true;
+  });
+  assert.deepEqual(side,['tray','alpha','beta']);
+});
+
+test('UX60 complete preflight rejects malformed second configuration, unsafe identity and missing helpers before stopping anything',async t=>{
+  const l=makePortableLayout(t);
+  writeFileSync(path.join(l.runtime,'scripts','uninstall.ps1'),'# synthetic');
+  const a=path.join(l.data,'union-autostart.json'),m=path.join(l.data,'dashboard','managed-services.json');
+  writeFileSync(m,JSON.stringify({services:[svc('alpha')]}));
+  const side=[];
+  const opts={repoRoot:l.runtime,artifactsRoot:l.data,managedServicesPath:m,autostartPath:a,removeData:false,
+    services:{stopService:async(_p,n)=>{side.push(n);return {stopped:true}}},
+    signalTrayShutdown:async()=>{side.push('tray');return true},spawnImpl:()=>{side.push('spawn');throw Error('unexpected')}};
+  for(const entries of [
+    [svc('bad name')],[svc(' leading')],[svc('trailing ')],[svc('beta'),svc('BETA')],
+    [{...svc('beta'),identity_arguments:[]}],[{...svc('beta'),identity_arguments:undefined}],
+    [{...svc('beta'),identity_arguments:[null]}],[{...svc('beta'),executable:'relative.exe'}],
+    [{...svc('alpha'),identity_arguments:['different-registration']}]
+  ]){
+    writeFileSync(a,JSON.stringify({services:entries}));
+    await assert.rejects(runSystemUninstall(opts));
+    assert.deepEqual(side,[],'no stop on invalid second configuration: '+JSON.stringify(entries));
+  }
+  writeFileSync(a,JSON.stringify({services:[svc('alpha'),svc('beta')]}));
+  for(const name of ['manage-service.ps1','load-service-native.ps1','ServiceIdentity.cs','ServiceNative.cs']){
+    const p=path.join(l.runtime,'scripts',name);rmSync(p);
+    await assert.rejects(runSystemUninstall(opts));assert.deepEqual(side,[]);writeFileSync(p,'# synthetic');
+  }
+  // A legitimate repeated registration across both files must still stop each service once.
+  await assert.rejects(runSystemUninstall(opts),e=>{assert.deepEqual(e.details.stopped_services,['alpha','beta']);return true});
+  assert.deepEqual(side,['tray','alpha','beta','spawn']);
 });

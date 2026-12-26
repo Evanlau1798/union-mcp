@@ -5,7 +5,7 @@ import type { ChannelKind, ChannelView } from '@/types';
 import { Avatar } from '@/work-admin/Avatar';
 import { nextChannelStep } from '@/components/ChannelRecovery';
 import { FieldLink } from '@/components/ChannelSetup';
-import { loadCheckpoint, matches, names, platforms, title, type Page, type Platform, type SetupDraft } from './flow';
+import { loadCheckpoints, matches, names, platforms, title, type Page, type Platform, type SetupDraft } from './flow';
 import { label } from './words';
 import { cfLabel } from './cfAutoWords';
 import { progressOf, progressTitle } from './SetupSession';
@@ -51,14 +51,9 @@ export function Choices({
   startCfAuto: () => void;
   resumeDraft: (saved: { draft: SetupDraft; channel?: ChannelView }) => void;
 }) {
-  const checkpoint = resume ? undefined : draft
-    ? { draft, channel: draft.channelId ? channels.find(c => c.channel_id === draft.channelId && c.created_at === draft.channelCreatedAt) : undefined }
-    : loadCheckpoint(channels);
-  const saved = checkpoint && checkpoint.draft.page !== 'platform' ? checkpoint : undefined;
-  const progress = progressOf(saved?.draft);
-  const subtitle = saved?.channel
-    ? nextChannelStep(saved.channel) ?? label('verify', title(saved.draft.p))
-    : progress?.name ? progressTitle({ ...progress, name: '' }) : undefined;
+  const persisted=resume?[]:loadCheckpoints(channels);
+  const savedSlots=draft&&!resume&&!persisted.some(s=>s.draft.p===draft.p&&s.draft.channelId===draft.channelId)
+    ? [{draft,channel:undefined},...persisted] : persisted;
   const reusable = channels.filter(c => matches(c, platform));
   const pending = reusable.some(nextChannelStep);
   const cloud = channels.some(c => matches(c, 'other'));
@@ -71,7 +66,10 @@ export function Choices({
     case 'platform':
       return <>
         <p className="muted">{label('platformHint')}</p>
-        {saved && <button type="button" className="setup-draft" onClick={() => resumeDraft(saved)}>
+        {savedSlots.filter(s=>s.draft.page!=='platform').map(saved=>{
+          const progress=progressOf(saved.draft);
+          const subtitle=saved.channel?nextChannelStep(saved.channel)??label('verify',title(saved.draft.p)):progress?.name?progressTitle({...progress,name:''}):undefined;
+          return <button key={JSON.stringify([saved.draft.p,saved.draft.channelId])} type="button" className="setup-draft" onClick={() => resumeDraft(saved)}>
           <span className="grid min-w-0 gap-1 wrap-anywhere">
             {saved.channel ? label('continueChannel', saved.channel.name) :
               progress ? label('continueChannel', progress.name || progressTitle(progress)) :
@@ -79,7 +77,7 @@ export function Choices({
             {subtitle && <span className="muted text-[13px] leading-snug">{subtitle}</span>}
           </span>
           <HugeiconsIcon aria-hidden icon={ArrowRight01Icon} size={16} className="muted" />
-        </button>}
+        </button>;})}
         <div className="connection-choices">
           {platforms.map(p => <Choice key={p} name={title(p)} icon={logo(p)}
             hint={resume ? undefined : label(p === 'other' ? 'otherHint' : p === 'chatgpt' ? 'chatHint' : cloud ? 'reuseHint' : 'remoteHint')}

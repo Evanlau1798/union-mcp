@@ -35,8 +35,24 @@ export async function raceWithTimeout(promise: Promise<void>, ms: number): Promi
   }
 }
 
+/** Human-facing preview only. Archived stdout/stderr/combined and their hashes never change. */
+export function readableJobPreview(text:string, _stdout:number, stderr:number) {
+  if (!stderr || !text.includes('#< CLIXML') || !text.includes('<Objs')) return text;
+  // Only remove a complete, standalone CLIXML envelope containing exclusively progress records.
+  // Keep mixed streams, incomplete/truncated XML, errors, warnings and unfamiliar documents intact.
+  const lines=text.match(/[^\r\n]+(?:\r\n|\r|\n|$)|(?:\r\n|\r|\n)/g)??[];
+  const progress=(line:string)=>{
+    if(!/^<Objs\b[^>]*>[\s\S]*<\/Objs>$/.test(line.trim()))return false;
+    const body=line.trim().replace(/^<Objs\b[^>]*>/,'').replace(/<\/Objs>$/,'');
+    return !!body && !body.replace(/<Obj S="progress"(?: RefId="[0-9]+")?>((?!<Obj\b)[\s\S])*?<\/Obj>/g,'').trim();
+  };
+  if(!lines.some(progress))return text;
+  return lines.filter(line=>line.trim()!=='#< CLIXML'&&!progress(line)).join('');
+}
+
 export function formatJobReceipt(state: HostState, job: JobRecord): Record<string, unknown> {
   const preview = state.store.readPreview(job, 'combined', state.pageBytes);
+  const display=/^(?:powershell|pwsh)(?:\.exe)?$/i.test(path.basename(job.executable)) ? readableJobPreview(preview.text,job.stream_bytes.stdout,job.stream_bytes.stderr) : preview.text;
   const error = state.store.getOperation(state.owner, job.operation_id)?.error;
   return {
     job_id: job.job_id,
@@ -63,7 +79,10 @@ export function formatJobReceipt(state: HostState, job: JobRecord): Record<strin
     },
     output: {
       output_id: job.output_id,
-      preview: preview.text,
+      preview: display,
+      preview_filtered: display!==preview.text,
+      preview_stream: job.stream_bytes.stdout ? (job.stream_bytes.stderr ? 'combined':'stdout') : job.stream_bytes.stderr ? 'stderr':'empty',
+      ...(display!==preview.text?{raw_output:'Use job.read on stdout, stderr, or combined for unfiltered bytes.'}:{}),
       preview_complete: ['completed', 'failed', 'timed_out', 'cancelled'].includes(job.status)
         && job.dispatch_state === 'completed' && !preview.truncated
         && preview.total_bytes === job.stream_bytes.combined && existsSync(job.spool_files.combined),

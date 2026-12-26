@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Compone
 import { api, ApiError } from '@/api';
 import { t } from '@/i18n';
 import type { ChannelKind, ChannelView, RequestView } from '@/types';
+import type { ProvisionReceipt } from '@/onboarding/cfReceipt';
 import { BrowserOffer, useDiagnostics, type Offer } from '@/onboarding/Diagnostics';
 import { captions, progressOf, useSetupSession } from '@/onboarding/SetupSession';
 import { StepIndicator, stepLabel } from '@/onboarding/StepIndicator';
@@ -16,14 +17,14 @@ import {
 import { isCfKeyAuthError, mapCfError, validRedirectUriInput } from '@/onboarding/CloudflareRedirect';
 import { cfLabel, CLOUDFLARE_TOKENS_MANAGE_URL } from '@/onboarding/cfAutoWords';
 import {
-  check, emptyCfDraft, initial, isAutoCloudflareChannel, loadChannelProgress, loadCheckpoint, matches,
-  payload, saveCheckpoint, title, type CfDraft, type Page, type Platform, type SetupDraft, type Values,
+  check, clearCheckpoint, emptyCfDraft, initial, isAutoCloudflareChannel, loadChannelProgress, loadCheckpoint, matches,
+  payload, title, type CfDraft, type Page, type Platform, type SetupDraft, type Values,
 } from '@/onboarding/flow';
 import {
   initialWizardState, nextPage, persistWizardState, restoredSteps, revealDetails, type CfKeyReturn,
 } from '@/onboarding/wizardState';
 import { label } from '@/onboarding/words';
-import { useClients } from './ChannelClients';
+import { EgoStatus, useClients } from './ChannelClients';
 import { ChannelRecovery, nextChannelStep } from './ChannelRecovery';
 import {
   GlassDialog, GlassDialogAction, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle,
@@ -84,6 +85,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   const [usedEphemeralCf, setUsedEphemeralCf] = useState(false);
   const [skipCfAuto, setSkipCfAuto] = useState(false);
   const [forceCfAuto, setForceCfAuto] = useState(false);
+  const [receipt,setReceipt]=useState<(ProvisionReceipt & {id:string})>();
   const [redirectSaving, setRedirectSaving] = useState(false);
   const [redirectAddedNotice, setRedirectAddedNotice] = useState(false);
   const [offer, setOffer] = useState<Offer>();
@@ -97,7 +99,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   const heading = useRef<HTMLHeadingElement>(null);
   const shell = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const clients = useClients(['key', 'token', 'summary', 'id', 'cf_config'].includes(page));
+  const clients = useClients(['key', 'token', 'summary', 'id', 'cf_config', 'attach'].includes(page));
   const locked = clients.installing || submitting || autoBusy || checkingKey || redirectSaving;
   const portCheck = usePortCheck(page === 'tunnel' || page === 'cf_config', form);
   const fields = {
@@ -107,6 +109,9 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     }, channels, clients, invalid: !!error, invalidField: error?.field,
   };
   const channel = created && (channels.find(c => c.channel_id === created.channel_id && c.created_at === created.created_at) ?? created);
+  const persistedUris=channel?.config.cf_initial_redirect_uris;
+  const confirmedUris=receipt && channel?.channel_id===receipt.id ? receipt.uris :
+    Array.isArray(persistedUris)&&persistedUris.every((u:unknown)=>typeof u==='string') ? persistedUris as string[] : undefined;
   const tunnel = kind === 'stdio_openai_tunnel';
   const next = page === 'tunnel' && form.external ? 'summary' : nextPage[page];
   const missing = requiredClient(page, fields);
@@ -243,7 +248,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     }
     if (page === 'attach') { setCreated(undefined); setEphemeralCfToken(undefined); setSkipCfAuto(false); setForceCfAuto(false); }
     if (previous === 'platform' || previous === 'route' || previous === 'reuse' || previous === 'other') {
-      setForm(initial()); setCfDraft(emptyCfDraft(platform, channels)); save(undefined); saveCheckpoint(undefined);
+      setForm(initial()); setCfDraft(emptyCfDraft(platform, channels)); save(undefined);
     } else if (page === 'key' || page === 'token') {
       fields.update({ secret: '', later: false });
     }
@@ -311,7 +316,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     try {
       await begin.current;
       const res = await api.createChannel(payload(kind, fields, platform));
-      save(undefined); setForm(initial()); setCreated(res.channel); setRedirectUriDraft('');
+      clearCheckpoint({p:platform}); save(undefined); setForm(initial()); setCreated(res.channel); setRedirectUriDraft('');
       setTrail(['attach']);
       onCreated(res.channel);
     } catch (err) {
@@ -319,11 +324,12 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     } finally { setSubmitting(false); pending.current = false; }
   }
   const verified = useCallback((id: string) => {
-    setDone(true); setEphemeralCfToken(undefined); save(undefined); saveCheckpoint(undefined);
-    void check<{ initial: boolean; local: boolean; ego_status?: string }>({ action: 'finish', id }).then(r => {
-      if (r.initial && r.ego_status === 'missing') setOffer({ id, local: r.local });
+    setDone(true); setEphemeralCfToken(undefined); save(undefined);
+    if(channel) clearCheckpoint({p:platform,channelId:channel.channel_id,channelCreatedAt:channel.created_at});
+    void check<{ browser_eligible: boolean; local: boolean; ego_configured?:boolean }>({ action: 'finish', id }).then(r => {
+      if (r.browser_eligible||r.ego_configured) setOffer({ id, local:r.local, configured:r.ego_configured });
     }).catch(() => {});
-  }, [save]);
+  }, [save,platform,channel]);
 
   const showAutoRedirect = Boolean(channel && channel.kind === 'http_cloudflare' && (forceCfAuto || isAutoCloudflareChannel(channel)) && !skipCfAuto);
   const hasPendingRedirect = page === 'attach' && showAutoRedirect && Boolean(redirectUriDraft.trim());
@@ -413,7 +419,8 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                 onNeedKey={reason => openCfKey({ page: 'cf_config', reason })}
                 onChangeKey={() => openCfKey({ page: 'cf_config' })}
                 onManual={() => go('host')} onLockChange={setAutoBusy} onFooterChange={setCfFooter}
-                onProvisioned={ch => {
+                onProvisioned={(ch,r) => {
+                  clearCheckpoint({p:platform}); setReceipt({...r,id:ch.channel_id});
                   save(undefined); setForm(initial()); setCfDraft(emptyCfDraft(platform, channels));
                   setCreated(ch); setRedirectUriDraft(''); setSkipCfAuto(false); setForceCfAuto(false);
                   setTrail(['attach']); onCreated(ch);
@@ -421,6 +428,13 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
               />
             )}
             {page === 'attach' && channel && <>
+              {channel.kind==='http_cloudflare' && <div role="status">
+                {receipt?.id===channel.channel_id && !receipt.started && <p>{cfLabel('notStarted')}</p>}
+                {confirmedUris?.length ? <details><summary>{cfLabel('callbacks')}</summary><ul>{confirmedUris.map(u=><li key={u}><code>{u}</code></li>)}</ul></details>
+                  : <p>{cfLabel('noCallbacks')}</p>}
+              </div>}
+              <details><summary>{label('browserAsk')}</summary>
+                <EgoStatus clients={clients}/><p>{cfLabel('browserAfterCheck')}</p></details>
               {diagnosis.pane}
               <ChannelRecovery channel={channel} />
               {!blocked && (recheck ? <>
@@ -428,10 +442,10 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                 <details>
                   <summary>{label('pluginSteps')}</summary>
                   <div className="grid min-w-0 gap-3">
-                    <PlatformSetup channel={channel} platform={platform} autoRedirect={redirectHelper} onEnableAutoRedirect={enableAutoRedirect} />
+                    <PlatformSetup channel={channel} platform={platform} confirmedUris={confirmedUris} autoRedirect={redirectHelper} onEnableAutoRedirect={enableAutoRedirect} />
                   </div>
                 </details>
-              </> : <PlatformSetup channel={channel} platform={platform} autoRedirect={redirectHelper} onEnableAutoRedirect={enableAutoRedirect} />)}
+              </> : <PlatformSetup channel={channel} platform={platform} confirmedUris={confirmedUris} autoRedirect={redirectHelper} onEnableAutoRedirect={enableAutoRedirect} />)}
               {!blocked && resume && channel.kind === 'http_cloudflare' && (
                 <button type="button" className="setup-link min-h-8! text-xs" onClick={() => { setCreated(undefined); setForceCfAuto(false); setSkipCfAuto(false); setTrail(['platform']); }}>
                   {label('restartChoice')}

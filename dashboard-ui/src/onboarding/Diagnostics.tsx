@@ -4,6 +4,7 @@ import { t } from '@/i18n';
 import { api } from '@/api';
 import { GlassButton } from '@/components/liquid-glass';
 import { check } from './flow';
+import { cfLabel } from './cfAutoWords';
 import { label } from './words';
 
 type Result = {access:'protected'|'exposed'|'redirect'|'refused'|'unavailable'} |
@@ -62,11 +63,12 @@ export function useDiagnostics(channel: ChannelView | undefined, enabled:boolean
   return {block,pane,canDiagnose};
 }
 
-export type Offer={id:string;local:boolean};
+export type Offer={id:string;local:boolean;configured?:boolean};
 export function BrowserOffer({offer,channel}:{offer:Offer;channel:ChannelView}) {
-  const [stage,set]=useState<'ask'|'install'|'dismissed'|'saving'|'saved'|'restart'|'error'>('ask');
+  const [stage,set]=useState<'ask'|'install'|'dismissed'|'saving'|'saved'|'restart'|'restartRequested'|'error'>('ask');
   const [detected,found]=useState<'checking'|'installed'|'missing'|'unknown'>('checking');
   const [version,reload]=useState(0);
+  const [exe,setExe]=useState('');
   useEffect(()=>{
     if(stage!=='install'||!offer.local)return;
     let generation=0;
@@ -74,7 +76,7 @@ export function BrowserOffer({offer,channel}:{offer:Offer;channel:ChannelView}) 
       const current=++generation;
       found('checking');
       void api.tunnelClients().then(data=>{
-        if(current===generation)found(data.ego?'installed':data.ego_status==='missing'?'missing':'unknown');
+        if(current===generation){setExe(data.ego??'');found(data.ego?'installed':data.ego_status==='missing'?'missing':'unknown');}
       }).catch(()=>{if(current===generation)found('unknown');});
     };
     recheck();
@@ -84,10 +86,11 @@ export function BrowserOffer({offer,channel}:{offer:Offer;channel:ChannelView}) 
   async function enable(){
     set('saving');
     try {
-      const saved=await check<{restart:boolean}>({action:'browser',id:offer.id,channel_id:channel.channel_id});
+      const saved=await check<{restart:boolean}>({action:'browser',id:offer.id,channel_id:channel.channel_id,expected_path:exe});
       set(saved.restart?'restart':'saved');
     }catch{set('error');}
   }
+  if(offer.configured)return <p role="status">{cfLabel('browserConfigured')}</p>;
   if(stage==='dismissed')return null;
   const button=(name:string,click:()=>void)=><button className="setup-link" type="button" onClick={click}>{name}</button>;
   return <section className="setup-browser">
@@ -95,7 +98,8 @@ export function BrowserOffer({offer,channel}:{offer:Offer;channel:ChannelView}) 
     {stage==='ask'||stage==='install'?<>
       <p>{label('browserInfo')}</p>
       {stage==='install'&&<p role="status">{!offer.local?label('accessNeeded'):detected==='checking'?t('檢查中...'):
-        label(detected==='installed'?'verifiedClient':detected==='missing'?'browserInstall':'browserUnknown')}</p>}
+        detected==='installed'?cfLabel('detectedClient'):label(detected==='missing'?'browserInstall':'browserUnknown')}</p>}
+      {stage==='install'&&detected==='installed'&&<code className="break-all">{exe}</code>}
       <div className="flex flex-wrap items-center gap-x-4">
         {stage==='ask'?button(label('setupBrowser'),()=>set('install')):offer.local&&detected!=='checking'&&(detected==='installed'
           ? button(label('browserConsent',channel.name),enable)
@@ -103,9 +107,9 @@ export function BrowserOffer({offer,channel}:{offer:Offer;channel:ChannelView}) 
             {button(label('reload'),()=>reload(v=>v+1))}</>)}
         {button(label('later'),()=>set('dismissed'))}
       </div>
-    </>:stage==='saving'?<p role="status">{t('檢查中...')}</p>:stage==='error'?<p role="alert">{label('browserFailed')}</p>:<>
-      <p role="status">{label(channel.kind==='stdio_local'?'browserLocal':stage==='restart'?'browserSaved':'afterRestart')}</p>
-      {stage==='restart'&&<RestartSetup channel={channel} finished={()=>set('saved')}/>}
+    </>:stage==='saving'?<p role="status">{t('檢查中...')}</p>:stage==='error'?<div role="alert">{label('browserFailed')} {button(label('reload'),()=>set('install'))}</div>:<>
+      <p role="status">{label(stage==='restartRequested'?'afterRestart':stage==='restart'?'browserSaved':channel.kind==='stdio_local'?'browserLocal':'browserNoRestart')}</p>
+      {stage==='restart'&&<RestartSetup channel={channel} finished={()=>set('restartRequested')}/>}
     </>}
   </section>;
 }

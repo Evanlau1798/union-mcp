@@ -63,6 +63,7 @@ export class ConnectionChecks {
     WHEN NEW.global_freeze=1 BEGIN DELETE FROM setup_checks; END;`);
     this.write(()=>{
       const fields=this.db.prepare('PRAGMA table_info(setup_checks)').all();
+      if(!fields.some(f=>f.name==='browser_used'))this.db.exec('ALTER TABLE setup_checks ADD COLUMN browser_used INTEGER NOT NULL DEFAULT 0');
       if(!fields.some(f=>f.name==='slot'))this.db.exec(`ALTER TABLE setup_checks ADD COLUMN slot TEXT;
         ALTER TABLE setup_checks ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;`);
     });
@@ -107,13 +108,19 @@ export class ConnectionChecks {
 
   // Installation time starts with the successful receipt, never the issuance of the code.
   // Consume the consent only when the local user actually confirms the change.
-  consumeBrowser(session:string,id:string,channel:string){
-    return this.db.prepare(`UPDATE setup_intro SET ticket=NULL
-      WHERE state='completed' AND ticket=? AND channel=? AND EXISTS(
-        SELECT 1 FROM setup_checks s JOIN requests r ON s.request_id=r.request_id
-        WHERE s.id=setup_intro.ticket AND s.channel=setup_intro.channel AND s.agent IS NULL AND s.owner=?
-          AND r.status='completed' AND r.finished_at<s.expires AND r.finished_at>?
-      )`).run(id,channel,digest(session),this.now()-installWindow).changes===1;
+  offerBrowser(session:string,id:string,channel:string) {
+    this.db.prepare(`UPDATE setup_checks SET browser_used=1 WHERE id=? AND owner=? AND channel=? AND agent IS NULL AND browser_used=0
+      AND EXISTS (SELECT 1 FROM requests r WHERE r.request_id=setup_checks.request_id AND r.channel_id=setup_checks.channel AND r.status='completed' AND r.finished_at<setup_checks.expires AND r.finished_at>?)`).run(id,digest(session),channel,this.now()-installWindow);
+    return this.browserEligible(session,id,channel);
+  }
+  browserEligible(session:string,id:string,channel:string) {
+    return !!this.db.prepare(`SELECT 1 FROM setup_checks s JOIN requests r ON s.request_id=r.request_id AND s.channel=r.channel_id
+      WHERE s.id=? AND s.channel=? AND s.owner=? AND s.agent IS NULL AND s.browser_used=1 AND r.status='completed'
+        AND r.finished_at<s.expires AND r.finished_at>?`).get(id,channel,digest(session),this.now()-installWindow);
+  }
+  consumeBrowser(session:string,id:string,channel:string,pathConfirmed:boolean) {
+    return this.write(()=>(pathConfirmed || !!this.db.prepare("SELECT 1 FROM setup_intro WHERE state='completed' AND ticket=? AND channel=?").get(id,channel)) &&
+      this.browserEligible(session,id,channel) && this.db.prepare('UPDATE setup_checks SET browser_used=2 WHERE id=? AND browser_used=1').run(id).changes===1);
   }
 
   start(session:string,channel:string,platform:string,bot?:VerificationTarget){

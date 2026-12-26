@@ -94,7 +94,7 @@ export class HostFiles {
       context_id: current.id, path: snapshot.path, text: snapshot.body.toString('utf8', start, end), sha256: snapshot.sha256,
       byte_start: start, byte_end: end, total_bytes: snapshot.body.length, eof, next_cursor: next, snapshot_id: snapshot.id,
       range_start: snapshot.start, range_end: snapshot.end, file_eof: end === snapshot.body.length,
-      range_semantics: 'offset/limit select 1-based lines; byte offsets are zero-based half-open; eof ends the selected range; sha256 covers the whole snapshot.',
+      range_semantics: 'offset/limit select 1-based lines (offset 0 aliases 1); byte offsets are zero-based half-open; eof ends the selected range; sha256 covers the whole snapshot.',
       expires_at: snapshot.expiresAt, partial_line: !eof && end > start && snapshot.body[end - 1] !== 10,
     };
   }

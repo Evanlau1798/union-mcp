@@ -15,6 +15,19 @@ export const CLOUDFLARE_TOKEN_TEMPLATE_URL =
 export const CLOUDFLARE_TOKENS_MANAGE_URL = 'https://dash.cloudflare.com/profile/api-tokens';
 
 const phrases = {
+  ownerSource:['來源：Cloudflare 個人帳號','Source: Cloudflare user profile','来源：Cloudflare 个人账户','出典：Cloudflare ユーザープロフィール'],
+  accountSource:['來源：此 Cloudflare 帳戶的建議值，請確認','Suggested for this Cloudflare account; please verify','来自当前 Cloudflare 账户的建议值，请确认','この Cloudflare アカウントの候補です。確認してください'],
+  manualSource:['已手動指定，切換帳戶時保留','Entered manually; retained when switching accounts','已手动指定；切换账户时保留','手動入力。アカウント切替時にも保持します'],
+
+  browserAfterCheck:['偵測到程式不代表通道已啟用。完成連線驗證後，可在主機上選擇並確認是否啟用。','Detection does not enable the tool. After verifying the channel, choose and confirm on the host.','检测到程序不等于已启用。验证连接后可在主机上选择并确认。','検出だけでは有効になりません。接続確認後、ホストで選択して同意してください。'],
+  browserConfigured:['Ego：此通道已設定執行檔；尚未在本步驗證瀏覽器連線。','Ego: an executable is configured for this channel. Browser connectivity was not tested here.','Ego：此通道已配置程序，本步未验证浏览器连接。','Ego：このチャネルに実行ファイルが設定済みです。ここでは接続は検証していません。'],
+  clientUnknown:['無法確認 cloudflared，請重新檢查或在進階設定指定執行檔。','Cannot detect cloudflared. Retry or select an executable in Advanced.','无法确认 cloudflared，请重新检查或指定程序。','cloudflared を確認できません。再試行するか詳細設定で指定してください。'],
+  errUpstream:['無法確認此帳戶的 Access 組織，請重試。','Could not inspect this account’s Access organization. Try again.','无法确认该账户的 Access 组织，请重试。','このアカウントの Access 組織を確認できません。再試行してください。'],
+  notStarted:['通道已建立，但啟動未確認。請查看通道服務，不要重新建立。','Channel created, but startup was not confirmed. Check its services; do not provision again.','通道已建立，但启动未确认。请检查服务，不要重复创建。','チャネルを作成しましたが、起動は未確認です。再作成せずサービスを確認してください。'],
+  callbacks:['建立時確認的 OAuth 回呼','OAuth callbacks confirmed at creation','创建时确认的 OAuth 回调','作成時に確認した OAuth コールバック'],
+  noCallbacks:['尚無已確認的 OAuth 回呼，請核對平台提供的完整網址。','No OAuth callback confirmed. Check the exact URL supplied by the platform.','尚无已确认的 OAuth 回调，请核对平台的完整网址。','OAuth コールバックは未確認です。プラットフォームの正確な URL を確認してください。'],
+  detectedClient:['已偵測，尚未為此通道啟用','Detected, not enabled for this channel','已检测，尚未为此通道启用','検出済み、このチャネルでは未使用です'],
+
   autoChoice: [
     '自動設定 Cloudflare（由 Union 代辦）',
     'Set up Cloudflare automatically',

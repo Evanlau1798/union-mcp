@@ -147,7 +147,6 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     }
   }
 
-  // Keep binding checks, launcher edits, asynchronous secret writes and rollback in one writer.
   private writes = Promise.resolve();
   private writeConfiguration<T>(write: () => Promise<T>): Promise<T> {
     const result = this.writes.then(write);
@@ -155,11 +154,11 @@ export class DashboardChannelManager extends DashboardChannelFiles {
     return result;
   }
 
-  createChannel(rawInput: unknown) {
-    return this.writeConfiguration(() => this.create(rawInput));
+  createChannel(rawInput: unknown, receipt?:{acceptedRedirectUris:readonly string[]}) {
+    return this.writeConfiguration(() => this.create(rawInput, receipt));
   }
 
-  private async create(rawInput: unknown): Promise<{ channel: DashboardChannelView; started?: Record<string, unknown>[] }> {
+  private async create(rawInput: unknown, receipt?:{acceptedRedirectUris:readonly string[]}): Promise<{ channel: DashboardChannelView; started?: Record<string, unknown>[] }> {
     const input = createChannelSchema.parse(rawInput);
     if (input.kind === 'stdio_openai_tunnel') {
       input.providers = { ...input.providers, antigravity_enabled: input.providers?.antigravity_enabled ?? '0' };
@@ -284,6 +283,7 @@ export class DashboardChannelManager extends DashboardChannelFiles {
         issuer: input.issuer,
         allowed_email: input.allowed_email,
         http_config_path: httpConfigPath,
+        ...(receipt ? {cf_initial_redirect_uris:[...receipt.acceptedRedirectUris]} : {}),
         launcher_path: launcherPath,
         ...(input.onboarding_platform?{onboarding_platform:input.onboarding_platform}:{}),...(input.cf_mode?{cf_mode:input.cf_mode}:{}),...(input.cf_account_id?{cf_account_id:input.cf_account_id}:{}),...(input.cf_access_app_id?{cf_access_app_id:input.cf_access_app_id}:{}),
         ...(dpapiPath ? { dpapi_token_file: dpapiPath } : {}),

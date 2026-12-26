@@ -62,6 +62,7 @@ export type CfDraft = {
   zoneId: string;
   subdomain: string;
   email: string;
+  emailSource?: 'suggested' | 'manual';
   channelName: string;
 };
 export function defaultSubdomain(platform: Platform, channels: readonly ChannelView[] = []): string {
@@ -172,6 +173,7 @@ function sanitizeCfDraft(raw: Partial<CfDraft> | undefined, p: Platform): CfDraf
     zoneId: typeof raw.zoneId === 'string' ? raw.zoneId : fallback.zoneId,
     subdomain: typeof raw.subdomain === 'string' ? raw.subdomain : fallback.subdomain,
     email: typeof raw.email === 'string' ? raw.email : fallback.email,
+    ...(raw.emailSource === 'manual' || raw.emailSource === 'suggested' ? { emailSource: raw.emailSource } : {}),
     channelName: typeof raw.channelName === 'string' ? raw.channelName : fallback.channelName,
   };
 }
@@ -219,26 +221,42 @@ function isValidPage(v: unknown): v is Page {
   return typeof v === 'string' && (pages as readonly string[]).includes(v);
 }
 
-export function saveCheckpoint(draft?: SetupDraft) {
-  try {
-    sessionStorage.removeItem(LEGACY_SESSION_KEY);
-    if (!draft) {
-      localStorage.removeItem(CHECKPOINT_KEY);
-      return;
-    }
-    localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(draft));
-  } catch { /* Storage disabled. */ }
+type Slot = Pick<SetupDraft,'p'|'channelId'|'channelCreatedAt'>;
+const SLOTS_KEY='union-setup-checkpoints-v3';
+function slotKey(d:Slot){return JSON.stringify([d.p,d.channelId??null,d.channelCreatedAt??null]);}
+function readSlots():Record<string,SetupDraft> {
+  const parsed=JSON.parse(localStorage.getItem(SLOTS_KEY)??'{}');
+  const slots:Record<string,SetupDraft>=parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};
+  const legacy=JSON.parse(localStorage.getItem(CHECKPOINT_KEY)??'null');
+  if(legacy&&isValidPlatform(legacy.p)&&!slots[slotKey(legacy)]) slots[slotKey(legacy)]=legacy;
+  return slots;
 }
-
-export function loadCheckpoint(channels: ChannelView[]): { draft: SetupDraft; channel?: ChannelView } | undefined {
+function persistSlots(slots:Record<string,SetupDraft>) {
+  const current=Object.fromEntries(Object.entries(slots).filter(([,d])=>typeof d?.updatedAt==='number' && Date.now()-d.updatedAt<=MAX_AGE_MS));
+  localStorage.setItem(SLOTS_KEY,JSON.stringify(current));
+  // Remove the old slot only after its replacement was written successfully.
+  localStorage.removeItem(CHECKPOINT_KEY);
+  sessionStorage.removeItem(LEGACY_SESSION_KEY);
+}
+export function saveCheckpoint(draft?:SetupDraft) {
+  if(!draft)return;
+  try {const slots=readSlots();slots[slotKey(draft)]=draft;persistSlots(slots);}catch {/* Storage unavailable. */}
+}
+export function clearCheckpoint(target:Slot) {
+  try{const slots=readSlots();delete slots[slotKey(target)];persistSlots(slots);}catch {/* Storage unavailable. */}
+}
+export function loadCheckpoints(channels:ChannelView[]) {
+  try {return Object.values(readSlots()).map(raw=>decodeCheckpoint(raw,channels)).filter(x=>x!==undefined)
+    .sort((a,b)=>b.draft.updatedAt-a.draft.updatedAt);}catch{return [];}
+}
+export function loadCheckpoint(channels:ChannelView[]){return loadCheckpoints(channels)[0];}
+function decodeCheckpoint(raw:SetupDraft, channels: ChannelView[]): { draft: SetupDraft; channel?: ChannelView } | undefined {
   try {
-    const raw = JSON.parse(localStorage.getItem(CHECKPOINT_KEY) ?? 'null');
     if (!raw || typeof raw !== 'object') return undefined;
     if (!isValidPlatform(raw.p) || !isValidKind(raw.kind)) return undefined;
     if (raw.kind === 'stdio_openai_tunnel' && raw.p !== 'chatgpt') return undefined;
     if ((raw.kind === 'stdio_local') !== (raw.p === 'desktop')) return undefined;
     if (typeof raw.updatedAt === 'number' && Date.now() - raw.updatedAt > MAX_AGE_MS) {
-      localStorage.removeItem(CHECKPOINT_KEY);
       return undefined;
     }
     const rawTrail = Array.isArray(raw.trail) ? raw.trail.filter(isValidPage) : [];

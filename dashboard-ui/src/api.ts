@@ -266,13 +266,14 @@ export const api = {
   cfTokenSave:(api_token:string)=>request<CfTokenStatus>('/api/cloudflare/token',{method:'POST',body:JSON.stringify({api_token})}),
   cfTokenDelete:()=>request<CfTokenStatus&{deleted:boolean}>('/api/cloudflare/token',{method:'DELETE'}),
   cfInspect:(api_token?:string)=>request<{
-    accounts:{id:string;name:string;team_domain:string|null}[];
+    accounts:{id:string;name:string;team_domain:string|null;organization_status?:string;suggested_email?:string|null;email_source?:string|null}[];
     zones:{id:string;name:string;account_id:string}[];
     suggested_email:string|null;
   }>('/api/cloudflare/inspect',{method:'POST',body:JSON.stringify(api_token?{api_token}:{})}),
   cfProvision:(payload:Record<string,unknown>)=>request<{
     channel:ChannelView;
-    cloudflare:{account_id:string;app_id:string;tunnel_id:string;hostname:string;team_domain:string};
+    started:boolean;
+    cloudflare:{account_id:string;app_id:string;tunnel_id:string;hostname:string;team_domain:string;preconfigured_redirect_uris:string[]};
   }>('/api/cloudflare/provision',{method:'POST',body:JSON.stringify(payload)}),
   cfRedirectUri:(payload:{api_token?:string;redirect_uri:string;account_id?:string;app_id?:string;hostname?:string})=>request<{
     app_id:string;allowed_uris:string[];

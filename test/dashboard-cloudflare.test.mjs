@@ -207,7 +207,7 @@ test('inspectCloudflare returns non-secret accounts, team domain, active zones a
   const cf = makeFakeCf();
   const out = await inspectCloudflare({ api_token: API_TOKEN }, cf.fetchImpl);
   assert.deepEqual(out, {
-    accounts: [{ id: ACCOUNT_ID, name: 'Demo Account', team_domain: 'demo-team.cloudflareaccess.com' }],
+    accounts: [{ id: ACCOUNT_ID, name: 'Demo Account', team_domain: 'demo-team.cloudflareaccess.com', organization_status:'ready', email_source:'user', suggested_email:'owner@example.com' }],
     zones: [{ id: ZONE_ID, name: 'example.com', account_id: ACCOUNT_ID }],
     suggested_email: 'owner@example.com',
   });
@@ -224,7 +224,7 @@ test('inspectCloudflare returns non-secret accounts, team domain, active zones a
     return baseFetch(url, init);
   };
   const scoped = await inspectCloudflare({ api_token: API_TOKEN }, scopedFetch);
-  assert.deepEqual(scoped.accounts, [{ id: ACCOUNT_ID, name: 'Zone Account', team_domain: 'demo-team.cloudflareaccess.com' }]);
+  assert.deepEqual(scoped.accounts, [{ id: ACCOUNT_ID, name: 'Zone Account', team_domain: 'demo-team.cloudflareaccess.com', organization_status:'ready', email_source:'user', suggested_email:'owner@example.com' }]);
   assert.equal(scoped.zones[0].account_id, ACCOUNT_ID);
 });
 

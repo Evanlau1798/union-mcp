@@ -18,7 +18,7 @@ const input=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('computer')}),
   z.strictObject({action:z.literal('desktop')}),
   z.strictObject({action:z.literal('port'),mode:z.enum(['managed','external']),port:z.number().int().min(1024).max(65535).optional()}),
-  z.strictObject({action:z.literal('browser'),id:z.uuid(),channel_id:z.string().min(1).max(64)}),
+  z.strictObject({action:z.literal('browser'),id:z.uuid(),channel_id:z.string().min(1).max(64),expected_path:z.string().max(1024).optional()}),
   z.strictObject({action:z.literal('restart'),channel_id:z.string().min(1).max(64),created_at:z.number().int()}),
   z.strictObject({action:z.literal('diagnose'),channel_id:z.string().min(1).max(64)}),
   z.strictObject({action:z.literal('finish'),id:z.uuid()}),
@@ -87,11 +87,11 @@ export async function serveConnectionCheck(req:IncomingMessage,res:ServerRespons
     const config=channels.getConfiguration(id);
     const providers=config.providers as Record<string,string>|undefined;
     const {ego}=findEgo();
-    if(!ego||config.history_choice_required||providers?.ego_browser_executable||config.requires_restart)
+    if(!ego||(body.expected_path!==undefined&&body.expected_path!==ego)||config.history_choice_required||providers?.ego_browser_executable||config.requires_restart)
       return sendJson(res,409,{code:'BROWSER_NOT_READY'});
     egoIdentity({executable:ego});
     const channel=await change(async()=>{
-      if(!auth.isActive(session)||!store.checks.consumeBrowser(owner,body.id,id))return;
+      if(!auth.isActive(session)||!store.checks.consumeBrowser(owner,body.id,id,body.expected_path===ego))return;
       return channels.updateChannel(id,{providers:{...providers,ego_browser_executable:ego}});
     });
     if(!channel)return sendJson(res,403,{code:'BROWSER_OFFER_EXPIRED'});
@@ -99,7 +99,12 @@ export async function serveConnectionCheck(req:IncomingMessage,res:ServerRespons
   }
   if(body.action==='finish'){
     const initial=result?.state==='verified'&&!!result.channel_id&&store.checks.finish(owner,body.id);
-    return sendJson(res,200,{initial,...(initial&&{local,ego_status:findEgo().ego_status})});
+    const id=result?.state==='verified'?result.channel_id:undefined;
+    const eligible=!!id&&!!store.getChannel(id)?.managed&&local&&store.checks.offerBrowser(owner,body.id,id);
+    const config=eligible ? channels.getConfiguration(id!) : undefined;
+    const configured=Boolean((config?.providers as Record<string,string>|undefined)?.ego_browser_executable);
+    return sendJson(res,200,{initial,local,browser_eligible:eligible&&!configured,ego_configured:configured,
+      ...(eligible&&{ego_status:findEgo().ego_status})});
   }
   sendJson(res,result?200:404,result??{code:'CHECK_NOT_FOUND'});
 }

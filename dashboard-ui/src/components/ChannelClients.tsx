@@ -33,17 +33,18 @@ export function useClients(open: boolean) {
     return () => { generation.current++; };
   }, [open, attempt]);
 
-  async function install(client: Tunnel, change: (path: string) => void) {
+  async function install(client: Tunnel, change: (path: string) => void): Promise<string | undefined> {
     if (!found || installing) return;
     const id = generation.current;
     setInstalling(true);
     setFailed(undefined);
     try {
       const { path } = await api.installTunnel(client);
-      if (generation.current !== id) return;
+      if (generation.current !== id || !path?.trim()) return;
       setFound({ ...found, [client]: path });
       change(path);
       toast.success(t('已安裝並驗證用戶端'));
+      return path;
     } catch {
       if (generation.current === id) setFailed(client);
     } finally {
@@ -58,7 +59,7 @@ export function EgoStatus({ clients }: { clients: Clients }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span role="status">Ego CLI · {found === undefined ? t('檢查中...') : found === null ? c('unavailable')
-        : found.ego ? c('detected') : c('missing')}</span>
+        : found.ego ? c('detected') : found.ego_status==='unknown' ? c('unavailable') : c('missing')}</span>
       {found && !found.ego && <a href="https://lite.ego.app/" target="_blank" rel="noopener noreferrer"
         className="inline-flex min-h-8 items-center rounded-full bg-[var(--wash)] px-3 underline">
         {c('installEgo')} <span aria-hidden="true">↗</span><span className="sr-only">{c('newTab')}</span>

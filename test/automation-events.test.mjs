@@ -26,6 +26,16 @@ async function lab(t){
   return {...f,group,createEventRule};
 }
 
+test('UX60 event deadline ends an idle rule without creating a delivery',async t=>{
+  const {db,createEventRule,fake}=await lab(t), deadline=fake.now+60000;
+  const r=createEventRule({expires:deadline});
+  assert.equal(head(db,true,fake.now),deadline);
+  assert.equal(tick(db,'tester',deadline-1),0);
+  tick(db,'tester',deadline);
+  assert.equal(findRule(db,r.id).state,'ended');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM automation_runs WHERE rule_id=?').get(r.id).n,0);
+});
+
 test('task completion event fires strictly once, ignores chat text and non-completed states, and never fires retroactively',async t=>{
   const {db,store,user,actor,other,group,fake,createEventRule}=await lab(t);
   // Pre-existing completed task before rule creation must not trigger retroactively

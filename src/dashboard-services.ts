@@ -10,7 +10,7 @@ import { absolutePath } from './native.js';
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const STARTER_SCRIPT = fileURLToPath(new URL('../scripts/start-services.ps1', import.meta.url));
 const MANAGER_SCRIPT = fileURLToPath(new URL('../scripts/manage-service.ps1', import.meta.url));
-const SERVICE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+export const SERVICE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
 export type ManagedServiceStatus = {
   name: string;

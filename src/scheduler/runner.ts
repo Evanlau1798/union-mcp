@@ -10,6 +10,7 @@ import {advance,findRule,installScheduler,invalidate,recordRun,transaction,type 
 import {intervalKey,nextOccurrences} from './calendar.js';
 
 const due="state='active' AND next_at IS NOT NULL";
+const idleExpiry="state='active' AND next_at IS NULL AND expires IS NOT NULL AND json_extract(trigger,'$.type') IN ('event','condition')";
 export function head(db:DatabaseSync,external=true,now=Date.now()){
   const paused=db.prepare('SELECT paused FROM automation_control WHERE id=1').get()?.paused;
   const queued=!paused&&(db.prepare("SELECT 1 FROM automation_runs WHERE state='queued' LIMIT 1").get()||hasPendingEvents(db,external));
@@ -17,7 +18,8 @@ export function head(db:DatabaseSync,external=true,now=Date.now()){
   const stepDue=nextStepDueAt(db,external);
   const sched=paused?undefined:queued||outdated(db).length?0:db.prepare(`SELECT next_at FROM automation_rules WHERE ${due} ORDER BY next_at,id LIMIT 1`).get()?.next_at;
   const deadline=db.prepare('SELECT deadline FROM automation_pending ORDER BY deadline LIMIT 1').get()?.deadline;
-  const times=[sched,condDue,stepDue,deadline].filter((v):v is number|bigint=>v!=null).map(Number);
+  const expiry=db.prepare(`SELECT min(expires) AS at FROM automation_rules WHERE ${idleExpiry}`).get()?.at;
+  const times=[sched,condDue,stepDue,deadline,expiry].filter((v):v is number|bigint=>v!=null).map(Number);
   return times.length?Math.min(...times):undefined;
 }
 
@@ -147,8 +149,9 @@ export function tick(db:DatabaseSync,owner:string,now=Date.now(),available=()=>t
       advance(db,rule,slot.next);
     }
     if(!available())throw new Error('Scheduler maintenance');
-    if(rows.length||timedOut.changes||adjusted||queued.length||eventChanged||condChanged||stepChanged)invalidate(db);
-    return rows.length+adjusted+queued.length+eventHandled+condChanged+stepChanged+Number(timedOut.changes);
+    const ended=db.prepare(`UPDATE automation_rules SET state='ended' WHERE id IN (SELECT id FROM automation_rules WHERE ${idleExpiry} AND expires<=? ORDER BY expires,id LIMIT 16)`).run(now);
+    if(rows.length||timedOut.changes||adjusted||queued.length||eventChanged||condChanged||stepChanged||ended.changes)invalidate(db);
+    return rows.length+adjusted+queued.length+eventHandled+condChanged+stepChanged+Number(timedOut.changes)+Number(ended.changes);
   });
 }
 
