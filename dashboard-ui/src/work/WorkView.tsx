@@ -192,8 +192,9 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
     }
     return {directory,targets:Array.from(directory.values()).filter(t=>!t.archived)};
   },[raw,names]);
-  const first = !location?.automation && !local && !id && !drawer && !search && !!raw && !snapshot.failed &&
-    !raw.rooms.length && !raw.tasks.length && !raw.sessions?.length && !raw.approvals.length;
+  // Keep the entry panel full-width until the first snapshot establishes whether an inbox is needed.
+  const first = !location?.automation && !local && !id && !drawer && !search &&
+    (!raw || (!raw.rooms.length && !raw.tasks.length && !raw.sessions?.length && !raw.approvals.length));
   const sidebar=<Inbox attention={meta.data?.attention} feed={query ? results : inbox} names={names} location={location} session={session}
     edit={next=>{setDrawer(false);setEdit(next);}} open={navigate} reload={reload} search={search} develop={develop}
     manage={manageProjects} dismiss={drawer?()=>setDrawer(false):undefined}
@@ -231,7 +232,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
       enter={enter} change={change}/>}
     {location?.automation ? <Automations route={location.automation} open={automate} meta={meta} names={names} rooms={directory}
       version={version} session={session} drawer={showDrawer} reload={reload} onUnauthorized={onUnauthorized} message={(room,message)=>navigate({room,message})}/> :
-    !local && !id && data ? <Welcome attention={meta.data?.attention} automate={()=>automate()} first={first} agents={data.agents} rooms={data.rooms} change={change} enter={enter}
+    !local && !id && data ? <Welcome attention={meta.data?.attention} automate={()=>automate()} first={first} refreshFailed={first && snapshot.failed} agents={data.agents} rooms={data.rooms} change={change} enter={enter}
       back={showDrawer} local={()=>develop()} group={()=>setEdit('group')} reload={reload}/> :
     local && raw ? <Develop session={session} version={version} data={raw} failed={snapshot.failed}
       taskId={location?.task} projectId={project?.id} projects={projects} listed={!!listing}

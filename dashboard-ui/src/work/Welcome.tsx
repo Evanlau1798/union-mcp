@@ -26,8 +26,8 @@ function statusLabel(status:PrivateStatus) {
   }
 }
 
-export function Welcome({first,agents,rooms,change,enter,back,local,group,automate,attention,reload}:{
-  first:boolean; agents:Agent[]; rooms:Room[]; change:Change; enter:(room:string)=>void;
+export function Welcome({first,refreshFailed,agents,rooms,change,enter,back,local,group,automate,attention,reload}:{
+  first:boolean; refreshFailed:boolean; agents:Agent[]; rooms:Room[]; change:Change; enter:(room:string)=>void;
   attention?:number; automate:()=>void; back:()=>void; local:()=>void; group:()=>void; reload:()=>void;
 }) {
   const [busy,setBusy] = useState(false);
@@ -59,6 +59,7 @@ export function Welcome({first,agents,rooms,change,enter,back,local,group,automa
       <div>
         <img src="/union.svg?v=2" width="44" height="44" alt="" />
         <h2>{w('歡迎使用工作區')}</h2>
+        {refreshFailed && <p className="wk-empty" role="status">{w('操作失敗')} <button className="wk-link" onClick={reload}>{w('重新載入')}</button></p>}
         <div className="wk-choices">
           <button onClick={local}>
             <HugeiconsIcon icon={LaptopIcon} size={23} aria-hidden/>
