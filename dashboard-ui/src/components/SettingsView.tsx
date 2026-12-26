@@ -14,8 +14,8 @@ import { onboardingPreview, workEnabled } from '@/features';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
-import { useRef, useState } from 'react';
-import { GlassButton, GlassTabs } from '@/components/liquid-glass';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import { GlassButton, GlassSelect, GlassTabs } from '@/components/liquid-glass';
 import { VersionPanel } from './VersionPanel';
 import {
   createConfirm, GlassDialog, GlassDialogClose, GlassDialogContent,
@@ -69,6 +69,13 @@ const SAFE_BTN = 'chip link';
 
 const GROUP_CARD = 'panel divide-y divide-black/[0.07] overflow-hidden dark:divide-white/[0.08]';
 
+const narrow = () => window.matchMedia('(width < 768px)');
+function subscribeWidth(change: () => void) {
+  const query = narrow();
+  query.addEventListener('change', change);
+  return () => query.removeEventListener('change', change);
+}
+
 export function SettingsView({
   auth, onLogout, theme, onThemeChange, snapshot, onToggleFreeze, onToggleChannelPause,
   onCloseContext, onCancelJob, onDisconnectMcp, onSystemShutdown, onSystemUninstallAccepted,
@@ -76,7 +83,21 @@ export function SettingsView({
   const { groups, saveNote } = settingsLabels(useLanguage().resolved);
   const { guard } = useNavigation();
   const [group, select] = useState<(typeof groups)[number]['id']>('features');
+  const mobile = useSyncExternalStore(subscribeWidth, () => narrow().matches, () => false);
   const pane = useRef<HTMLDivElement>(null);
+  const changeGroup = (id: string | null) => {
+    const next = groups.find(item => item.id === id);
+    if (!next || guard.current) return;
+    select(next.id);
+    pane.current?.scrollTo(0, 0);
+  };
+  const categories = groups.map(({ id, label, icon }) => ({
+    value: id,
+    label: <span className="settings-item">
+      <span className={id}><HugeiconsIcon icon={icon} aria-hidden /></span>
+      {label}
+    </span>,
+  }));
   const [confirmDialog] = useState(() => createConfirm());
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec>({
     title: '', description: '', confirmLabel: t('確認'), destructive: true,
@@ -119,24 +140,20 @@ export function SettingsView({
   return (
     <div className="settings-view" data-group={group}>
       <div className="settings-rail">
-        <h1 className="px-2 text-2xl font-semibold tracking-tight max-md:sr-only">{t('設定')}</h1>
-        <nav className="glass-tools" aria-label={t('設定')}>
-          {groups.map(({ id, label, icon }) => (
+        <h1 className="px-2 text-2xl font-semibold tracking-tight">{t('設定')}</h1>
+        {mobile ? (
+          <GlassSelect className="settings-category" label={t('設定')} hideLabel tempo="quick"
+            value={group} options={categories} onValueChange={changeGroup} />
+        ) : <nav className="glass-tools" aria-label={t('設定')}>
+          {categories.map(({ value: id, label }) => (
             <GlassButton key={id} material="tinted" pull={false} tempo="quick"
               className={group === id ? 'rounded-xl settings-current' : 'rounded-xl'}
               aria-current={group === id ? 'page' : undefined}
-              onClick={() => {
-                if (guard.current) return;
-                select(id);
-                pane.current?.scrollTo(0, 0);
-              }}>
-              <span className="settings-item">
-                <span className={id}><HugeiconsIcon icon={icon} aria-hidden /></span>
-                {label}
-              </span>
+              onClick={() => changeGroup(id)}>
+              {label}
             </GlassButton>
           ))}
-        </nav>
+        </nav>}
       </div>
       <div className="page-scroll settings-pane" ref={pane}>
         {onboardingPreview && <p className="px-1 text-sm text-neutral-600 dark:text-neutral-300">{setup('previewNotice')}</p>}

@@ -11,7 +11,7 @@
 
 .settings-rail { overflow-y: auto; padding: 4px 4px 16px; }
 .settings-rail nav { display: grid; gap: 4px; padding: 7px; margin-top: 18px; }
-.settings-rail button {
+.settings-rail nav button {
   justify-content: start;
   height: auto;
   min-height: 44px;
@@ -57,13 +57,14 @@
 
 [data-group="features"] .settings-pane > .settings-prefs { margin-top: 8px; }
 
-@media (max-width: 767px) {
+@media (width < 768px) {
   .settings-view { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); padding: 0; gap: 0; }
-  .settings-rail { padding: 14px 14px 2px; }
-  .settings-rail nav { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 5px; }
-  .settings-rail button { justify-content: center; padding: 5px 0; font-size: 12px; }
-  .settings-item { flex-direction: column; gap: 2px; }
-  .settings-item > span { width: 22px; height: 22px; }
+  .settings-rail { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px 2px; overflow: clip visible; }
+  .settings-rail h1 { padding: 0 4px; }
+  .settings-category { width: min(10rem, 55%); }
+  .settings-category [role=combobox] { height: 44px; font-size: 14px; }
+  .settings-item { gap: 8px; }
+  .settings-item > span { flex: none; width: 24px; height: 24px; }
   .settings-pane { padding-inline: 14px; }
   .settings-pane > details { padding: 12px; }
   .settings-pane > details .panel > div { padding-inline: 12px; overflow-wrap: anywhere; }
