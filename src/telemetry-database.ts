@@ -179,6 +179,8 @@ export class TelemetryDatabase {
       );
 
       CREATE INDEX IF NOT EXISTS idx_requests_started ON requests(started_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_requests_finished ON requests(finished_at);
+      CREATE INDEX IF NOT EXISTS idx_requests_op ON requests(operation_id) WHERE operation_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS idx_requests_channel_seq ON requests(channel_id, seq DESC);
       CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status);
       CREATE INDEX IF NOT EXISTS idx_commands_target_status ON control_commands(target_instance, status, created_at);

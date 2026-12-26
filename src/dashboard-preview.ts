@@ -29,7 +29,7 @@ export function previewMode(options:DashboardServerOptions):Preview|undefined{
 }
 
 const workActions=new Set([
-  '/api/work','/api/work/projects','/api/work/directories','/api/work/attachments','/api/work/events',
+  '/api/activity/query','/api/work','/api/work/projects','/api/work/directories','/api/work/attachments','/api/work/events',
   '/api/work/connections','/api/work/preferences','/api/work/attachment-policy','/api/auth/logout','/api/language',
   '/api/site-theme','/api/monitoring','/api/monitoring/clear','/api/version/check',
 ]);

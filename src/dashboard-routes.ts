@@ -1,3 +1,4 @@
+import {serveActivity} from './dashboard-activity.js';
 import {channelScope} from './channel-impact.js';
 import {previewAllows,type Preview} from './dashboard-preview.js';
 import {serveCloudflare} from './dashboard-cloudflare.js';
@@ -223,6 +224,8 @@ export function createDashboardRoutes(deps:Dependencies){
       res.write(`event: snapshot\ndata: ${JSON.stringify({ ...overview, recent_requests: recentRequests })}\n\n`);
       return;
     }
+    if(pathname==='/api/activity/query'&&method==='POST')
+      return await serveActivity(req,res,store,deps.work,()=>auth.isActive(session));
     if (pathname === '/api/overview' && method === 'GET') {
       const overview = await deps.overview();
       sendJson(res, 200, overview);
