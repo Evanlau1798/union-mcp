@@ -1,4 +1,12 @@
-import { canManageChannels } from '@/features';
+import {OverviewAttention} from './OverviewAttention';
+import {Avatar} from '@/work-admin/Avatar';
+import { namesFor } from './ChannelImpact';
+import { useNavigation } from '@/navigation';
+import { settingsLabels } from './settingsLabels';
+import { languageState } from '@/i18n';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
+import { nav } from '@/work/navLabels';
+import { canManageChannels, workEnabled } from '@/features';
 import { t, translateLabel } from '@/i18n';
 import { useState } from 'react';
 import { FirstConnection, progressTitle, useSetupSession } from '@/onboarding/SetupSession';
@@ -22,10 +30,13 @@ import {
 import type { ChannelKind, ChannelView, OverviewSnapshot, RequestView } from '@/types';
 
 type Props = {
+  revision:number|null;
   snapshot: OverviewSnapshot;
   onSelectRequest: (req: RequestView) => void;
   onTool:(name:string)=>void;
-  onOpenTraffic: () => void;
+  onOpenTraffic: (channel?:string) => void;
+  onService: (id:string,action:'start'|'stop'|'restart')=>Promise<void>;
+  onPause: (id:string,paused:boolean)=>Promise<void>;
   onOpenChannels: () => void;
   onResume: (channel: ChannelView) => void;
   onConnect: (resume: boolean) => void;
@@ -40,12 +51,13 @@ function kindLabel(kind: ChannelKind, managed: boolean): string {
 }
 
 export function OverviewView({
-  snapshot,
+  snapshot,revision,
   onSelectRequest,
-  onOpenTraffic,onTool,
+  onOpenTraffic,onTool,onService,onPause,
   onOpenChannels, onConnect, onResume,
   onOpenSessions,
 }: Props) {
+  const {openGroup}=useNavigation();
   const { summary, channels, instances, active_contexts, active_jobs } = snapshot;
   const {progress} = useSetupSession();
   const [later, setLater] = useState(() => {
@@ -124,7 +136,7 @@ export function OverviewView({
       total: null,
       hint: t('累計 {0} 筆請求', summary.total_requests),
       icon: Activity01Icon,
-      onClick: onOpenTraffic,
+      onClick: ()=>onOpenTraffic(),
     },
     {
       label: t('背景工作'),
@@ -142,36 +154,55 @@ export function OverviewView({
     const jobs = jobsByChannel.get(ch.channel_id) ?? 0;
     const resume = canManageChannels && !ch.paused && !live.length && ch.setup_checks?.length === 0 && canResumeSetup(ch);
 
+    const platforms=namesFor(ch);
+    const running=ch.service_statuses.some(s=>s.running);
+    const canControl=canManageChannels&&ch.managed&&ch.service_names.length>0;
     return (
+      <div key={ch.channel_id} className="flex items-center gap-1 pr-1">
       <button
-        key={ch.channel_id}
+        aria-label={t('查看流量')+' · '+ch.name}
         type="button"
-        onClick={resume ? () => onResume(ch) : onOpenChannels}
-        aria-haspopup={resume ? 'dialog' : undefined}
-        className="overview-row flex w-full cursor-pointer flex-col gap-2 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between text-left transition hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
+        onClick={()=>onOpenTraffic(ch.channel_id)}
+        className="overview-row flex flex-1 min-w-0 cursor-pointer flex-col gap-2 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between text-left transition hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <span
             className={`size-2 shrink-0 rounded-full ${health.dot}`}
             title={health.label}
           />
+          {platforms.length ? <div className="flex -space-x-2 [&_.wk-avatar]:size-6 [&_.wk-avatar]:text-xs">
+            {platforms.slice(0,2).map(name=><Avatar key={name} agent={{name}}/>)}
+          </div> : (
           <HugeiconsIcon
             icon={ch.kind === 'http_cloudflare' ? Globe02Icon : ComputerTerminal01Icon}
             className="size-4 shrink-0 text-[#6E6E73] dark:text-[#98989D]"
           />
+          )}
           <div className="min-w-0 flex-1">
-            <div className="[overflow-wrap:anywhere] text-sm font-medium border-l-[3px] pl-2" style={{borderColor:channelColor(ch)}}>{ch.name}</div>
+            <div className="[overflow-wrap:anywhere] text-sm font-medium border-l-[3px] pl-2" style={{borderColor:channelColor(ch)}}>{platforms.join(' · ')||ch.name}</div>
             <div className="muted mt-1 text-pretty text-xs">
-              {!health.standby && kindLabel(ch.kind, ch.managed) + ' · '}{health.label}
+              {platforms.length>0&&ch.name+' · '}{!health.standby && kindLabel(ch.kind, ch.managed) + ' · '}{health.label}
             </div>
             {ch.setup_checks?.[0] && <div className="muted mt-1 text-xs"><ChannelCheck {...ch.setup_checks[0]} /></div>}
           </div>
         </div>
-        {resume ? <span className="pl-12 text-[13px] font-medium text-(--accent) xl:pl-0">{label('resume')} →</span> :
         <div className="muted flex shrink-0 flex-wrap gap-x-3 pl-12 text-xs tabular-nums xl:pl-0">
           <span>{t('工作階段')} {sessions}</span><span>{t('執行')} {inFlight}</span><span>{t('背景')} {jobs}</span>
-        </div>}
+        </div>
       </button>
+      {resume&&<GlassButton size="sm" className="chip link" onClick={()=>onResume(ch)}>{label('resume')}</GlassButton>}
+      <Menu>
+        <MenuTrigger className="size-11 shrink-0 rounded-full hover:bg-black/5 dark:hover:bg-white/10" aria-label={nav('更多操作')+' · '+ch.name}>•••</MenuTrigger>
+        <MenuContent className="wk-actions" align="end" collisionPadding={8}>
+          {canManageChannels&&canResumeSetup(ch)&&<MenuItem onSelect={()=>onResume(ch)}>{label(ch.setup_checks?.length?'checkAgain':'resume')}</MenuItem>}
+          <MenuItem onSelect={()=>onOpenTraffic(ch.channel_id)}>{t('查看流量')}</MenuItem>
+          {canManageChannels&&ch.managed&&<MenuItem onSelect={()=>void onPause(ch.channel_id,!ch.paused).catch(()=>{})}>{ch.paused?t('恢復通道'):t('暫停通道')}</MenuItem>}
+          {canControl&&<MenuItem onSelect={()=>void onService(ch.channel_id,running?'restart':'start')}>{running?t('重啟服務'):t('啟動服務')}</MenuItem>}
+          {canControl&&running&&<MenuItem onSelect={()=>void onService(ch.channel_id,'stop')}>{t('停止服務')}</MenuItem>}
+          <MenuItem onSelect={()=>openGroup('connections',ch.channel_id)}>{t('設定')}</MenuItem>
+        </MenuContent>
+      </Menu>
+      </div>
     );
   };
 
@@ -180,7 +211,10 @@ export function OverviewView({
       <div className="mx-auto flex max-w-[1760px] flex-col gap-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
           <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">{t('總覽')}</h1>
-          <span className="muted text-xs tabular-nums">{t('更新於')} {formatTime(snapshot.timestamp)}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="muted text-xs tabular-nums">{t('更新於')} {formatTime(snapshot.timestamp)}</span>
+            {canManageChannels&&<GlassButton className="chip link" size="sm" onClick={()=>openGroup('advanced')}>{t('全域急停')}</GlassButton>}
+          </div>
         </div>
 
         <section aria-label={t('關鍵運作指標')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -200,6 +234,7 @@ export function OverviewView({
           ))}
         </section>
 
+        {workEnabled&&<OverviewAttention revision={revision}/>}
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
           <div className="grid min-w-0 gap-5">
             <section aria-label={t('資源狀態')} className="panel grid grid-cols-2 gap-4 p-4 sm:p-5">
@@ -242,7 +277,7 @@ export function OverviewView({
             </section>
             <section className="flex min-w-0 flex-col gap-2">
               <div className="flex items-baseline justify-between px-1">
-                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">{t('通道狀態')}</h2>
+                <h2 className="text-xs font-semibold tracking-wide text-[#6E6E73] dark:text-[#98989D]">{settingsLabels(languageState().resolved).groups.find(g=>g.id==='connections')?.label}</h2>
                 <GlassButton size="sm" pull={false} material="tinted"
                   type="button"
                   onClick={onOpenChannels}
@@ -289,7 +324,7 @@ export function OverviewView({
               </div>
               <GlassButton size="sm" pull={false} material="tinted"
                 type="button"
-                onClick={onOpenTraffic}
+                onClick={()=>onOpenTraffic()}
                 className="chip link"
               >
                 {t('查看流量')}

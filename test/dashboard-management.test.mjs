@@ -10,7 +10,6 @@ import {writeAuthFile} from '../dist/dashboard-auth.js';
 import {serveDashboard} from '../dist/dashboard-server.js';
 import {dashboardLanguage,supportedLanguage} from '../dist/dashboard-preferences.js';
 import {DashboardChannelManager} from '../dist/dashboard-channels.js';
-
 async function fixture(t,options={}){
  const dir=await mkdtemp(path.join(tmpdir(),'union-dash-management-'));
  const artifacts=path.join(dir,'.artifacts'),authPath=path.join(artifacts,options.authName ?? 'auth.json');
@@ -30,7 +29,6 @@ async function fixture(t,options={}){
  const created=await req('/api/channels','POST',{kind:'stdio_local',slug:'editable',name:'Before'});assert.equal(created.status,201);
  return {handle,req,calls,dir,artifacts,headers,setStatuses(next){statuses=next;},setStatusGate(value){statusGate=value;}};
 }
-
 test('UI culture resolves regional and script variants, falling back to English',()=>{
  for (const [tag,expected] of [
    ['zh-HK','zh-TW'],['zh-Hant-CN','zh-TW'],['zh-MO','zh-TW'],['zh-TW','zh-TW'],
@@ -38,7 +36,6 @@ test('UI culture resolves regional and script variants, falling back to English'
    ['en-US','en'],['fr-FR','en'],['','en'],
  ]) assert.equal(supportedLanguage(tag),expected,tag);
 });
-
 test('only an authenticated local PUT can share the theme with official discovery',async t=>{
  const f = await fixture(t);
  const route = '/api/site-theme';
@@ -63,7 +60,6 @@ test('only an authenticated local PUT can share the theme with official discover
  await writeFile(path.join(f.artifacts,'site-theme.json'),'{"theme":"dark","secret":"private"}');
  assert.deepEqual(await (await discover()).json(),{product});
 });
-
 test('language preference requires login and CSRF, persists beside auth and reaches connected sessions', async t => {
  const f = await fixture(t);
  const route = '/api/language';
@@ -107,7 +103,6 @@ test('language preference requires login and CSRF, persists beside auth and reac
    }
  } finally { await reader.cancel(); }
 });
-
 test('a custom auth filename cannot be overwritten by a language change',async t=>{
  const f = await fixture(t,{authName:'language.json'});
  const file = path.join(f.artifacts,'language.json');
@@ -120,7 +115,6 @@ test('a custom auth filename cannot be overwritten by a language change',async t
  await assert.rejects(dashboardLanguage(path.join(alias,'language.json'),{language:'ja'}),{code:'LANGUAGE_WRITE_FAILED'});
  assert.deepEqual(await readFile(file),before);
 });
-
 test('invalid preference files yield safe diagnostics and allow a deliberate reset',async t=>{
  const f = await fixture(t);
  const file = path.join(f.artifacts,'language.json');
@@ -135,14 +129,12 @@ test('invalid preference files yield safe diagnostics and allow a deliberate res
  assert.equal(write.status,500);
  assert.deepEqual(await write.json(),{code:'LANGUAGE_WRITE_FAILED',message:'Could not save the language preference.'});
 });
-
 test('channel creation validates paths without password reauthentication',async t=>{
  const f=await fixture(t);
  const input={kind:'stdio_openai_tunnel',slug:'attacker-launcher',name:'Attacker launcher',autostart:true,start_immediately:true,tunnel_id:'attacker',openai_tunnel_executable:'\\\\attacker.example\\share\\payload.exe'};
  const remote=await f.req('/api/channels','POST',input);assert.equal(remote.status,400);
  assert.equal(f.handle.store.getChannel('attacker-launcher'),undefined);assert.equal(existsSync(path.join(f.artifacts,'channels','attacker-launcher')),false);assert.deepEqual(f.calls,[]);
 });
-
 test('approved local tunnel executable is pinned before optional startup',async t=>{
  const f=await fixture(t);const executable=path.join(f.dir,'openai-tunnel-client.exe');const bytes=Buffer.from('synthetic tunnel executable');await writeFile(executable,bytes);
  const created=await f.req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'stdio_openai_tunnel',slug:'pinned-tunnel',name:'Pinned tunnel',autostart:true,start_immediately:true,tunnel_id:'approved',openai_tunnel_executable:executable});
@@ -151,7 +143,6 @@ test('approved local tunnel executable is pinned before optional startup',async 
  const service=services.find(item=>item.name==='openai-tunnel-pinned-tunnel');
  assert.equal(service.executable,await realpath(executable));assert.equal(service.executable_sha256,createHash('sha256').update(bytes).digest('hex'));assert.deepEqual(f.calls,['start:openai-tunnel-pinned-tunnel']);
 });
-
 test('channel and tunnel changes use the authenticated session and CSRF without password rechecks',async t=>{
  const f=await fixture(t);
  const install=t.mock.method(DashboardChannelManager.prototype,'installTunnel',async client=>client);
@@ -167,7 +158,6 @@ test('channel and tunnel changes use the authenticated session and CSRF without 
  assert.equal(install.mock.callCount(),1);
  assert.equal(f.handle.store.getChannel('editable').name,'After');
 });
-
 test('configuration editor persists bounded provider fields and rejects arbitrary runtime paths or incompatible fields',async t=>{
  const f=await fixture(t);
  const password='SyntheticPassword#2026';
@@ -179,7 +169,6 @@ test('configuration editor persists bounded provider fields and rejects arbitrar
  assert.equal((await f.req('/api/channels/editable','PATCH',{password,launcher_path:'C:\\other.ps1'})).status,400);
  assert.equal((await f.req('/api/channels/editable','PATCH',{password,port:28331})).status,400);
 });
-
 test('version and update routes enforce authentication, CSRF, password and a fixed installation entry',async t=>{
  const f=await fixture(t);
  assert.equal((await fetch(f.handle.url+'/api/version')).status,401);
@@ -197,7 +186,6 @@ test('version and update routes enforce authentication, CSRF, password and a fix
  assert.equal((await install({...target,password})).status,202);
  assert.deepEqual(f.calls,['check',['b'.repeat(40),requestId]]);
 });
-
 test('live channel settings save without stopping, expose a pending restart, and clear only after explicit restart',async t=>{
  const f=await fixture(t);const password='SyntheticPassword#2026';
  const created=await f.req('/api/channels','POST',{password,kind:'http_cloudflare',slug:'live-edit',name:'Live',autostart:false,port:28541,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'synthetic-audience',allowed_email:'synthetic@example.test'});
@@ -212,7 +200,6 @@ test('live channel settings save without stopping, expose a pending restart, and
  const restarted=await f.req('/api/channels/live-edit/service/restart','POST',{});assert.equal(restarted.status,200);
  assert.deepEqual(f.calls,['restart:union-http-live-edit']);assert.equal(f.handle.store.getChannel('live-edit').config.requires_restart,false);
 });
-
 test('a failed credential write rolls back the staged connection files and metadata',async t=>{
  const f=await fixture(t);
  const manager=new DashboardChannelManager({repoRoot:f.dir,artifactsRoot:f.artifacts,store:f.handle.store,dbPath:path.join(f.artifacts,'telemetry.sqlite'),autostartPath:path.join(f.artifacts,'startup.json'),managedServicesPath:path.join(f.artifacts,'services.json'),
@@ -222,7 +209,6 @@ test('a failed credential write rolls back the staged connection files and metad
  await assert.rejects(manager.updateChannel('rollback-edit',{name:'Changed',port:28553,cloudflare_tunnel_token:'synthetic-not-a-token'}));
  assert.equal(await readFile(file,'utf8'),previous);assert.equal(f.handle.store.getChannel('rollback-edit').name,'Before');
 });
-
 test('channel editing rejects multiline names without saving',async t=>{
  const f=await fixture(t);const password='SyntheticPassword#2026';
  assert.equal((await f.req('/api/channels/editable','PATCH',{password,name:'First\nSecond'})).status,400);
@@ -236,7 +222,6 @@ test('channel editing rejects unsupported tunnel executable changes without savi
  assert.equal(saved.status,400);
  assert.equal(f.handle.store.getChannel('external-tunnel').config.cloudflared_executable,undefined);
 });
-
 test('configuration editing loads existing managed provider values before replacing them',async t=>{
  const f=await fixture(t);const providers={ego_browser_executable:path.join(tmpdir(),'ego.exe'),codex_daemon_home:path.join(tmpdir(),'codex-home')};
  const created=await f.req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'http_cloudflare',slug:'provider-preservation',name:'Providers',autostart:false,port:28571,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test',providers});
@@ -246,7 +231,6 @@ test('configuration editing loads existing managed provider values before replac
  const response=await f.req('/api/channels/provider-preservation/configuration');assert.equal(response.status,200);
  assert.deepEqual((await response.json()).configuration.providers,providers);
 });
-
 for(const serviceName of ['http-imported','openai-imported','legacy-worker'])test(`imported managed ${serviceName} cannot pretend to apply provider changes without an owned launcher`,async t=>{
  const f=await fixture(t);
  const startup=path.join(f.artifacts,'startup.json');
@@ -258,7 +242,6 @@ for(const serviceName of ['http-imported','openai-imported','legacy-worker'])tes
  assert.equal(f.handle.store.getChannel(serviceName).config.providers,undefined);
  assert.equal(await readFile(startup,'utf8'),before);
 });
-
 test('channel rename and listing return without waiting for native status inspection',async t=>{
  const f=await fixture(t);
  await f.req('/api/channels','POST',{password:'SyntheticPassword#2026',kind:'http_cloudflare',slug:'fast-edit',name:'Fast edit',autostart:false,port:28573,issuer:'https://synthetic.cloudflareaccess.com',public_url:'https://mcp.example.test',audience:'audience',allowed_email:'synthetic@example.test'});
@@ -497,4 +480,19 @@ test('preview keeps its account separate and refuses service changes',async t=>{
   if(preview===undefined)delete process.env.UNION_MCP_WORK_PREVIEW;
   else process.env.UNION_MCP_WORK_PREVIEW=preview;
  }
+});
+
+test('channel actions reject a changed impact scope before any side effects', async t=>{
+ const f=await fixture(t), url='/api/channels/editable';
+ const ch=(await (await f.req('/api/overview')).json()).channels.find(c=>c.channel_id==='editable');
+ const fingerprint=encodeURIComponent(JSON.stringify([ch.channel_id,ch.created_at,ch.updated_at,ch.name,ch.paused,ch.managed,ch.service_names,[]]));
+ f.headers['x-union-channel-scope']=fingerprint;
+ assert.equal((await f.req(url,'PATCH',{name:'Renamed'})).status,200);
+ for (const [route,method,body] of [['/service/restart','POST',{}],['/pause','POST',{paused:true}],['','DELETE']]) {
+   const result=await f.req(url+route,method,body);assert.equal(result.status,409,route);
+ }
+ assert.equal(f.handle.store.getChannel('editable').paused,false);
+ assert.deepEqual(f.calls,[]);
+ delete f.headers['x-union-channel-scope'];
+ assert.equal((await f.req(url+'/pause','POST',{paused:true})).status,200);
 });

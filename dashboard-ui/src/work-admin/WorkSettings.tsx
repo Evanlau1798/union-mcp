@@ -114,7 +114,7 @@ function Save(props: Confirmation & { onCancel?: () => void; unlimited?: boolean
   </>;
 }
 
-function Controls({ initial, policy }: { initial: Preferences; policy: Policy }) {
+function Controls({ initial, policy, section }: { section: string; initial: Preferences; policy: Policy }) {
   const { resolved } = useLanguage();
   const [saved, setSaved] = useState(initial);
   const [storage, setStorage] = useState(policy);
@@ -133,6 +133,7 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
   const shorter = days > 0 && (storage.days === 0 || days < storage.days);
   const retentionNote = shorter ? w('縮短保留時間會立即刪除過期附件，無法復原。') : w('達到容量上限後將無法再上傳附件。');
   return <>
+    {section==="work" && <>
     <div className="panel settings-group work-settings">
       <GlassSelect label={w('預設存取權')} tempo="quick" disabled={!local} value={access}
         onValueChange={value => { if (value === 'project' || value === 'full') setAccess(value); }}
@@ -153,6 +154,8 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
             method: 'PUT', body: JSON.stringify({ default_access: access, max_chain: chain, confirm_unlimited: unlimited, password }), signal: AbortSignal.timeout(15000),
           }));
         }} />}
+    </>}
+    {section==='images' && <>
     <h2 className="mt-3 px-1">{w('工作區附件')}</h2>
     <div className="panel settings-group work-settings">
       <GlassSelect label={t('保留時間')} tempo="quick" disabled={!local} value={String(days)}
@@ -168,11 +171,12 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
             method: 'PUT', body: JSON.stringify({ days, capacity_mb: +capacity, password }), signal: AbortSignal.timeout(15000),
           }));
         }} />}
+    </>}
     {!local && <p className="muted text-xs">{t('請在主機上進行此操作。')}</p>}
   </>;
 }
 
-export function WorkSettings({ active = true }: { active?: boolean }) {
+export function WorkSettings({ section }: { section: 'work'|'images'|'bots' }) {
   const [data, setData] = useState<[Preferences, Policy]>();
   const [failed, setFailed] = useState(false);
   const [retry, refresh] = useState(0);
@@ -186,10 +190,10 @@ export function WorkSettings({ active = true }: { active?: boolean }) {
     return () => controller.abort();
   }, [retry]);
   return <>
-    <h2 className="mt-3 px-1">{w('工作區權限與限制')}</h2>
-    {data ? <Controls initial={data[0]} policy={data[1]} /> : failed ?
+    {section==='work' && <h2 className="mt-3 px-1">{w('工作區權限與限制')}</h2>}
+    {data ? section!=='bots' && <Controls section={section} initial={data[0]} policy={data[1]} /> : failed ?
       <div role="alert">{w('無法讀取 Work 資料')} <GlassButton className="chip link" onClick={() => refresh(n => n + 1)}>{t('重試')}</GlassButton></div>
       : <p role="status">{t('載入中…')}</p>}
-    {!isolatedPreview && active && data?.[0].local && <MailSettings Confirm={Save} />}
+    {!isolatedPreview && section==='bots' && data?.[0].local && <MailSettings Confirm={Save} />}
   </>;
 }

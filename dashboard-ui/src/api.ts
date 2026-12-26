@@ -219,8 +219,9 @@ export const api = {
     });
   },
 
-  setChannelPaused(channelId: string, paused: boolean): Promise<{ channel: ChannelView }> {
+  setChannelPaused(channelId: string, paused: boolean, scope?: string): Promise<{ channel: ChannelView }> {
     return request(`/api/channels/${encodeURIComponent(channelId)}/pause`, {
+      headers:scope?{'x-union-channel-scope':scope}:{},
       method: 'POST',
       body: JSON.stringify({ paused }),
     });
@@ -292,8 +293,9 @@ export const api = {
     });
   },
 
-  deleteChannel(channelId: string): Promise<{ deleted: boolean }> {
+  deleteChannel(channelId: string, scope?: string): Promise<{ deleted: boolean }> {
     return request(`/api/channels/${encodeURIComponent(channelId)}`, {
+      headers:scope?{'x-union-channel-scope':scope}:{},
       method: 'DELETE',
     });
   },
@@ -302,8 +304,9 @@ export const api = {
     return request('/api/channels/import-autostart', { method: 'POST', body: '{}' });
   },
 
-  controlService(channelId: string, action: 'start' | 'stop' | 'restart'): Promise<Record<string, unknown>> {
+  controlService(channelId: string, action: 'start' | 'stop' | 'restart', scope?: string): Promise<Record<string, unknown>> {
     return request(`/api/channels/${encodeURIComponent(channelId)}/service/${action}`, {
+      headers:scope?{'x-union-channel-scope':scope}:{},
       method: 'POST',
       body: '{}',
     });

@@ -251,3 +251,20 @@ test('revoking an inbox takes priority over muted and pending notification state
   db.exec("DELETE FROM work_silent");
   assert.deepEqual(state(),['unpaired','unpaired']);
 });
+test('overview attention links reveal counts and receiver issues without exposing approval payloads',async t=>{
+  const {user,store,db}=fixture(t);
+  const {agent_id:id}=await user({action:'pair',name:'Preview',platform:'Muse',origin});
+  db.prepare('INSERT INTO approvals VALUES(?,?,?,?,?,?)').run('private-id',id,'write','private request',Date.now(),'private body');
+  const get=async()=>{
+    let result;
+    const res=Object.assign(new EventEmitter(),{writeHead(code){assert.equal(code,200)},end(bytes){result=JSON.parse(bytes)}});
+    await serveWork(store,new URL(origin+'/api/work/events?summary=attention'),{method:'GET'},res,true,()=>true);
+    return result;
+  };
+  assert.deepEqual(await get(),{approvals:1,issues:[{id,name:'Preview',state:'unpaired'}]});
+  const [{url}]=connections(db);
+  assert(claimInbox(db,id,origin,'one','user',url).confirm());
+  db.prepare("INSERT INTO work_waiting VALUES(?,'owner',?)").run(id,Date.now()+60000);
+  db.exec('DELETE FROM approvals');
+  assert.deepEqual(await get(),{approvals:0,issues:[]});
+});

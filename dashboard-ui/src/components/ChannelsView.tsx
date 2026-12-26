@@ -10,19 +10,9 @@ import { usesExternalTunnel } from './ChannelSetup';
 import { ChannelEditor } from './ChannelEditor';
 import { channelColor } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Add01Icon, Delete02Icon, Download01Icon, Settings02Icon, StopIcon } from '@hugeicons/core-free-icons';
-import { useState } from 'react';
+import { Add01Icon, Download01Icon, Settings02Icon } from '@hugeicons/core-free-icons';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { GlassButton } from '@/components/liquid-glass';
-import {
-  createConfirm,
-  GlassDialog,
-  GlassDialogClose,
-  GlassDialogContent,
-  GlassDialogDescription,
-  GlassDialogFooter,
-  GlassDialogIcon,
-  GlassDialogTitle,
-} from '@/components/liquid-glass/glass-dialog';
 import { toast } from '@/components/liquid-glass/glass-toast';
 import type { ChannelView, InstanceView } from '@/types';
 
@@ -59,7 +49,7 @@ export function ChannelsView(props: Props) {
   );
 }
 
-function ChannelList({
+export function ChannelList({
   channels,
   instances,
   onOpenAdd,
@@ -71,19 +61,20 @@ function ChannelList({
   onPause,
   onNavigate,
 }: Props) {
-  const [confirmDelete] = useState(() => createConfirm());
-  const [deleteTarget, setDeleteTarget] = useState<ChannelView | null>(null);
-  const [confirmInterruption] = useState(() => createConfirm());
-  const [interruption, setInterruption] = useState<{ name: string; action: 'stop' | 'pause' }>();
-  const pausing = interruption?.action === 'pause';
-  const {entry:{editor:editTarget},editChannel,closeEditor}=useNavigation();
+  const {entry:{editor:editTarget,visit},editChannel,closeEditor}=useNavigation();
   const [busyChannel, setBusyChannel] = useState<string | null>(null);
 
+  const selected=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    if(visit.channel&&selected.current&&visit.scroll===0){
+      selected.current.focus({preventScroll:true});
+      selected.current.scrollIntoView({block:'nearest'});
+    }
+  },[visit]);
   const onlineInstanceChannels = new Set(instances.filter((item) => item.status !== 'offline').map((item) => item.channel_id));
 
   const handleDeleteClick = async (ch: ChannelView) => {
-    setDeleteTarget(ch);
-    if (await confirmDelete()) {
+    if (!busyChannel) {
       setBusyChannel(ch.channel_id);
       try {
         await onDeleteChannel(ch.channel_id);
@@ -95,10 +86,6 @@ function ChannelList({
 
   const handleServiceClick = async (ch: ChannelView, action: 'start' | 'stop' | 'restart') => {
     if (busyChannel) return;
-    if (action === 'stop') {
-      setInterruption({ name: ch.name, action: 'stop' });
-      if (!(await confirmInterruption())) return;
-    }
     setBusyChannel(ch.channel_id);
     try {
       await onServiceAction(ch.channel_id, action);
@@ -164,6 +151,8 @@ function ChannelList({
               return (
                 <div
                   key={ch.channel_id}
+                  ref={visit.channel===ch.channel_id?selected:undefined}
+                  tabIndex={-1}
                   className="relative flex flex-col items-stretch gap-1 px-4 py-4 sm:gap-4 sm:px-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0 flex-1 max-sm:pr-10 sm:min-w-48">
@@ -297,10 +286,6 @@ function ChannelList({
                               className="chip"
                               onClick={() =>
                                 done(async () => {
-                                  if (!ch.paused) {
-                                    setInterruption({ name: ch.name, action: 'pause' });
-                                    if (!(await confirmInterruption())) return;
-                                  }
                                   await onPause(ch.channel_id, !ch.paused).catch(() => {});
                                 })
                               }
@@ -345,43 +330,6 @@ function ChannelList({
         </section>
       </div>
 
-      <GlassDialog alert controller={confirmDelete.controller}>
-        <GlassDialogContent>
-          <GlassDialogIcon>
-            <HugeiconsIcon icon={Delete02Icon} />
-          </GlassDialogIcon>
-          <GlassDialogTitle>{t('移除通道「{0}」？', deleteTarget?.name ?? '')}</GlassDialogTitle>
-          <GlassDialogDescription>
-            {onboardingPreview ? label('previewRemove') : t('此操作會停止該通道對應的背景服務（如有）、將其移出開機自啟動設定，並從控制台清單刪除。')}
-          </GlassDialogDescription>
-          <GlassDialogFooter>
-            <GlassDialogClose>{t('取消')}</GlassDialogClose>
-            <GlassDialogClose variant="destructive" value="confirm">
-              {t('確認移除')}
-            </GlassDialogClose>
-          </GlassDialogFooter>
-        </GlassDialogContent>
-      </GlassDialog>
-
-      <GlassDialog alert controller={confirmInterruption.controller}>
-        <GlassDialogContent>
-          <GlassDialogIcon>
-            <HugeiconsIcon icon={StopIcon} />
-          </GlassDialogIcon>
-          <GlassDialogTitle>
-            {pausing ? t('暫停「{0}」通道？', interruption?.name ?? '') : t('停止「{0}」背景服務？', interruption?.name ?? '')}
-          </GlassDialogTitle>
-          <GlassDialogDescription>
-            {pausing ? t('暫停後，這個通道會阻擋新的請求，直到恢復通道。') : t('停止後，連接此通道的 AI 客戶端將中斷連線，直到您重新啟動服務。')}
-          </GlassDialogDescription>
-          <GlassDialogFooter>
-            <GlassDialogClose>{t('取消')}</GlassDialogClose>
-            <GlassDialogClose variant="destructive" value="confirm">
-              {pausing ? t('確認暫停') : t('確認停止')}
-            </GlassDialogClose>
-          </GlassDialogFooter>
-        </GlassDialogContent>
-      </GlassDialog>
     </>
   );
 }

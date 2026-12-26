@@ -1,3 +1,4 @@
+import {useChannelImpact} from './components/ChannelImpact';
 import { t, applyLanguage, languageState, useLanguage } from '@/i18n';
 import { GlassAppearance } from './components/liquid-glass/appearance';
 import { HugeiconsIcon } from '@hugeicons/react';
@@ -9,7 +10,7 @@ import { api, ApiError } from './api';
 import { AvailableChannels } from './components/ChannelRecovery';
 import { SetupSession } from './onboarding/SetupSession';
 import { AddChannelDialog } from './components/AddChannelDialog';
-import { ChannelsView } from './components/ChannelsView';
+import { ChannelsView, ChannelList } from './components/ChannelsView';
 import { LoginView } from './components/LoginView';
 import { OverviewView } from './components/OverviewView';
 import { SessionsView } from './components/SessionsView';
@@ -212,9 +213,12 @@ export function App() {
     }
   };
 
+  const impact=useChannelImpact(snapshot?.channels);
   const handleTogglePause = async (channelId: string, paused: boolean) => {
     try {
-      await api.setChannelPaused(channelId, paused);
+      const scope=await impact.ask(channelId,paused?'pause':'resume');
+      if(!scope)return;
+      await api.setChannelPaused(channelId, paused,scope);
       await refreshOverview();
       toast(paused ? t('已熔斷通道 {0}', channelId) : t('已恢復通道 {0} 放行', channelId));
     } catch (err) {
@@ -231,8 +235,10 @@ export function App() {
   const handleServiceAction = async (channelId: string, action: 'start' | 'stop' | 'restart') => {
     const label = action === 'start' ? t('啟動') : action === 'stop' ? t('停止') : t('重啟');
     try {
+      const scope=await impact.ask(channelId,action);
+      if(!scope)return;
       await toast.promise(
-        api.controlService(channelId, action).then(() => refreshOverview()),
+        api.controlService(channelId, action,scope).then(() => refreshOverview()),
         {
           loading: t('正在{0} {1}...', label, channelId),
           success: t('已{0} {1}', label, channelId),
@@ -246,7 +252,9 @@ export function App() {
 
   const handleDeleteChannel = async (channelId: string) => {
     try {
-      await api.deleteChannel(channelId);
+      const scope=await impact.ask(channelId,'delete');
+      if(!scope)return;
+      await api.deleteChannel(channelId,scope);
       clearChannelProgress(channelId);
       await refreshOverview();
       toast.success(t('已移除通道 {0}', channelId));
@@ -397,6 +405,7 @@ export function App() {
           <NavigationContext.Provider value={navigation}>
           <SetupSession>
           <AvailableChannels.Provider value={{ channels:snapshot?.channels ?? [], run:handleServiceAction, edit:handleEditChannel }}>
+          {impact.dialog}
           <main className={`h-full w-full overflow-hidden ${tab === 'traffic' ? 'pb-[var(--bottom-nav-offset)]' : ''}`}>
             <div ref={page} className="h-full w-full">
             {!snapshot ? (
@@ -414,12 +423,13 @@ export function App() {
               </div>
             ) : <>
               <TablePage name="overview" navigation={navigation}>
-                <OverviewView
+                <OverviewView revision={workRevision}
                   snapshot={snapshot}
                   onSelectRequest={request => handleTabChange('traffic', {request})}
-                  onOpenTraffic={() => handleTabChange('traffic')}
+                  onOpenTraffic={channel => handleTabChange('traffic',channel?{channel}:undefined)}
+                  onService={handleServiceAction} onPause={handleTogglePause}
                   onTool={tool => handleTabChange('traffic', {tool})}
-                  onOpenChannels={() => handleTabChange('channels')}
+                  onOpenChannels={() => navigation.openGroup('connections')}
                   onResume={openSetup}
                   onConnect={resume => openSetup(resume ? 'continue' : 'first')}
                   onOpenSessions={() => handleTabChange('sessions')}
@@ -445,7 +455,7 @@ export function App() {
                     onEditChannel={handleEditChannel}
                     onServiceAction={handleServiceAction}
                     onDeleteChannel={handleDeleteChannel}
-                    onOpenSettings={() => handleTabChange('settings')}
+                    onOpenSettings={() => navigation.openGroup('advanced')}
                   />
                 </div>
               )}
@@ -453,6 +463,18 @@ export function App() {
                 location={navigation.entry.work} open={navigation.openWork} session={navigation.homes.work.filters} />}
               <SettingsPage active={tab === 'settings'}>
                 <SettingsView
+                  connections={<ChannelList
+                    channels={snapshot.channels}
+                    instances={snapshot.instances}
+                    onNavigate={(channel,tab) => handleTabChange(tab, {channel})}
+                    onPause={handleTogglePause}
+                    onOpenAdd={channel => openSetup(channel ?? 'choose')}
+                    onImportAutostart={handleImportAutostart}
+                    onEditChannel={handleEditChannel}
+                    onServiceAction={handleServiceAction}
+                    onDeleteChannel={handleDeleteChannel}
+                    onOpenSettings={() => navigation.openGroup('advanced')}
+                  />}
                   auth={auth}
                   onLogout={handleLogout}
                   theme={preference}

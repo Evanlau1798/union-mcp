@@ -69,6 +69,16 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
     else sendJson(res,404,{code:'NOT_FOUND'});
     return true;
   }
+  if(pathname==='/api/work/events' && method==='GET' && url.searchParams.get('summary')==='attention'){
+    const receivers=directReceivers(work);
+    const issues=work.db.prepare('SELECT id,name FROM agents ORDER BY name,id').all().flatMap(({id,name})=>{
+      const state=receivers[String(id)];
+      return ['unpaired','unavailable','offline','inactive'].includes(state)?[{id,name,state}]:[];
+    });
+    const approvals=Number(work.db.prepare('SELECT count(*) AS n FROM approvals').get()?.n);
+    sendJson(res,200,{approvals,issues});
+    return true;
+  }
   if(pathname==='/api/work/events' && method==='GET' && url.searchParams.get('summary')==='dm'){
     sendJson(res,200,{receivers:directReceivers(work)});
     return true;

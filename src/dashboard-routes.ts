@@ -1,3 +1,4 @@
+import {channelScope} from './channel-impact.js';
 import {previewAllows,type Preview} from './dashboard-preview.js';
 import {serveCloudflare} from './dashboard-cloudflare.js';
 import {createCloudflareTokenStore,type CloudflareTokenStore} from './dashboard-cloudflare-token.js';
@@ -58,6 +59,14 @@ export function createDashboardRoutes(deps:Dependencies){
    channelBusy=true;try{return await (deps.runChannelMutation?deps.runChannelMutation(work):work());}finally{channelBusy=false;}
  };
   return async (req: IncomingMessage, res: ServerResponse, url: URL, remote?: DashboardAuthManager): Promise<void> => {
+    const checkScope=(id:string)=>{
+      const expected=req.headers['x-union-channel-scope'];
+      if(expected===undefined)return;
+      const ch=store.getChannel(id);
+      if(!ch||expected!==channelScope({...ch,service_names:channels.getServiceNames(ch),
+        setup_checks:ch.managed?store.checks.history().get(id)??[]:[]}))
+        throw new UnionError('CHANNEL_BUSY','連線資料已變更，請重新確認。');
+    };
     const auth = remote ?? deps.auth;
     const authSource = authSourceFor(req);
     const httpsHost = remote ? req.headers.host : undefined;
@@ -303,6 +312,7 @@ export function createDashboardRoutes(deps:Dependencies){
     if (pauseMatch && method === 'POST') {
       const channelId = decodeURIComponent(pauseMatch[1]!);
       const body = pauseSchema.parse(await readJsonBody(req));
+      checkScope(channelId);
       const channel = store.setChannelPaused(channelId, body.paused);
       const dispatched: string[] = [];
       if (body.paused) {
@@ -453,7 +463,7 @@ export function createDashboardRoutes(deps:Dependencies){
     if (svcActionMatch && method === 'POST') {
       const channelId = decodeURIComponent(svcActionMatch[1]!);
       const action = svcActionMatch[2] as 'start' | 'stop' | 'restart';
-      const results = await mutateChannel(()=>channels.controlChannelServices(channelId, action));
+      const results = await mutateChannel(()=>{checkScope(channelId);return channels.controlChannelServices(channelId, action);});
       deps.invalidateServices();
       sendJson(res, 200, { channel_id: channelId, action, results });
       deps.broadcast();
@@ -475,7 +485,7 @@ export function createDashboardRoutes(deps:Dependencies){
 
     if (channelMatch && method === 'DELETE') {
       const channelId = decodeURIComponent(channelMatch[1]!);
-      const result = await mutateChannel(()=>channels.deleteChannel(channelId));
+      const result = await mutateChannel(()=>{checkScope(channelId);return channels.deleteChannel(channelId);});
       deps.invalidateServices();
       sendJson(res, 200, result);
       deps.broadcast();

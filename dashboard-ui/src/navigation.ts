@@ -41,6 +41,7 @@ type Visit = {
   id: string;
   tab: TabKey;
   group?: Group;
+  fromList?: boolean;
   channel?: string;
   tool?: string;
   filters: Map<string, unknown>;
@@ -56,7 +57,7 @@ type Navigation = {
   editChannel:(channel:ChannelRef)=>void;
   closeEditor:(after?:()=>void)=>void;
   picture:(url?:string)=>void;
-  openGroup: (group?:Group)=>void;
+  openGroup: (group?:Group,channel?:string)=>void;
   saveStep: (flow:SetupFlow, draft:SetupDraft, trail:string[], done:boolean)=>void;
   closeSetup: ()=>void;
   entry: Entry;
@@ -266,10 +267,12 @@ export function useDashboardNavigation(ready: boolean) {
     trigger.current=document.activeElement as HTMLElement|null;
     write({...current,picture:url,index:current.index+1});
   },[write]);
-  const openGroup = useCallback((group?: Group) => {
+  const openGroup = useCallback((group?: Group,channel?:string) => {
     const {index,visit}=active.current;
     if(guard.current || visit.tab==='settings'&&visit.group===group)return;
-    write({visit:{...createVisit('settings'),group},index:index+1});
+    if(!group&&visit.fromList){history.back();return;}
+    const fromList=visit.tab==='settings'&&!visit.group;
+    write({visit:{...createVisit('settings',channel),group,fromList},index:index+1});
   },[write]);
   const openSetup = useCallback((source:SetupSource)=>{
     const current=active.current;

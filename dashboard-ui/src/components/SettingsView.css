@@ -1,9 +1,9 @@
 .settings-view {
   display: grid;
   grid-template-columns: clamp(11rem, 21vw, 14rem) minmax(0, 1fr);
-  grid-template-rows: 1fr;
+  grid-template-rows: minmax(0,1fr);
   gap: clamp(12px, 3vw, 36px);
-  max-width: 1080px;
+  max-width: 1280px;
   height: 100%;
   margin-inline: auto;
   padding-inline: 24px 12px;
@@ -42,13 +42,31 @@
 
 [data-group="features"] .settings-pane > .settings-prefs { margin-top: 8px; }
 
+.settings-heading { padding-inline: 8px; }
+.settings-rail .settings-back,.settings-child-title { display:none }
+.settings-rail nav button {white-space:normal;text-align:start;line-height:1.35}
+.setting-title,.setting-note {display:block;overflow-wrap:anywhere}
+.setting-note {display:none}
+.settings-summary {margin:16px 10px 0;font-size:13px;text-wrap:pretty}
+.settings-advanced .panel > div {overflow-wrap:anywhere}
+.settings-heading h1:focus {outline:none}
 @media (width < 768px) {
-  .settings-view { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); padding: 0; gap: 0; }
-  .settings-rail { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px 2px; overflow: clip visible; }
-  .settings-rail h1 { padding: 0 4px; }
-  .settings-category { width: min(10rem, 55%); }
-  .settings-category [role=combobox] { height: 44px; font-size: 14px; }
-  .settings-pane { padding-inline: 14px; }
-  .settings-pane > details { padding: 12px; }
-  .settings-pane > details .panel > div { padding-inline: 12px; overflow-wrap: anywhere; }
+  .settings-view { grid-template: auto minmax(0,1fr) / minmax(0,1fr); padding:0;gap:0 }
+  .settings-rail {padding:8px 14px 0; overflow:clip}
+  .settings-heading {display:flex;align-items:center;gap:12px;padding:0 4px}
+  .settings-rail[data-detail=yes] :is(.settings-root-title,nav,.settings-summary) {display:none}
+  .settings-rail[data-detail=yes] h1 {font-size:18px;line-height:1.3}
+  .settings-child-title {display:inline}
+  .settings-rail .settings-back {display:inline-flex;gap:5px;min-height:44px;flex-shrink:0}
+  .settings-back span[aria-hidden] {font-size:24px;line-height:1}
+  .settings-pane {padding-inline:14px}
+  .settings-view:has([data-detail=no]) {grid-template-rows:minmax(0,1fr)}
+  .settings-rail[data-detail=no] {overflow-y:auto;padding-bottom:calc(var(--bottom-nav-offset) + 16px)}
+  .settings-rail[data-detail=no] + .settings-pane:not(:has([data-open])) {display:none}
+  .settings-rail nav {gap:2px;margin-top:14px;padding:6px}
+  .settings-rail nav button {min-height:62px; padding:10px 14px;font-size:16px}
+  .settings-rail .settings-current {background:transparent;color:inherit;font-weight:500}
+  .setting-note {display:block;font-size:13px;margin-top:3px;font-weight:400;color:var(--muted)}
+  .settings-advanced .panel > div {padding-inline:12px}
+  body:has(:is(.setup-dialog,.channel-history)[data-open]) header nav {visibility:hidden}
 }

@@ -110,7 +110,7 @@ export function TopBar({
     const media = matchMedia('(max-width: 767px)');
     function scroll(event: Event) {
       const el = event.target;
-      if (!media.matches || !(el instanceof HTMLElement) || !el.matches('main .page-scroll')) return;
+      if (!media.matches || !(el instanceof HTMLElement) || el.closest('.settings-view') || !el.matches('main .page-scroll')) return;
       // A category change can reset the scroll position and remove all overflow at once.
       if (el.scrollHeight <= el.clientHeight) {
         positions.delete(el);
