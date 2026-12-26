@@ -22,7 +22,7 @@ const powershell=(args,env={},stdio=options.stdio)=>execFileSync(ps,['-NoProfile
 });
 
 // A detached dashboard inherits redirected pipes and can keep a synchronous launcher waiting forever.
-const startServices=args=>powershell(['-File','scripts/start-services.ps1',...args],{},'ignore');
+const startServices=args=>powershell(['-File','scripts/start-services.ps1',...args],{UNION_DASHBOARD_RECOVERY:'1'},'ignore');
 
 // The caller includes this edit in the same compare-and-replace transaction as current.txt.
 export async function launcherEdit({root,app,plain}){
@@ -137,7 +137,29 @@ export async function launcherLanguage(auth){
   catch(error){if(error.code==='LANGUAGE_READ_FAILED')return systemLanguage();throw error;}
 }
 
-export async function recover({startup,inspect,approve,repair}){
+export async function ensureTray(startup,app=runtime,start=startServices){
+  return withStartupLock(startup,()=>{
+    const entries=load(startup).services.filter(s=>s.name==='union-tray');
+    if(!entries.length)return;
+    const [tray]=entries;
+    if(entries.length!==1||!same(tray.executable,path.join(app,'dist/union-tray.exe'))||
+       tray.identity_arguments?.[0]!=='--status-file'||!same(tray.identity_arguments[1],
+          path.join(path.dirname(startup),'dashboard/tray-status.json')))throw Error('changed');
+    // The single-service starter holds the per-user mutex and skips a running tray.
+    start(['-ConfigPath',startup,'-ServiceName','union-tray']);
+  });
+}
+
+export function installShortcuts(root,app=runtime){
+  if(!existsSync(path.join(root,'data/union-update.json'))||previewPort(path.join(root,'data')))return;
+  const menu=path.join(app,'scripts/start-menu.ps1');
+  if(!existsSync(menu))return;
+  const standard=path.join(process.env.LOCALAPPDATA??'','Union MCP');
+  if(!same(root,standard)&&!existsSync(path.join(root,'Union-Maintenance.ps1')))return;
+  powershell(['-File',menu,'-InstallRoot',root]);
+}
+
+export async function recover({startup,inspect,approve,repair,autoStart=false}){
   const file=startup+'.update.lock';
   const check=async()=>{
     if(existsSync(file))throw Error('busy');
@@ -147,7 +169,7 @@ export async function recover({startup,inspect,approve,repair}){
   };
   const first=await check();
   if(first.healthy)return true;
-  if(!await approve())return false;
+  if((!autoStart||first.pid)&&!await approve())return false;
   return withStartupLock(startup,async()=>{
     const next=await inspect();
     if(next.owner&&next.owner!==next.pid)throw Error('port');
@@ -164,7 +186,7 @@ export async function recover({startup,inspect,approve,repair}){
   });
 }
 
-export async function repairDashboard({startup,url},approve){
+export async function repairDashboard({startup,url},approve,autoStart=false){
   const name='union-dashboard',port=Number(new URL(url).port);
   const service=load(startup).services.filter(s=>s.name===name);
   const [dash]=service;
@@ -189,7 +211,7 @@ export async function repairDashboard({startup,url},approve){
     return {...state,pid,healthy};
   };
   return recover({
-    startup,inspect,
+    startup,inspect,autoStart,
     approve,
     repair:({pid,created})=>{
       if(JSON.stringify(load(startup).services.filter(s=>s.name===name))!==JSON.stringify(service))throw Error('changed');
@@ -254,29 +276,37 @@ async function credentials(auth,first,t,url){
 async function launch(){
   const root=process.env.UNION_INSTALL_ROOT;
   const action=process.argv[2]??'open';
-  if(!root||!path.isAbsolute(root)||!['open','dashboard','repair','init-auth'].includes(action))throw Error('Invalid launch');
+  if(!root||!path.isAbsolute(root)||!['open','control','dashboard','repair','init-auth'].includes(action))throw Error('Invalid launch');
   const info=action==='open'?initialize(root,runtime):installed(root);
   const {auth,startup,url}=info;
   const resolved=await launcherLanguage(auth);
   const t=(en,tw,cn,ja)=>({'en':en,'zh-TW':tw,'zh-CN':cn,ja})[resolved];
   try{
-    if(action==='init-auth'||(action==='open'&&!existsSync(auth))){
+    const first=(action==='open'||action==='control')&&!existsSync(auth);
+    if(action==='init-auth'||first){
       if(!await credentials(auth,action!=='init-auth',t,url))return;
-      if(action==='open')console.log(t('Account saved. Starting the dashboard…','已建立帳號，正在啟動控制台…',
+      if(first)console.log(t('Account saved. Starting the dashboard…','已建立帳號，正在啟動控制台…',
         '账号已创建，正在启动控制台…','アカウントを作成しました。ダッシュボードを起動しています…'));
       if(action==='init-auth'){
         dialog(t('Account saved.','已儲存帳號。','已保存账号。','アカウントを保存しました。'));
         return;
       }
     }
-    if(action==='open'){
-      await withStartupLock(startup,()=>{
-        startServices(['-ConfigPath',startup]);
-        registerProtocol(root);
-      });
-    }else{
+    const local=action==='open'||action==='control';
+    if(first){
+      await withStartupLock(startup,()=>startServices(['-ConfigPath',startup,'-ServiceName','union-dashboard']));
+    }
+    {
       const approve=()=>dialog(t('Dashboard unavailable. Restart only the dashboard?','控制台沒有回應。只重新啟動控制台嗎？','控制台没有响应。仅重新启动控制台吗？','ダッシュボードが応答しません。ダッシュボードのみ再起動しますか？'),true);
-      if(!await repairDashboard(info,approve))return;
+      if(!await repairDashboard(info,approve,local))return;
+    }
+    if(local){
+      try{await ensureTray(startup);}
+      catch{dialog(t('Dashboard ready. The tray could not start.','控制台已就緒，但系統匣啟動失敗。','控制台已就绪，但托盘启动失败。','トレイを起動できません。ダッシュボードは利用できます。'));}
+      if(action==='open'||first){
+        try{registerProtocol(root);installShortcuts(root);}
+        catch{dialog(t('Check the Start menu with Union MCP maintenance.','請使用 Union MCP 維護檢查開始選單捷徑。','请使用 Union MCP 维护检查开始菜单快捷方式。','メンテナンスでスタートメニューを確認してください。'));}
+      }
     }
     spawn('C:/Windows/explorer.exe',[url],{detached:true,stdio:'ignore',windowsHide:true}).unref();
   }catch(error){
@@ -291,7 +321,7 @@ async function launch(){
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   if(process.argv[2]==='--check'){
-    for(const name of ['node.exe','dist/dashboard.js','dist/dashboard-public/index.html','dist/union-tray.exe','dist/UnionServiceIdentity.dll','dist/UnionServiceIdentity.sha256','dist/UnionServiceNative.dll','dist/UnionServiceNative.sha256','dist/server.js','harness','scripts/repair-dashboard.ps1','scripts/uninstall.ps1','scripts/load-service-native.ps1','scripts/ServiceIdentity.cs','scripts/ServiceNative.cs'])accessSync(path.join(runtime,name));
+    for(const name of ['node.exe','dist/dashboard.js','dist/dashboard-public/index.html','dist/union-tray.exe','dist/UnionServiceIdentity.dll','dist/UnionServiceIdentity.sha256','dist/UnionServiceNative.dll','dist/UnionServiceNative.sha256','dist/server.js','harness','scripts/repair-dashboard.ps1','scripts/start-menu.ps1','scripts/install.ps1','scripts/maintenance.mjs','scripts/uninstall.ps1','scripts/load-service-native.ps1','scripts/ServiceIdentity.cs','scripts/ServiceNative.cs'])accessSync(path.join(runtime,name));
     await import('../dist/dashboard-server.js');
     await import('../dist/server-runtime.js');
     await import('../dist/dashboard-preferences.js');

@@ -62,7 +62,7 @@ test('Windows installer asks for confirmation in the Windows display language be
 test('native protocol rejects command injection and routes only exact actions',windows,t=>{
   const root=folder(t),exe=path.join(root,'Union MCP.exe');
   execFileSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/target:winexe','/r:System.Windows.Forms.dll','/out:'+exe,path.resolve('scripts/UnionLauncher.cs')]);
-  for(const arg of ['union-mcp://repair?path=evil','union-mcp://init-auth','union-mcp://dashboard/extra'])
+  for(const arg of ['union-mcp://control','union-mcp://repair?path=evil','union-mcp://init-auth','union-mcp://dashboard/extra'])
     assert.equal(spawnSync(exe,[arg],{timeout:3000}).status,2);
   const runtime=path.join(root,'runtime');
   mkdirSync(path.join(runtime,'scripts'),{recursive:true});
@@ -70,7 +70,7 @@ test('native protocol rejects command injection and routes only exact actions',w
   const src=path.join(root,'probe.cs');
   writeFileSync(src,'class Probe {static void Main(string[] args){System.IO.File.WriteAllText("action.txt",string.Join(" ",args));}}');
   execFileSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/out:'+node,src]);
-  for(const [arg,action] of [['union-mcp://repair/','repair'],['init-auth','init-auth'],['union-mcp://dashboard','dashboard']]){
+  for(const [arg,action] of [['union-mcp://repair/','repair'],['init-auth','init-auth'],['union-mcp://dashboard','dashboard'],['control','control']]){
     assert.equal(spawnSync(exe,[arg],{timeout:5000,windowsHide:true}).status,0);
     assert.equal(readFileSync(path.join(runtime,'action.txt'),'utf8'),'scripts/bootstrap.mjs '+action);
   }
@@ -94,20 +94,22 @@ test('repair requires consent, stable identity and an exclusive update lock',asy
   assert.equal(readFileSync(startup+'.update.lock','utf8'),'held');
 });
 
-test('tray selects the official dashboard and reloads the saved language',windows,t=>{
+test('tray opens only the configured local dashboard root and reloads saved language',windows,t=>{
   const dir=folder(t);
   const probe=path.join(dir,'probe.cs');
   const exe=path.join(dir,'probe.exe');
   writeFileSync(probe,`using System; using System.IO; using UnionMcpTray; class Probe { static void Main() {
     Console.OutputEncoding=new System.Text.UTF8Encoding(false);
-    Console.WriteLine(TrayApplicationContext.DashboardSite);
+    foreach(var url in new[]{"http://127.0.0.1:55901","http://localhost:28330/path?q=1#x","https://union-mcp.evanlau1798.com/dashboard","http://user@localhost:28330","http://192.168.1.10:28330"}) {
+      Console.WriteLine(TrayApplicationContext.DashboardTarget(url)??"refused");
+    }
     foreach(var lang in new[]{"zh-TW","en","ja","zh-CN"}) {
       File.WriteAllText("language.json","{\\"language\\":\\""+lang+"\\"}");
       Console.WriteLine(TrayApplicationContext.TextFor(TrayApplicationContext.Language(Path.GetFullPath("tray-status.json")), "Open", "開啟", "打开", "開く"));
     }
   }}`);
   execFileSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/codepage:65001','/main:Probe','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Drawing.dll','/out:'+exe,probe,...['TrayActions','TrayHost','UnionTray'].map(s=>path.resolve('src/tray/'+s+'.cs'))]);
-  assert.deepEqual(execFileSync(exe,[],{cwd:dir,encoding:'utf8'}).trim().split(/\r?\n/),['https://union-mcp.evanlau1798.com/dashboard','開啟','Open','開く','打开']);
+  assert.deepEqual(execFileSync(exe,[],{cwd:dir,encoding:'utf8'}).trim().split(/\r?\n/),['http://127.0.0.1:55901/','http://localhost:28330/','refused','refused','refused','開啟','Open','開く','打开']);
 });
 test('repair verifies the replacement again if the old connection closed during restart',async t=>{
   const startup=path.join(folder(t),'startup.json');
@@ -158,7 +160,8 @@ function accountPrompt(root,action,input){
     import {syncBuiltinESMExports} from 'node:module';
     // Do not start real services, dialogs or a browser from the test.
     cp.spawn=()=>process.exit(42);
-    cp.execFileSync=(_,args)=>process.exit(args.includes('scripts/start-services.ps1')?43:42);
+    cp.execFileSync=(_,args,opts)=>process.exit(args.includes('scripts/start-services.ps1')?
+      (opts.env.UNION_DASHBOARD_RECOVERY==='1'&&args.at(-1)==='union-dashboard'?43:44):42);
     syncBuiltinESMExports();
     const tty=new PassThrough();
     tty.isTTY=true;
@@ -199,4 +202,41 @@ test('first launch can resume after cancellation and save before starting servic
   assert.equal(result.status,43,result.stderr);
   assert.doesNotMatch(result.stdout,/test-only/);
   assert.equal(JSON.parse(readFileSync(auth,'utf8')).username,'test-user');
+});
+test('opening a stopped dashboard with local recovery does not prompt or enable channels',async t=>{
+  const startup=path.join(folder(t),'startup.json');
+  let state={pid:null,owner:null,healthy:false},prompts=0,starts=0;
+  const result=await boot.recover({startup,autoStart:true,inspect:async()=>({...state}),approve:()=>{prompts++;return false;},
+    repair:async()=>{starts++;state={pid:47,owner:47,healthy:true};}});
+  assert.deepEqual({result,prompts,starts},{result:true,prompts:0,starts:1});
+});
+test('automatic recovery still requests consent for a hung dashboard and rejects another owner',async t=>{
+  const startup=path.join(folder(t),'startup.json');
+  let prompts=0;
+  const attempt=owner=>boot.recover({startup,autoStart:true,inspect:async()=>({pid:32,owner,healthy:false}),
+    approve:()=>{prompts++;return false;},repair:()=>assert.fail('unapproved')});
+  assert.equal(await attempt(32),false);
+  assert.equal(prompts,1);
+  await assert.rejects(attempt(33),/port/);
+  assert.equal(prompts,1);
+});
+test('tray recovery is installation scoped and never selects a user channel',async t=>{
+  const root=folder(t),app=boot.runtime;
+  const {startup}=boot.initialize(root,app);
+  const config=JSON.parse(readFileSync(startup));
+  config.services.unshift({name:'openai-tunnel-example'});
+  writeFileSync(startup,JSON.stringify(config));
+  const calls=[];
+  await boot.ensureTray(startup,app,args=>calls.push(args));
+  assert.deepEqual(calls,[['-ConfigPath',startup,'-ServiceName','union-tray']]);
+  config.services.find(s=>s.name==='union-tray').executable=path.join(root,'unrelated.exe');
+  writeFileSync(startup,JSON.stringify(config));
+  await assert.rejects(boot.ensureTray(startup,app,()=>assert.fail('unrelated binary')),/changed/);
+});
+test('local control resumes cancelled first account setup without enabling autostart',windows,t=>{
+  const root=folder(t);
+  const {auth}=boot.initialize(root,boot.runtime);
+  assert.equal(accountPrompt(root,'control','\x03').status,0);
+  assert.equal(existsSync(auth),false);
+  assert.equal(accountPrompt(root,'control','test-user\rtest-only\rtest-only\r').status,43);
 });

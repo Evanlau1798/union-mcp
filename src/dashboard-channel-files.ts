@@ -112,6 +112,17 @@ export class DashboardChannelFiles {
 
   // Updating a launcher alone cannot change an already running HTTP process.
   flagLegacyWorkProfiles(){
+    // The maintenance terminal can have a different environment from the running dashboard.
+    const dir=path.dirname(this.dbPath);
+    const marker=path.join(dir,'custom-work.path');
+    if(path.resolve(this.workDbPath)!==path.join(dir,'work.sqlite') || existsSync(marker)){
+      if(existsSync(marker)){
+        const old=!lstatSync(marker).isSymbolicLink()&&JSON.parse(readFileSync(marker,'utf8'));
+        if(typeof old?.unionWork!=='string'||Object.keys(old).length!==1)throw Error('Invalid Work database marker.');
+      }
+      if(path.resolve(this.workDbPath)===path.join(dir,'work.sqlite'))unlinkSync(marker);
+      else writeAtomicUtf8(marker,JSON.stringify({unionWork:path.resolve(this.workDbPath)}));
+    }
     for(const channel of this.store.listChannels()){
       const config=channel.config;
       if(!channel.managed||channel.kind!=='http_cloudflare'||!config.http_config_path||

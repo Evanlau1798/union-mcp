@@ -1,4 +1,6 @@
-import { spawn } from 'node:child_process';
+import {requireIdleWork} from './maintenance.js';
+import {promisify} from 'node:util';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { constants, copyFileSync, existsSync, readFileSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,10 +83,21 @@ export type UninstallOptions = {
   services: ServiceController;
   signalTrayShutdown: () => Promise<boolean>;
   waitPid?: number;
+  maintenanceId?: string;
   spawnImpl?: typeof spawn;
+  inspectData?: (script:string,install:string,artifacts:string)=>Promise<boolean>;
 };
 
+async function inspectData(script:string,install:string,artifacts:string){
+  const {stdout}=await promisify(execFile)(PS,[
+    '-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,
+    '-InstallRoot',install,'-ArtifactsRoot',artifacts,'-InspectData',
+  ],{encoding:'utf8',windowsHide:true,timeout:30000});
+  return JSON.parse(stdout).known===true;
+}
+
 export async function runSystemUninstall(opts: UninstallOptions) {
+  if(opts.maintenanceId!==undefined && !/^[a-f0-9]{32}$/.test(opts.maintenanceId))throw new UnionError('INVALID_ARGUMENT','Invalid maintenance receipt.');
   const resolvedRepo = path.resolve(opts.repoRoot);
   const resolvedArtifacts = path.resolve(opts.artifactsRoot);
   const scriptSrc = path.join(resolvedRepo, 'scripts', 'uninstall.ps1');
@@ -131,16 +144,33 @@ export async function runSystemUninstall(opts: UninstallOptions) {
       throw new UnionError('SERVICE_ERROR', 'Managed service configuration could not be verified; nothing was stopped.');
     }
   }
+  if(opts.maintenanceId){
+    if(!seen.has('union-dashboard'))throw new UnionError('SERVICE_ERROR','Missing dashboard registration.');
+    plan.push({configFile:opts.autostartPath,name:'union-dashboard'});
+  }
   if ((process.platform==='win32'&&!plainFile(PS)) || (!opts.spawnImpl&&process.platform!=='win32') ||
       (plan.length>0&&['manage-service.ps1','load-service-native.ps1','ServiceIdentity.cs','ServiceNative.cs']
         .some(file=>!plainFile(path.join(resolvedRepo,'scripts',file))))) {
     throw new UnionError('SERVICE_ERROR','PowerShell or a required service-stop helper is missing; nothing was stopped.');
   }
   const tempDir = tmpdir();
-  const tempScript = path.join(tempDir, `union-uninstall-${randomBytes(16).toString('hex')}.ps1`);
+  const tempScript = path.join(tempDir, `union-uninstall-${opts.maintenanceId ?? randomBytes(16).toString('hex')}.ps1`);
   try { copyFileSync(scriptSrc, tempScript, constants.COPYFILE_EXCL); }
   catch { throw new UnionError('SERVICE_ERROR','Could not prepare the cleanup script; nothing was stopped.'); }
   const discardTemp=()=>{try { unlinkSync(tempScript); } catch { /* Only our exclusive new file. */ }};
+  // Inspect the same private script that will check the data again after shutdown.
+  if(opts.removeData){
+    const known=await (opts.inspectData??inspectData)(tempScript,installRoot,resolvedArtifacts).catch(()=>false);
+    if(!known){
+      discardTemp();
+      throw new UnionError('INVALID_ARGUMENT','Unrecognized or shared data. Keep the data and check the folder.');
+    }
+  }
+  try{requireIdleWork(resolvedArtifacts)}
+  catch{
+    discardTemp();
+    throw new UnionError('UPDATE_BUSY','Work or maintenance is active or cannot be verified. Nothing was stopped.');
+  }
   const traySignaled = await opts.signalTrayShutdown().catch(() => false);
   const stoppedServices: string[] = [];
   const failure = (reason: string, unconfirmed: string[], remaining: string[]) =>
@@ -157,6 +187,10 @@ export async function runSystemUninstall(opts: UninstallOptions) {
     }
   }
 
+  // The foreground PowerShell caller waits for node.exe to exit, then
+  // runs this private copy synchronously and validates its receipt.
+  if(opts.maintenanceId)return {state:'prepared' as const,uninstalling:false,remove_data:opts.removeData,
+    portable,tray_signaled:traySignaled,stopped_services:stoppedServices};
   const args = [
     '-NoProfile',
     '-NonInteractive',

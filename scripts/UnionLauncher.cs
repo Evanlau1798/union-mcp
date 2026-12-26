@@ -9,6 +9,7 @@ class UnionLauncher {
         string action;
         if (args.Length == 0) action = "open";
         else if (args.Length != 1) return 2;
+        else if (args[0] == "control") action = "control";
         else if (args[0] == "init-auth") action = "init-auth";
         else if (args[0] == "union-mcp://dashboard" || args[0] == "union-mcp://dashboard/") action = "dashboard";
         else if (args[0] == "union-mcp://repair" || args[0] == "union-mcp://repair/") action = "repair";
@@ -24,11 +25,11 @@ class UnionLauncher {
                 runtime = Path.Combine(root, "versions", version, "runtime");
             }
             var data = Path.Combine(root, "data");
-            var first = !File.Exists(current) && !File.Exists(Path.Combine(data, "dashboard", "auth.json"));
+            var first = !File.Exists(Path.Combine(data, "dashboard", "auth.json"));
             var info = new ProcessStartInfo(Path.Combine(runtime,"node.exe"),"scripts/bootstrap.mjs " + action);
             info.WorkingDirectory = runtime;
             info.UseShellExecute = false;
-            info.CreateNoWindow = action != "init-auth" && !(first && action == "open");
+            info.CreateNoWindow = action != "init-auth" && !(first && (action == "open" || action == "control"));
             info.EnvironmentVariables["UNION_INSTALL_ROOT"] = root;
             info.EnvironmentVariables.Remove("NODE_OPTIONS");
             info.EnvironmentVariables.Remove("NODE_PATH");

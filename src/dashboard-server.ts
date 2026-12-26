@@ -46,6 +46,7 @@ export type DashboardServerOptions = {
   trayStatusPath?: string;
   trayShutdownEventName?: string;
   autoStartChannels?: boolean;
+  localRecovery?: boolean;
   onSystemRestart?: (launcher?: DashboardLauncher) => Promise<void>;
   onSystemShutdown?: () => void;
   nodeExecutable?: string;
@@ -428,7 +429,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   const dispatch=work&&!preview?new WorkDispatch(work):undefined;
   if(!preview)mail?.start();
   boundPort = (server.address() as AddressInfo).port;
-  if (!preview&&existsSync(lanHandoff)) void lan.resume(lanHandoff);
+  if (!preview&&!options.localRecovery&&existsSync(lanHandoff)) void lan.resume(lanHandoff);
   if (options.autoStartChannels && !inspectOnly && preview !== 'work')
     void startAutostartChannels({ store, channels, isClosing: () => Boolean(closing), canRun: canSchedule, runExclusive: runChannelMutation, onChannelStarted: () => { cachedServices = null; serviceRevision++; refreshServices(true); } });
 
@@ -449,7 +450,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
 
   const streamTimer = setInterval(() => {
     try {
-      dispatch?.poll();
+      if(dispatch&&!existsSync(options.autostartPath+'.update.lock'))dispatch.poll();
       const revision=work?.revision();
       if(revision!==undefined&&revision!==workRevision){
         workRevision=revision;

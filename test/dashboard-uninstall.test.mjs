@@ -146,7 +146,7 @@ test('runSystemUninstall stops non-dashboard services, signals tray, and schedul
     artifactsRoot: layout.data,
     managedServicesPath: managedPath,
     autostartPath,
-    removeData: true,
+    removeData: true,inspectData:async()=>true,
     services: {
       listStatuses: async () => [],
       startService: async () => ({ started: true }),
@@ -289,7 +289,7 @@ test('uninstall does not launch cleanup when a managed service stop is unconfirm
   let launched = false;
   let tempScript;
   await assert.rejects(runSystemUninstall({
-    repoRoot: layout.runtime, artifactsRoot: layout.data, autostartPath, managedServicesPath, removeData: true,
+    repoRoot: layout.runtime, artifactsRoot: layout.data, autostartPath, managedServicesPath, removeData: true,inspectData:async()=>true,
     services: {
       listStatuses: async () => [], startService: async () => ({}),
       stopService: async () => ({ stopped: false }), restartService: async () => ({}),
@@ -336,7 +336,7 @@ test('uninstall reports a spawn failure and removes only its own temporary scrip
   let script;
   await assert.rejects(runSystemUninstall({
     repoRoot: layout.runtime, artifactsRoot: layout.data, autostartPath,
-    managedServicesPath: path.join(layout.data, 'dashboard', 'managed-services.json'), removeData: true,
+    managedServicesPath: path.join(layout.data, 'dashboard', 'managed-services.json'), removeData: true,inspectData:async()=>true,
     services: {
       listStatuses: async () => [], startService: async () => ({}),
       stopService: async () => ({ stopped: true }), restartService: async () => ({}),
@@ -422,7 +422,12 @@ test('UX60 preflight parses every service list before any side effect; later fai
     assert.deepEqual(side,[]);
   }
   writeFileSync(a,'{"services":[]}');
+  const {maintenanceFailure}=await import('../scripts/maintenance.mjs');
   await assert.rejects(runSystemUninstall(opts),e=> {
+    const notice=maintenanceFailure(e);
+    for(const service of ['alpha','beta','gamma','Union MCP'])assert.ok(notice.includes(service));
+    assert.ok(!maintenanceFailure(Error('private information')).includes('private information'));
+    assert.ok(!maintenanceFailure({...e,details:{...e.details,stopped_services:['private\nunsafe']}}).includes('unsafe'));
     assert.deepEqual(e.details.stopped_services,['alpha']);
     assert.deepEqual(e.details.unconfirmed_services,['beta']);
     assert.deepEqual(e.details.not_attempted_services,['gamma']);
@@ -458,4 +463,30 @@ test('UX60 complete preflight rejects malformed second configuration, unsafe ide
   // A legitimate repeated registration across both files must still stop each service once.
   await assert.rejects(runSystemUninstall(opts),e=>{assert.deepEqual(e.details.stopped_services,['alpha','beta']);return true});
   assert.deepEqual(side,['tray','alpha','beta','spawn']);
+});
+
+test('maintenance outside the dashboard prepares synchronous cleanup after stopping the dashboard last',async t=>{
+  const {data,runtime}=makePortableLayout(t);
+  const startup=path.join(data,'union-autostart.json'),stopped=[];
+  writeFileSync(path.join(runtime,'scripts','uninstall.ps1'),'# synthetic');
+  writeFileSync(startup,JSON.stringify({services:[svc('union-dashboard'),svc('union-tray')]}));
+  const maintenanceId=(await import('node:crypto')).randomBytes(16).toString('hex');
+  const result=await runSystemUninstall({repoRoot:runtime,artifactsRoot:data,autostartPath:startup,
+    managedServicesPath:path.join(data,'dashboard','managed-services.json'),removeData:false,maintenanceId,
+    services:{stopService:async(_,name)=>{stopped.push(name);return {stopped:true};}},
+    signalTrayShutdown:async()=>false,spawnImpl:()=>assert.fail('no detached process for TUI')});
+  const prepared=path.join(tmpdir(),'union-uninstall-'+maintenanceId+'.ps1');
+  t.after(()=>rmSync(prepared,{force:true}));
+  assert.equal(result.state,'prepared');
+  assert.equal(readFileSync(prepared,'utf8'),'# synthetic');
+  assert.deepEqual(stopped,['union-tray','union-dashboard']);
+});
+test('erasure refuses unknown nested data and preserves the runnable installation', {skip:process.platform!=='win32'}, t=>{
+  const {installRoot,data}=makePortableLayout(t);
+  const extra=path.join(data,'dashboard','personal notes.txt');
+  writeFileSync(extra,'private');
+  assert.throws(()=>execFileSync(PS,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',UNINSTALL_PS1,
+    '-ArtifactsRoot',data,'-InstallRoot',installRoot,'-RemoveData','-SkipTask','-SkipShortcut','-SkipProtocol'],{stdio:'pipe'}),/unrecognized/i);
+  assert.equal(readFileSync(extra,'utf8'),'private');
+  assert.ok(existsSync(path.join(installRoot,'Union MCP.exe')));
 });

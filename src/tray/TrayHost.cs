@@ -200,7 +200,7 @@ namespace UnionMcpTray
                 {
                     if (!options.NoBrowserOnDuplicate)
                     {
-                        TrayApplicationContext.OpenDashboard();
+                        TrayApplicationContext.OpenDashboard(options.DashboardUrl);
                     }
                     return 0;
                 }

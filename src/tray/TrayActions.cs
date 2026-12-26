@@ -9,11 +9,19 @@ namespace UnionMcpTray
 {
     internal sealed partial class TrayApplicationContext
     {
-        internal const string DashboardSite = "https://union-mcp.evanlau1798.com/dashboard";
-
-        internal static void OpenDashboard()
+        internal static string DashboardTarget(string configured)
         {
-            try { Process.Start(new ProcessStartInfo { FileName = DashboardSite, UseShellExecute = true }); }
+            if (!IsSafeLoopbackUrl(configured)) return null;
+            return new Uri(configured).GetLeftPart(UriPartial.Authority) + "/";
+        }
+
+        private void OpenDashboard() { OpenDashboard(_options.DashboardUrl); }
+
+        internal static void OpenDashboard(string configured)
+        {
+            var target = DashboardTarget(configured);
+            if (target == null) return;
+            try { Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true }); }
             catch { }
         }
 
@@ -53,7 +61,7 @@ namespace UnionMcpTray
         {
             Uri uri;
             if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return false;
-            if (uri.Scheme != Uri.UriSchemeHttp) return false;
+            if (uri.Scheme != Uri.UriSchemeHttp || uri.UserInfo.Length != 0 || uri.Port < 1) return false;
             return string.Equals(uri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase);
         }

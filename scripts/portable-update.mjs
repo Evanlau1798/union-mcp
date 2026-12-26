@@ -1,4 +1,5 @@
-import {launcherEdit,registerProtocol} from './bootstrap.mjs';
+import { requireIdleWork } from './maintenance-guard.mjs';
+import {launcherEdit,registerProtocol,installShortcuts} from './bootstrap.mjs';
 import {replaceTunnelBinding,tunnelCommand} from '../dist/tunnel-command.js';
 import path from 'node:path';
 import {existsSync} from 'node:fs';
@@ -160,7 +161,7 @@ async function registrations(config,configFile,app,plain,previous){
   return {files,services:[...services.values()],targets:[...targets.values()],replacements,dash};
 }
 
-export async function portableUpdate({configFile,configuration:config,expectedReleaseCommit,migrate=false,plain,smoke,powershell,progress,prepare,idle,drain}){
+export async function portableUpdate({configFile,configuration:config,expectedReleaseCommit,migrate=false,maintenance,plain,smoke,powershell,progress,prepare,idle,drain}){
   const data=path.dirname(configFile);
   const root=await plain(config.portable_root??path.join(data,'updates/portable'));
   const startup=await plain(config.startup_config,true,true);
@@ -168,12 +169,21 @@ export async function portableUpdate({configFile,configuration:config,expectedRe
   const lock=await open(lockPath,'wx',0o600);
   const parent=process.ppid;
   try {
+    requireIdleWork(data,!!maintenance);
     progress('release');
-    const release=await latestPublishedRelease();
+    const release=maintenance?.release??await latestPublishedRelease();
     if(!migrate && release.commit!==expectedReleaseCommit)throw Error('Release changed');
-    const previous=migrate?await migrationRoot(config,plain):local;
-    const build=installedBuild(pathToFileURL(path.join(previous,'dist/build-info.json')));
+    const previous=migrate?await migrationRoot(config,plain):maintenance?.previous??local;
+    const stamp=path.join(previous,'dist/build-info.json');
+    const build=installedBuild(pathToFileURL(stamp));
+    // Only the verified repair bundle may replace a missing stamp. Never use
+    // this fallback for a conflicting or malformed stamp, or for an upgrade.
+    if(maintenance?.action==='repair'&&!existsSync(stamp)){
+      const pkg=JSON.parse(await readFile(await plain(path.join(previous,'package.json'),true,true),'utf8'));
+      if(pkg.name==='union-mcp'&&'v'+pkg.version===release.tag)build.commit=release.commit;
+    }
     if(!build.commit || !/^v\d+\.\d+\.\d+$/.test(release.tag))throw Error('Installed revision invalid');
+    if(maintenance?.action==='repair' && build.commit!==release.commit)throw Error('Release changed');
     if(build.commit!==release.commit){
       const url='https://api.github.com/repos/Evanlau1798/union-mcp/compare/'+build.commit+'...'+release.commit+'?per_page=1&page=2';
       const check=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(10000)});
@@ -187,7 +197,7 @@ export async function portableUpdate({configFile,configuration:config,expectedRe
     const native=(mode,file,extra=[])=>powershell(script('update-services.ps1'),['-Mode',mode,'-ConfigPath',file,'-UpdaterPid',String(process.pid),...extra]);
     await native('Private',configFile,['-DirectoryPath',dir]);
     progress('prepare');
-    const app=await downloadBundle(release,dir);
+    const app=maintenance?await maintenance.extract(dir):await downloadBundle(release,dir);
     await smoke(node(app),entry(app),path.join(dir,'smoke'));
     progress('preflight');
     const {files,services,targets,replacements,dash}=await registrations(config,configFile,app,plain,previous);
@@ -196,12 +206,13 @@ export async function portableUpdate({configFile,configuration:config,expectedRe
     await writeFile(newFile,bytes({services:services.map(s=>replacements.get(s.name)??s)}));
     const status=async file=>(await powershell(script('manage-service.ps1'),['-Mode','Status','-ConfigPath',file])).services;
     const current=await status(oldFile);
-    if(current.some(s=>s.ambiguous)||!current.find(s=>s.name===dash.name)?.pid)invalid();
-    await verify(dash,entry(previous,true));
+    const dashboard=current.find(s=>s.name===dash.name);
+    if(current.some(s=>s.ambiguous)||!dashboard||(!dashboard.pid&&!maintenance))invalid();
+    if(dashboard.pid)await verify(dash,entry(previous,true));
     const active=targets.filter(t=>current.find(s=>s.name===t.service)?.running);
     const names=active.map(t=>t.service);
     if(current.find(s=>s.name==='union-tray')?.running)names.push('union-tray');
-    names.push(dash.name);
+    if(dashboard.pid)names.push(dash.name);
     const probe=async(file,exe,base,mode)=>{
       if(!active.length)return;
       const probeFile=file+'.'+mode;
@@ -237,16 +248,21 @@ export async function portableUpdate({configFile,configuration:config,expectedRe
         if (result.services?.[0]?.name!==name)invalid();
       }
       stage='health';reason='health_failed';progress(stage);
+      if(!names.length)return;
       await waitHealthy(async()=>{
-        await verify(dash,entry(dir,true));
+        if(dashboard.pid)await verify(dash,entry(dir,true));
         await probe(file,exe,dir,'Snapshot');
         if(active.some(t=>t.health_url_file || services.find(s=>s.name===t.service)?.ready_port))await probe(file,exe,dir,'Verify');
       });
     };
     const before=await status(oldFile);
-    for(const name of replacements.keys())if(before.find(s=>s.name===name)?.pid!==current.find(s=>s.name===name)?.pid)invalid();
+    for(const name of replacements.keys()){
+      const a=current.find(s=>s.name===name),b=before.find(s=>s.name===name);
+      if(!a||!b||b.ambiguous||a.pid!==b.pid||a.running!==b.running||a.created!==b.created)invalid();
+    }
+    requireIdleWork(data,!!maintenance);
     progress('switch');
-    if(!migrate){
+    if(!migrate&&!maintenance){
       const closed=once(process,'disconnect',{signal:AbortSignal.timeout(20000)});
       process.send('shutdown-dashboard');
       await closed;
@@ -254,13 +270,13 @@ export async function portableUpdate({configFile,configuration:config,expectedRe
     const applied=[];
     let starting=false;
     try {
-      if(migrate)await stop(oldFile,dash.name);
-      for(let attempt=0;!migrate && attempt<100;attempt++){
+      if(migrate||maintenance&&dashboard.pid)await stop(oldFile,dash.name);
+      for(let attempt=0;!migrate && !maintenance && attempt<100;attempt++){
         try{process.kill(parent,0);}catch{break;}
         if(attempt===99)throw Error('Dashboard still active');
         await delay(150);
       }
-      for(const name of names.slice(0,-1))await stop(oldFile,name);
+      for(const name of names.filter(n=>n!==dash.name))await stop(oldFile,name);
       reason='launcher_failed';
       for(const edit of edits){
         await replaceChecked(edit.file,edit.before,edit.after);
@@ -269,7 +285,7 @@ export async function portableUpdate({configFile,configuration:config,expectedRe
       progress('startup');
       starting=true;
       await start(newFile,app,node(app));
-      try {registerProtocol(root);}
+      try {if(!maintenance)registerProtocol(root);installShortcuts(root,app);}
       catch {console.error('warning=protocol_registration_failed');}
       return {status:'updated',commit:release.commit,release_tag:release.tag};
     } catch {

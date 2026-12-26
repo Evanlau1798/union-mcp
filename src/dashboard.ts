@@ -177,6 +177,8 @@ async function main(): Promise<void> {
     if (!handleRef) { process.exit(0); return; }
     closing ??= handleRef.close().finally(() => process.exit(0));
   };
+  const recovery=process.env.UNION_DASHBOARD_RECOVERY==='1';
+  delete process.env.UNION_DASHBOARD_RECOVERY;
   const handle = await serveDashboard({
     port: cfg.port,
     repoRoot,
@@ -186,7 +188,8 @@ async function main(): Promise<void> {
     autostartPath: cfg.autostartPath,
     managedServicesPath: cfg.managedServicesPath,
     staticDir: cfg.staticDir,
-    autoStartChannels: true,
+    autoStartChannels: !recovery,
+    localRecovery: recovery,
     onSystemRestart: prepareRestart,
     onSystemShutdown: shutdown,
   });

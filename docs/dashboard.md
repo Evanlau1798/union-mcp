@@ -36,7 +36,9 @@ Open [the local dashboard](http://127.0.0.1:28330) and sign in. If you change th
 
 ## Dashboard recovery
 
-The Windows tray opens [the official dashboard page](https://union-mcp.evanlau1798.com/dashboard). If local network permission is blocked, open [the local URL](http://127.0.0.1:28330) on the PC or use your configured port. If the dashboard is unresponsive, choose the repair option on the official page and allow `union-mcp://repair` to open the registered application. Confirm the dashboard-only restart locally. Wait for any active update to finish first. Resolve port conflicts and unknown process ownership without stopping unrelated processes.
+The Windows tray opens the local dashboard directly at http://127.0.0.1:28330 or your configured port. No website is needed. If the dashboard has stopped, choose Union MCP in Start to bring back the dashboard and tray. Stopped MCP channels stay off.
+
+If the dashboard is unresponsive, confirm the local restart. Wait for any update to finish. To check files, repair shortcuts, update or uninstall, run the install command again or open Union MCP Maintenance in Start. Uninstalling keeps your data by default. Offline runtime repair requires a verified copy of the same release. If the port belongs to another process, check the configured port before trying again. Never terminate an unrelated process.
 
 For a password reset with the v1.2.1 launcher, open PowerShell in the folder containing the stable `Union MCP.exe` shown on the login page. This is normally `%LOCALAPPDATA%\Union MCP` for a PowerShell installation or `.artifacts\updates\portable` under the original repository after source migration. Run the following command and enter the credentials at the local prompt.
 

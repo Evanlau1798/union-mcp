@@ -106,6 +106,10 @@ export async function serveWork(work:WorkStore, url:URL, req:IncomingMessage, re
   if (pathname === '/api/work' && (method==='GET'||method==='POST')){
     const input:Record<string,unknown>=method==='GET'?{action:'snapshot'}:z.record(z.string(),z.unknown()).parse(await readJsonBody(req,3*1024*1024));
     if(typeof input.action==='string')input.action=input.action.trim();
+    // Recheck after reading the body. Maintenance may have started during upload.
+    if(!['snapshot','get','wait','image','read_chat','read_attachment','list_shares','stop'].includes(String(input.action))&&available?.()===false){
+      sendJson(res,409,{code:'UPDATE_BUSY'});return true;
+    }
     if(input.action==='pair'){
       const origin=input.origin;
       if(origin!==undefined){

@@ -1,3 +1,4 @@
+import { requireIdle, requireIdleWork } from './maintenance-guard.mjs';
 import { dashboardTarget } from './update-dashboard.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -56,7 +57,7 @@ async function smoke(node, entry, state) {
   } finally { clearTimeout(timer); await client.close(); }
 }
 
-export async function updateInstallation(configFile, localCommit, expectedReleaseCommit, migrate=false) {
+export async function updateInstallation(configFile, localCommit, expectedReleaseCommit, migrate=false, maintenance) {
   let stage = 'configuration', release, lock, lockPath, changed = false, configuration, previous, candidate;
   let nativeCounter = 0;
   const originals = [];
@@ -89,16 +90,7 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     return JSON.parse((await readFile(output, 'utf8')).trim());
   }
   const control = (mode, extra = []) => powershell(controller, ['-Mode', mode, '-ConfigPath', configFile, '-UpdaterPid', String(process.pid), ...extra]);
-  async function idle() {
-    for (const target of configuration.targets) {
-      let state;
-      try { state = JSON.parse(await readFile(path.join(target.state_directory, 'state.json'), 'utf8')); }
-      catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-      if (!state || state.version !== 1 || !state.jobs || !state.operations || typeof state.jobs !== 'object' || typeof state.operations !== 'object' || Array.isArray(state.jobs) || Array.isArray(state.operations)) throw new Error('Invalid durable state.');
-      if (Object.values(state.jobs).some(job => ['running', 'queued'].includes(job.status)) ||
-          Object.values(state.operations).some(op => ['reserved', 'dispatched'].includes(op.dispatch_state))) throw new Error('Active work prevents updates.');
-    }
-  }
+  const idle=()=>requireIdle(configuration.targets);
   async function drain() {
     const directories = [...new Set(configuration.targets.map(target => target.state_directory.toLowerCase()))];
     const deadline = Date.now() + 30000;
@@ -133,7 +125,7 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     throw new Error('Runtime readiness failed.');
   }
   const start = () => powershell(starter, ['-ConfigPath', startupConfig], 45000 + configuration.targets.length * 25000);
-  const progress = value => { stage=value; console.error('stage='+value); };
+  const progress = value => { stage=value; if(maintenance?.progress)maintenance.progress(value);else console.error('stage='+value); };
   const report = async result => {
     if (release) await writeFile(path.join(release, 'result.json'), JSON.stringify({ ...result, at: new Date().toISOString() }, null, 2), { mode: 0o600 });
     return result;
@@ -144,10 +136,10 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     if(expectedReleaseCommit!==undefined&&(!commitPattern.test(expectedReleaseCommit)||localCommit!==undefined))throw Error('Invalid release commit selection.');
     configFile = await plain(configFile, true);
     configuration = JSON.parse(await readFile(configFile, 'utf8'));
-    if (migrate || (expectedReleaseCommit && process.send)) {
+    if (migrate || (expectedReleaseCommit && (process.send || maintenance))) {
       const {portableUpdate}=await import('./portable-update.mjs');
       return await portableUpdate({
-        configFile,configuration,expectedReleaseCommit,migrate,plain,smoke,powershell,progress,
+        configFile,configuration,expectedReleaseCommit,migrate,maintenance,plain,smoke,powershell,progress,
         prepare:dir=>{runDirectory=dir;},idle,drain,leases,
       });
     }
@@ -169,6 +161,7 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
     }
     lockPath = configuration.startup_config + '.update.lock';
     lock = await open(lockPath, 'wx', 0o600);await lock.writeFile(JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    requireIdleWork(path.dirname(configFile),false);
     const updates = await plain(path.join(configuration.repository, '.artifacts', 'updates'));await mkdir(updates, { recursive: true });
     release = path.join(updates, randomBytes(12).toString('hex'));await mkdir(release);
     runDirectory = release;await control('Private', ['-DirectoryPath', release]);
@@ -232,6 +225,7 @@ export async function updateInstallation(configFile, localCommit, expectedReleas
       await writeFile(path.join(release, `launcher-${index}.before`), original.bytes, { flag: 'wx', mode: 0o600 });
     }
     await writeFile(path.join(release, 'transaction.json'), JSON.stringify({ previous, candidate, commit: latest, release_tag:published?.tag, launchers: originals.map(o => o.path) }, null, 2));
+    requireIdleWork(path.dirname(configFile),false);
     changed = true;
     for (const original of originals) {
       if (!(await readFile(original.path)).equals(original.bytes)) throw new Error('Launcher changed before replacement.');
