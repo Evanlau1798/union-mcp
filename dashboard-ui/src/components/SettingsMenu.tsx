@@ -1,11 +1,18 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { useNavigation, type Group } from '@/navigation';
 import { t } from '@/i18n';
 import { GlassButton } from './liquid-glass';
 
+const query = '(min-width:768px)';
+function subscribe(notify:()=>void){
+  const media=matchMedia(query);
+  media.addEventListener('change',notify);
+  return ()=>media.removeEventListener('change',notify);
+}
 type Item = {id:Group; label:string; note:string};
 export function SettingsMenu({groups,selected}:{groups:readonly Item[];selected?:Group}){
   const {openGroup}=useNavigation();
+  const desktop=useSyncExternalStore(subscribe,()=>matchMedia(query).matches,()=>true);
   const current=groups.find(item=>item.id===selected);
   const root=useRef<HTMLDivElement>(null);
   const last=useRef(selected);
@@ -30,7 +37,7 @@ export function SettingsMenu({groups,selected}:{groups:readonly Item[];selected?
       {groups.map(({id,label,note})=>
         <GlassButton key={id} data-category={id} material="tinted" pull={false} tempo="quick"
           className={selected===id||!selected&&id==='features'?'rounded-xl settings-current':'rounded-xl'}
-          aria-current={selected===id?'page':undefined} onClick={()=>openGroup(id)}>
+          aria-current={(selected??(desktop?'features':undefined))===id?'page':undefined} onClick={()=>openGroup(id)}>
           <span className="setting-title">{label}<span className="setting-note">{note}</span></span>
         </GlassButton>)}
     </nav>

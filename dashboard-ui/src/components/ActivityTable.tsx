@@ -3,7 +3,7 @@ import { t, useLanguage, translateLabel } from '@/i18n';
 import { type CSSProperties, type ReactNode, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Image01Icon } from '@hugeicons/core-free-icons';
-import { activityCwd, sameActivity, taskKey, type ConnectionTask } from '../../../src/dashboard-connections';
+import { activityCwd, sameActivity, type ConnectionTask } from '../../../src/dashboard-connections';
 import { describeRequest } from '../../../src/dashboard-request-summary';
 import { api } from '@/api';
 import { useNavigation } from '@/navigation';
@@ -25,6 +25,9 @@ type Props = {
   threshold?: number;
   empty: ReactNode;
   loading?: boolean;
+  dated?: boolean;
+  from?: number;
+  carryLabel?:string;
   onReadHistory?: () => void;
 };
 
@@ -73,14 +76,14 @@ function isFull(row?: Activity): row is RequestView {
 
 type RowProps = {
   row: Activity;
+  dated?:boolean;
+  carried?:string;
   name: string;
   bot?: string;
   color: string;
   threshold: number;
   stage?: ConnectionTask['stage'];
   start: number;
-  cwd?: string;
-  command?: string;
   inspect: (row: Activity) => void;
 };
 
@@ -95,10 +98,10 @@ function timelineCommand(row: Activity) {
   return localized + text.slice(cursor);
 }
 
-const ActivityRow = memo(function ActivityRow({ row, name, bot, color, threshold, stage, start, cwd, command, inspect }: RowProps) {
-  useLanguage();
-  const text = (isFull(row) && describeRequest(row, translateLabel).command) || command || timelineCommand(row) || toolLabel(row);
-  const dir = cwd || row.cwd || (isFull(row) && activityCwd(row)) || '';
+const ActivityRow = memo(function ActivityRow({ row, dated, carried, name, bot, color, threshold, stage, start, inspect }: RowProps) {
+  const {resolved}=useLanguage();
+  const text = (isFull(row) && describeRequest(row, translateLabel).command) || timelineCommand(row) || toolLabel(row);
+  const dir = row.cwd || (isFull(row) && activityCwd(row)) || '';
   const split = Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\'));
   const status = stage === 'queued' ? t('排隊中') : stage ? t('執行中') : requestStatus[row.status].label;
   return (
@@ -110,9 +113,13 @@ const ActivityRow = memo(function ActivityRow({ row, name, bot, color, threshold
         const next = e.key === 'ArrowDown' ? e.currentTarget.nextElementSibling : e.currentTarget.previousElementSibling;
         if (next instanceof HTMLButtonElement) next.focus();
       }}>
-      <time className="muted tabular-nums">{formatTime(start)}</time>
+      <time className="muted tabular-nums" title={new Date(start).toLocaleString(resolved,{timeZoneName:'shortOffset'})}>
+        {dated&&<span className="act-day">{new Date(start).toLocaleDateString(resolved,{month:'numeric',day:'numeric'})} </span>}
+        {formatTime(start)}
+      </time>
       <span className="activity-tool min-w-0">
         <span className="flex items-center gap-1.5">
+          {carried&&<span className="act-carry">{carried}</span>}
           <b className="truncate font-mono" title={toolLabel(row)}>{toolLabel(row)}</b>
           {failed(row) && <HugeiconsIcon icon={Alert02Icon} className="size-4 shrink-0 text-red-500" />}
           {row.has_images && <HugeiconsIcon icon={Image01Icon} aria-label={t('含圖片')} className="size-4 shrink-0 text-blue-500" />}
@@ -135,8 +142,8 @@ const ActivityRow = memo(function ActivityRow({ row, name, bot, color, threshold
     </button>
   );
 }, (a,b) => {
-  if (a.inspect !== b.inspect || a.name !== b.name || a.bot !== b.bot || a.color !== b.color || a.stage !== b.stage ||
-    a.start !== b.start || a.threshold !== b.threshold || a.cwd !== b.cwd || a.command !== b.command) return false;
+  if (a.dated!==b.dated||a.carried!==b.carried||a.inspect !== b.inspect || a.name !== b.name || a.bot !== b.bot || a.color !== b.color || a.stage !== b.stage ||
+    a.start !== b.start || a.threshold !== b.threshold) return false;
   if (a.row === b.row) return true;
   const fields = Object.keys(a.row) as (keyof Activity)[];
   return fields.length === Object.keys(b.row).length && fields.every(key => a.row[key] === b.row[key]);
@@ -190,13 +197,11 @@ function Inspection(props: Props) {
 }
 
 export function ActivityTable(props: Props) {
-  const {rows, channels, tasks, timestamp, ticking, threshold, empty, loading, onReadHistory} = props;
+  const {rows, channels, timestamp, ticking, threshold, empty, loading, onReadHistory} = props;
   const { entry: { visit, selected }, inspect } = useNavigation();
   const list = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLElement | null>(null);
   const restored = useRef(false);
-  const active = new Map(tasks.map(task => [task.request.request_id, task]));
-  const background = new Map(tasks.filter(t => t.background && t.request.operation_id).map(t => [t.key, t]));
   useLayoutEffect(() => {
     if (!restored.current && !loading && rows.length && list.current) {
       list.current.scrollTop = visit.listScroll;
@@ -225,21 +230,19 @@ export function ActivityTable(props: Props) {
           if (visit.listScroll > 5) onReadHistory?.();
         }}>
         {!rows.length && <div role="status" className="muted grid min-h-32 place-items-center text-sm">{loading ? t('載入中…') : empty}</div>}
-        <ActivityClock timestamp={timestamp} ticking={ticking && (background.size > 0 || rows.some(r => r.status === 'running'))}>
+        <ActivityClock timestamp={timestamp} ticking={ticking && rows.some(r => r.status === 'running')}>
           {windowed.before > 0 && <div aria-hidden style={{height:windowed.before}} />}
           {rows.slice(windowed.start, windowed.end).map(row => {
             const channel = channels.get(row.channel_id);
-            const job = row.operation_id && background.size
-              ? background.get(taskKey(row)) : undefined;
-            const task = job && sameActivity(job.request, row) ? job :
-              row.status === 'running' ? active.get(row.request_id) : undefined;
-            return <ActivityRow key={row.request_id} row={row} inspect={inspect}
+            // A later SSE job snapshot must never rewrite a historical page.
+            const stage=row.status!=='running'?undefined:row.job_status==='queued'?'queued':
+              row.job_started_at!=null||['mcp','browser_use','computer_use'].includes(row.tool)||row.tool.startsWith('codex_')?'downstream':'processing';
+            return <ActivityRow key={row.request_id} dated={props.dated}
+              carried={props.from!==undefined&&row.started_at<props.from?props.carryLabel:undefined} row={row} inspect={inspect}
               name={sourceName(row, props)} color={channelColor(channel)}
               bot={workEnabled && row.bot_id ? props.sources.get(row.bot_id) || 'Bot' : undefined}
               threshold={channel?.config.monitoring?.slow_ms ?? threshold ?? 2000}
-              stage={task?.stage ?? (row.status === 'running' ? 'processing' : undefined)}
-              start={task ? Math.min(task.startedAt, row.started_at) : row.started_at}
-              cwd={task?.cwd} command={task?.background && row.seq ? undefined : task?.command} />;
+              stage={stage} start={Math.min(row.job_started_at??row.started_at,row.started_at)}/>;
           })}
           {windowed.after > 0 && <div aria-hidden style={{height:windowed.after}} />}
         </ActivityClock>

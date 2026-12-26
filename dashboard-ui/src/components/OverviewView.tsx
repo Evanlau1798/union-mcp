@@ -160,7 +160,7 @@ export function OverviewView({
     return (
       <div key={ch.channel_id} className="flex items-center gap-1 pr-1">
       <button
-        aria-label={t('查看流量')+' · '+ch.name}
+        aria-label={t('查看活動')+' · '+ch.name}
         type="button"
         onClick={()=>onOpenTraffic(ch.channel_id)}
         className="overview-row flex flex-1 min-w-0 cursor-pointer flex-col gap-2 px-4 py-3.5 xl:flex-row xl:items-center xl:justify-between text-left transition hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
@@ -195,7 +195,7 @@ export function OverviewView({
         <MenuTrigger className="size-11 shrink-0 rounded-full hover:bg-black/5 dark:hover:bg-white/10" aria-label={nav('更多操作')+' · '+ch.name}>•••</MenuTrigger>
         <MenuContent className="wk-actions" align="end" collisionPadding={8}>
           {canManageChannels&&canResumeSetup(ch)&&<MenuItem onSelect={()=>onResume(ch)}>{label(ch.setup_checks?.length?'checkAgain':'resume')}</MenuItem>}
-          <MenuItem onSelect={()=>onOpenTraffic(ch.channel_id)}>{t('查看流量')}</MenuItem>
+          <MenuItem onSelect={()=>onOpenTraffic(ch.channel_id)}>{t('查看活動')}</MenuItem>
           {canManageChannels&&ch.managed&&<MenuItem onSelect={()=>void onPause(ch.channel_id,!ch.paused).catch(()=>{})}>{ch.paused?t('恢復通道'):t('暫停通道')}</MenuItem>}
           {canControl&&<MenuItem onSelect={()=>void onService(ch.channel_id,running?'restart':'start')}>{running?t('重啟服務'):t('啟動服務')}</MenuItem>}
           {canControl&&running&&<MenuItem onSelect={()=>void onService(ch.channel_id,'stop')}>{t('停止服務')}</MenuItem>}
@@ -327,7 +327,7 @@ export function OverviewView({
                 onClick={()=>onOpenTraffic()}
                 className="chip link"
               >
-                {t('查看流量')}
+                {t('查看活動')}
                 <HugeiconsIcon icon={ArrowRight01Icon} className="size-3.5" />
               </GlassButton>
             </div>

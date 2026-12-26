@@ -2,7 +2,7 @@ import { Activity, memo, useEffect, useState, type ReactNode } from 'react';
 import { NavigationContext, type useDashboardNavigation } from '@/navigation';
 
 type Props = {
-  name: 'overview' | 'traffic' | 'sessions';
+  name: 'overview' | 'activity';
   navigation: ReturnType<typeof useDashboardNavigation>;
   children: ReactNode;
 };
@@ -17,11 +17,11 @@ export const TablePage = memo(function TablePage(props: Props) {
   const targeted = visible(props) && navigation.entry.visit !== home;
   const active = visible(props) && !targeted;
   const entry = active ? navigation.entry : { visit: home, index: -1 };
-  // Keep the traffic toolbar's canvases after the first visit. Its table and
+  // Keep the activity toolbar's canvases after the first visit. Its table and
   // request effects still sleep while hidden, and a shortcut has its own tree.
   const [warm, setWarm] = useState(false);
   useEffect(() => {
-    if (active && name === 'traffic') setWarm(true);
+    if (active && name === 'activity') setWarm(true);
   }, [active, name]);
   return <>
     <Activity key={home.id} mode={active || warm ? 'visible' : 'hidden'}>

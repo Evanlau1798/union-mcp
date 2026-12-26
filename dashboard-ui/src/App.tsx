@@ -10,16 +10,15 @@ import { api, ApiError } from './api';
 import { AvailableChannels } from './components/ChannelRecovery';
 import { SetupSession } from './onboarding/SetupSession';
 import { AddChannelDialog } from './components/AddChannelDialog';
-import { ChannelsView, ChannelList } from './components/ChannelsView';
+import { ChannelList } from './components/ChannelsView';
 import { LoginView } from './components/LoginView';
 import { OverviewView } from './components/OverviewView';
-import { SessionsView } from './components/SessionsView';
+import { ActivityView } from './components/activity/ActivityView';
 import { SettingsPage } from './components/SettingsPage';
 import { SettingsView } from './components/SettingsView';
 import { SystemEndedScreen, type EndedState } from './components/SystemEndedScreen';
 import { NavigationContext, tabs, useDashboardNavigation } from './navigation';
 import { TopBar } from './components/TopBar';
-import { TrafficView } from './components/TrafficView';
 import { TablePage } from './components/TablePage';
 import { GlassButton, GlassCard } from './components/liquid-glass';
 import { GlassToaster, toast } from './components/liquid-glass/glass-toast';
@@ -198,6 +197,7 @@ export function App() {
       toast.warning(t('登入已過期，請重新登入'));
       return;
     }
+    if(err instanceof ApiError&&err.code==='CHANNEL_CHANGED')void refreshOverview();
     toast.error(err instanceof ApiError ? err.message : fallback);
   };
 
@@ -242,7 +242,10 @@ export function App() {
         {
           loading: t('正在{0} {1}...', label, channelId),
           success: t('已{0} {1}', label, channelId),
-          error: err => (err instanceof ApiError ? err.message : t('{0}失敗', label)),
+          error: err => {
+            if(err instanceof ApiError&&err.code==='CHANNEL_CHANGED')void refreshOverview();
+            return err instanceof ApiError ? err.message : t('{0}失敗', label);
+          },
         },
       );
     } catch (err) {
@@ -406,7 +409,7 @@ export function App() {
           <SetupSession>
           <AvailableChannels.Provider value={{ channels:snapshot?.channels ?? [], run:handleServiceAction, edit:handleEditChannel }}>
           {impact.dialog}
-          <main className={`h-full w-full overflow-hidden ${tab === 'traffic' ? 'pb-[var(--bottom-nav-offset)]' : ''}`}>
+          <main className={`h-full w-full overflow-hidden ${tab === 'activity' ? 'pb-[var(--bottom-nav-offset)]' : ''}`}>
             <div ref={page} className="h-full w-full">
             {!snapshot ? (
               <div className="grid h-full place-items-center p-6">
@@ -425,40 +428,21 @@ export function App() {
               <TablePage name="overview" navigation={navigation}>
                 <OverviewView revision={workRevision}
                   snapshot={snapshot}
-                  onSelectRequest={request => handleTabChange('traffic', {request})}
-                  onOpenTraffic={channel => handleTabChange('traffic',channel?{channel}:undefined)}
+                  onSelectRequest={request => handleTabChange('activity', {request})}
+                  onOpenTraffic={channel => handleTabChange('activity',channel?{channel}:undefined)}
                   onService={handleServiceAction} onPause={handleTogglePause}
-                  onTool={tool => handleTabChange('traffic', {tool})}
+                  onTool={tool => handleTabChange('activity', {tool})}
                   onOpenChannels={() => navigation.openGroup('connections')}
                   onResume={openSetup}
                   onConnect={resume => openSetup(resume ? 'continue' : 'first')}
-                  onOpenSessions={() => handleTabChange('sessions')}
+                  onOpenSessions={() => handleTabChange('activity',{})}
                 />
               </TablePage>
-              <TablePage name="traffic" navigation={navigation}>
-                <TrafficView snapshot={snapshot} connected={connected}
+              <TablePage name="activity" navigation={navigation}>
+                <ActivityView snapshot={snapshot} connected={connected}
                   onUnauthorized={markUnauthorized}
                 />
               </TablePage>
-              <TablePage name="sessions" navigation={navigation}>
-                <SessionsView snapshot={snapshot} connected={connected} />
-              </TablePage>
-              {tab === 'channels' && (
-                <div className="h-full" data-current="">
-                  <ChannelsView
-                    channels={snapshot.channels}
-                    instances={snapshot.instances}
-                    onNavigate={(channel,tab) => handleTabChange(tab, {channel})}
-                    onPause={handleTogglePause}
-                    onOpenAdd={channel => openSetup(channel ?? 'choose')}
-                    onImportAutostart={handleImportAutostart}
-                    onEditChannel={handleEditChannel}
-                    onServiceAction={handleServiceAction}
-                    onDeleteChannel={handleDeleteChannel}
-                    onOpenSettings={() => navigation.openGroup('advanced')}
-                  />
-                </div>
-              )}
               {workEnabled && tab === 'work' && <WorkView revision={workRevision} onUnauthorized={markUnauthorized}
                 location={navigation.entry.work} open={navigation.openWork} session={navigation.homes.work.filters} />}
               <SettingsPage active={tab === 'settings'}>
@@ -466,7 +450,7 @@ export function App() {
                   connections={<ChannelList
                     channels={snapshot.channels}
                     instances={snapshot.instances}
-                    onNavigate={(channel,tab) => handleTabChange(tab, {channel})}
+                    onNavigate={channel => handleTabChange('activity', {channel})}
                     onPause={handleTogglePause}
                     onOpenAdd={channel => openSetup(channel ?? 'choose')}
                     onImportAutostart={handleImportAutostart}
@@ -498,7 +482,7 @@ export function App() {
             channels={snapshot?.channels ?? []}
             onOpenChange={open => { if (!open) navigation.closeSetup(); }}
             finalFocus={() => setupTrigger.current?.isConnected ? setupTrigger.current : null}
-            onRequest={request => handleTabChange('traffic', {request})}
+            onRequest={request => handleTabChange('activity', {request})}
             onCreated={() => {
               void refreshOverview();
             }}

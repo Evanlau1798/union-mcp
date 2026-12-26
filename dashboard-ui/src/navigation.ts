@@ -25,13 +25,15 @@ export type SetupLocation = {
 };
 export type Group = 'features'|'work'|'images'|'about'|'connections'|'bots'|'advanced';
 function readGroup(): Group | undefined {
+  if(/^#\/?channels$/.test(location.hash))return 'connections';
   const key = location.hash.match(/^#\/?settings\/(features|images|work|about|connections|bots|advanced)$/)?.[1] as Group|undefined;
   return !workEnabled && (key==='bots'||key==='work') ? undefined : key;
 }
 
-export const tabs: TabKey[] = ['overview', ...(workEnabled ? ['work' as const] : []), 'sessions', 'channels', 'traffic', 'settings'];
+export const tabs: TabKey[] = ['overview', ...(workEnabled ? ['work' as const] : []), 'activity', 'settings'];
 function readTab() {
-  if(readGroup())return 'settings';
+  if(readGroup()||/^#\/?settings\//.test(location.hash))return 'settings';
+  if(/^#\/?(sessions|traffic)$/.test(location.hash))return 'activity';
   if (workEnabled && ['#work/develop','#work/messages'].includes(location.hash)) return 'work';
   const tab = location.hash.replace(/^#\/?/, '') as TabKey;
   return tabs.includes(tab) ? tab : 'overview';
@@ -77,12 +79,17 @@ const createVisit = (tab: TabKey, channel?: string, tool?: string): Visit =>
 
 const createHomes = () => ({
   work: createVisit('work'),
-  overview: createVisit('overview'), traffic: createVisit('traffic'), sessions: createVisit('sessions'),
+  overview: createVisit('overview'), activity: createVisit('activity'),
 });
 
 function defaultVisit(tab: TabKey, homes: ReturnType<typeof createHomes>) {
   if(tab==='settings')return {...createVisit(tab),group:readGroup()};
-  return tab === 'overview' || tab === 'traffic' || tab === 'sessions' || tab === 'work' ? homes[tab] : createVisit(tab);
+  if(tab==='activity'&&/^#\/?(traffic|sessions)$/.test(location.hash)){
+    const visit=createVisit(tab);
+    if(location.hash.endsWith('traffic'))visit.filters.set('minutes',0);
+    return visit;
+  }
+  return homes[tab];
 }
 
 export function useVisitState<T>(key: string, initial: T) {

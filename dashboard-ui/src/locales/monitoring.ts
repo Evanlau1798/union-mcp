@@ -1,5 +1,7 @@
 // Traditional Chinese source key → English, Simplified Chinese, Japanese.
 export default {
+  "這筆紀錄只保留路徑，無法確認完整指令。": ["Only the path was recorded. The full command is unavailable.","此记录只保留了路径，无法确认完整命令。","パスだけが記録されています。コマンドの全体は確認できません。"],
+  "連線資料已變更，請核對後重新操作。": ["The connection changed. Review the details before trying again.","连接信息已更改，请核对后重试。","接続情報が変更されました。内容を確認してからやり直してください。"],
   "請在查收訊息的同一個工作階段回覆。若已關閉，請先查閱原對話，確認尚未回覆再依訊息編號查收。": ["Reply in the session that received the message. If it closed, check the conversation for a reply before fetching that message by ID.","请在收取消息的同一个会话中回复。如果会话已关闭，请先查看原对话，确认还未回复再按消息编号收取。","メッセージを受信したセッションで返信してください。終了した場合は元の会話で未返信を確認し、メッセージ ID を指定して取得してください。"],
   "常用工具": ["Top tools","常用工具","よく使うツール"],
   "最近": ["Last","最近","直近"],
@@ -15,8 +17,10 @@ export default {
   "玻璃透明度": ["Glass opacity","玻璃透明度","ガラスの透明度"],
   "減少動態效果": ["Reduce motion","减少动态效果","動きを減らす"],
   "精簡列表": ["Compact rows","精简列表","コンパクト表示"],
-  "縮小「流量」和「連線」頁面中活動列表的行距。": ["Reduce the spacing between activity rows in Traffic and Connections.","缩小“流量”和“连接”页面中活动列表的行距。","「通信」と「接続」のアクティビティ一覧の行間を狭くします。"],
-  "流量與監控": ["Traffic and monitoring","流量与监控","通信と監視"],
+  "活動": ["Activity","活动","アクティビティ"],
+  "查看活動": ["View activity","查看活动","アクティビティを表示"],
+  "縮小活動清單的行距，讓同一頁顯示更多請求。": ["Fit more requests on screen by reducing the space between rows.","缩小活动列表行距，在同一页显示更多请求。","アクティビティの行間を狭め、一度に多くのリクエストを表示します。"],
+  "活動與監控": ["Activity and monitoring","活动与监控","アクティビティと監視"],
   "預設時間軸": ["Default timeline","默认时间轴","標準の表示範囲"],
   " 分鐘": [" min"," 分钟"," 分"],
   "展開重複輪詢": ["Expand repeated polls","展开重复轮询","繰り返しポーリングを展開"],

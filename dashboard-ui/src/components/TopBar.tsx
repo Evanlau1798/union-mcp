@@ -30,7 +30,7 @@ import type { ThemeMode } from '@/theme';
 import { w } from '../work/words';
 import { tabs as tabOrder } from '../navigation';
 
-export type TabKey = 'overview' | 'traffic' | 'sessions' | 'channels' | 'settings' | 'work';
+export type TabKey = 'overview' | 'activity' | 'settings' | 'work';
 
 const tabs = () => [
   { value: 'overview', label: t('總覽'), glyph: <>
@@ -39,14 +39,9 @@ const tabs = () => [
     <rect x="13.5" y="2.5" width="8" height="5.5" rx="2.5" />
     <rect x="2.5" y="16" width="8" height="5.5" rx="2.5" />
   </> },
-  { value: 'traffic', label: t('流量'), glyph: <path d="M3 10V9a3 3 0 0 1 3-3h14m-4-4 4 4-4 4M21 14v1a3 3 0 0 1-3 3H4m4-4-4 4 4 4" /> },
-  { value: 'sessions', label: t('連線'), glyph: <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3M8.5 15.5l7-7" /> },
+  { value: 'activity', label: t('活動'), glyph: <path d="M3 10V9a3 3 0 0 1 3-3h14m-4-4 4 4-4 4M21 14v1a3 3 0 0 1-3 3H4m4-4-4 4 4 4" /> },
   { value: 'work', label: w('工作區'), glyph: <>
     <path d="M6 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4zM7 9h10M7 13h6" />
-  </> },
-  { value: 'channels', label: t('通道'), glyph: <>
-    <path d="M8 12h1a3 3 0 0 0 3-3V8a3 3 0 0 1 3-3h1M9 12a3 3 0 0 1 3 3v1a3 3 0 0 0 3 3h1" />
-    <circle cx="5" cy="12" r="3" /><circle cx="19" cy="5" r="2.7" /><circle cx="19" cy="19" r="2.7" />
   </> },
   { value: 'settings', label: t('設定'), glyph: <>
     <path d="M2 7h3m6 0h11M2 17h11m6 0h3" />

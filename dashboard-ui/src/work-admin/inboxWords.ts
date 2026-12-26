@@ -14,7 +14,7 @@ const phrases = {
   gap: ["尚未確認","Unconfirmed","尚未确认","未確認"],
   notOnTunnel: ["此通道未提供","Unavailable here","此通道未提供","この接続では利用不可"],
   pendingSetup: ["暫不可用","Not ready","暂不可用","準備中"],
-  pausedRoute: ["「{0}」已暫停。在「通道」點選齒輪，展開「進階操作」後選「恢復通道」。","{0} is paused. In Channels, open its settings, expand Advanced actions and select Resume channel.","「{0}」已暂停。在「通道」点击齿轮，展开「进阶操作」后选择「恢复通道」。","「{0}」は一時停止中です。「チャンネル」で歯車を押し、「詳細操作」から「チャンネルを再開」を選んでください。"],
+  pausedRoute: ["「{0}」已暫停。在「設定 → AI 連接」點選齒輪，展開「進階操作」後選「恢復通道」。","{0} is paused. In Settings → AI connections, open its settings, expand Advanced actions and select Resume channel.","「{0}」已暂停。在「设置 → AI 连接」点击齿轮，展开「进阶操作」后选择「恢复通道」。","「{0}」は一時停止中です。「設定 → AI 接続」で歯車を押し、「詳細操作」から「チャンネルを再開」を選んでください。"],
   tunnelTools: ["一般聊天可繼續使用 OpenAI Tunnel。目前這種連線無法為每個 Bot 分配收件身分或訂閱通知。","Keep using OpenAI Tunnel for regular chats. This connection can’t assign a separate inbox to each bot or subscribe to notifications.","普通聊天可继续使用 OpenAI Tunnel。目前这种连接无法为每个 Bot 分配收信身份或订阅通知。","通常のチャットでは引き続き OpenAI Tunnel を使えます。現在の接続では Bot ごとの受信者の識別や通知の購読はできません。"],
   checkExisting: ["已有 Cloudflare 通道，但都還不能收件。請從上方選擇一條，查看如何恢復。","Your existing Cloudflare channels aren’t ready to receive messages. Choose one above to see how to fix it.","已有 Cloudflare 通道，但都还不能收信。请从上方选择一条，查看如何恢复。","既存の Cloudflare 接続はまだ受信できません。上の一覧から接続を選んで対処方法を確認してください。"],
   needRoute: ["自動收件需要受保護的 Cloudflare 通道。若只想使用工具，可以關閉這個視窗。","Automatic delivery needs a protected Cloudflare channel. If you only need tools, you can close this window.","自动收信需要受保护的 Cloudflare 通道。若只想使用工具，可以关闭此窗口。","自動受信には保護された Cloudflare 接続が必要です。ツールだけを使う場合は、この画面を閉じてください。"],

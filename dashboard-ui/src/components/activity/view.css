@@ -1,0 +1,67 @@
+.act-page{
+  display:flex; flex-direction:column; gap:12px; max-width:1808px; margin:auto;
+  padding:0 24px 14px; height:100%; min-width:0; overflow:auto; scrollbar-gutter:stable;
+}
+.act-page>*{flex-shrink:0}
+.act-page .act-list{min-height:205px;flex:1 0 0;display:flex;flex-direction:column;overflow:hidden}
+.act-page .act-range{width:clamp(130px,23vw,195px)}
+.act-tools,.act-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.act-bar,.act-filters,.act-meta,.act-dates,.act-pages{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.act-bar .act-source{width:clamp(135px,17vw,215px)}
+.act-tools .act-all{flex-shrink:0}
+.act-meta,.act-pages,.act-link,.act-filters{font-size:13px}
+.act-meta b{color:var(--ink,currentColor);font-weight:600}
+.act-link,.act-pages button{cursor:pointer;color:light-dark(#1451ad,#8abaff);min-height:32px;padding-inline:5px}
+.act-link:hover,.act-pages button:not(:disabled):hover{text-decoration:underline}
+.act-pages{justify-content:space-between;border-top:1px solid var(--edge);padding:3px 12px}
+.act-pages button:disabled{opacity:.45;cursor:default}
+.act-filters>button:not(.act-link){padding:5px 10px;background:var(--wash);border-radius:14px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.act-filters:empty{display:none}
+.act-overview{padding:9px 18px 12px;gap:5px}
+.act-dates{padding:10px;border-radius:14px;background:var(--wash);align-items:end}
+.act-dates label{display:grid;gap:4px;font-size:13px;min-width:0}
+.act-dates input{min-width:0;max-width:100%;padding:9px;background:var(--wash);border:1px solid var(--edge);border-radius:12px}
+.act-chart{min-width:0}
+.act-lanes{max-height:22dvh;overflow:auto;display:grid;gap:5px}
+.act-lane{display:grid;gap:8px;grid-template-columns:minmax(95px,16%) 1fr;align-items:center}
+.act-bins{display:flex;height:76px;gap:2px}
+.act-bins button{flex:1;display:flex;flex-direction:column;justify-content:end;background:var(--wash);cursor:pointer}
+.act-bins button:disabled{cursor:default}
+.act-bins button:not(:disabled):hover{background:var(--edge)}
+.act-bins i{display:block;width:100%;min-height:3px;border-radius:4px 4px 0 0;background:#3884e8}
+.act-bins i.act-carried{background:repeating-linear-gradient(135deg,#ce8522 0 3px,#f5bc68 3px 6px)}
+.act-scale{margin-top:5px;display:flex;justify-content:space-between;gap:8px;font-size:11px;font-variant-numeric:tabular-nums}
+.act-scale>span:last-child{text-align:right}
+.act-legend{flex-shrink:0}
+@media(max-width:719px){
+  .act-page{padding:0 10px 6px;gap:8px;scrollbar-gutter:auto}
+  .act-page .page-head{gap:4px;padding:0}
+  .act-page .page-head h1{font-size:20px}
+  .act-tools .chip{padding-inline:10px;font-size:13px}
+  .act-page .act-range{width:36%}
+  .act-bar[data-more=false]{display:none}
+  .act-bar .act-source{width:calc(50% - 4px)}
+  .act-overview{padding:6px 10px 9px}
+  .act-meta,.act-filters{gap:5px;font-size:12px}
+  .act-lane{grid-template-columns:minmax(50px,22%) 1fr}
+  .act-scale{flex-wrap:wrap}
+  .act-scale span{flex:1}
+  .act-scale .act-legend{flex-basis:100%;order:3;text-align:center}
+  .act-pages button,.act-filters>button{min-height:38px}
+  .act-filters{flex-wrap:nowrap;overflow:auto}
+  .act-filters button{flex-shrink:0}
+  .act-dates label{width:100%}
+}
+
+@media(max-height:650px){.act-lanes{max-height:65px}.act-bins{height:48px}.act-page{gap:6px}}
+.act-carry{font-size:10px;white-space:nowrap;border:1px solid var(--edge);padding:0 3px;border-radius:4px}
+@media(min-width:720px){.act-day{display:block;font-size:11px}}
+.act-page .activity-line time{white-space:nowrap}
+.act-page .activity-line time:has(.act-day){font-size:11px}
+.act-page .act-chart:not(:has(.act-bins)) .act-scale{margin-left:calc(16% + 8px)}
+@media(max-width:719px){.act-page .act-chart:not(:has(.act-bins)) .act-scale{margin-left:calc(22% + 8px)}}
+@media(max-width:479px){
+  .act-tools .traffic-search:has(input:not(:placeholder-shown)){flex-wrap:wrap;justify-content:flex-end;gap:6px}
+  .act-tools .traffic-search:has(input:not(:placeholder-shown))> :first-child{flex:0 0 100%;width:100%}
+  .act-tools .traffic-search:has(input:not(:placeholder-shown)) .advanced-filter{width:auto;padding-inline:10px}
+}

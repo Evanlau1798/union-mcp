@@ -66,7 +66,7 @@ export function createDashboardRoutes(deps:Dependencies){
       const ch=store.getChannel(id);
       if(!ch||expected!==channelScope({...ch,service_names:channels.getServiceNames(ch),
         setup_checks:ch.managed?store.checks.history().get(id)??[]:[]}))
-        throw new UnionError('CHANNEL_BUSY','連線資料已變更，請重新確認。');
+        throw new UnionError('CHANNEL_CHANGED','連線資料已變更，請重新確認。');
     };
     const auth = remote ?? deps.auth;
     const authSource = authSourceFor(req);

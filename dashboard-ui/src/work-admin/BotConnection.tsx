@@ -215,7 +215,7 @@ export function BotConnection({ id, platform, setBusy, preferred, receive, manua
         onValueChange={v=>pick(v && v!=='-' ? v : undefined)} />}
       {route && <ChannelRecovery key={route.channel_id} channel={route} />}
       {data && (!data.local ? <p className="muted">{t('請在主機上進行此操作。')}</p>
-        : data.restart_required ? blocked ? null : <p role="status">{w('請在「通道」重新啟動 HTTP 通道，再回來連接 Bot。')}</p>
+        : data.restart_required ? blocked ? null : <p role="status">{w('請在「設定 → AI 連接」重新啟動 HTTP 通道，再回來連接 Bot。')}</p>
         : !data.origin ? channels.some(ch => ch.managed && ch.kind === 'http_cloudflare')
           ? <p className="wrap-anywhere">{available.length>1 && !picked ? text('compatible') : say('origin')}</p>
           : <div className="grid justify-items-start gap-3">

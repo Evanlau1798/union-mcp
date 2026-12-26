@@ -122,12 +122,16 @@ test('queue and background jobs match channel, backend, operation, tool and bot;
   f.db.exec(`INSERT INTO instances(backend_instance,channel_id,channel_name,transport,owner_hash,pid,started_at,last_heartbeat_at,status)
     VALUES('preview','home','Home','http','hash',2,1,1,'online');
     INSERT INTO active_jobs(job_id,backend_instance,channel_id,context_id,operation_id,tool,executable,cwd,lifetime,status,started_at,updated_at,bot_id)
-    VALUES('one','preview','home','ctx','op-dispatch','run','x','x','task','queued',900,950,'acorn')`);
+    VALUES('one','preview','home','ctx','op-dispatch','run','x','X:/old','task','queued',880,950,'acorn')`);
   const page=await run(f,{from:1000,to:1500,slow:true});
   assert.deepEqual(page.requests.map(r=>r.request_id),['dispatch']);
   assert.deepEqual([page.running,page.queued,page.events[0].job_status],[0,1,'queued']);
-  f.db.exec("UPDATE active_jobs SET status='running'");
+  f.db.exec("UPDATE active_jobs SET status='running',cwd='X:/new'");
+  for(const row of [page.requests[0],page.events[0]]){
+    assert.deepEqual([row.job_status,row.cwd,row.job_started_at],['queued','X:/old',880]);
+  }
   const live=await run(f,{status:'running'});
+  assert.equal(live.requests[0].cwd,'X:/new');
   assert.deepEqual([live.total,live.running,live.queued],[1,1,0]);
   f.db.exec("UPDATE active_jobs SET channel_id='other'");
   assert.equal((await run(f,{status:'running'})).total,0);

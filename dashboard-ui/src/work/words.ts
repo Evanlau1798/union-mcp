@@ -82,7 +82,7 @@ const labels = {
   已要求接續: ['Resume requested','已请求继续处理','再開をリクエスト済み'],
   尚未收到後續進度: ['No further progress reported','尚未收到后续进度','その後の進捗は届いていません'],
   請先核對執行結果: ['Check the result with the bot before retrying any action.','请先向 Bot 核对执行结果，再决定是否重试。','再試行の前に Bot に実行結果を確認してください。','請先向 Bot 核對執行結果，再決定是否重試。'],
-  檢查收件設定: ['Check reception under Channels → Bots.','请在“通道 → Bots”检查收件设置。','「チャンネル → Bots」で受信設定を確認してください。','請在「通道 → Bots」檢查收件設定。'],
+  檢查收件設定: ['Check reception under Settings → Bots.','请在“设置 → Bots”检查收件设置。','「設定 → Bots」で受信設定を確認してください。','請在「設定 → Bots」檢查收件設定。'],
   已送達: ['Delivered','已送达','配信済み'],
   未確認已讀: ['Read not confirmed','未确认已读','既読未確認'],
   收件工作已結束: ['Receiver session ended','收件任务已结束','受信セッション終了'],

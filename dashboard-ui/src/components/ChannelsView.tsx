@@ -4,8 +4,7 @@ import { label } from '@/onboarding/words';
 import { ChannelCopy, canResumeSetup, channelHealth } from './ConnectionGuide';
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
-import { WorkAdmin } from '@/work-admin/WorkAdmin';
-import { canManageChannels, onboardingPreview, workEnabled } from '@/features';
+import { canManageChannels, onboardingPreview } from '@/features';
 import { usesExternalTunnel } from './ChannelSetup';
 import { ChannelEditor } from './ChannelEditor';
 import { channelColor } from '@/request-display';
@@ -25,7 +24,7 @@ type Props = {
   onServiceAction: (channelId: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
   onDeleteChannel: (channelId: string) => Promise<void>;
   onOpenSettings: () => void;
-  onNavigate: (channel: string, tab: 'traffic' | 'sessions') => void;
+  onNavigate: (channel: string) => void;
   onPause: (channel: string, pause: boolean) => Promise<void>;
 };
 
@@ -34,19 +33,6 @@ function badgeFor(ch: ChannelView): string {
   if (ch.kind === 'http_cloudflare') return t('HTTP 遠端');
   if (ch.kind === 'stdio_openai_tunnel') return t('OpenAI 通道');
   return t('本機 Stdio');
-}
-
-export function ChannelsView(props: Props) {
-  return (
-    <div className="page-scroll h-full overflow-y-auto px-4 pb-10 sm:px-6">
-      <div className={workEnabled
-        ? 'mx-auto grid max-w-[1760px] grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
-        : 'mx-auto max-w-6xl'}>
-        <ChannelList {...props} />
-        {workEnabled && <WorkAdmin inline />}
-      </div>
-    </div>
-  );
 }
 
 export function ChannelList({
@@ -200,18 +186,9 @@ export function ChannelList({
                       pull={false}
                       material="tinted"
                       className="chip link"
-                      onClick={() => onNavigate(ch.channel_id, 'traffic')}
+                      onClick={() => onNavigate(ch.channel_id)}
                     >
-                      {t('查看流量')}
-                    </GlassButton>
-                    <GlassButton
-                      size="sm"
-                      pull={false}
-                      material="tinted"
-                      className="chip link"
-                      onClick={() => onNavigate(ch.channel_id, 'sessions')}
-                    >
-                      {t('查看連線')}
+                      {t('查看活動')}
                     </GlassButton>
                     {ch.config.requires_restart === true && <span className="text-xs text-amber-600 dark:text-amber-400">{t('待重啟')}</span>}
 

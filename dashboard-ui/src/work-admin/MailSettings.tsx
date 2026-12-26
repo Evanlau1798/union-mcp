@@ -125,7 +125,7 @@ function Setup({ mail, accounts, bots, Confirm, post }: Controls & { mail: Route
   });
   const changed = batch.length !== selected.length || batch.some(r => !r.eligible || r.revision !== r.draft.revision || !r.account);
   return <>
-    {!bots.some(b => b.paired) ? <p>{w('請先在「通道 → Bots」完成配對。')}</p> : <p>{w('勾選要設定的 Bot，每次最多 10 個。')}</p>}
+    {!bots.some(b => b.paired) ? <p>{w('請先在「設定 → Bots」完成配對。')}</p> : <p>{w('勾選要設定的 Bot，每次最多 10 個。')}</p>}
     {changed && <div role="alert">{w('設定已變更，請重新選擇 Bot。')}
       <GlassButton className="chip link" onClick={() => select([])}>{t('取消')}</GlassButton></div>}
     {rows.map(({ id, bot, name, route, draft, revision, waiting, eligible, canTest, enable, previous }) => {
@@ -172,7 +172,7 @@ function Setup({ mail, accounts, bots, Confirm, post }: Controls & { mail: Route
               warning={address + ' · ' + w('停止寄送並取消待寄通知。')} save={send('disable')} />}
           </div>
         </>}
-        {!bot.paired && <p>{w('請先在「通道 → Bots」完成配對。')}</p>}
+        {!bot.paired && <p>{w('請先在「設定 → Bots」完成配對。')}</p>}
         {draft && eligible && draft.revision === revision && <fieldset className="grid min-w-0 grid-cols-1 gap-3" aria-label={name}>
           <div className="flex flex-wrap gap-x-4">
             {options.map(mode => <label key={mode} className="flex items-center gap-2 py-2">

@@ -129,10 +129,10 @@ const strings = {
   ],
   secure: ['僅在本機加密儲存','Encrypted on this PC','仅在本机加密保存','この PC に暗号化して保存'],
   startFirst: [
-    '通道啟動後就能配對。也可以先關閉視窗，稍後從「通道」繼續。',
-    'Pair your bot once the channel is running. You can also close this window and continue later from Channels.',
-    '通道启动后就能配对。也可以先关闭窗口，稍后从“通道”继续。',
-    'チャンネルが起動したらペアリングできます。ここで閉じて、後で「チャンネル」から再開することもできます。',
+    '通道啟動後就能配對。也可以先關閉視窗，稍後從「設定 → AI 連接」繼續。',
+    'Pair your bot once the channel is running. You can also close this window and continue later from Settings → AI connections.',
+    '通道启动后就能配对。也可以先关闭窗口，稍后从“设置 → AI 连接”继续。',
+    'チャンネルが起動したらペアリングできます。ここで閉じて、後で「設定 → AI 接続」から再開することもできます。',
   ],
   nextBot: [
     '回到配對畫面，為這個 Bot 建立專屬連結。請勿使用一般 MCP 網址。',
@@ -141,7 +141,7 @@ const strings = {
     'ペアリング画面に戻って Bot 専用のリンクを作成してください。通常の MCP URL は使いません。',
   ],
   resumeBot: ['繼續配對','Continue pairing','继续配对','ペアリングに戻る'],
-  try: ['連線後，把這句話貼給 AI。回到「流量」就能看到結果。','Send this to your AI after connecting. Check Traffic for the result.','连接后，把这句话发给 AI。回到「流量」就能查看结果。','接続したら次の文を AI に送り、「トラフィック」で結果を確認します。'],
+  try: ['連線後，把這句話貼給 AI。回到「活動」就能看到結果。','Send this to your AI after connecting. Check Activity for the result.','连接后，把这句话发给 AI。回到「活动」就能查看结果。','接続したら次の文を AI に送り、「アクティビティ」で結果を確認します。'],
   sample: [
     '請使用 Union MCP 回報目前的工作目錄，不要讀取或修改檔案內容。',
     'Use Union MCP to report your current working directory. Do not read or change file contents.',

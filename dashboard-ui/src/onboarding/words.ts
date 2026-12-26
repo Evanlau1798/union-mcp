@@ -205,7 +205,7 @@ const phrases = {
   afterRestart: ["已送出重啟要求。重新連線後，請先用 browser_use 的 guide 檢查能否取得指南，再決定要開啟的網頁。","Restart requested. Reconnect and ask browser_use for its guide before choosing a page to open.","已发送重启请求。重新连接后，先用 browser_use 的 guide 确认能取得指南，再决定要打开的网页。","再起動を要求しました。再接続後、browser_use の guide を確認してから開くページを選んでください。"],
   chatSearch: ["在新對話輸入 @ 加上外掛名稱，從「外掛程式」選取，或按輸入框旁的 ＋ 搜尋。","In a new chat, type @ and the name, then select it under Plugins. You can also search with + beside the message box.","在新对话中输入 @ 和插件名称，从“插件”中选择，也可以点输入框旁的 ＋ 搜索。","新しいチャットで @ に続けて名前を入力し、「プラグイン」から選択します。入力欄横の ＋ からも検索できます。"],
   unconfirmed: ["尚未驗證","Not verified","尚未验证","未確認"],
-  linkLater: ["關閉後可以在「通道」繼續設定。","Resume later from Channels.","关闭后可在“通道”继续设置。","閉じた後は「接続」から再開できます。"],
+  linkLater: ["關閉後可以在「設定 → AI 連接」繼續設定。","Resume later from Settings → AI connections.","关闭后可在“设置 → AI 连接”继续设置。","閉じた後は「設定 → AI 接続」から再開できます。"],
   helper: ["請參照下方教學，協助我在這台電腦新增 Union MCP 通道。先核對現有連線，變更設定或啟動前請先向我確認。","Help me set up a Union MCP channel on this computer using the guide below. Check existing channels first and ask me before changing settings or starting a service.","请参照下方教程，帮我在这台电脑添加 Union MCP 通道。先检查现有连接，更改设置或启动前请先向我确认。","以下の手順に沿って、このパソコンに Union MCP の接続を追加してください。既存の設定を確認し、変更や起動の前に私の確認を取ってください。"],
   photo: ["放大說明圖","Enlarge example","放大示意图","画像を拡大"],
   shrink: ["收合說明圖","Fit example","缩小示意图","元のサイズに戻す"],

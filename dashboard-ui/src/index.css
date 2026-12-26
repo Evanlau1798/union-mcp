@@ -148,8 +148,6 @@ nav [role=radiogroup]{border-radius:999px}
 .glass-tools{border-radius:20px;padding:10px}
 .page-head {display:flex;align-items:center;gap:12px;padding-inline:4px;flex-wrap:wrap}
 .page-head h1 {font-size:24px;font-weight:650;letter-spacing:-.025em;margin-right:auto}
-.channel-picker {width:16rem;max-width:100%}
-.traffic-search .channel-picker {width:min(33%,14rem)}
 .traffic-search input::-webkit-search-cancel-button {display:none}
 .chip {font-size:13px;min-height:34px;padding:6px 12px;gap:6px;font-weight:500;border-radius:999px;color:var(--muted);transition:background .14s,color .14s}
 .chip:hover,.data-row:hover {background:var(--wash)}

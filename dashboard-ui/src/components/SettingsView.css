@@ -47,6 +47,13 @@
 .settings-rail nav button {white-space:normal;text-align:start;line-height:1.35}
 .setting-title,.setting-note {display:block;overflow-wrap:anywhere}
 .setting-note {display:none}
+@media(width >= 768px){
+  .settings-rail :is([data-category="connections"],[data-category="bots"]) .setting-note{
+    display:block;font-size:12px;color:var(--muted);margin-top:3px;font-weight:400
+  }
+  .settings-rail .settings-current:not(:disabled) .setting-note{color:inherit}
+  .settings-rail:has(.settings-current:is([data-category="connections"],[data-category="bots"])) .settings-summary{display:none}
+}
 .settings-summary {margin:16px 10px 0;font-size:13px;text-wrap:pretty}
 .settings-advanced .panel > div {overflow-wrap:anywhere}
 .settings-heading h1:focus {outline:none}

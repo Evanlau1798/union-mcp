@@ -2,7 +2,7 @@ import { connectText } from './components/connectionCopy';
 import { cfLabel } from './onboarding/cfAutoWords';
 import { t, type Language, type LanguageState } from '@/i18n';
 import type { RestartProgress } from '../../src/dashboard-restart';
-import type { Policy, Activity, AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
+import type { Policy, AuthState, ChannelView, OverviewSnapshot, RequestView } from './types';
 import type {DashboardInstallation, DashboardVersion} from '../../src/dashboard-updates';
 
 let currentCsrf = '';
@@ -64,6 +64,7 @@ function formatApiErrorMessage(data: Record<string, unknown>, fallbackStatus: nu
       ? t('登入失敗次數過多，請於 {0} 秒後再試', Math.ceil(data.retry_after_ms / 1000))
       : t('密碼驗證失敗過多，請稍後重試。') };
     case 'PASSWORD_REQUIRED': return { message: t('請重新輸入密碼以確認修改。') };
+    case 'CHANNEL_CHANGED': return {message:t('連線資料已變更，請核對後重新操作。')};
     case 'CHANNEL_BUSY': return { message: t('通道設定或更新正在處理，請稍後重試。') };
     case 'CHECKPOINT_BUSY': return { message: t('已移除圖片，資料庫仍在使用中，稍後將自動重試清理。') };
     case 'LOCAL_ONLY': return { message: t('請在主機上進行此操作。') };
@@ -164,7 +165,6 @@ export const api = {
   monitoring:(policy?:Policy|'clear',password?:string)=>request<Policy&{used:number}>('/api/monitoring'+(policy==='clear'?'/clear':''),policy?{method:policy==='clear'?'POST':'PATCH',body:JSON.stringify({password,...(policy==='clear'?{}:policy)})}:{}),
   images:(id:string)=>request<{images:{ordinal:number;direction:string;mime:string;bytes:number}[]}>('/api/requests/'+encodeURIComponent(id)+'/images'),
   detail:(id:string)=>request<RequestView>('/api/requests/'+encodeURIComponent(id)),
-  timeline:(minutes:number,signal:AbortSignal,bots=false)=>request<{requests:Activity[];total:number;timestamp?:number;bots?:{id:string;name:string}[]}>('/api/requests?timeline='+minutes+'&limit=2000'+(bots?'&bots=1':''),{signal}),
   version:(notesFor?:string)=>request<DashboardVersion>('/api/version'+(notesFor?'?notes_for='+encodeURIComponent(notesFor):''),{signal:AbortSignal.timeout(10000)}),
   checkVersion:()=>request<DashboardVersion>('/api/version/check',{method:'POST',body:'{}'}),
   installVersion:(password:string,expected_commit:string,request_id:string)=>request<DashboardInstallation>('/api/version/install',{
@@ -195,22 +195,6 @@ export const api = {
     return request<OverviewSnapshot>('/api/overview');
   },
 
-  requests(params: { bots?:boolean;slow?:boolean;images?:boolean;minutes?:number;before?:number;channelId?: string; status?: string; tool?: string; search?: string; limit?: number }, signal?: AbortSignal): Promise<{ requests: RequestView[]; total: number; bots?:{id:string;name:string}[] }> {
-    const qs = new URLSearchParams();
-    if(params.bots)qs.set('bots','1');
-    if (params.status === 'running' || params.slow) qs.set('activity','1');
-    if(params.slow)qs.set('slow','1');
-    if(params.images)qs.set('images','1');
-    if(params.minutes)qs.set('minutes',String(params.minutes));
-    if(params.before)qs.set('before_seq',String(params.before));
-    if (params.channelId) qs.set('channel_id', params.channelId);
-    if (params.tool) qs.set('tool', params.tool);
-    if (params.status) qs.set('status', params.status);
-    if (params.search) qs.set('search', params.search);
-    if (params.limit) qs.set('limit', String(params.limit));
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<{ requests: RequestView[]; total: number }>(`/api/requests${suffix}`, { signal });
-  },
 
   setFreeze(frozen: boolean, reason?: string): Promise<Record<string, unknown>> {
     return request('/api/control/freeze', {

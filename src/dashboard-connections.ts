@@ -266,6 +266,7 @@ export type Activity = Omit<RequestRecord, 'args_preview' | 'result_preview' | '
   command_summary?: string;
   command_labels?: [number, number][];
   cwd?: string | null;
+  job_started_at?: number;
 };
 
 export function mergeActivities(history: Activity[], recent: RequestRecord[], tasks: ConnectionTask[]) {

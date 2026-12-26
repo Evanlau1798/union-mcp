@@ -6,7 +6,7 @@ import { activityCwd, jobOutcome, type ConnectionTask } from '../../../src/dashb
 import { useSlide } from '../motion';
 import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { RequestView } from '@/types';
-import { describeRequest, previewNote } from '../../../src/dashboard-request-summary';
+import { describeRequest, previewNote, summarizeRequest } from '../../../src/dashboard-request-summary';
 import { sanitizeRequestPreviews } from '../../../src/telemetry-display-redact';
 import { api } from '@/api';
 import { GlassButton, GlassTabs } from './liquid-glass';
@@ -201,6 +201,7 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
   );
   const r = sanitizeRequestPreviews(request);
   const summary = describeRequest(r, translateLabel);
+  const parameters=r.tool==='run'?summarizeRequest(r.args_preview,null).parameters:[];
   const cwd = liveTask?.cwd ?? activityCwd(r);
   const outcome = translateLabel(jobOutcome(r) ?? '') || undefined;
   const status = observedOnly ? t('結果未回報') : liveTask ? stageNames()[liveTask.stage] : outcome ?? requestStatus[r.status].label;
@@ -223,6 +224,8 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
       <section>
         <h3 className="muted mb-1 text-xs">{t('執行內容')}</h3>
         <p className="whitespace-pre-wrap font-mono">{summary.command}</p>
+        {parameters.length===1 && parameters[0].label==='路徑' &&
+          <p className="muted mt-1 text-xs">{t('這筆紀錄只保留路徑，無法確認完整指令。')}</p>}
       </section>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] tabular-nums">
         <dt className="muted">{t('工作目錄')}</dt><dd className="font-mono">{cwd || '—'}</dd>

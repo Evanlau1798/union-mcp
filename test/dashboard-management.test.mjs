@@ -489,7 +489,7 @@ test('channel actions reject a changed impact scope before any side effects', as
  f.headers['x-union-channel-scope']=fingerprint;
  assert.equal((await f.req(url,'PATCH',{name:'Renamed'})).status,200);
  for (const [route,method,body] of [['/service/restart','POST',{}],['/pause','POST',{paused:true}],['','DELETE']]) {
-   const result=await f.req(url+route,method,body);assert.equal(result.status,409,route);
+   const result=await f.req(url+route,method,body);assert.equal(result.status,409,route);assert.equal((await result.json()).code,'CHANNEL_CHANGED');
  }
  assert.equal(f.handle.store.getChannel('editable').paused,false);
  assert.deepEqual(f.calls,[]);

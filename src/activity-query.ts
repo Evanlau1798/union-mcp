@@ -20,6 +20,10 @@ export type ActivityInput=z.infer<typeof activitySchema>;
 type Cursor=z.infer<typeof key>;
 export type Bin={from:number;to:number;starts:number;carry:number};
 type Row=Cursor&{end:number|null;poll:number;job:string|null;status:string};
+const activeJob=`FROM active_jobs j JOIN instances i ON i.backend_instance=j.backend_instance
+    WHERE j.backend_instance=requests.backend_instance AND j.operation_id=requests.operation_id
+      AND j.channel_id=requests.channel_id AND j.bot_id IS requests.bot_id AND j.tool=requests.tool||coalesce('.'||requests.action,'')
+      AND j.status IN ('running','queued') AND i.status<>'offline' ORDER BY j.started_at,j.job_id LIMIT 1`;
 const projection='seq,request_id,backend_instance,channel_id,channel_name,transport,tool,action,operation_id,bot_id,status,error_code,started_at,finished_at,duration_ms,first_response_ms,job_status,response_bytes,has_images';
 
 // Reuse the exact same selected keys for list, chart and total in this read transaction.
@@ -29,6 +33,8 @@ function rows(db:DatabaseSync,items:Cursor[],detail:boolean):Activity[]{
   const fields=detail?',args_preview,result_preview,target_summary,context_id':'';
   const bySeq=new Map<number,Activity>();
   const live=new Map(items.filter(k=>k.live).map(k=>[k.seq,(k as Row).job]));
+  const lookup=live.size?db.prepare(`SELECT j.cwd,j.started_at FROM requests,active_jobs j
+    WHERE requests.seq=? AND j.job_id=(SELECT j.job_id ${activeJob})`):undefined;
   for(const row of db.prepare('SELECT '+projection+fields+' FROM requests WHERE seq IN (SELECT value FROM json_each(?))')
       .iterate(JSON.stringify(items.map(k=>k.seq)))){
     const r=row as unknown as RequestRecord;
@@ -37,10 +43,12 @@ function rows(db:DatabaseSync,items:Cursor[],detail:boolean):Activity[]{
     if(live.has(r.seq)){
       r.job_status=live.get(r.seq)??r.job_status;r.status='running';r.finished_at=null;r.duration_ms=null;
     }
-    if(!detail){bySeq.set(r.seq,r);continue;}
+    const job=live.get(r.seq)?lookup?.get(r.seq):undefined;
+    const meta=job?{job_started_at:Number(job.started_at),cwd:redactStoredPreview(String(job.cwd??''))?.slice(0,1024)||null}:{};
+    if(!detail){bySeq.set(r.seq,{...r,...meta});continue;}
     const clean=sanitizeRequestPreviews(r);
     const {args_preview,result_preview,target_summary,context_id,...rest}=clean;
-    bySeq.set(r.seq,{...rest,...timelineSummary(r),cwd:activityCwd(clean)?.slice(0,1024)??null});
+    bySeq.set(r.seq,{...rest,...timelineSummary(r),...meta,cwd:meta.cwd??activityCwd(clean)?.slice(0,1024)??null});
   }
   return items.map(k=>bySeq.get(k.seq)!);
 }
@@ -75,10 +83,7 @@ function query(db:DatabaseSync,f:ActivityInput,at:number,slowMs:number){
     args.push(...fields.map(()=>f.search!));
   }
   // Older dispatch receipts can be completed while their job is still active.
-  const job=!jobs?'NULL':`(SELECT j.status FROM active_jobs j JOIN instances i ON i.backend_instance=j.backend_instance
-    WHERE j.backend_instance=requests.backend_instance AND j.operation_id=requests.operation_id
-      AND j.channel_id=requests.channel_id AND j.bot_id IS requests.bot_id AND j.tool=requests.tool||coalesce('.'||requests.action,'')
-      AND j.status IN ('running','queued') AND i.status<>'offline' LIMIT 1)`;
+  const job=!jobs?'NULL':`(SELECT j.status ${activeJob})`;
   const after=['(started_at>=? OR (live AND ?>=?) OR (NOT live AND finished_at>?))'];
   args.push(from,now,from,from);
   if(f.status==='errors')after.push("status NOT IN ('running','completed')");

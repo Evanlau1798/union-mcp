@@ -398,7 +398,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       if (error instanceof UnionError) {
         const status = error.code === 'PAYLOAD_TOO_LARGE' ? 413
           : error.code === 'CHANNEL_NOT_FOUND' ? 404
-            : ['CHANNEL_EXISTS','TUNNEL_IN_USE','PORT_CONFLICT','CHANNEL_RUNNING','CHANNEL_BUSY','UPDATE_BUSY','UPDATE_NOT_AVAILABLE'].includes(error.code) ? 409
+            : ['CHANNEL_EXISTS','TUNNEL_IN_USE','PORT_CONFLICT','CHANNEL_RUNNING','CHANNEL_CHANGED','CHANNEL_BUSY','UPDATE_BUSY','UPDATE_NOT_AVAILABLE'].includes(error.code) ? 409
               : ['INVALID_ARGUMENT','INVALID_PATH','INVALID_LANGUAGE'].includes(error.code) ? 400
                 : 500;
         sendJson(res, status, { code: error.code, message: error.message, ...error.details });

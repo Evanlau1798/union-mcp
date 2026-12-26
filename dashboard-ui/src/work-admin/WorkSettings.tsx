@@ -12,7 +12,7 @@ import { w } from './labels';
 import { MailSettings } from './MailSettings';
 
 type Preferences = { local: boolean; default_access: 'project' | 'full'; max_chain: number };
-type Policy = { days: number; capacity_mb: number; used_bytes: number };
+type Policy = { local: boolean; days: number; capacity_mb: number; used_bytes: number };
 const preferencesUrl = '/api/work/preferences';
 const policyUrl = '/api/work/attachment-policy';
 const replyLimits = [1, 3, 5, 10, 20, 50, 0];
@@ -114,26 +114,18 @@ function Save(props: Confirmation & { onCancel?: () => void; unlimited?: boolean
   </>;
 }
 
-function Controls({ initial, policy, section }: { section: string; initial: Preferences; policy: Policy }) {
-  const { resolved } = useLanguage();
+function Controls({initial}:{initial:Preferences}){
   const [saved, setSaved] = useState(initial);
-  const [storage, setStorage] = useState(policy);
   const [access, setAccess] = useState(initial.default_access);
   const [chain, setChain] = useState(initial.max_chain);
   const validLimit = replyLimits.includes(chain);
   const unlimited = chain === 0;
   const limitNote = unlimited ? w('Bot 可能持續互相回覆，耗盡使用額度。')
     : !validLimit && initial.local ? w('目前沿用舊上限。儲存前請選擇新的上限。') : w('達到上限後，Bot 需等你發言才能繼續互相回覆。');
-  const [days, setDays] = useState(policy.days);
-  const [capacity, setCapacity] = useState(String(policy.capacity_mb));
-  const local = initial.local;
-  const day = new Intl.NumberFormat(resolved, { style: 'unit', unit: 'day', unitDisplay: 'long' });
+  const local=initial.local;
   const full = access === 'full';
   const accessNote = w('適用於所有專案的新開發對話。') + (full ? ' ' + d('AI 可執行命令、連網及修改專案外的檔案，執行前不會再詢問。') : ' ' + d('僅能列出、讀取和編輯專案文字檔。'));
-  const shorter = days > 0 && (storage.days === 0 || days < storage.days);
-  const retentionNote = shorter ? w('縮短保留時間會立即刪除過期附件，無法復原。') : w('達到容量上限後將無法再上傳附件。');
   return <>
-    {section==="work" && <>
     <div className="panel settings-group work-settings">
       <GlassSelect label={w('預設存取權')} tempo="quick" disabled={!local} value={access}
         onValueChange={value => { if (value === 'project' || value === 'full') setAccess(value); }}
@@ -154,8 +146,21 @@ function Controls({ initial, policy, section }: { section: string; initial: Pref
             method: 'PUT', body: JSON.stringify({ default_access: access, max_chain: chain, confirm_unlimited: unlimited, password }), signal: AbortSignal.timeout(15000),
           }));
         }} />}
-    </>}
-    {section==='images' && <>
+
+    {!local && <p className="muted text-xs">{t('請在主機上進行此操作。')}</p>}
+  </>;
+}
+
+function Storage({policy}:{policy:Policy}){
+  const {resolved}=useLanguage();
+  const local=policy.local;
+  const [storage, setStorage] = useState(policy);
+  const [days, setDays] = useState(policy.days);
+  const [capacity, setCapacity] = useState(String(policy.capacity_mb));
+  const day = new Intl.NumberFormat(resolved, { style: 'unit', unit: 'day', unitDisplay: 'long' });
+  const shorter = days > 0 && (storage.days === 0 || days < storage.days);
+  const retentionNote = shorter ? w('縮短保留時間會立即刪除過期附件，無法復原。') : w('達到容量上限後將無法再上傳附件。');
+  return <>
     <h2 className="mt-3 px-1">{w('工作區附件')}</h2>
     <div className="panel settings-group work-settings">
       <GlassSelect label={t('保留時間')} tempo="quick" disabled={!local} value={String(days)}
@@ -171,29 +176,29 @@ function Controls({ initial, policy, section }: { section: string; initial: Pref
             method: 'PUT', body: JSON.stringify({ days, capacity_mb: +capacity, password }), signal: AbortSignal.timeout(15000),
           }));
         }} />}
-    </>}
     {!local && <p className="muted text-xs">{t('請在主機上進行此操作。')}</p>}
   </>;
 }
 
-export function WorkSettings({ section }: { section: 'work'|'images'|'bots' }) {
-  const [data, setData] = useState<[Preferences, Policy]>();
-  const [failed, setFailed] = useState(false);
-  const [retry, refresh] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+export function WorkSettings({section}:{section:'work'|'images'|'bots'}){
+  const [data,setData]=useState<Preferences|Policy>();
+  const [failed,setFailed]=useState(false);
+  const [retry,refresh]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15000)]);
     setFailed(false);
-    Promise.all([request<Preferences>(preferencesUrl, { signal }), request<Policy>(policyUrl, { signal })])
-      .then(values => { if (!controller.signal.aborted) setData(values); })
-      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
-  }, [retry]);
+    request<Preferences|Policy>(section==='images'?policyUrl:preferencesUrl,{signal})
+      .then(value=>{if(!controller.signal.aborted)setData(value);})
+      .catch(()=>{if(!controller.signal.aborted)setFailed(true);});
+    return ()=>controller.abort();
+  },[section,retry]);
   return <>
-    {section==='work' && <h2 className="mt-3 px-1">{w('工作區權限與限制')}</h2>}
-    {data ? section!=='bots' && <Controls section={section} initial={data[0]} policy={data[1]} /> : failed ?
-      <div role="alert">{w('無法讀取 Work 資料')} <GlassButton className="chip link" onClick={() => refresh(n => n + 1)}>{t('重試')}</GlassButton></div>
-      : <p role="status">{t('載入中…')}</p>}
-    {!isolatedPreview && section==='bots' && data?.[0].local && <MailSettings Confirm={Save} />}
+    {section==='work'&&<h2 className="mt-3 px-1">{w('工作區權限與限制')}</h2>}
+    {failed?<div role="alert">{w('無法讀取 Work 資料')} <GlassButton className="chip link" onClick={()=>refresh(n=>n+1)}>{t('重試')}</GlassButton></div>
+      :!data||('days' in data)!==(section==='images')?<p role="status">{t('載入中…')}</p>
+      :'days' in data?<Storage policy={data}/>
+      :section==='work'?<Controls initial={data}/>
+      :!isolatedPreview&&data.local&&<MailSettings Confirm={Save}/>}
   </>;
 }
