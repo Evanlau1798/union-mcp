@@ -6,7 +6,7 @@ Union MCP 讓 AI Agent 在你的 Windows 電腦上搜尋檔案、執行命令，
 
 ![Union MCP 控制台總覽，顯示連線狀態與進行中的請求](docs/images/dashboard-overview.png)
 
-*截圖取自實際控制台介面，畫面中的私人資訊已用合成資料取代。*
+*以下截圖及上方總覽取自舊版控制台，畫面中的私人資訊已用合成資料取代。*
 
 <details>
 <summary>查看請求流量與手機版控制台</summary>
@@ -86,7 +86,9 @@ npm.cmd test
 
 [安裝控制台與 Windows 系統匣圖示](docs/dashboard.md)後，即可監看本機與網頁端的連線。
 
-要[用手機查看控制台](docs/dashboard.md#connect-a-phone)，請在電腦開啟「設定 → 區域網路 → 允許區網連入」。手機須與電腦位於同一私人子網路，登入前請核對 HTTPS 憑證指紋。此功能預設關閉。開啟時可選擇自動關閉時間（預設 8 小時），或選「永不」取消計時。重啟控制台仍會關閉區網連入。MCP 服務仍只接受本機連線。
+在「設定 → AI 連接」管理通道。要查昨天的指令，請到「活動」輸入關鍵字並選「查全部紀錄」。控制台關閉時，從 Windows 開始選單開啟「Union MCP」即可恢復，無須重開機。若仍無法使用，請開啟「Union MCP 維護」檢查安裝。
+
+要[用手機查看控制台](docs/dashboard.md#connect-a-phone)，請在電腦開啟「設定 → 進階 → 區域網路 → 允許區網連入」。手機須與電腦位於同一私人子網路，登入前請核對 HTTPS 憑證指紋。此功能預設關閉。開啟時可選擇自動關閉時間（預設 8 小時），或選「永不」取消計時。重啟控制台仍會關閉區網連入。MCP 服務仍只接受本機連線。
 
 ChatGPT 也能透過 [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) 連接本機 stdio 服務，無須準備網域。使用網頁版時，請在外掛程式[新增自訂 MCP 伺服器並選取通道](docs/connect.zh-TW.md#chatgpt--openai-tunnel)。
 

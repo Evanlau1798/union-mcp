@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import { GlassButton } from '../components/liquid-glass/glass-button';
 import { GlassTabs } from '../components/liquid-glass/glass-tabs';
 import { link, t, useMedia } from './preferences';
@@ -54,19 +54,19 @@ export function Guide({install}:{install:ReactNode}){
     },
     {
       title:t('Sign in to the dashboard','登入控制台','登录控制台','ダッシュボードにサインイン'),
-      text:t('Follow the local account setup prompts. Open http://127.0.0.1:28330 on this PC and sign in.',
-          '依終端機提示建立本機帳號，在這台電腦開啟 http://127.0.0.1:28330 登入。',
-          '按终端提示创建本机账号，在这台电脑打开 http://127.0.0.1:28330 登录。',
-          'ターミナルの案内に従ってアカウントを作成し、この PC で http://127.0.0.1:28330 を開いてサインインします。'),
+      text:t('Follow the local account setup prompts. Choose Union MCP in Windows Start to sign in.',
+          '依終端機提示建立本機帳號，再從 Windows 開始選單開啟「Union MCP」登入。',
+          '按终端提示创建本机账号，再从 Windows 开始菜单打开“Union MCP”登录。',
+          'ターミナルの案内に従ってアカウントを作成し、Windows のスタートメニューで「Union MCP」を開いてサインインします。'),
       panel:<img src={media('overview')+'.jpg'} alt={t('Overview with live channels','控制台總覽與在線通道','控制台总览与在线通道','概要とオンラインのチャンネル')}/>,
     },
     {
       title:t('Choose a channel','選擇通道','选择通道','チャンネルを選択'),
-      text:t('Open Channels → Add channel. Choose local stdio for a desktop client on this PC. Use a separate name and state directory for each channel.',
-          '開啟「通道 → 新增通道」。同一台電腦上的桌面程式可用本機 stdio。每個通道都要使用不同的名稱和狀態目錄。',
-          '打开“通道 → 新增通道”。同一台电脑上的桌面客户端可用本机 stdio。每个通道都要使用不同的名称和状态目录。',
-          '「チャンネル → チャンネルを追加」を開きます。同じ PC のアプリにはローカル stdio を使います。名前と状態ディレクトリはチャンネルごとに分けてください。'),
-      panel:<img src={media('channels')+'.jpg'} alt={t('Channels','通道','通道','チャンネル')}/>,
+      text:t('Open Settings → AI connections. Add a channel and choose the AI you want to connect. For a desktop app on this PC, choose local stdio.',
+          '在「設定 → AI 連接」新增通道，選擇要連接的 AI。同一台電腦上的桌面程式可用本機 stdio。',
+          '在“设置 → AI 连接”添加通道，选择要连接的 AI。同一台电脑上的桌面客户端可用本机 stdio。',
+          '「設定 → AI 接続」でチャンネルを追加し、接続する AI を選びます。同じ PC のアプリにはローカル stdio を使えます。'),
+      panel:<img src={media('channels')+'.jpg'} alt={t('AI connections in an earlier version','舊版 AI 連接','旧版 AI 连接','旧版の AI 接続')}/>,
     },
     {
       title:t('Connect your client','設定 AI 連線','连接 AI 客户端','アプリを接続'),
@@ -78,11 +78,11 @@ export function Guide({install}:{install:ReactNode}){
     },
     {
       title:t('Verify the connection','驗證連線','验证连接','接続を確認'),
-      text:t('Ask the AI to open and close a context without reading any files. Look for both calls in Traffic.',
-          '請 AI「建立一個 Union MCP 工作階段後立即關閉，不要讀寫檔案」。打開「流量」，確認有建立和關閉的兩筆紀錄。',
-          '请 AI「创建一个 Union MCP 会话后立即关闭，不要读写文件」。打开「流量」，确认能看到创建和关闭会话的两条记录。',
-          'AI に「ファイルを読み書きせず、Union MCP のセッションを開いてすぐに閉じてください」と依頼します。「通信」に開始と終了の 2 件が記録されていれば接続完了です。'),
-      panel:<img src={media('traffic')+'.jpg'} alt={t('Traffic log','流量紀錄','流量记录','通信履歴')}/>,
+      text:t('Send the short test message from setup to your AI. Check the result in Activity. If the request is older than the selected range, choose Search all history.',
+          '把精靈提供的測試訊息傳給 AI，再到「活動」查看結果。如果超過目前的時間範圍，請選「查全部紀錄」。',
+          '把向导提供的测试消息发给 AI，再到“活动”查看结果。如果超出当前时间范围，请选“查全部记录”。',
+          'ウィザードのテストメッセージを AI に送り、「アクティビティ」で結果を確認します。表示期間より前の記録は「全履歴を検索」で探せます。'),
+      panel:<img src={media('traffic')+'.jpg'} alt={t('Activity in an earlier version','舊版活動紀錄','旧版活动记录','旧版のアクティビティ')}/>,
     }
   ];
   const [index,setIndex]=useState(0);
@@ -131,6 +131,7 @@ export function Guide({install}:{install:ReactNode}){
         <span className="step-count">{String(index+1).padStart(2,'0')} / {String(steps.length).padStart(2,'0')}</span>
         <h2>{step.title}</h2>
         <p>{step.text}</p>
+        {isValidElement(step.panel)&&step.panel.type==='img'&&<small>{t('Earlier dashboard layout','舊版控制台畫面','旧版控制台界面','旧版の画面')}</small>}
         <a href={link('docs')}>{t('Agent instructions','AI 助理設定指南','AI 助手配置指南','AI エージェント向けガイド')} →</a>
       </div>
       {step.panel}

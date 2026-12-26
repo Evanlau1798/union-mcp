@@ -6,7 +6,7 @@ Union MCP lets AI agents search files, run commands and use other Model Context 
 
 ![Union MCP dashboard overview showing connections and active requests](docs/images/dashboard-overview.png)
 
-*These screenshots show the actual dashboard with synthetic data in place of private information.*
+*These screenshots show an earlier dashboard layout with synthetic data in place of private information.*
 
 <details>
 <summary>View request traffic and the mobile dashboard</summary>
@@ -85,7 +85,11 @@ npm.cmd test
 
 ## Dashboard and web access
 
-[Install the dashboard and Windows tray icon](docs/dashboard.md) to monitor local and web clients. To [connect a phone](docs/dashboard.md#connect-a-phone), enable HTTPS in Settings on the PC and verify the certificate fingerprint before signing in. Access is off by default and limited to one private subnet. Choose when to turn it off (default 8 hours), or select **Never** to skip the timer. Restarting the dashboard turns sharing off. The MCP server stays on loopback.
+[Install the dashboard and Windows tray icon](docs/dashboard.md) to monitor local and web clients. Manage channels in **Settings → AI connections**. To find a command from yesterday, enter a keyword in **Activity** and choose **Search all history**.
+
+If the dashboard stops, open **Union MCP** from Windows Start. Use **Union MCP Maintenance** to check the installation offline.
+
+To [connect a phone](docs/dashboard.md#connect-a-phone), enable HTTPS in **Settings → Advanced** on the PC and verify the certificate fingerprint before signing in. Access is off by default and limited to one private subnet. Choose when to turn it off (default 8 hours), or select **Never** to skip the timer. Restarting the dashboard turns sharing off. The MCP server stays on loopback.
 
 ChatGPT can also use a private [OpenAI Secure MCP Tunnel](docs/web-mcp-setup.md#2-chatgpt-web-openai-secure-mcp-tunnel) over stdio. In ChatGPT Web, [add a custom MCP server and select your tunnel](docs/web-mcp-setup.md#24-connect-in-chatgpt-web).
 

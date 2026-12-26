@@ -72,7 +72,7 @@ export function Docs(){
           return <ol className="doc-flow" key={k}>{line.slice(1,-1).split('` → `').map(step=><li key={step}>{step}</li>)}</ol>;
         return line&&<p key={k}>{inline(line)}</p>;
       })}
-      {screenshot&&<img src={media(screenshot)+'.jpg'} alt={titles[slugs.indexOf(screenshot)]}/>}
+      {screenshot&&<><small>{t("Earlier dashboard layout","舊版控制台畫面","旧版控制台界面","旧版の画面")}</small><img src={media(screenshot)+'.jpg'} alt={titles[slugs.indexOf(screenshot)]}/></>}
       <nav>{previous}{i<slugs.length-1&&<a href={'#'+slugs[i+1]}>{titles[i+1]} →</a>}</nav>
     </article>
     <aside><h2>{t('For AI agents','給 AI 助理','供 AI 助手使用','AI エージェント向け')}</h2>

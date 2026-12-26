@@ -38,10 +38,10 @@ function Dashboard({offline}:{offline:boolean}){
         '請允許瀏覽器存取區域網路，或在安裝 Union MCP 的電腦上直接開啟下方網址。如果你用的是手機，請改用電腦上控制台「設定」裡的區網 HTTPS 網址。',
         '请允许浏览器访问本地网络，或在安装了 Union MCP 的电脑上直接打开下方网址。如果你用的是手机，请使用电脑上控制台「设置」里显示的局域网 HTTPS 地址。',
         'ブラウザでローカルネットワークへのアクセスを許可するか、Union MCP をインストールした PC で下のリンクを開いてください。スマートフォンからは、PC のダッシュボードの「設定」に表示される LAN 用の HTTPS アドレスを使います。')}</p>
-      <p>{t('Already installed? Check the dashboard in Union MCP.exe and confirm locally if it needs to restart.',
-        '已經安裝了嗎？按「檢查並修復」開啟 Union MCP.exe。如果需要重新啟動控制台，電腦上會跳出確認視窗。',
-        '已经安装了 Union MCP？点击「检查并修复」打开 Union MCP.exe。如果需要重启控制台，请在电脑上确认。',
-        'インストール済みの場合は「確認と修復」から Union MCP.exe を開きます。ダッシュボードの再起動が必要な場合は、PC に確認画面が表示されます。')}</p>
+      <p>{t('Already installed? Open Union MCP in Windows Start. If it still won’t open, use Union MCP Maintenance to check the installation offline.',
+        '已經安裝了嗎？從 Windows 開始選單開啟「Union MCP」。仍無法開啟時，可用「Union MCP 維護」離線檢查。',
+        '已经安装了吗？从 Windows 开始菜单打开“Union MCP”。仍无法打开时，可用“Union MCP 维护”离线检查。',
+        'インストール済みの場合は Windows のスタートメニューで「Union MCP」を開いてください。開けない場合は「Union MCP メンテナンス」でオフライン点検ができます。')}</p>
       <div className="actions">
         <GlassButton asChild><a href="union-mcp://repair">{t('Check and repair','檢查並修復','检查并修复','確認と修復')}</a></GlassButton>
         <a href={local}>127.0.0.1:28330 ↗</a>

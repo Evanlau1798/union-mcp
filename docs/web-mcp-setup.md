@@ -15,7 +15,7 @@ Local client → stdio                           Dashboard stays private
 | [Muse](connect.md#muse) | Register Muse’s own callback and authorize its private connector. [繁體中文教學](muse.md). |
 | [Gemini](connect.md#gemini) | Add a custom app and check the tools in a new Auto chat. |
 
-Run the [read-only check](#4-verify-your-setup-read-only-prompts) and confirm the requests in Traffic.
+Run the [read-only check](#4-verify-your-setup-read-only-prompts) and confirm the requests in Activity.
 
 > [!WARNING]
 > **Security rules**:
@@ -76,7 +76,7 @@ Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP
    ```powershell
    & 'C:\path\to\openai-tunnel-client.exe' doctor --config 'C:\path\to\union-mcp\.artifacts\openai-tunnel.yaml'
    ```
-   If v0.0.23 reports `field command not found in type runtimeconfig.fileMCPConfig`, parsing stopped before authentication. Keep your Tunnel ID and key. For a channel created by an older dashboard, use **Channels → Start** (or **Restart**) after installing the fix. Union upgrades the original generated file in place. For custom files, check the list above. The optional `codex_plugin` check may be skipped for ChatGPT Web.
+   If v0.0.23 reports `field command not found in type runtimeconfig.fileMCPConfig`, parsing stopped before authentication. Keep your Tunnel ID and key. For a channel created by an older dashboard, use **Settings → AI connections → Start** (or **Restart**) after installing the fix. Union upgrades the original generated file in place. For custom files, check the list above. The optional `codex_plugin` check may be skipped for ChatGPT Web.
 4. Start the tunnel client:
    ```powershell
    & 'C:\path\to\openai-tunnel-client.exe' run --config 'C:\path\to\union-mcp\.artifacts\openai-tunnel.yaml'
@@ -84,7 +84,7 @@ Install OpenAI's official `tunnel-client` binary for Windows per the [Secure MCP
 
 ### 2.4 Connect in ChatGPT Web
 
-In the dashboard choose **Get started** or **Channels → Add channel**, then **ChatGPT → OpenAI Tunnel**. After the channel starts, follow the steps below. If the same plugin is already connected, skip to step 6.
+In the dashboard choose **Get started** or **Settings → AI connections → Add channel**, then **ChatGPT → OpenAI Tunnel**. After the channel starts, follow the steps below. If the same plugin is already connected, skip to step 6.
 
 1. Open [ChatGPT Plugins](https://chatgpt.com/plugins) in a workspace allowed by this tunnel. Select **Add → Add custom MCP server**. If the option is missing, [check your workspace permissions](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 2. Enter a recognizable name, such as `Union MCP`. If you have multiple connections, use a distinct name for each.

@@ -4,7 +4,7 @@
 
 ## 1. 準備電腦端
 
-依[安裝與登入](connect.zh-TW.md#安裝與登入)啟動 Union MCP，按「開始連線」或「通道 → 新增通道」，選擇 Muse，依[Cloudflare 連線指南](connect.zh-TW.md#cloudflare-tunnel)完成設定。若已經有可用的 HTTP 通道，可沿用原有的 Tunnel 和 Access 應用程式，保留原有的登入限制、AUD 和 JWT 驗證。
+依[安裝與登入](connect.zh-TW.md#安裝與登入)啟動 Union MCP，按「開始連線」或「設定 → AI 連接」裡的新增通道，選擇 Muse，依[Cloudflare 連線指南](connect.zh-TW.md#cloudflare-tunnel)完成設定。若已經有可用的 HTTP 通道，可沿用原有的 Tunnel 和 Access 應用程式，保留原有的登入限制、AUD 和 JWT 驗證。
 
 確認未授權的請求會被拒絕。用戶端網址為 `https://mcp.example.com/mcp`，請將主機名稱換成自己的網域。
 
@@ -25,6 +25,6 @@
 
 ## 4. 驗證連線
 
-在精靈複製完整測試訊息，回到 Muse 選取新連接器並送出。以控制台顯示「連線已確認」為準。如果 Muse 只回覆驗證碼，請確認已選取正確的連接器，再貼上含 `context` 與 `verify` 的整段指令。到控制台的「流量」核對通道與時間，詳見[驗證與排錯](connect.zh-TW.md#驗證與排錯)。
+在精靈複製完整測試訊息，回到 Muse 選取新連接器並送出。以控制台顯示「連線已確認」為準。如果 Muse 只回覆驗證碼，請確認已選取正確的連接器，再貼上含 `context` 與 `verify` 的整段指令。到控制台的「活動」核對通道與時間，詳見[驗證與排錯](connect.zh-TW.md#驗證與排錯)。
 
-若還想在工作區收發訊息，請到「通道 → Bots」選擇剛驗證的 Cloudflare 通道並指定 Muse。使用專用連接器送出一次性認領指令，再回電腦核對要求。詳見[收件設定](connect.zh-TW.md#muse)。
+若還想在工作區收發訊息，請到「設定 → Bots」選擇剛驗證的 Cloudflare 通道並指定 Muse。使用專用連接器送出一次性認領指令，再回電腦核對要求。詳見[收件設定](connect.zh-TW.md#muse)。

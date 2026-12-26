@@ -15,7 +15,7 @@ ZIP · Open https://github.com/Evanlau1798/union-mcp/releases/latest and downloa
 PowerShell · Review https://union-mcp.evanlau1798.com/install before running `irm https://union-mcp.evanlau1798.com/install | iex`. The installer starts the app from `%LOCALAPPDATA%\Union MCP` automatically.
 
 1. Follow the local account setup prompts in the terminal. Open http://127.0.0.1:28330 and sign in. If opening from the website fails, use loopback directly on the Windows PC. A phone's loopback points to the phone.
-2. Choose **Get started** on the welcome screen, or **Channels → Add channel** later. Choose the platform first. Reuse a working connection when offered. ChatGPT can use OpenAI Tunnel without a domain. For Muse, Gemini, Grok or another website, use a protected HTTPS endpoint on a domain you control. You can leave and resume before entering credentials.
+2. Choose **Get started** on the welcome screen, or **Settings → AI connections → Add channel** later. Choose the platform first. Reuse a working connection when offered. ChatGPT can use OpenAI Tunnel without a domain. For Muse, Gemini, Grok or another website, use a protected HTTPS endpoint on a domain you control. You can leave and resume before entering credentials.
 
 ## Local stdio
 
@@ -24,7 +24,7 @@ Select **Other platforms → Desktop app**. Create a local stdio channel and cop
 ## ChatGPT · OpenAI Tunnel
 
 1. In https://platform.openai.com/settings/organization/tunnels check the organization, project and ChatGPT workspace. Reuse your Secure MCP Tunnel if you have one. Otherwise create one and issue a runtime key limited to Tunnels Read + Use.
-2. If **Workspaces** only shows IDs, open **Edit tunnel → ChatGPT workspaces**, check the name, then cancel. Choose **ChatGPT → OpenAI Tunnel** and paste the Tunnel ID. Enter your runtime key on this PC. If no client was detected, choose **Install client and continue**. Review the startup options, then choose **Create and start**. Saving without a key leaves the channel stopped. Return via **Channels → Resume setup** to supply the key and start it. Only enable the three Antigravity history tools under advanced settings if you want that access.
+2. If **Workspaces** only shows IDs, open **Edit tunnel → ChatGPT workspaces**, check the name, then cancel. Choose **ChatGPT → OpenAI Tunnel** and paste the Tunnel ID. Enter your runtime key on this PC. If no client was detected, choose **Install client and continue**. Review the startup options, then choose **Create and start**. Saving without a key leaves the channel stopped. Return via **Settings → AI connections → Resume setup** to supply the key and start it. Only enable the three Antigravity history tools under advanced settings if you want that access.
 3. Open https://chatgpt.com/plugins in the workspace you selected. Choose **Add → Add custom MCP server**. Name it **Union MCP**. Under **Connection**, select **Tunnel**, then pick your tunnel or paste its Tunnel ID. Keep the runtime key on the PC.
 4. For the standard private OpenAI Tunnel in this wizard, choose **No authentication**. Review access to your computer. If you agree, select **Create as plugin**. When the tools appear, select **Connect**. Keep OAuth enabled on separate HTTPS connections.
 5. In a new chat type @ and select the name under **Plugins**. Send the wizard’s test message. If prompted, check the name, verification action and current code. Return to Union MCP for confirmation.
@@ -47,7 +47,7 @@ Replace the hostname in `https://mcp.example.com/mcp` with your protected hostna
 
 ## ChatGPT Dots
 
-For ordinary ChatGPT tools, follow the ChatGPT or Cloudflare steps and use the channel's general address. To receive messages in Work, use **Channels → Bots → Add bot**, select an existing protected Cloudflare channel and name the recipient. Reuse an existing identity if offered. Follow the dedicated connector instructions only for this recipient. The /bots/ address uses the same tunnel. Keep the original /mcp connector.
+For ordinary ChatGPT tools, follow the ChatGPT or Cloudflare steps and use the channel's general address. To receive messages in Work, use **Settings → Bots → Add bot**, select an existing protected Cloudflare channel and name the recipient. Reuse an existing identity if offered. Follow the dedicated connector instructions only for this recipient. The /bots/ address uses the same tunnel. Keep the original /mcp connector.
 
 `Plugin form` → `Copy redirect URI` → `Access allowlist` → `DCR`
 
@@ -62,7 +62,7 @@ In a private conversation with that recipient, select the dedicated connector an
 1. After setting up Cloudflare, open a private side chat in Muse. Settings → Connectors may only offer search. With the owner’s consent, paste the setup message from the wizard into the private chat. Include only the protected /mcp URL and instructions. Never send credentials.
 2. Ask Muse to discover the OAuth settings and show the exact `redirect_uri` for this connector. In the Cloudflare Access application, add that URI under Advanced settings → Managed OAuth. Keep existing callbacks and login restrictions, and avoid wildcards.
 3. Use Streamable HTTP with OAuth and dynamic client registration (DCR). Verify the hostname and account before authorizing in the browser. Select the connector and run the read-only check. Paste the entire test message into Muse, including `context` and `verify`. If Muse only repeats the code, check which connector you selected. Wait for the dashboard to confirm the connection.
-4. For automatic delivery, finish the general connection first. Under **Channels → Bots**, choose the same channel and Muse, then follow the instructions for the dedicated /bots/ address. Keep the general connector.
+4. For automatic delivery, finish the general connection first. Under **Settings → Bots**, choose the same channel and Muse, then follow the instructions for the dedicated /bots/ address. Keep the general connector.
 
 In a private conversation with that recipient, select the dedicated connector and send the dashboard's one-use claim instruction within five minutes. Do not store the code. Check the matching account on the PC before confirming. Choose the messages to receive. Send a private message in Work and check delivery, read and reply separately. To check background delivery, leave the platform before sending. An optional wait uses platform quota while active.
 
@@ -78,7 +78,7 @@ If Gemini reports a rejected redirect, use Copy redirect URI in Gemini. Add that
 
 ## Verification and cleanup
 
-In the wizard choose **Get test message**. Select Union MCP in a new conversation and send the copied text once. The client should use context(action="verify", code=…) with the current code. Check the matching result and request in Traffic on this PC. A chat echo or an online channel alone is insufficient. If the code expires after five minutes, get a new one. After success, you may set up Ego Browser if prompted, or skip it. Enable browser access only for a channel trusted with your signed-in browser.
+In the wizard choose **Get test message**. Select Union MCP in a new conversation and send the copied text once. The client should use context(action="verify", code=…) with the current code. Check the matching result and request in Activity on this PC. A chat echo or an online channel alone is insufficient. If the code expires after five minutes, get a new one. After success, you may set up Ego Browser if prompted, or skip it. Enable browser access only for a channel trusted with your signed-in browser.
 
 Detailed reference https://github.com/Evanlau1798/union-mcp/blob/main/docs/web-mcp-setup.md
 
@@ -88,19 +88,25 @@ Start here to find out which channel or tool needs attention. Select the online 
 
 Select a tall bar in the duration chart to inspect that request. To find out whether other calls were slow too, select a frequent tool to open its filtered traffic.
 
-## Traffic
+<a id="traffic"></a>
 
-1. Select a channel, then search for a tool or a fragment of the command. Combine the time range with the error, slow request or image filters. Clear filters if a call is missing.
-2. Pause updates while reading older requests. Select a row or press Enter to inspect the command, working directory, elapsed time, redacted request and response, and available images.
-3. If a screenshot has expired or was never collected, the original cannot be recovered from the receipt. Check the request ID and time before sharing a redacted report. Select Latest to resume monitoring.
+## Activity
 
-## Connections
+Search within the displayed time range. If a command from yesterday is missing, select Search all history. Your source, tool and status filters stay in place. Use Back to live to restore the last live range. Clear filters separately. A search covers redacted previews and summaries, so it may miss text in the original output.
 
-Choose the last 1, 5, 15 or 60 minutes for both the timeline and recent activity. Select a cluster to see short calls that finished between refreshes. Expand polling only when investigating repeated `job.status` calls.
+Select a row to inspect the request, result, duration and available images. Back closes the topmost view. Forward reopens it during the same login. Scrolling or changing filters adds no history entries.
 
-Running and queued commands stay at the top. Completed calls return to their start time. Pause the view to inspect a row without stopping the job. Use Traffic for older requests.
+<a id="connections"></a>
+
+## Timeline
+
+Choose the last 1, 5, 15 or 60 minutes in Activity. The graph and list share the same filters. Running and queued calls stay above completed ones. Scrolling down pauses the display while work continues.
+
+For a full day, a long custom range or over 2,000 calls, select a bar to zoom in. Starts and calls carried over from the previous interval are shown separately. A six-minute call remains six minutes long even when only its last minute is visible. All history hides the graph.
 
 ## Channels
+
+Under Settings, open AI connections to manage an existing channel. Overview groups platforms using the same connection. Before stopping or restarting a shared channel, check the affected platforms.
 
 Add local stdio for a desktop app, OpenAI Tunnel for ChatGPT or HTTP via Cloudflare for a remote client. Use a separate channel for each client that needs its own history.
 
@@ -110,15 +116,17 @@ Open the gear to name, color or pin a channel. Set a slow request threshold and 
 
 ## Settings
 
+On a phone, choose a category, then go back to see the list again. General contains display and language preferences. Images & storage controls retention. Find LAN and service diagnostics under Advanced. About contains updates and uninstall.
+
 Choose a language under Appearance. The automatic option follows the Windows display language. A manual choice applies to signed-in devices. The login screen follows the browser language.
 
 Review the global slow request threshold and screenshot retention. Screenshots can contain private data. Disable collection before sensitive work and clear stored images if appropriate.
 
-For a phone, enable LAN access on the PC on a trusted private network. Open the displayed HTTPS URL and compare the certificate fingerprint before signing in. Only permanent access can resume after a supported update on the same verified network and port. Recheck the fingerprint. Timed access and ordinary restarts require manual activation.
+For a phone, open Settings → Advanced → Local network on the PC and enable LAN access on a trusted private network. Open the displayed HTTPS URL and compare the certificate fingerprint before signing in. Only permanent access can resume after a supported update on the same verified network and port. Recheck the fingerprint. Timed access and ordinary restarts require manual activation.
 
 ## Updates and migration
 
-1. Wait for active and queued work to finish. Preserve the existing data directory and startup settings. Check for updates in Settings. A v1.1.1 source installation first builds the release once. With the fixed updater, select “Switch to prebuilt version” when offered. Existing ZIP installations use signed package updates.
+1. Wait for active and queued work to finish. Preserve the existing data directory and startup settings. Check for updates in Settings → About. A v1.1.1 source installation first builds the release once. With the fixed updater, select “Switch to prebuilt version” when offered. Existing ZIP installations use signed package updates.
 2. For a v1.2.0 source installation with OpenAI Tunnel, the old updater can strip backslashes from Windows paths. If a previous attempt rolled back, verify that the old services are healthy. If the outcome is unknown, stop and reconcile it before retrying. Never remove a maintenance lock manually.
 3. For that v1.2.0 case, extract `Union-MCP-win-x64.zip` from https://github.com/Evanlau1798/union-mcp/releases/tag/v1.2.1 into a separate temporary folder. Do not start a second installation. Leave the original dashboard running. From a local PowerShell window outside MCP, at the extracted root, run the command below, replacing the example with the absolute path to your existing `union-update.json` in the original data directory, typically the repository's `.artifacts` folder.
 

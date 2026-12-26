@@ -116,7 +116,7 @@ Verify paired env vars: setting only one half of a pair or an empty string cause
 
 ## Stage 3 (Optional): Remote Web Access
 
-For an authorized cloud connection, follow [Cloudflare setup](connect.md#cloudflare-tunnel) and the client steps for [ChatGPT Dots](connect.md#chatgpt-dots), [Muse](connect.md#muse) or [Gemini](connect.md#gemini). Use the general HTTPS endpoint ending in `/mcp` for ordinary tools. For Work, have the owner paste the entire bot-specific `/bots/…/mcp` URL from Channels → Bots into the destination and confirm the matching request locally. Keep the URL out of public logs. Keep the dashboard private. Verify the connection with the [read-only check](connect.md#verification-and-cleanup).
+For an authorized cloud connection, follow [Cloudflare setup](connect.md#cloudflare-tunnel) and the client steps for [ChatGPT Dots](connect.md#chatgpt-dots), [Muse](connect.md#muse) or [Gemini](connect.md#gemini). Use the general HTTPS endpoint ending in `/mcp` for ordinary tools. For Work, have the owner paste the entire bot-specific `/bots/…/mcp` URL from Settings → Bots into the destination and confirm the matching request locally. Keep the URL out of public logs. Keep the dashboard private. Verify the connection with the [read-only check](connect.md#verification-and-cleanup).
 
 For **ChatGPT → OpenAI Tunnel**, [add a custom MCP server](web-mcp-setup.md#24-connect-in-chatgpt-web) in the matching ChatGPT workspace. Select **Tunnel** and reuse its ID. Once the tools load, select **Connect**. When a ZIP import is marked **Desktop only**, use the same tunnel for the custom server. Keep the runtime key and the Antigravity history preference on the PC. Cloudflare connections require their own OAuth flow.
 

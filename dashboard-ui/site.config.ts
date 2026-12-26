@@ -60,7 +60,8 @@ export default defineConfig({
       writeFileSync(resolve(out,'install'),installer);
       const alternatives = guides.map(({ suffix, name }) => '- ['+name+']('+host+'/docs'+suffix+'.md)');
       for (const {suffix: language, all, chapters} of guides) {
-        const full=readFileSync('../docs/connect'+language+'.md','utf8').replaceAll('\r\n','\n');
+        const full=readFileSync('../docs/connect'+language+'.md','utf8')
+          .replaceAll('\r\n','\n').replace(/^<a id="[^"]+"><\/a>\n\n/gm,'');
         const sections=full.split(/^## /m);
         if (!full.startsWith('# ') || sections.length !== slugs.length) {
           throw Error('Expected '+slugs.length+' chapters in docs/connect'+language+'.md');

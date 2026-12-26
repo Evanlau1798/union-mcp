@@ -4,11 +4,17 @@
 
 Monitor HTTP and stdio hosts from one browser. The dashboard reads their shared SQLite telemetry database. Each host keeps its own credentials, permissions and operation history.
 
+*Earlier dashboard layout.*
+
 ![Overview with two online channels and a request duration chart](images/dashboard-overview.png)
 
 *Screenshots use the real interface with synthetic channels, commands and results.*
 
 ## Install on Windows
+
+The dashboard has four destinations. **Overview** shows services and shared connections. **Work** contains conversations and automations when enabled. **Activity** combines live calls with retained history. **Settings** contains General, AI connections, Bots, Work, Images & storage, Advanced and About. If Work is disabled, the dashboard omits Work and Bots.
+
+In the updated Windows release, re-run the single-line installer or open **Union MCP Maintenance** in Start. Select the installation and review the displayed paths and consequences. The offline check works without the dashboard. Repair needs a verified copy of the current version. Updates need a release download. Uninstall keeps data by default. Complete removal requires a second confirmation after reviewing the data location.
 
 1. On Windows x64, open [Releases](https://github.com/Evanlau1798/union-mcp/releases/latest) and download **Union-MCP-win-x64.zip** from Assets. Skip the Source code archives.
 2. In File Explorer right-click the ZIP, select **Extract All**, choose a writable folder under your user profile and select **Extract**. Open the extracted folder and double-click **Union MCP.exe**. Keep the whole folder in place.
@@ -50,15 +56,17 @@ For a password reset with the v1.2.1 launcher, open PowerShell in the folder con
 
 LAN access is optional and off by default. Use a trusted Windows **Private** network. The phone needs a route to the selected PC address from the same IPv4 subnet. The MCP server stays on loopback.
 
-1. On the PC, open **設定 → 區域網路 → 允許區網連入**. Choose the adapter connected to your trusted network. Under **自動關閉**, select 30 minutes, 1, 2, 4, 8 (default) or 24 hours, or **永不** (no timer). Confirm the dashboard password.
+1. On the PC, open **Settings → Advanced → Local network → Allow LAN access**. Choose the adapter connected to your trusted network. Under **Turn off automatically**, select 30 minutes, 1, 2, 4, 8 (default) or 24 hours, or **Never** (no timer). Confirm the dashboard password.
 2. Open the full HTTPS address shown on the PC in the phone's browser. If typing only the IP and port causes an empty response on an older dashboard, include `https://`. Newer dashboards redirect plain HTTP visits to the root page to that fixed HTTPS address. Login and API calls require HTTPS on the LAN. The PC keeps its original local URL.
 3. Compare the certificate's **SHA-256 fingerprint** in the phone's browser with the one in Settings on the PC. Each activation creates a new self-signed certificate. With **永不**, the certificate rotates every 20 days. Recheck the current fingerprint on the PC when the certificate changes. If the fingerprint is different or the browser cannot show it, stop before entering credentials. Do not install a trusted root or disable browser security.
 4. Sign in with the dashboard account. Anyone with these credentials can view saved images and manage services. Only a local dashboard session can change LAN access.
 5. Turn the switch off on the PC to disconnect all LAN clients. Timed access ends at the displayed time. Ordinary restarts end sharing. Updates started from a dashboard that supports LAN handover restore **永不** only on the same verified private network and port. Check the new fingerprint before signing back in. The next activation defaults to 8 hours. Windows network events such as an address or profile category change can close sharing early, even on another adapter. A background check also stops sharing if the selected address, prefix or private profile changes or cannot be verified.
 
-<img src="images/dashboard-mobile.png" width="320" alt="Mobile overview with a floating five-tab navigation bar">
+*Earlier mobile layout.*
 
-On a phone, scroll down to hide the navigation bar. Scroll up or move keyboard focus to it to bring it back. Reduced motion in Settings or the OS skips transitions.
+<img src="images/dashboard-mobile.png" width="320" alt="Earlier mobile overview">
+
+On phones, Settings opens a category list. Its subpages keep the bottom navigation visible. Back first closes the current dialog or steps through the wizard. On Overview, scroll down to hide the navigation bar. Scroll up or move keyboard focus to it to bring it back. Reduced motion in Settings or the OS skips transitions.
 
 ### If Windows Firewall blocks the connection
 
@@ -79,13 +87,13 @@ Never forward this port on your router or publish it through a tunnel. To connec
 
 ## Connect and start a conversation
 
-On an empty installation select **Get started** on Overview. **Channels → Add channel** opens the same wizard. Choose your platform. When a compatible channel already exists, select it to continue. Choose **Other platforms → Desktop app** for local stdio. Copy its JSON into the desktop app. That app starts the local process.
+On an empty installation select **Get started** on Overview. **Settings → AI connections → Add channel** opens the same wizard. Choose your platform. When a compatible channel already exists, select it to continue. Choose **Other platforms → Desktop app** for local stdio. Copy its JSON into the desktop app. That app starts the local process.
 
 For ChatGPT Web, choose OpenAI Tunnel and [add a custom MCP server in ChatGPT](web-mcp-setup.md#24-connect-in-chatgpt-web). Select your tunnel, create the plugin, then connect it. You do not need a domain. For other web clients, set up [protected HTTPS](connect.md#cloudflare-tunnel). Always copy the local MCP address from the wizard. Never route public requests to the dashboard.
 
-Select **Get test message** and send the copied text once in the target app. Choose Union MCP in the conversation. Wait for the dashboard to confirm this tool call. **Traffic** has its receipt. If a message only repeats your code, open the troubleshooting steps. Return via **Resume setup** or **Check again**. When offered, Ego Browser is optional. Only allow access to your signed-in browser on a channel you trust.
+Select **Get test message** and send the copied text once in the target app. Choose Union MCP in the conversation. Wait for the dashboard to confirm this tool call. **Activity** has its receipt. If a message only repeats your code, open the troubleshooting steps. Return via **Resume setup** or **Check again**. When offered, Ego Browser is optional. Only allow access to your signed-in browser on a channel you trust.
 
-For background messages, open **Channels → Bots** separately. Select an existing protected HTTP channel and give [Dots](connect.md#chatgpt-dots) or [Muse](connect.md#muse) its own recipient ID. Use the dedicated connector, send the one-use claim instruction in private and confirm the matching request on the PC. Then choose what to receive. These steps leave the general connector in place.
+For background messages, open **Settings → Bots** separately. Select an existing protected HTTP channel and give [Dots](connect.md#chatgpt-dots) or [Muse](connect.md#muse) its own recipient ID. Use the dedicated connector, send the one-use claim instruction in private and confirm the matching request on the PC. Then choose what to receive. These steps leave the general connector in place.
 
 **Advanced → Manual token or single task** is for a Work client that you control. A token alone does not subscribe it to messages. For automatic delivery, choose a protected channel and confirm the dedicated connector on the PC. Changing the dedicated URL requires a fresh claim. Revoke the connection under **Connect** to stop access. Existing token-only clients can still call Work tools. Previously confirmed connectors keep working. If setup was unfinished before the upgrade, replace the old address in **Connect**, update the connector, send the new claim instruction in private and confirm on this PC. Choose your subscriptions again. Replacing the address also retires the old manual token for that Bot.
 
@@ -102,22 +110,25 @@ This option does not revoke the connector’s existing permissions. Platform saf
 | Page | What to do |
 | --- | --- |
 | 總覽 · Overview | Select a metric, tool or duration bar to investigate a request. |
-| 流量 · Traffic | Combine channel, status, text, tool, time, slow-request and image filters. Use the arrow keys to move between rows. Click a row or press Enter to inspect it. Scroll back to pause updates and use **回到最新** to resume. |
-| 連線 · Connections | Choose the last 1, 5, 15 or 60 minutes in the page header to adjust the chart and list together. Running and queued commands stay at the top until they finish, then return to their start-time position. The timeline includes up to 2,000 matching requests, including short calls that ended between updates. |
+| 活動 · Activity | Search the selected range by command, tool or error code. Select **Search all history** to widen the time range. **Back to live** restores the previous live interval. Both actions preserve filters. Use **Clear filters** to see all sources again. |
+| 活動 · Timeline | Select the last 1, 5, 15 or 60 minutes for both chart and list. Select a cluster to narrow the list. Running and queued commands stay at the top, then return to their start time. |
+| 活動 · Longer ranges | For more than one hour or over 2,000 results, select a bar to inspect its interval. A job that started earlier appears as carried over. The list counts it once and shows its full duration. All history omits the chart. |
 
-![Traffic inspector with a command, its result and elapsed time](images/dashboard-traffic.png)
+Scroll down to hold the current results. Use the arrow keys and Enter to inspect a row. To resume updates after scrolling or paging, choose **Latest**. If records change between pages, refresh before continuing. Search covers retained, redacted previews. It may not find text that was truncated or never stored.
 
-Both tables show the time, tool and channel, command, working directory and duration. A dash means the directory is unknown. On phones, the side stripe identifies the channel. Open the row to see its name and working directory. Select a row to open its summary, redacted request and response, images and technical identifiers when available. Use browser Back to close the dialog or return to the previous page. Forward restores it within the same session. Large results retain selected fields within a 4 KiB budget. An older truncated record may show just the outcome and byte count. Its missing content cannot be recovered.
+Older links still work. `#sessions` opens live activity, `#traffic` opens retained history and `#channels` opens Settings → AI connections. Browser history stores a position and an opaque key. Search terms stay out of the address bar. Reloading drops temporary state.
+
+The list shows time, tool and channel, command, working directory and duration. A dash means the directory is unknown. On phones, the side stripe identifies the channel. Open the row to see its name and working directory. Select a row to open its summary, redacted request and response, images and technical identifiers when available. Use browser Back to close the dialog or return to the previous page. Forward restores it within the same session. Large results retain selected fields within a 4 KiB budget. An older truncated record may show just the outcome and byte count. Its missing content cannot be recovered.
 
 ## Manage services
 
-- **通道 · Channels** shows managed and external services. Import existing autostart entries or create a local stdio, OpenAI Tunnel or Cloudflare channel. The gear opens display, monitoring and connection settings. Pinning controls order independently of heartbeat time.
+- **Settings → AI connections** shows managed and external services. Import existing autostart entries or create a local stdio, OpenAI Tunnel or Cloudflare channel. The gear opens display, monitoring and connection settings. Pinning controls order independently of heartbeat time.
 - For remote clients, choose **Add channel → Remote HTTP**. Enter the public origin and local port, then the Access identity, issuer and AUD. Reuse an external tunnel if it already forwards to that port. **Get help from an agent → Copy agent prompt** includes setup guidance for the selected options.
 - Signed-in users can create and edit channels without re-entering the dashboard password. Tunnel client installation is host-only and also uses the signed-in session. Keep tunnel credentials private. User-selected tunnel executables must be local files and are pinned to their approved SHA-256. Only managed channels expose editable startup parameters. Save first and use the restart control when ready. Local stdio changes take effect when the client starts a new host.
-- **Pausing a channel** persists across host restarts and rejects new calls with `CHANNEL_PAUSED`. Pausing a traffic view only freezes the display.
+- **Pausing a channel** persists across host restarts and rejects new calls with `CHANNEL_PAUSED`. Pausing Activity only freezes the display.
 - **設定 → 進階** contains emergency controls. Global freeze blocks new work with `HOST_FROZEN`, requests cancellation of running jobs, closes active contexts and disconnects downstream servers. Use it only when you intend to interrupt work.
 - **設定 → 進階設定 → 全部重啟** asks for the dashboard password, then restarts running services identified by the Union update configuration and dashboard-managed channels. It skips stopped services, shared Cloudflare infrastructure, the tray and local stdio processes owned by other apps. The progress dialog shows the current service, completed steps and elapsed time. Refreshing the same tab resumes tracking. The dashboard restarts last. Active requests or queued work can block a restart. A failed service restart leaves the dashboard available for inspection. Sign in again and re-enable LAN access on the PC if needed.
-- **版本與更新** shows one Union MCP version. Expand **建置資訊** for individual revisions and any mismatch. [Updates](updates.md) use a checked stable GitHub Release, a pinned commit, an isolated build, idle checks and startup rollback. Select **更新 Union MCP**, verify the release and confirm with your dashboard password. The progress dialog stays open during installation. The dashboard restarts after the services pass readiness checks. Sign back in on the same tab to see release notes once the installed builds match. Enable LAN access again on the PC if needed. Resolve any unknown outcome before retrying.
+- **Settings → About** shows one Union MCP version. Expand **建置資訊** for individual revisions and any mismatch. [Updates](updates.md) use a checked stable GitHub Release, a pinned commit, an isolated build, idle checks and startup rollback. Select **更新 Union MCP**, verify the release and confirm with your dashboard password. The progress dialog stays open during installation. The dashboard restarts after the services pass readiness checks. Sign back in on the same tab to see release notes once the installed builds match. Enable LAN access again on the PC if needed. Resolve any unknown outcome before retrying.
 
 The Windows tray menu opens the dashboard and lists active sessions. For a dashboard-only restart, follow [dashboard recovery](#dashboard-recovery). Use the unified updater to switch the installed build. Shut down the dashboard and tray from the authenticated advanced settings. Relaunch from the installed launcher or run `npm.cmd run tray:launch` from a source checkout.
 
@@ -128,7 +139,7 @@ The Windows tray menu opens the dashboard and lists active sessions. For a dashb
 - The dashboard masks sensitive keys and known token patterns. Avoid putting secrets in command text. Windows DPAPI protects stored tunnel credentials. Finished telemetry is pruned after seven days or when history exceeds 10,000 records.
 - **Images can contain private screen contents.** PNG, JPEG and WebP capture is enabled by default. The local database encrypts images with AES-256-GCM and protects the key with Windows CurrentUser DPAPI. Images load through authenticated, non-cacheable requests and stay out of text previews and live events.
 - The collector accepts up to 16 images per direction, 16 MiB and 40 megapixels per image, with a 64 MiB pending encoded-data budget. By default it retains at most 24 hours or 512 MiB, evicting the oldest first.
-- **設定 → 圖片與儲存** changes limits, stops future collection or purges saved images with password confirmation. Individual channels can opt out. Purging discards the wrapped key and clears SQLite storage. Busy readers may delay WAL truncation. Backups and previously viewed copies remain.
+- **設定 → 圖片與儲存空間** changes limits, stops future collection or purges saved images with password confirmation. Individual channels can opt out. Purging discards the wrapped key and clears SQLite storage. Busy readers may delay WAL truncation. Backups and previously viewed copies remain.
 
 <details>
 <summary>Manual autostart entry for existing installations</summary>
