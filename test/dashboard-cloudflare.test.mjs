@@ -86,6 +86,7 @@ function makeFakeCf(overrides = {}) {
       if (!state.oauthOnCreate && body?.oauth_configuration) {
         return cfJson(null, 400);
       }
+      state.createdDomain=body.domain;
       return cfJson({ id: APP_ID, aud: AUD_TAG, domain: body.domain, name: body.name, type: 'self_hosted' });
     }
     if (method === 'GET' && u.pathname === `/client/v4/accounts/${ACCOUNT_ID}/access/apps/${APP_ID}`) {
@@ -93,7 +94,7 @@ function makeFakeCf(overrides = {}) {
         id: APP_ID,
         aud: AUD_TAG,
         name: 'Union MCP - muse.example.com',
-        domain: 'muse.example.com',
+        domain: state.createdDomain??state.apps.find(a=>a.id===APP_ID)?.domain??'muse.example.com',
         type: 'self_hosted',
         session_duration: '24h',
         oauth_configuration: {
@@ -276,6 +277,10 @@ test('provisionCloudflare creates Access + Owner Allow FIRST, then Tunnel, Ingre
   const policyCall = cf.calls.find(c => c.method === 'POST' && c.path.endsWith('/policies'));
   assert.equal(policyCall.body.decision, 'allow');
   assert.deepEqual(policyCall.body.include, [{ email: { email: 'owner@example.com' } }]);
+  const kept=await manager.updateChannel(res.channel.channel_id,{name:'new name'});
+  assert.equal(kept.config.cf_access_app_id,APP_ID);
+  const changed=await manager.updateChannel(res.channel.channel_id,{public_url:'https://changed.example.com'});
+  for(const field of ['cf_account_id','cf_access_app_id','cf_initial_redirect_uris'])assert.equal(changed.config[field],undefined);
 });
 
 test('provisionCloudflare refuses existing DNS hostname or missing Zero Trust before creating any resource', async t => {

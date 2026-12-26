@@ -306,7 +306,7 @@ test('provisionCloudflare pre-registers ChatGPT and Gemini OAuth redirect URIs a
 
   const { manager, store, cfExe } = makeManager(t);
   const postedOauth = [];
-  let rejectWildcard = false;
+  let rejectWildcard = false, createdDomain;
   const makeFetch = () => async (url, init = {}) => {
     const u = new URL(String(url));
     const method = (init.method || 'GET').toUpperCase();
@@ -319,10 +319,11 @@ test('provisionCloudflare pre-registers ChatGPT and Gemini OAuth redirect URIs a
       const uris = body?.oauth_configuration?.dynamic_client_registration?.allowed_uris ?? [];
       if (rejectWildcard && uris.some(item => item.includes('*'))) return cfJson(null, 400);
       if (body?.oauth_configuration) postedOauth.push(uris);
+      createdDomain=body.domain;
       return cfJson({ id: APP_ID, aud: AUD_TAG, domain: body.domain, name: body.name, type: 'self_hosted' });
     }
     if (method === 'GET' && u.pathname.endsWith(`/access/apps/${APP_ID}`)) {
-      return cfJson({ id: APP_ID, aud: AUD_TAG, name: 'Union MCP', domain: 'union-mcp-chatgpt.example.com', type: 'self_hosted' });
+      return cfJson({ id: APP_ID, aud: AUD_TAG, name: 'Union MCP', domain: createdDomain, type: 'self_hosted' });
     }
     if (method === 'PUT' && u.pathname.endsWith(`/access/apps/${APP_ID}`)) {
       const uris = body?.oauth_configuration?.dynamic_client_registration?.allowed_uris ?? [];

@@ -64,7 +64,7 @@ export function Verification({platform, channel, complete, inspect}: {
         if (ctrl.signal.aborted) return;
         if (state.state === 'verified') {
           if (state.channel_id !== channel_id || state.platform !== platform) throw new Error();
-          clearChannelProgress(channel.channel_id, channel.created_at);
+          clearChannelProgress(channel.channel_id, channel.created_at, platform);
           complete(current.id);
         }
         result(state);
@@ -80,7 +80,7 @@ export function Verification({platform, channel, complete, inspect}: {
       } catch (error) { failedCheck(error); }
     }, 0);
     return () => { ctrl.abort(); window.clearTimeout(timer); cancel(); };
-  }, [attempt, channel_id, platform, complete]);
+  }, [attempt, channel_id, channel.created_at, platform, complete]);
 
   if (status?.state === 'verified') return <>
     <div className="setup-done" role="status">

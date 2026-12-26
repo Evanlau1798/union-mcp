@@ -1,4 +1,3 @@
-import { Briefcase01Icon, Image01Icon, InformationCircleIcon, Settings02Icon } from '@hugeicons/core-free-icons';
 import { t, type Locale } from '@/i18n';
 import { workEnabled } from '@/features';
 
@@ -13,10 +12,10 @@ export function settingsLabels(locale: Locale) {
   const [features, about, saveNote] = labels[locale];
   return {
     groups: [
-      { id: 'features', label: features, icon: Settings02Icon },
-      ...(workEnabled ? [{ id: 'work', label: 'Work', icon: Briefcase01Icon }] as const : []),
-      { id: 'images', label: t('圖片'), icon: Image01Icon },
-      { id: 'about', label: about, icon: InformationCircleIcon },
+      { id: 'features', label: features },
+      ...(workEnabled ? [{ id: 'work', label: 'Work' }] as const : []),
+      { id: 'images', label: t('圖片') },
+      { id: 'about', label: about },
     ] as const,
     saveNote,
   };

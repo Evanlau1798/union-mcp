@@ -22,7 +22,7 @@ export function UninstallControl({
   onUninstallAccepted: (requestedRemoveData: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [removeData, setRemoveData] = useState(true);
+  const [removeData, setRemoveData] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -60,7 +60,7 @@ export function UninstallControl({
         disabled={disabled || busy || remote}
         className="chip danger shrink-0"
         onClick={() => {
-          setRemoveData(true);
+          setRemoveData(false);
           setPassword('');
           setError('');
           setOpen(true);

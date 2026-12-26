@@ -251,6 +251,9 @@ export class DashboardChannelFiles {
     if(existing.managed&&existing.kind==='http_cloudflare'&&typeof config.http_config_path==='string'){
       const file=this.ownedFile(String(config.http_config_path),existing.channel_id);
       const cfg=JSON.parse(readFileSync(file,'utf8'));
+      if((['public_url','issuer','audience'] as const).some(key=>patch[key]!==undefined&&patch[key]!==cfg[key])){
+        delete config.cf_account_id;delete config.cf_access_app_id;delete config.cf_initial_redirect_uris;
+      }
       for(const key of ['port','public_url','issuer','audience','allowed_email'] as const)if(patch[key]!==undefined)cfg[key]=patch[key];
       config.public_url=cfg.public_url;
       this.checkHttp(config,existing.channel_id);

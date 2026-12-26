@@ -323,7 +323,7 @@ export function saveChannelProgress(
 ) {
   try {
     const map = readProgressMap();
-    map[channelKey(channel)] = { ...progress, updatedAt: Date.now() };
+    map[`${channelKey(channel)}:${progress.platform}`] = { ...progress, updatedAt: Date.now() };
     const entries = Object.entries(map)
       .sort((a, b) => (b[1]?.updatedAt ?? 0) - (a[1]?.updatedAt ?? 0))
       .slice(0, 20);
@@ -331,9 +331,11 @@ export function saveChannelProgress(
   } catch { /* Storage disabled. */ }
 }
 
-export function loadChannelProgress(channel: Pick<ChannelView, 'channel_id' | 'created_at'>): ChannelProgress | undefined {
+export function loadChannelProgress(channel: Pick<ChannelView, 'channel_id' | 'created_at'>, platform?: Platform): ChannelProgress | undefined {
   try {
-    const entry = readProgressMap()[channelKey(channel)];
+    const base=channelKey(channel);
+    const entry=Object.entries(readProgressMap()).filter(([key,v])=>v && (key===base||key===base+':'+v.platform) &&
+      (!platform||v.platform===platform)).sort((a,b)=>b[1].updatedAt-a[1].updatedAt)[0]?.[1];
     if (!entry || !isValidPlatform(entry.platform)) return undefined;
     if (entry.page !== 'attach' && entry.page !== 'check') return undefined;
     if (typeof entry.updatedAt === 'number' && Date.now() - entry.updatedAt > MAX_AGE_MS) return undefined;
@@ -348,20 +350,23 @@ export function loadChannelProgress(channel: Pick<ChannelView, 'channel_id' | 'c
   }
 }
 
-export function clearChannelProgress(channelId: string, createdAt?: number) {
+export function clearChannelProgress(channelId: string, createdAt?: number, platform?: Platform) {
   try {
     const map = readProgressMap();
     let changed = false;
     for (const key of Object.keys(map)) {
-      if (createdAt !== undefined ? key === `${channelId}:${createdAt}` : key.startsWith(`${channelId}:`)) {
+      const base=createdAt===undefined?channelId:channelId+':'+createdAt;
+      if ((key===base||key.startsWith(base+':')) && (!platform||map[key]?.platform===platform)) {
         delete map[key];
         changed = true;
       }
     }
     if (changed) localStorage.setItem(CHANNEL_PROGRESS_KEY, JSON.stringify(map));
-    const cp = JSON.parse(localStorage.getItem(CHECKPOINT_KEY) ?? 'null');
-    if (cp && cp.channelId === channelId && (createdAt === undefined || cp.channelCreatedAt === createdAt)) {
-      localStorage.removeItem(CHECKPOINT_KEY);
+    const slots=readSlots();
+    for(const [key,cp] of Object.entries(slots)){
+      if(cp?.channelId===channelId && (createdAt===undefined||cp.channelCreatedAt===createdAt)&&
+          (!platform||cp.p===platform))delete slots[key];
     }
+    persistSlots(slots);
   } catch { /* Storage disabled. */ }
 }

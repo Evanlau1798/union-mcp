@@ -110,7 +110,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   };
   const channel = created && (channels.find(c => c.channel_id === created.channel_id && c.created_at === created.created_at) ?? created);
   const persistedUris=channel?.config.cf_initial_redirect_uris;
-  const confirmedUris=receipt && channel?.channel_id===receipt.id ? receipt.uris :
+  const confirmedUris=channel===created && receipt && channel?.channel_id===receipt.id ? receipt.uris :
     Array.isArray(persistedUris)&&persistedUris.every((u:unknown)=>typeof u==='string') ? persistedUris as string[] : undefined;
   const tunnel = kind === 'stdio_openai_tunnel';
   const next = page === 'tunnel' && form.external ? 'summary' : nextPage[page];
@@ -214,7 +214,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     setTrail(restoredSteps(d, channels));
   }
   function attach(p: Platform, c: ChannelView) {
-    const progress = loadChannelProgress(c);
+    const progress = loadChannelProgress(c,p);
     setPlatform(p); setKind(c.kind); setCreated(c); setForm(initial()); setSkipCfAuto(false); setForceCfAuto(false);
     setRedirectUriDraft(progress?.redirectUriDraft ?? '');
     save(undefined);
@@ -285,6 +285,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
         try { return typeof channel.config.public_url === 'string' ? new URL(channel.config.public_url).hostname : undefined; }
         catch { return undefined; }
       })();
+      if(!hostname){setError(cfLabel('errHostnameUsed'));return;}
       pending.current = true;
       setRedirectSaving(true);
       setError('');
@@ -292,7 +293,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
         await api.cfRedirectUri({
           ...(ephemeralCfToken ? { api_token: ephemeralCfToken } : {}),
           redirect_uri: trimmed,
-          ...(accountId && appId ? { account_id: accountId, app_id: appId } : hostname ? { hostname } : {}),
+          channel_id:channel.channel_id,created_at:channel.created_at,hostname,account_id:accountId,app_id:appId,
         });
         setRedirectUriDraft('');
         setRedirectAddedNotice(true);
@@ -329,7 +330,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     void check<{ browser_eligible: boolean; local: boolean; ego_configured?:boolean }>({ action: 'finish', id }).then(r => {
       if (r.browser_eligible||r.ego_configured) setOffer({ id, local:r.local, configured:r.ego_configured });
     }).catch(() => {});
-  }, [save,platform,channel]);
+  }, [save,platform,channel?.channel_id,channel?.created_at]);
 
   const showAutoRedirect = Boolean(channel && channel.kind === 'http_cloudflare' && (forceCfAuto || isAutoCloudflareChannel(channel)) && !skipCfAuto);
   const hasPendingRedirect = page === 'attach' && showAutoRedirect && Boolean(redirectUriDraft.trim());

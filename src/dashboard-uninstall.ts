@@ -14,7 +14,7 @@ const PS = 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 
 const uninstallBodySchema = z.object({
   password: z.string().max(256).optional(),
-  remove_data: z.boolean().default(true),
+  remove_data: z.boolean().default(false),
 }).strict();
 
 function plainExisting(file: string): boolean {
@@ -199,12 +199,25 @@ export async function runSystemUninstall(opts: UninstallOptions) {
   };
 }
 
+export function uninstallGuard(){
+  let busy=false;
+  return {
+    busy:()=>busy,
+    async run(canStart:()=>boolean,options:UninstallOptions){
+      if(busy||!canStart())throw new UnionError('CHANNEL_BUSY','控制台正在處理其他操作。');
+      busy=true;
+      try{return await runSystemUninstall(options);}
+      catch(error){busy=false;throw error;}
+    }
+  };
+}
+
 export async function serveSystemUninstall(
   req: IncomingMessage,
   res: ServerResponse,
   opts: {
     remote: boolean;
-    busy: boolean;
+    busy: () => boolean;
     confirmPassword: (body: unknown) => boolean;
     markLifecycleBusy: () => void;
     clearLifecycleBusy: () => void;
@@ -218,20 +231,21 @@ export async function serveSystemUninstall(
   }
   const body = uninstallBodySchema.parse(await readJsonBody(req));
   if (!opts.confirmPassword(body)) return;
-  if (opts.busy) {
+  if (opts.busy()) {
     throw new UnionError('CHANNEL_BUSY', '控制台正在處理其他操作。');
   }
   if (!opts.uninstall) {
     throw new UnionError('INTERNAL_ERROR', '此控制台未設定解除安裝處理程序。');
   }
   opts.markLifecycleBusy();
+  let result;
   try {
-    const result = await opts.uninstall(body.remove_data);
-    sendJson(res, 202, result);
-    const timer = setTimeout(() => { opts.shutdown(); }, 250);
-    timer.unref?.();
+    result = await opts.uninstall(body.remove_data);
   } catch (err) {
     opts.clearLifecycleBusy();
     throw err;
   }
+  const timer = setTimeout(() => { opts.shutdown(); }, 250);
+  timer.unref?.();
+  sendJson(res, 202, result);
 }

@@ -167,7 +167,7 @@ export function Inbox({ attention:automationCount,feed, names, session, location
           m?.text || r.members.map(id => names.get(id)).join(', ')}</small>
         {r.unread > 0 && <span className="wk-count" aria-label={w('未讀') + ' ' + r.unread}>{r.unread}</span>}
         </button>
-        <ChatActions id={r.id} name={roomName(r,names)} archived={r.archived} pinned={r.pinned}
+        <ChatActions id={r.id} name={roomName(r,names)} archived={r.archived} pinned={r.pinned} orphaned={r.orphaned}
           locked={data?.tasks.some(t=>t.room_id===r.id && ['running','waiting','queued'].includes(t.status))}/>
       </div>;
     });

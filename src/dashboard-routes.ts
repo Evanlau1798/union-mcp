@@ -400,7 +400,9 @@ export function createDashboardRoutes(deps:Dependencies){
     }
     if (pathname === '/api/system/uninstall' && method === 'POST') {
       await serveSystemUninstall(req, res, {
-        remote: Boolean(remote), busy: lifecycleBusy || channelBusy || deps.updates.read().job?.status === 'running',
+        remote: Boolean(remote), busy: () => lifecycleBusy || channelBusy ||
+          ['running','unknown','rollback_failed'].includes(deps.updates.read().job?.status??'') ||
+          deps.canSchedule?.() === false,
         confirmPassword, markLifecycleBusy: () => { lifecycleBusy = true; }, clearLifecycleBusy: () => { lifecycleBusy = false; },
         uninstall: deps.uninstall, shutdown: deps.shutdown,
       });

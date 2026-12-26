@@ -1,4 +1,5 @@
-import { onboardingPreview } from '@/features';
+import { label as setup } from '@/onboarding/words';
+import { isolatedPreview } from '@/features';
 import { t } from '@/i18n';
 import { useState } from 'react';
 import { useServiceUpdate } from '@/useServiceUpdate';
@@ -108,11 +109,11 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
           {busy && !open ? t('正在檢查更新…') : pending ? t('正在確認更新結果…') : error ? t('目前無法確認更新') : split && version?.check.status === 'current' ? t('已找到對應的正式版本') : version
             ? version.check.reason === 'no_published_release'
               ? t('尚無正式 Release')
-              : checks[version.check.status]
+              : isolatedPreview && version.check.status === 'available' ? setup('previewAvailable') : checks[version.check.status]
             : t('目前無法確認更新')}
-          {!error && !onboardingPreview && version?.can_install && version.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
+          {!error && !isolatedPreview && version?.can_install && version.check.latest_release ? ` · Release ${version.check.latest_release}` : ''}
         </p>
-        {!onboardingPreview && version?.can_install && !busy && (!error || open) && (
+        {!isolatedPreview && version?.can_install && !busy && (!error || open) && (
           <GlassButton
             size="sm"
             material="tinted"

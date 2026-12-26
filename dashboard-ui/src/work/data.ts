@@ -9,6 +9,7 @@ export type Agent = {
   last_seen: number; wake_at: number | null; interval_min: number; until: number | null;
 };
 export type Room = {
+  orphaned?: boolean;
   avatar?: string;
   pinned?: boolean;
   id: string; name: string; kind: 'dm' | 'group' | 'development'; members: string[]; archived: boolean; unread: number;
@@ -54,6 +55,7 @@ export { botNames } from '../../../src/dashboard-connections';
 
 export function roomName(room: Room, names: Map<string,string>) {
   if (room.kind !== 'dm' || room.name !== 'DM') return room.name;
+  if(room.orphaned)return w('已移除的 Bot');
   return room.members.filter(id => id !== 'user').map(id => names.get(id) ?? id).join(', ') || room.name;
 }
 

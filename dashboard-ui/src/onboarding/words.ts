@@ -1,7 +1,8 @@
 import { languageState } from '@/i18n';
 
 const phrases = {
-  previewNotice: ["安裝體驗版的資料獨立保存。區網連入、寄信和版本更新已停用。","This preview keeps separate data. LAN access, outgoing mail and update installation are disabled.","安装体验版的数据独立保存。局域网访问、发信和版本更新已停用。","このプレビュー版ではデータが別に保存されます。LAN 接続、メール送信、更新のインストールは利用できません。"],
+  previewAvailable: ['已有新版，請在正式版中更新。','A newer version is available. Update from your regular installation.','已有新版，请在正式版中更新。','新しいバージョンがあります。通常版から更新してください。'],
+  previewNotice: ["體驗版使用獨立資料。你可以檢查版本或關閉控制台。區網連入、寄信、安裝更新、全部重啟與解除安裝已停用。","This preview uses separate data. You can check the version or close the dashboard. LAN, email, installing updates, restarting all services and uninstalling are disabled.","体验版使用独立数据。你可以检查版本或关闭控制台。局域网接入、发信、安装更新、重启全部服务和卸载已停用。","プレビュー版のデータは個別に保存されます。バージョンの確認と画面の終了は可能です。LAN 接続、メール送信、更新の適用、全サービスの再起動、アンインストールは利用できません。"],
   previewStart: ["隨體驗版啟動，不隨 Windows 啟動","Start only when I open this preview","随体验版启动，不随 Windows 启动","プレビューを開いたときだけ起動"],
   previewClose: ["只關閉這份體驗版的控制台。運作中的通道不受影響。","Only this preview dashboard will close. Running channels will stay online.","只关闭此体验版的控制台。运行中的通道不受影响。","このプレビュー版のダッシュボードだけを閉じます。実行中のチャンネルは引き続き利用できます。"],
   previewStopped: ["體驗版控制台已關閉","Preview dashboard closed","体验版控制台已关闭","プレビュー版のダッシュボードを閉じました"],
@@ -266,6 +267,8 @@ const phrases = {
   laterNeedsClient: ["稍後可補上金鑰。先安裝用戶端才能儲存通道。","You can add the key later. Install the client first to save the channel.","可以稍后再填密钥。请先安装客户端再保存通道。","キーは後から入力できます。チャンネルを保存するには先にクライアントをインストールしてください。"],
   settingsJson: ["設定 JSON","configuration JSON","设置 JSON","設定 JSON"],
   copyTask: ["複製唯讀任務","Copy read-only task","复制只读任务","読み取り専用のタスクをコピー"],
+  keepDraft: ["保留草稿","Keep draft","保留草稿","下書きを残す"],
+  discardDraft: ["捨棄並重新開始","Discard and restart","放弃并重新开始","破棄してやり直す"],
   restartDraft: ["重新開始 {0}，需重新填寫資料","Restart {0} and re-enter the details","重新开始 {0}，需重新填写信息","{0} をやり直す（入力情報は再入力）"],
   confirmAccess: ["請先確認此網址只允許本人登入，再勾選上方選項。","Make sure only your account can sign in, then check the box above.","请先确认此网址仅允许本人登录，再勾选上方选项。","自分だけがログインできることを確認し、上のチェックを入れてください。"],
   reuseMap: ["在 Tunnels 選取這台電腦正在使用的 Tunnel。新增 Published application，使用上方的主機名稱，Service 選 HTTP，填入下方位置。","Open the tunnel running on this PC. Add a Published application using the hostname above. Set Service to HTTP and enter the address below.","在 Tunnels 选择本机正在使用的 Tunnel。添加 Published application，使用上方的主机名，Service 选 HTTP，填入下方地址。","Tunnels でこの PC の稼働中の Tunnel を選びます。上のホスト名で Published application を追加し、Service を HTTP にして下のアドレスを入力します。"],

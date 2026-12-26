@@ -184,7 +184,7 @@ export function Editor({session,rule,choices,meta,room,cancel,save,busy,error,on
    </div>
    <footer>
     <GlassButton {...chip} type="button" disabled={busy} onClick={()=>{clear();cancel()}}>{a('取消')}</GlassButton>
-    <GlassButton {...chip} type="button" disabled={!canSave} onClick={()=>submit(false)}>{a('儲存草稿')}</GlassButton>
+    <GlassButton {...chip} type="button" disabled={!canSave} onClick={()=>submit(false)}>{a(rule?.state==='active'||rule?.state==='paused'?'停用並儲存':'儲存草稿')}</GlassButton>
     {meta.local?<GlassButton {...primary} type="submit" disabled={!canSave}>{a(rule?'儲存並啟用':'建立並啟用')}</GlassButton>:<span>{a('本機限定')}</span>}
    </footer>
  </form>;

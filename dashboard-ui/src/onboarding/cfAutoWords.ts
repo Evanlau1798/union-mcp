@@ -179,6 +179,13 @@ const phrases = {
     '已将回调地址加入 Cloudflare 允许列表。请先回 {0} 点击登录授权，再发送下方验证消息。',
     'コールバック URL を Cloudflare の許可リストに追加しました。{0} でログインを完了してから、下の確認メッセージを送ってください。',
   ],
+  inspectCleanup: [
+    '部分資源可能已建立。請先到 Cloudflare 核對這個主機名稱的 DNS、Tunnel 和 Access 應用程式，避免重複建立。',
+    'Some resources may already exist. Check DNS, Tunnels and Access applications for this hostname in Cloudflare before retrying.',
+    '部分资源可能已创建。请先到 Cloudflare 核对该主机名的 DNS、Tunnel 和 Access 应用，避免重复创建。',
+    'すでに作成された可能性があります。再試行する前に Cloudflare でこのホストの DNS、Tunnel、Access アプリを確認してください。',
+  ],
+  checkedCleanup: ['已核對並處理殘留資源','I checked and resolved any leftover resources','已核对并处理残留资源','確認し、残ったリソースを処理しました'],
   errInvalidRedirect: [
     '請貼上完整的 HTTPS 回呼網址（不可包含萬用字元或 localhost）。',
     'Paste an exact HTTPS callback URL without wildcards or localhost.',

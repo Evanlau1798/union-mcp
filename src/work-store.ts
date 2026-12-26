@@ -313,6 +313,7 @@ export class WorkStore extends WorkDevelopment {
     if(action==='edit_room'){
       check(user);
       const id=str(i.room_id),room=this.room(actor,id,false);
+      if(i.archived===false)check(!this.orphanedDM(room),'Direct message recipient removed.');
       if(i.archived===true)this.requireIdle(null,id);
       if(typeof i.pinned==='boolean')this.run(i.pinned?'INSERT OR IGNORE INTO work_pins VALUES(?)':'DELETE FROM work_pins WHERE room=?',id);
       if(i.avatar!==undefined)setRoomAvatar(this.db,actor,i);

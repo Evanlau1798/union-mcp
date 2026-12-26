@@ -111,9 +111,15 @@ export class WorkData {
     if(!this.db.isTransaction&&Date.now()-Number(a.last_seen)>10000)this.tx(()=>this.run('UPDATE agents SET last_seen=? WHERE id=?',Date.now(),String(a.id)));
     return String(a.id);
   }
+  protected orphanedDM(room:Row,members?:unknown[]){
+    if(room.kind!=='dm')return false;
+    const ids=String(room.dm??'').split(':');
+    const present=members??this.all('SELECT actor FROM members WHERE room=?',String(room.id)).map(m=>m.actor);
+    return ids.length!==2||ids.some(id=>!present.includes(id));
+  }
   protected room(actor:string,id:string,write=true){
     const r=this.get('SELECT * FROM rooms WHERE id=?',id);
-    check(r&&(!write||!r.archived));
+    check(r&&(!write||(!r.archived&&!this.orphanedDM(r))));
     check(actor==='user'||this.get('SELECT 1 FROM members WHERE room=? AND actor=?',id,actor));
     return r;
   }
@@ -309,7 +315,11 @@ export class WorkData {
     const params:SQLInputValue[]=actor==='user'?[]:[actor];
     const rooms=this.all(`SELECT r.*,EXISTS(SELECT 1 FROM work_pins WHERE room=r.id) pinned,(SELECT count(*) FROM messages m WHERE m.room_id=r.id AND m.sender_id<>a.actor AND m.id>a.seen) unread
       FROM rooms r JOIN members a ON r.id=a.room WHERE a.actor=? ORDER BY r.rowid DESC`,actor)
-      .map(r=>({...r,pinned:!!r.pinned,archived:!!r.archived,members:this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor)}));
+      .map(r=>{
+        const members=this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor);
+        const orphaned=this.orphanedDM(r,members);
+        return {...r,pinned:!!r.pinned,archived:!!r.archived||orphaned,members,...(orphaned?{orphaned:true}:{})};
+      });
     if(actor==='user')attachRoomAvatars(this.db,rooms);
     const tasks=this.all('SELECT * FROM tasks WHERE '+this.visible(actor)+' ORDER BY created_at DESC',...params);
     const details=actor==='user'?',(SELECT detail FROM tool_details WHERE msg=messages.id) AS detail,(SELECT phase FROM runtime_items WHERE msg=messages.id) AS phase':'';

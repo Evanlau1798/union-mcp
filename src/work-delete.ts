@@ -94,10 +94,17 @@ export function removeAgent(db:DatabaseSync,id:string){
     if(!row.has_msg&&!row.has_task){
       removeChat(db,roomId,true);
     }else{
-      db.prepare('UPDATE rooms SET archived=1 WHERE id=?').run(roomId);
+      db.prepare(`UPDATE rooms SET archived=1,
+        name=CASE WHEN name='DM' THEN COALESCE((SELECT name FROM agents WHERE id=?),name) ELSE name END
+        WHERE id=?`).run(id,roomId);
     }
   }
 
+  // Removing a route cannot refund its shared sender's rolling 24-hour quota.
+  if(exists('work_mail_attempts')){
+    db.prepare(`UPDATE work_mail_attempts SET actor='',msg=NULL,kind=NULL,level=NULL,next_at=NULL
+      WHERE actor=? AND created>? AND result!='cancelled'`).run(id,Date.now()-86400000);
+  }
   for(const table of [
     'work_waiting','work_silent','work_event_preferences','work_notifications',
     'work_event_logs','work_event_tests','work_recovery','work_handling',

@@ -219,7 +219,7 @@ export async function tickMail(db:DatabaseSync,send:SendMail,state:MailStatus){
   const now=Date.now();
   confirmTests(db);
   db.prepare('DELETE FROM work_mail_pending WHERE created<=?').run(now-day);
-  db.prepare('DELETE FROM work_mail_attempts WHERE created<=?').run(now-30*day);
+  db.prepare("DELETE FROM work_mail_attempts WHERE created<=? OR (actor='' AND created<=?)").run(now-30*day,now-day);
   db.prepare('UPDATE work_mail_routes SET proof=NULL WHERE proof IS NOT NULL AND expires_at<=?').run(now);
   const actors=db.prepare(`SELECT DISTINCT actor FROM work_mail_pending q WHERE kind='unread'
     OR (kind='read' AND q.batch IS NULL AND q.created<=?)`).all(now-120000);

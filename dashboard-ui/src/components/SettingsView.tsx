@@ -10,7 +10,7 @@ import { LanAccess } from './LanAccess';
 import { CloudflareKeySetting } from './CloudflareKeySetting';
 import { Preferences } from './Preferences';
 import { WorkSettings } from '@/work-admin/WorkSettings';
-import { onboardingPreview, workEnabled } from '@/features';
+import { isolatedPreview, onboardingPreview, workEnabled } from '@/features';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
@@ -91,13 +91,7 @@ export function SettingsView({
     select(next.id);
     pane.current?.scrollTo(0, 0);
   };
-  const categories = groups.map(({ id, label, icon }) => ({
-    value: id,
-    label: <span className="settings-item">
-      <span className={id}><HugeiconsIcon icon={icon} aria-hidden /></span>
-      {label}
-    </span>,
-  }));
+  const categories = groups.map(({ id, label }) => ({ value: id, label }));
   const [confirmDialog] = useState(() => createConfirm());
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec>({
     title: '', description: '', confirmLabel: t('確認'), destructive: true,
@@ -105,6 +99,7 @@ export function SettingsView({
   const [advanced, setAdvanced] = useState(() => !!pendingRestart());
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
+  const canManageChannels = !isolatedPreview || onboardingPreview;
   const frozen = snapshot.control_state.global_freeze;
   const activeContexts = snapshot.active_contexts.filter(ctx => ctx.state === 'active');
   const activeJobs = snapshot.active_jobs;
@@ -156,7 +151,7 @@ export function SettingsView({
         </nav>}
       </div>
       <div className="page-scroll settings-pane" ref={pane}>
-        {onboardingPreview && <p className="px-1 text-sm text-neutral-600 dark:text-neutral-300">{setup('previewNotice')}</p>}
+        {isolatedPreview && <p className="mb-4 px-1 text-sm text-neutral-600 dark:text-neutral-300">{setup('previewNotice')}</p>}
         <section hidden={group !== 'features'}>
           <h2 className="px-1">{t('外觀')}</h2>
           <div className={GROUP_CARD}>
@@ -183,7 +178,7 @@ export function SettingsView({
           <WorkSettings active={group === 'work' && !onboardingPreview} />
         </section>}
         <section hidden={group !== 'features'}>
-          {!onboardingPreview && <LanAccess />}
+          {!isolatedPreview && <LanAccess />}
           <h2 className="mt-3 px-1">{t('帳號與安全')}</h2>
           <div className={GROUP_CARD}>
             <div className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
@@ -191,7 +186,7 @@ export function SettingsView({
               <span className="min-w-0 truncate font-mono text-xs text-[#6E6E73] dark:text-[#98989D]">{auth.username ?? '—'}</span>
               <GlassButton size="sm" pull={false} material="tinted" type="button" className="chip link" onClick={()=>void onLogout()}>{t('登出')}</GlassButton>
             </div>
-            <CloudflareKeySetting />
+            {canManageChannels && <CloudflareKeySetting />}
           </div>
         </section>
         {recentCommands.length > 0 ? (
@@ -244,7 +239,7 @@ export function SettingsView({
           <section className="flex flex-col gap-2">
             <h2 className="px-1 text-xs font-semibold text-[#FF3B30] dark:text-[#FF453A]">{t('危險操作')}</h2>
             <div className={GROUP_CARD}>
-              <div className="flex items-center justify-between gap-4 px-5 py-3.5">
+              {canManageChannels && <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                 <div className="flex items-center gap-2.5">
                   <span className={`size-2 shrink-0 rounded-full ${frozen ? 'bg-[#FF3B30] dark:bg-[#FF453A]' : 'bg-[#34C759]'}`} />
                   <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{t('全域急停')}</span>
@@ -275,9 +270,9 @@ export function SettingsView({
                 >
                   {busyKey === 'global-freeze' ? t('處理中...') : frozen ? t('解除急停') : t('啟動急停')}
                 </GlassButton>
-              </div>
+              </div>}
 
-              {!onboardingPreview && <RestartControl disabled={busyKey !== null} />}
+              {!isolatedPreview && <RestartControl disabled={busyKey !== null} />}
               <div className="flex items-center justify-between gap-4 px-5 py-3.5">
                 <span className="text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">{t('維護停機')}</span>
                 <GlassButton size="sm" pull={false} material="tinted"
@@ -288,8 +283,8 @@ export function SettingsView({
                     void runWithConfirm(
                       'system-shutdown',
                       {
-                        title: onboardingPreview ? t('關閉控制台') : t('關閉工作列圖示與 Dashboard？'),
-                        description: onboardingPreview ? setup('previewClose') : t('運作中的 MCP 通道不受影響；之後可點擊 Windows 開始功能表「Union MCP」一鍵重開。'),
+                        title: isolatedPreview ? t('關閉控制台') : t('關閉工作列圖示與 Dashboard？'),
+                        description: isolatedPreview ? setup('previewClose') : t('運作中的 MCP 通道不受影響；之後可點擊 Windows 開始功能表「Union MCP」一鍵重開。'),
                         confirmLabel: t('確認停機'),
                         destructive: true,
                       },
@@ -300,10 +295,11 @@ export function SettingsView({
                   {busyKey === 'system-shutdown' ? t('停機中...') : t('關閉控制台')}
                 </GlassButton>
               </div>
-              {!onboardingPreview && <UninstallControl disabled={busyKey !== null} onUninstallAccepted={onSystemUninstallAccepted} />}
+              {!isolatedPreview && <UninstallControl disabled={busyKey !== null} onUninstallAccepted={onSystemUninstallAccepted} />}
             </div>
           </section>
 
+          {canManageChannels && <>
           <section className="flex flex-col gap-2">
             <h3 className="px-1 text-xs font-semibold text-[#6E6E73] dark:text-[#98989D]">{t('通道熔斷')}</h3>
             <div className={GROUP_CARD}>
@@ -468,6 +464,7 @@ export function SettingsView({
               )}
             </div>
           </section>
+          </>}
          </div>
           </>}
         </details>

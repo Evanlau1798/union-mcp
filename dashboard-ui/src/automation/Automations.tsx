@@ -54,6 +54,7 @@ function Consent({prompt,busy,error,close,recipient,stepTarget}:{
       {rule.agent_grant?.proposed&&<p>{a('代理提案')}</p>}
       <p>{rule.target?.text??(rule.private_target?a('私訊提醒'):rule.title)}</p>
       {rule.steps?.map(s=><p key={s.step_key}>{stepTarget(s)} · {s.text}</p>)}
+      {(detail==='停用說明'||detail==='取代說明')&&rule.next_at!=null&&<p>{a('下一次')} · {format(rule.next_at)}</p>}
       {run&&<p>{a('本次')} · {format(run.scheduled_at)}</p>}
       {run?rule.next_at!=null&&<p>{a('下一次')} · {format(rule.next_at)}</p>:<p>{cadence(rule)}</p>}
       {rule.quota!=null&&<p>{a('執行上限')} · {rule.quota}</p>}
@@ -164,7 +165,8 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
    if(data.paused)void submit();else ask({title:'暫停提醒',detail:'暫停說明',submit});
  }
  function save(input:Record<string,unknown>,enable:boolean,clear:()=>void){
-   void perform(async()=>{
+   const submit=()=>perform(async()=>{
+     ask(undefined);
      const saved=await operation(id?'/'+id:'',{...input,expected_version:selected?.version});
      clear();
      if(current.current!==route)return;
@@ -182,6 +184,9 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
      if(enable&&saved.target)session.set('au-approve:'+saved.id,saved.version);
      open({id:saved.id});
    });
+   if(selected&&(selected.state==='active'||selected.state==='paused')){
+     ask({title:enable?'取代提醒':'停用並儲存',detail:enable?'取代說明':'停用說明',rule:selected,submit});
+   }else void submit();
  }
  useEffect(()=>{
    const approveKey='au-approve:'+selected?.id;

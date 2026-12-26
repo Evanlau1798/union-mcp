@@ -13,6 +13,9 @@ test('UX60 readable receipt preserves stderr-only successful CLI and separates C
   const progress='#< CLIXML\r\n<Objs Version="1.1.0.1"><Obj S="progress" RefId="0"><MS><S N="Record">progress</S></MS></Obj></Objs>';
   assert.equal(readableJobPreview('Ego CLI ready\n',0,14),'Ego CLI ready\n');
   assert.equal(readableJobPreview('hello\r\n'+progress,7,progress.length),'hello\r\n');
+  const stdout='text\r\n#< CLIXML\r\nend\r\n', mixed='#< CLIXML\r\n<Objs><S S="Error">error</S></Objs>';
+  const stream=stdout+progress+'\r\n'+mixed;
+  assert.equal(readableJobPreview(stream,stdout.length,stream.length-stdout.length),stdout+mixed);
   const error=progress.replace('S="progress"','S="Error"');
   assert.match(readableJobPreview(error,0,error.length),/S="Error"/);
 });

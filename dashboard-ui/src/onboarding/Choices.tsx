@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react';
+import {useState, type ReactNode } from 'react';
 import { ArrowRight01Icon, ComputerTerminal01Icon, Globe02Icon, Link01Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import type { ChannelKind, ChannelView } from '@/types';
 import { Avatar } from '@/work-admin/Avatar';
 import { nextChannelStep } from '@/components/ChannelRecovery';
 import { FieldLink } from '@/components/ChannelSetup';
-import { loadCheckpoints, matches, names, platforms, title, type Page, type Platform, type SetupDraft } from './flow';
+import { clearCheckpoint, loadCheckpoints, matches, names, platforms, title, type Page, type Platform, type SetupDraft } from './flow';
 import { label } from './words';
 import { cfLabel } from './cfAutoWords';
 import { progressOf, progressTitle } from './SetupSession';
@@ -51,6 +51,7 @@ export function Choices({
   startCfAuto: () => void;
   resumeDraft: (saved: { draft: SetupDraft; channel?: ChannelView }) => void;
 }) {
+  const [reset,setReset]=useState<Platform>();
   const persisted=resume?[]:loadCheckpoints(channels);
   const savedSlots=draft&&!resume&&!persisted.some(s=>s.draft.p===draft.p&&s.draft.channelId===draft.channelId)
     ? [{draft,channel:undefined},...persisted] : persisted;
@@ -69,7 +70,8 @@ export function Choices({
         {savedSlots.filter(s=>s.draft.page!=='platform').map(saved=>{
           const progress=progressOf(saved.draft);
           const subtitle=saved.channel?nextChannelStep(saved.channel)??label('verify',title(saved.draft.p)):progress?.name?progressTitle({...progress,name:''}):undefined;
-          return <button key={JSON.stringify([saved.draft.p,saved.draft.channelId])} type="button" className="setup-draft" onClick={() => resumeDraft(saved)}>
+          const p=saved.draft.p;
+          return <div key={JSON.stringify([p,saved.draft.channelId])} className="grid gap-1"><button type="button" className="setup-draft" onClick={() => resumeDraft(saved)}>
           <span className="grid min-w-0 gap-1 wrap-anywhere">
             {saved.channel ? label('continueChannel', saved.channel.name) :
               progress ? label('continueChannel', progress.name || progressTitle(progress)) :
@@ -77,11 +79,21 @@ export function Choices({
             {subtitle && <span className="muted text-[13px] leading-snug">{subtitle}</span>}
           </span>
           <HugeiconsIcon aria-hidden icon={ArrowRight01Icon} size={16} className="muted" />
-        </button>;})}
+        </button>
+          {!saved.channel&&<div className="flex flex-wrap justify-end gap-2 text-[13px]">
+            {reset===p?<><span role="alert">{label('restartDraft',title(p))}</span>
+              <button type="button" className="setup-link" onClick={()=>setReset(undefined)}>{label('keepDraft')}</button>
+              <button type="button" className="setup-link" onClick={()=>{clearCheckpoint({p});setReset(undefined);select(p)}}>{label('discardDraft')}</button>
+            </>:<button type="button" className="setup-link" onClick={()=>setReset(p)}>{label('restart')}</button>}
+          </div>}
+        </div>;})}
         <div className="connection-choices">
           {platforms.map(p => <Choice key={p} name={title(p)} icon={logo(p)}
             hint={resume ? undefined : label(p === 'other' ? 'otherHint' : p === 'chatgpt' ? 'chatHint' : cloud ? 'reuseHint' : 'remoteHint')}
-            onClick={() => select(p)} />)}
+            onClick={() => {
+              const pending=savedSlots.find(slot=>!slot.draft.channelId&&slot.draft.p===p&&!['platform','reuse','route','other'].includes(slot.draft.page));
+              if(pending)resumeDraft(pending);else select(p);
+            }} />)}
         </div>
       </>;
     case 'other':

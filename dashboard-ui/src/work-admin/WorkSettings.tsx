@@ -1,3 +1,4 @@
+import { isolatedPreview } from '@/features';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError, request } from '@/api';
 import { t, useLanguage } from '@/i18n';
@@ -188,6 +189,6 @@ export function WorkSettings({ active = true }: { active?: boolean }) {
     {data ? <Controls initial={data[0]} policy={data[1]} /> : failed ?
       <div role="alert">{w('無法讀取 Work 資料')} <GlassButton className="chip link" onClick={() => refresh(n => n + 1)}>{t('重試')}</GlassButton></div>
       : <p role="status">{t('載入中…')}</p>}
-    {active && data?.[0].local && <MailSettings Confirm={Save} />}
+    {!isolatedPreview && active && data?.[0].local && <MailSettings Confirm={Save} />}
   </>;
 }

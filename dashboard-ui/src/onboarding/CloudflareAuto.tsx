@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { verifiedClientForProvision, type ProvisionReceipt } from './cfReceipt';
-import { api } from '@/api';
+import { api, ApiError } from '@/api';
 import { t } from '@/i18n';
 import type { ChannelView } from '@/types';
 import { GlassButton, GlassInput, GlassSelect, Switch } from '@/components/liquid-glass';
@@ -233,6 +233,15 @@ export function CloudflareConfigStep({
   );
   const cleanSub = draft.subdomain.trim().toLowerCase();
   const hostname = zone && SUBDOMAIN_RE.test(cleanSub) ? `${cleanSub}.${zone.name}` : '';
+  const guardKey='union-cf-review:'+account?.id+':'+hostname;
+  const [reviewKeys,setReviewKeys]=useState(new Set<string>());
+  let needsReview=reviewKeys.has(guardKey);
+  try{needsReview ||= localStorage.getItem(guardKey)==='1';}catch{/* Page-only fallback. */}
+  function review(required:boolean){
+    setReviewKeys(prev=>{const next=new Set(prev);if(required)next.add(guardKey);else next.delete(guardKey);return next});
+    try{if(required)localStorage.setItem(guardKey,'1');else localStorage.removeItem(guardKey);}catch{/* Storage disabled. */}
+    if(!required)setError('');
+  }
   const localDuplicate = hostname
     ? channels.some(c => c.kind === 'http_cloudflare' && c.config.public_url === `https://${hostname}`)
     : false;
@@ -243,7 +252,7 @@ export function CloudflareConfigStep({
 
   const provisionRef = useRef<() => Promise<void>>(async () => {});
   provisionRef.current = async () => {
-    if (!account || !account.team_domain || !zone) return;
+    if (needsReview || busy || !account || !account.team_domain || !zone) return;
     if (!SUBDOMAIN_RE.test(cleanSub)) {
       setError(cfLabel('errInvalidSubdomain'));
       return;
@@ -280,6 +289,7 @@ export function CloudflareConfigStep({
       });
       onProvisioned(res.channel,{started:res.started,uris:res.cloudflare.preconfigured_redirect_uris});
     } catch (err) {
+      if(err instanceof ApiError && err.code==='CF_CLEANUP_INCOMPLETE')review(true);
       const authFailure = isCfKeyAuthError(err);
       if (authFailure) {
         onNeedKey(authFailure);
@@ -293,7 +303,7 @@ export function CloudflareConfigStep({
   };
 
   const canProvision = Boolean(
-    !busy && data && account?.team_domain && hostname && !localDuplicate && portCheck.port && EMAIL_RE.test(draft.email.trim()) && (clients.found || chosenClient.trim()),
+    !needsReview && !busy && data && account?.team_domain && hostname && !localDuplicate && portCheck.port && EMAIL_RE.test(draft.email.trim()) && (clients.found || chosenClient.trim()),
   );
 
   useEffect(() => {
@@ -453,6 +463,11 @@ export function CloudflareConfigStep({
             </>
           )}
 
+          {needsReview&&<div className="grid gap-2 text-[13px]">
+            <p role="alert">{cfLabel('inspectCleanup')} <strong>{hostname}</strong></p>
+            <a href="https://dash.cloudflare.com/" className="setup-link" target="_blank" rel="noopener noreferrer">Cloudflare ↗</a>
+            <button type="button" className="setup-link" onClick={()=>review(false)}>{cfLabel('checkedCleanup')}</button>
+          </div>}
           {error && <p className="setup-error text-[13px]" role="alert">{error}</p>}
         </>
       )}

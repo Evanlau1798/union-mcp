@@ -31,10 +31,10 @@ export function RowMenu({name,children}:{name:string;children:ReactNode}) {
 
 type Target = {id:string;name:string};
 export const Navigation = createContext<{schedule?:(id:string)=>(()=>void)|undefined;change:Change;targets:Target[];deleted:(id:string)=>void} | null>(null);
-type Chat = Target & {pinned?:boolean;archived:boolean;session?:boolean;locked?:boolean};
+type Chat = Target & {pinned?:boolean;archived:boolean;session?:boolean;locked?:boolean;orphaned?:boolean};
 type Panel = '重新命名'|'分享至'|'管理分享'|'複製連結'|'刪除對話';
 
-export function ChatActions({id,name,session,pinned,archived,locked}:Chat) {
+export function ChatActions({id,name,session,pinned,archived,locked,orphaned}:Chat) {
   const {change,targets,deleted,schedule}=useContext(Navigation)!;
   const arrange=!archived&&!session?schedule?.(id):undefined;
   const [panel,show]=useState<Panel>();
@@ -77,9 +77,9 @@ export function ChatActions({id,name,session,pinned,archived,locked}:Chat) {
         show('管理分享');
         void save({action:'list_shares',session_id:id});
       }}>{nav('管理分享')}</MenuItem>
-      <MenuItem disabled={busy||locked} onSelect={()=>void save({...edit,archived:!archived})}>
+      {!orphaned && <MenuItem disabled={busy||locked} onSelect={()=>void save({...edit,archived:!archived})}>
         {w(archived?'取消封存':'封存')}
-      </MenuItem>
+      </MenuItem>}
       <MenuItem className="wk-delete" disabled={busy||locked} onSelect={()=>show('刪除對話')}>{nav('刪除')}</MenuItem>
     </RowMenu>
     {panel==='刪除對話' ? <GlassDialog alert open onOpenChange={open=>{if(!open&&!busy)show(undefined);}}>

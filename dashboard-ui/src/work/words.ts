@@ -5,6 +5,7 @@ const labels = {
   加入草稿:['Insert into draft','加入草稿','下書きに挿入'],
   超過訊息長度:['Not enough space in this draft.','草稿剩余字数不足。','下書きの文字数制限を超えています。','草稿剩餘字數不足。'],
   '本機 AI': ['Work mode','工作模式','作業モード','工作模式'],
+  '已移除的 Bot': ['Removed bot','已移除的 Bot','削除済みの Bot'],
   '歡迎使用工作區': ['Welcome to Work','欢迎使用工作区','ワークへようこそ'],
   工作模式說明: ['Work on files with Codex on this PC','使用电脑上的 Codex 处理文件','この PC の Codex でファイルを編集','用電腦上的 Codex 處理檔案'],
   群組說明: ['Invite bots to a shared conversation','邀请多个 Bot 一起讨论','Bot を招待して一緒に相談','邀請多個 Bot 一起討論'],

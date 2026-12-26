@@ -369,7 +369,7 @@ test('serveSystemUninstall enforces local-only, password confirmation, busy lock
   // Remote LAN rejected
   const r1 = makeRes();
   await serveSystemUninstall(makeReq({ password: 'secret', remove_data: true }), r1, {
-    remote: true, busy: false, confirmPassword: () => true,
+    remote: true, busy: () => false, confirmPassword: () => true,
     markLifecycleBusy: () => {}, clearLifecycleBusy: () => {},
     uninstall: async () => ({ uninstalling: true }), shutdown: () => {},
   });
@@ -380,7 +380,7 @@ test('serveSystemUninstall enforces local-only, password confirmation, busy lock
   const r2 = makeRes();
   let calledUninstall = false;
   await serveSystemUninstall(makeReq({ password: 'wrong', remove_data: true }), r2, {
-    remote: false, busy: false,
+    remote: false, busy: () => false,
     confirmPassword: () => { r2.writeHead(403, {}); r2.end(JSON.stringify({ code: 'PASSWORD_REQUIRED' })); return false; },
     markLifecycleBusy: () => {}, clearLifecycleBusy: () => {},
     uninstall: async () => { calledUninstall = true; return { uninstalling: true }; }, shutdown: () => {},
@@ -394,7 +394,7 @@ test('serveSystemUninstall enforces local-only, password confirmation, busy lock
   let markedBusy = false;
   let shutdownCalled = false;
   await serveSystemUninstall(makeReq({ password: 'ok', remove_data: false }), r3, {
-    remote: false, busy: false, confirmPassword: () => true,
+    remote: false, busy: () => false, confirmPassword: () => true,
     markLifecycleBusy: () => { markedBusy = true; }, clearLifecycleBusy: () => {},
     uninstall: async (rd) => { gotRemoveData = rd; return { uninstalling: true, remove_data: rd, portable: false }; },
     shutdown: () => { shutdownCalled = true; },

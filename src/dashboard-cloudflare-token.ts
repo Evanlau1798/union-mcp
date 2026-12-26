@@ -38,6 +38,52 @@ export function cfHttpError(status:number,data:CfEnvelope<unknown>,fallback?:str
   return new CloudflareDiagnostic(code,safeCfError(data.errors,msg+' (HTTP '+status+').'),{http_status:status,cf_error_codes:cfErrorCodes(data.errors)});
 }
 
+type AppResult = {id?:unknown;domain?:unknown;aud?:unknown;oauth_configuration?:{
+  enabled?:boolean;dynamic_client_registration?:{enabled?:boolean;allowed_uris?:unknown}
+}};
+export function confirmedCallbacks(app:AppResult,id:string){
+  const oauth=app.oauth_configuration,dcr=oauth?.dynamic_client_registration;
+  if(app.id!==id||oauth?.enabled!==true||dcr?.enabled!==true||!Array.isArray(dcr.allowed_uris))return [];
+  return dcr.allowed_uris.filter((v):v is string=>typeof v==='string');
+}
+export async function updateCallback(fetchImpl:FetchLike,token:string,route:string,current:Record<string,unknown>,
+  appId:string,uris:readonly string[],body:unknown,allowFallback=false){
+  let result:AppResult|undefined;
+  try{
+    result=await cfCall<AppResult>(fetchImpl,token,'PUT',route,body);
+  }catch(err){
+    if(!(err instanceof UnionError)||err.code!=='CF_UPSTREAM')throw err;
+    const status=Number(err.details.http_status);
+    if(allowFallback&&status===400)return null;
+    // An intermediary can time out after the provider has accepted the write.
+    if(status>=400&&status<500&&status!==408)throw err;
+  }
+  const matches=(r:AppResult)=>{
+    const oauth=r.oauth_configuration;
+    return r.id===appId&&r.domain===current.domain&&r.aud===current.aud&&
+      oauth?.enabled===true&&oauth.dynamic_client_registration?.enabled===true&&
+      uris.every(uri=>confirmedCallbacks(r,appId).includes(uri));
+  };
+  if(result&&matches(result))return confirmedCallbacks(result,appId);
+  // A missing response does not tell us whether the provider applied the update.
+  const fresh=await cfCall<AppResult>(fetchImpl,token,'GET',route);
+  const confirmed=confirmedCallbacks(fresh,appId);
+  if(!matches(fresh))
+    throw new UnionError('CF_UPSTREAM','Cloudflare did not confirm this callback. Check the application before retrying.');
+  return confirmed;
+}
+
+export async function provisionedCallbacks(fetchImpl:FetchLike,token:string,account:string,id:string,
+  hostname:string,audience:string,app:AppResult,requested:string[]){
+  if(!requested.length)return [];
+  if(!app.oauth_configuration){
+    app=await cfCall<AppResult>(fetchImpl,token,'GET',`/accounts/${account}/access/apps/${id}`);
+  }
+  if(app.domain!==hostname||app.aud!==audience)return [];
+  const confirmed=confirmedCallbacks(app,id);
+  return requested.filter(uri=>confirmed.includes(uri));
+}
+
 export async function cfRequest<T>(
   fetchImpl: FetchLike,
   token: string,
@@ -70,7 +116,7 @@ export async function cfCall<T>(
   body?: unknown,
 ): Promise<T> {
   const { status, data } = await cfRequest<T>(fetchImpl, token, method, endpoint, body);
-  if (status < 200 || status >= 300 || data.success === false) throw cfHttpError(status,data);
+  if (status < 200 || status >= 300 || data.success !== true || data.result == null) throw cfHttpError(status,data);
   return data.result as T;
 }
 
@@ -410,4 +456,33 @@ export function sanitizeAppForPut(current: Record<string, unknown>, nextOauth: R
     ...(cleanedPolicies ? { policies: cleanedPolicies } : {}),
     oauth_configuration: nextOauth,
   };
+}
+
+export async function withResolvedToken<T>(
+  explicitToken: string | undefined,
+  tokenStore: CloudflareTokenStore | undefined,
+  work: (token: string) => Promise<T>,
+): Promise<T> {
+  let token: string;
+  let fromSaved = false;
+  if (explicitToken) {
+    token = explicitToken;
+  } else if (tokenStore) {
+    const resolved = await tokenStore.resolveToken();
+    token = resolved.token;
+    fromSaved = resolved.fromSaved;
+  } else {
+    throw new UnionError('CF_TOKEN_MISSING', 'Cloudflare API token is required.');
+  }
+  try {
+    return await work(token);
+  } catch (err) {
+    const code=err instanceof UnionError?(err.code==='CF_CLEANUP_INCOMPLETE'?err.details.original_code:err.code):null;
+    if (fromSaved && code==='CF_UNAUTHORIZED') {
+      tokenStore?.markExpired();
+      if(err instanceof UnionError&&err.code==='CF_UNAUTHORIZED')throw new CloudflareDiagnostic('CF_TOKEN_EXPIRED', 'Saved Cloudflare API token has expired or been revoked.',err instanceof CloudflareDiagnostic?err.details:{});
+    }
+    if (fromSaved && code==='CF_FORBIDDEN') tokenStore?.markForbidden();
+    throw err;
+  }
 }

@@ -59,10 +59,10 @@ export function rememberedPlatform(resume?: ChannelView): Platform | undefined {
   if (!resume) return;
   if (resume.kind === 'stdio_local') return 'desktop';
   if (resume.kind === 'stdio_openai_tunnel') return 'chatgpt';
-  const stored = resume.config.onboarding_platform;
-  if (typeof stored === 'string' && (platforms as readonly string[]).includes(stored)) return stored as Platform;
   const perChannel = loadChannelProgress(resume);
   if (perChannel) return perChannel.platform;
+  const stored = resume.config.onboarding_platform;
+  if (typeof stored === 'string' && (platforms as readonly string[]).includes(stored)) return stored as Platform;
   const cp = loadCheckpoint([resume]);
   if (cp?.channel?.channel_id === resume.channel_id) return cp.draft.p;
   const checked = [...new Set((resume.setup_checks ?? []).map(c => c.platform))];
@@ -89,7 +89,7 @@ export function initialWizardState(params: {
 } {
   const { resume, continueDraft, draft, channels } = params;
   const resumedPlatform = rememberedPlatform(resume);
-  const channelProgress = resume ? loadChannelProgress(resume) : undefined;
+  const channelProgress = resume ? loadChannelProgress(resume,resumedPlatform) : undefined;
   const persisted = continueDraft && !resume ? (draft ? { draft, channel: undefined } : loadCheckpoint(channels)) : undefined;
   const initialDraft = persisted?.draft;
   const platform: Platform = initialDraft?.p ?? resumedPlatform ?? 'chatgpt';

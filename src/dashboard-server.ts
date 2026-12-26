@@ -8,7 +8,7 @@ import {WorkDispatch} from './work-dispatch.js';
 import {DashboardMail} from './dashboard-mail.js';
 import { DashboardLan, type LanInterface } from './dashboard-lan.js';
 import { restartDashboardStack, type DashboardLauncher } from './dashboard-restart.js';
-import { runSystemUninstall } from './dashboard-uninstall.js';
+import { uninstallGuard } from './dashboard-uninstall.js';
 import { startAutostartChannels } from './dashboard-autostart.js';
 import {createDashboardRoutes} from './dashboard-routes.js';
 import {readSiteTheme} from './dashboard-preferences.js';
@@ -61,7 +61,6 @@ export type DashboardServerHandle = {
   store: TelemetryStore;
   close(): Promise<void>;
 };
-
 
 function writeAtomicJson(filePath: string, payload: unknown): void {
   mkdirSync(path.dirname(filePath), { recursive: true });
@@ -337,7 +336,8 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
   const updates=options.updates??new DashboardUpdateService({ ...options,
     onSystemShutdown: options.onSystemShutdown && (() => { lan.close(lanHandoff); options.onSystemShutdown!(); }),
   });
-  const canSchedule=()=>!closing&&!restarting&&!existsSync(options.autostartPath+'.update.lock')&&
+  const uninstall=uninstallGuard();
+  const canSchedule=()=>!closing&&!restarting&&!uninstall.busy()&&!existsSync(options.autostartPath+'.update.lock')&&
     !['running','unknown','rollback_failed'].includes(updates.read().job?.status??'');
   let channelOp:Promise<unknown>=Promise.resolve();
   const runChannelMutation=<T>(work:()=>Promise<T>|T):Promise<T>=>{const next=channelOp.then(()=>work(),()=>work());channelOp=next.catch(()=>{});return next;};
@@ -351,7 +351,8 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
       catch (error) { restarting = false; throw error; }
     },
     signalTrayShutdown:()=>preview ? Promise.resolve(false) : signalTrayShutdown(options.trayShutdownEventName),
-    uninstall:removeData=>runSystemUninstall({repoRoot:options.repoRoot,artifactsRoot:options.artifactsRoot,managedServicesPath:options.managedServicesPath,autostartPath:options.autostartPath,removeData,services,signalTrayShutdown:()=>preview ? Promise.resolve(false) : signalTrayShutdown(options.trayShutdownEventName)}),
+    uninstall:removeData=>runChannelMutation(()=>uninstall.run(canSchedule,{...options,removeData,services,
+      signalTrayShutdown:()=>preview ? Promise.resolve(false) : signalTrayShutdown(options.trayShutdownEventName)})),
     shutdown:()=>{if(options.onSystemShutdown)options.onSystemShutdown();else void handleClose();}});
 
   async function serve(req: IncomingMessage, res: ServerResponse, remote?: DashboardAuthManager) {

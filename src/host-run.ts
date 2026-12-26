@@ -46,8 +46,12 @@ export function readableJobPreview(text:string, _stdout:number, stderr:number) {
     const body=line.trim().replace(/^<Objs\b[^>]*>/,'').replace(/<\/Objs>$/,'');
     return !!body && !body.replace(/<Obj S="progress"(?: RefId="[0-9]+")?>((?!<Obj\b)[\s\S])*?<\/Obj>/g,'').trim();
   };
-  if(!lines.some(progress))return text;
-  return lines.filter(line=>line.trim()!=='#< CLIXML'&&!progress(line)).join('');
+  const keep:string[]=[];
+  for(let i=0;i<lines.length;i++){
+    if(lines[i].trim()==='#< CLIXML' && i+1<lines.length && progress(lines[i+1]))i++;
+    else keep.push(lines[i]);
+  }
+  return keep.join('');
 }
 
 export function formatJobReceipt(state: HostState, job: JobRecord): Record<string, unknown> {

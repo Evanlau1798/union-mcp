@@ -43,16 +43,23 @@ function publicCause(err:unknown,stage:ProvisionStage){
 /** Compensate only resources created by this call, in reverse order; never retry an uncertain mutation. */
 export async function compensateCloudflare(fetchImpl:FetchLike, token:string, err:unknown, stage:ProvisionStage,
   resources: readonly {kind:string;id?:string;route:string}[]):Promise<never> {
-  const cleanup: {resource:string;id:string;status:number|null;removed:boolean}[]=[];
+  const {detail,message}=publicCause(err,stage);
+  const statusCode=detail.original_http_status;
+  const uncertain=detail.original_type==='request_failed'||(statusCode!==null&&statusCode>=200&&statusCode<300)||
+    (err instanceof UnionError && String(err.details.cf_reason).endsWith('_identity_missing'));
+  const cleanup: {resource:string;id:string|null;unknown?:boolean;status:number|null;removed:boolean}[]=[];
   for (const {kind:resource,id,route} of resources) {
-    if (!id) continue;
+    if (!id) {
+      if(resource===stage&&uncertain)cleanup.push({resource,id:null,status:statusCode,removed:false,unknown:true});
+      continue;
+    }
     try {
       const {status,data}=await cfRequest(fetchImpl,token,'DELETE',route);
       cleanup.push({resource,id,status,removed:status===404 || status>=200&&status<300&&data.success===true});
     } catch {cleanup.push({resource,id,status:null,removed:false});}
   }
-  const {detail,message}=publicCause(err,stage), remaining=cleanup.filter(r=>!r.removed);
+  const remaining=cleanup.filter(r=>!r.removed);
   if(!remaining.length)throw new CloudflareDiagnostic(detail.original_code,message,{...detail,cleanup});
-  throw new CloudflareDiagnostic('CF_CLEANUP_INCOMPLETE',message+' Inspect '+remaining.map(r=>r.resource+' '+r.id+' ('+(r.status??'unknown')+')').join(', ')+
+  throw new CloudflareDiagnostic('CF_CLEANUP_INCOMPLETE',message+' Inspect '+remaining.map(r=>r.resource+' '+(r.id??'ID unknown')+' ('+(r.status??'unknown')+')').join(', ')+
     ' in the selected Cloudflare account before retrying. Do not recreate the channel until cleanup is confirmed.',{...detail,cleanup});
 }
