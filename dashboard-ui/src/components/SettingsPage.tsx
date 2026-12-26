@@ -20,10 +20,10 @@ export const SettingsPage = memo(function SettingsPage({ active, children }: {
 
   if (!active && !prepared) return null;
   return (
-    <Activity mode={active ? 'visible' : 'hidden'}>
-      <div className="h-full" data-current={active ? '' : undefined} data-glass-skip={active ? undefined : ''}>
+    <div className="h-full" hidden={!active} data-current={active ? '' : undefined} data-glass-skip={active ? undefined : ''}>
+      <Activity mode={active ? 'visible' : 'hidden'}>
         {children}
-      </div>
-    </Activity>
+      </Activity>
+    </div>
   );
 }, (prev, next) => !prev.active && !next.active);

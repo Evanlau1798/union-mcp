@@ -24,13 +24,14 @@ export const TablePage = memo(function TablePage(props: Props) {
     if (active && name === 'activity') setWarm(true);
   }, [active, name]);
   return <>
-    <Activity key={home.id} mode={active || warm ? 'visible' : 'hidden'}>
-      <div className="h-full" hidden={!active} data-current={active ? '' : undefined} data-page={name} data-glass-skip={active ? undefined : ''}>
+    {/* The active marker must change in this commit even when Activity defers its children. */}
+    <div key={home.id} className="h-full" hidden={!active} data-current={active ? '' : undefined} data-page={name} data-glass-skip={active ? undefined : ''}>
+      <Activity mode={active || warm ? 'visible' : 'hidden'}>
         <NavigationContext.Provider value={{ ...navigation, entry, hidden: !active }}>
           {children}
         </NavigationContext.Provider>
-      </div>
-    </Activity>
+      </Activity>
+    </div>
     {/* A shortcut has its own filters. Never replace a paused home table. */}
     {targeted && (
       <div key={navigation.entry.visit.id} className="h-full" data-current="" data-page={name}>

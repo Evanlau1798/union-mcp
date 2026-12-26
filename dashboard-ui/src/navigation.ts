@@ -209,13 +209,21 @@ export function useDashboardNavigation(ready: boolean) {
     return () => window.removeEventListener('popstate', restore);
   }, [write, homes,layers,release]);
 
+  const scrolled = useRef(new WeakSet<HTMLElement>());
   useLayoutEffect(() => {
     if (!ready) return;
     const page = document.querySelector<HTMLElement>('main [data-current] .page-scroll');
     if (!page) return;
     const visit = entry.visit;
-    page.scrollTop = visit.scroll;
-    const save = () => { visit.scroll = page.scrollTop; };
+    // Fresh panels already start at zero. Only a reused pane (e.g. another
+    // settings category) needs an explicit reset, which forces layout.
+    if (visit.scroll) scrolled.current.add(page);
+    if (scrolled.current.has(page)) page.scrollTop = visit.scroll;
+    const save = () => {
+      visit.scroll = page.scrollTop;
+      if (visit.scroll) scrolled.current.add(page);
+      else scrolled.current.delete(page);
+    };
     page.addEventListener('scroll', save);
     return () => page.removeEventListener('scroll', save);
   }, [entry.visit, ready]);
