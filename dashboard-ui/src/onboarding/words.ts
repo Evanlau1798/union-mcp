@@ -162,6 +162,7 @@ const phrases = {
   waitingDetail: ["Union MCP 正在背景持續自動檢查，通過後會自動放行，不需額外點擊檢查。","Union MCP checks automatically in the background and continues as soon as verification passes.","Union MCP 正在后台持续自动检查，通过后会自动放行，无需额外点击检查。","Union MCP が自動で継続確認しています。確認が完了すると自動で次に進みます。"],
   locked: ["驗證碼嘗試次數已達上限。","Too many attempts for this code.","验证码尝试次数已达上限。","このコードの試行回数が上限に達しました。"],
   expired: ["驗證碼已過期。","The code expired.","验证码已过期。","コードの有効期限が切れました。"],
+  cancelledOnLeave: ["離開這一步後，原驗證碼已取消。要繼續驗證，請取得新驗證碼。","Leaving this step cancelled the previous code. Get a new code to continue.","离开这一步后，原验证码已取消。要继续验证，请获取新验证码。","この画面を離れたため、前の確認コードは無効になりました。続行するには新しいコードを取得してください。"],
   interrupted: ["與控制台的連線中斷。重新連線後，請取得新驗證碼。","Connection to the dashboard was interrupted. Reconnect, then get a new code.","与控制台的连接中断。重新连接后，请获取新验证码。","コントロールパネルとの接続が切れました。再接続して新しいコードを取得してください。"],
   unavailable: ["無法核對本次結果。請確認通道設定後重新測試。","Couldn't check the result. Review the channel and try again.","无法核对本次结果。请确认通道设置后重试。","結果を確認できません。接続設定を確認し、再度お試しください。"],
   retry: ["取得新驗證碼","Get a new code","获取新验证码","新しいコードを取得"],

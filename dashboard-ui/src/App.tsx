@@ -30,7 +30,7 @@ import { WorkView } from './work/WorkView';
 import { onboardingPreview, workEnabled } from './features';
 import { label as onboarding } from './onboarding/words';
 import { clearChannelProgress } from './onboarding/flow';
-import type { AuthState, ChannelView, OverviewSnapshot } from './types';
+import type { AuthState, OverviewSnapshot } from './types';
 
 export function App() {
   useKeyboardViewport();
@@ -48,12 +48,15 @@ export function App() {
   const navigation = useDashboardNavigation(!!snapshot && !!auth?.authenticated);
   const { navigate: handleTabChange, clearVisits, entry: { visit: { tab } } } = navigation;
   const page = useSlide(tabs.indexOf(tab));
-  const [adding, setAdding] = useState<ChannelView | 'choose' | 'first' | 'continue'>();
+  const source=navigation.entry.setup?.flow.source;
+  const adding=typeof source==='object'
+    ? snapshot?.channels.find(c=>c.channel_id===source.channel_id&&c.created_at===source.created_at)
+    : source;
   const setupTrigger = useRef<HTMLElement | null>(null);
   function openSetup(entry: NonNullable<typeof adding>) {
     const current = document.activeElement;
     setupTrigger.current = current instanceof HTMLElement && current !== document.body ? current : null;
-    setAdding(entry);
+    navigation.openSetup(entry);
   }
 
   useEffect(() => {
@@ -71,7 +74,6 @@ export function App() {
   const markUnauthorized = useCallback(() => {
     setLoggingOut(false);
     clearVisits();
-    setAdding(undefined);
     setSnapshot(null);
     setConnected(false);
     setAuth(prev => (prev ? { ...prev, authenticated: false, username: undefined, csrf_token: undefined } : null));
@@ -472,7 +474,7 @@ export function App() {
             open={!!adding} first={adding === 'first' || adding === 'continue'}
             continueDraft={adding === 'continue'} resume={typeof adding === 'object' ? adding : undefined}
             channels={snapshot?.channels ?? []}
-            onOpenChange={open => { if (!open) setAdding(undefined); }}
+            onOpenChange={open => { if (!open) navigation.closeSetup(); }}
             finalFocus={() => setupTrigger.current?.isConnected ? setupTrigger.current : null}
             onRequest={request => handleTabChange('traffic', {request})}
             onCreated={() => {

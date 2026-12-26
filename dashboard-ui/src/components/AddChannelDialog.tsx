@@ -1,3 +1,5 @@
+import { useSetupHistory, useWizardBoot } from '@/onboarding/setupHistory';
+import { useNavigation } from '@/navigation';
 import { canManageChannels } from '@/features';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { api, ApiError } from '@/api';
@@ -22,7 +24,7 @@ import {
   payload, title, type CfDraft, type Page, type Platform, type SetupDraft, type Values,
 } from '@/onboarding/flow';
 import {
-  initialWizardState, nextPage, persistWizardState, restoredSteps, revealDetails, type CfKeyReturn,
+  nextPage, persistWizardState, restoredSteps, revealDetails, type CfKeyReturn,
 } from '@/onboarding/wizardState';
 import { label } from '@/onboarding/words';
 import { EgoStatus, useClients } from './ChannelClients';
@@ -31,7 +33,6 @@ import {
   GlassDialog, GlassDialogAction, GlassDialogClose, GlassDialogContent, GlassDialogFooter, GlassDialogTitle,
 } from './liquid-glass/glass-dialog';
 import '@/onboarding/setup.css';
-
 type Props = {
   open: boolean;
   first?: boolean;
@@ -44,12 +45,11 @@ type Props = {
   onCreated: (channel: ChannelView) => void;
   onRequest?: (request: RequestView) => void;
 };
-
 export function AddChannelDialog(props: Props) {
   return canManageChannels ? <ChannelSetup {...props} /> : null;
 }
-
 function ChannelSetup(props: Props) {
+  const revision=useNavigation()?.entry.setup?.revision;
   const [locked, lock] = useState(false);
   const [draft, save] = useState<SetupDraft>();
   const { report } = useSetupSession();
@@ -63,15 +63,14 @@ function ChannelSetup(props: Props) {
   }, [props.open, props.reportToWelcome, props.channels, draft, report]);
   return <GlassDialog open={props.open} onOpenChange={open => { if (!locked) props.onOpenChange(open); }}>
     <GlassDialogContent finalFocus={props.finalFocus} tint={0.94} className="setup-dialog">
-      <Wizard {...props} lock={lock} draft={draft} save={save} />
+      <Wizard key={revision} {...props} lock={lock} draft={draft} save={save} />
     </GlassDialogContent>
   </GlassDialog>;
 }
-
-function Wizard({ open, first, resume, continueDraft, channels, onCreated, onRequest, onOpenChange, lock, draft, save }: Props & {
+function Wizard({ open, first, resume, continueDraft, channels, onCreated, onRequest, lock, draft, save }: Props & {
   lock: (v: boolean) => void; draft?: SetupDraft; save: (draft?: SetupDraft) => void;
 }) {
-  const [boot] = useState(() => initialWizardState({ resume, continueDraft, draft, channels }));
+  const boot = useWizardBoot({ resume, continueDraft, draft, channels });
   const [platform, setPlatform] = useState<Platform>(boot.platform);
   const [kind, setKind] = useState<ChannelKind>(boot.kind);
   const [trail, setTrail] = useState<Page[]>(boot.trail);
@@ -114,6 +113,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     }, channels, clients, invalid: !!error, invalidField: error?.field,
   };
   const channel = created && (channels.find(c => c.channel_id === created.channel_id && c.created_at === created.created_at) ?? created);
+  const flow=useSetupHistory(open,locked,done,platform,kind,trail,form,cfDraft,channel,redirectUriDraft);
   const persistedUris=channel?.config.cf_initial_redirect_uris;
   const confirmedUris=channel===created && receipt && channel?.channel_id===receipt.id ? receipt.uris :
     Array.isArray(persistedUris)&&persistedUris.every((u:unknown)=>typeof u==='string') ? persistedUris as string[] : undefined;
@@ -125,22 +125,20 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
   const blocked = !!problem || diagnosis.block;
   const recheck = page === 'attach' && channel?.setup_checks?.some(c => c.platform === platform);
   const name = done ? label('complete') : problem ?? (recheck ? label('checkAgain') : captions(platform, tunnel, !!resume)[page]);
-
   useLayoutEffect(() => { lock(locked); }, [locked, lock]);
   useLayoutEffect(() => {
-    if (first && !begin.current) begin.current = check({ action: 'begin' }).catch(() => {});
-  }, [first]);
+    if (first && open && !begin.current) begin.current = flow?.begin ?? check({ action: 'begin' }).catch(() => {});
+    if(flow && begin.current)flow.begin=begin.current;
+  }, [first,open,flow]);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
     shell.current?.scrollTo(0, 0);
     scroller.current?.scrollTo(0, 0);
   }, [page, done]);
   useEffect(() => { if (!open) setEphemeralCfToken(undefined); }, [open]);
-
   useLayoutEffect(() => {
     persistWizardState({ open, done, resume, created, channel, page, platform, kind, trail, form, cfDraft, redirectUriDraft, save });
   }, [open, done, resume, created, channel, page, platform, kind, trail, form, cfDraft, redirectUriDraft, save]);
-
   const chId = channel?.channel_id;
   const chKind = channel?.kind;
   const chCfMode = channel?.config.cf_mode;
@@ -159,7 +157,6 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
       .catch(() => { /* Action-time check still protects on submit. */ });
     return () => { active = false; };
   }, [open, done, page, chId, chKind, chCfMode, forceCfAuto, blocked, recheck, skipCfAuto, ephemeralCfToken]);
-
   function openCfKey(ret: CfKeyReturn) {
     setError('');
     setCfKeyReturn(ret);
@@ -336,7 +333,6 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
       if (r.browser_eligible||r.ego_configured) setOffer({ id, local:r.local, configured:r.ego_configured });
     }).catch(() => {});
   }, [save,platform,channel?.channel_id,channel?.created_at]);
-
   const showAutoRedirect = Boolean(channel && channel.kind === 'http_cloudflare' && (forceCfAuto || isAutoCloudflareChannel(channel)) && !skipCfAuto);
   const hasPendingRedirect = page === 'attach' && showAutoRedirect && Boolean(redirectUriDraft.trim());
   const action = missing ? clients.installing ? t('正在安裝…') : clients.found ? label('installNext') :
@@ -359,7 +355,6 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
     setSkipCfAuto(false);
     setForceCfAuto(true);
   } : undefined;
-
   return <div className="setup-shell" ref={shell}>
     <aside className="setup-side">
       <img width={38} height={38} src="/union.svg?v=2" alt="Union MCP" />
@@ -467,7 +462,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                   </p>
                 )}
                 <Verification platform={platform} channel={channel} complete={verified}
-                  inspect={onRequest && (request => { onOpenChange(false); onRequest(request); })} />
+                  inspect={onRequest && (request => onRequest(request))} />
               </>}
             </>}
             {done && usedEphemeralCf && (

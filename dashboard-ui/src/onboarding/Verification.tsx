@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigation } from '@/navigation';
 import { api } from '@/api';
 import type { ChannelView, RequestView } from '@/types';
 import { CopyButton } from '@/components/CopyButton';
@@ -36,7 +37,10 @@ export function Verification({platform, channel, complete, inspect}: {
 }) {
   const [ticket, set] = useState<Ticket>();
   const [status, result] = useState<State>();
-  const [attempt, retry] = useState(0);
+  // Leaving this step cancels its ticket. A history traversal must not issue
+  // a replacement, even when the user originally reached it via a shortcut.
+  const step=useNavigation()?.entry.setup;
+  const [attempt, retry] = useState(() => step?.revision && step.draft?.page==='check' ? -1 : 0);
   const [failed, fail] = useState(false);
   const [slow, setSlow] = useState(false);
   const channel_id = channel.channel_id;
@@ -47,6 +51,7 @@ export function Verification({platform, channel, complete, inspect}: {
     return () => window.clearTimeout(timer);
   }, [status?.state, attempt]);
   useEffect(() => {
+    if(attempt<0)return;
     const ctrl = new AbortController();
     let current: Ticket | undefined;
     let timer: number;
@@ -100,6 +105,10 @@ export function Verification({platform, channel, complete, inspect}: {
   if (status && status.state !== 'pending') return <>
     <p role="alert">{label(status.state)}</p>
     <GlassButton type="button" material="tinted" pull={false} className="chip primary" onClick={() => retry(v => v+1)}>{label('retry')}</GlassButton>
+  </>;
+  if(attempt<0)return <>
+    <p>{label('cancelledOnLeave')}</p>
+    <GlassButton type="button" material="tinted" pull={false} className="chip primary" onClick={()=>retry(0)}>{label('retry')}</GlassButton>
   </>;
   if (!ticket) return <p role="status">{t('檢查中...')}</p>;
   return <>

@@ -1,3 +1,5 @@
+import {Picture} from './History';
+import {useNavigation} from '../navigation';
 import {Automations} from '../automation/Automations';
 import {a} from '../automation/words';
 import {useMeta,type Route} from '../automation/data';
@@ -11,7 +13,7 @@ import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/react/dialog';
 import { GlassButton } from '../components/liquid-glass';
 import { useLanguage } from '../i18n';
 import { Avatar } from '../work-admin/Avatar';
-import type { WorkLocation } from '../navigation';
+import type { WorkLocation, RouteMode } from '../navigation';
 import { Composer, chip } from './Composer';
 import { ConversationInfo } from './Conversation';
 import { Inbox, RoomEditor, type Edit } from './Inbox';
@@ -30,9 +32,10 @@ type Location = WorkLocation & { tool?: ToolSelection };
 const projectKey = 'union-work-project';
 type Props = {
   revision: number | null; onUnauthorized: () => void; session: Session;
-  location?: Location; open: (next?: Location) => void;
+  location?: Location; open: (next?: Location,mode?:RouteMode) => void;
 };
 export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUnauthorized, session, location:historyEntry, open }: Props) {
+  const {entry:{picture},picture:showPicture}=useNavigation();
   const location=historyEntry && !session.has('deleted:'+(historyEntry.develop?historyEntry.task:historyEntry.room)) ? historyEntry : undefined;
   const language=useLanguage();
   const { change, refresh, reload, error } = useWork(session, onUnauthorized);
@@ -68,7 +71,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
   function inspectLocal(inspection?:Inspection) {
     if (!location?.develop) return;
     if (inspection && !panel) opener.current=document.activeElement as HTMLElement;
-    open({...location,inspection});
+    open({...location,inspection},inspection?undefined:'back');
   }
   const listing = useResource<Projects>('/api/work/projects',error,generation+refresh);
   const catalog=listing?.data;
@@ -107,7 +110,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
   const opener = useRef<HTMLElement | null>(null);
   const version = revision + '/' + refresh;
   const meta=useMeta(version,onUnauthorized);
-  const automate=(automation:Route={})=>navigate({room:'',automation});
+  const automate=(automation:Route={},mode?:RouteMode)=>{setDrawer(false);open({room:'',automation},mode)};
   const snapshot = useFeed('', version, error, true);
   const raw:Snapshot|undefined = snapshot.data;
   function deleted(key:string) {
@@ -165,7 +168,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
     session.delete('scroll:'+id);
     enter(id);
   };
-  const close = () => { if (id) open({ room:id, message:target }); };
+  const close = () => { if (id) open({ room:id, message:target },'back'); };
   const choose = (task: string) => { if (id) open({ room:id, task, message:target }); };
   const inspect = (m: Msg, fromTask: boolean) => open({
     room:m.room_id, task:m.task_id ?? '', message:target, tool:{ id:m.id, fromTask, tab:'tools' },
@@ -217,6 +220,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
       else close();
     }}
     data-wide={details && wide} data-page="work">
+    {picture&&location&&<Picture routed src={picture} close={()=>showPicture()}/>}
     <SessionDirectory value={directory}>
     <Navigation value={{change,targets,deleted,schedule:room=>meta.data?.destinations.some(d=>d.room===room)
       ?()=>automate({edit:true,destination:room}):undefined}}>

@@ -49,7 +49,7 @@ export function ChannelEditor({
   info: React.ReactNode;
   actions: (done: (fn: () => void) => void) => React.ReactNode;
   channel: ChannelView;
-  onClose: () => void;
+  onClose: (after?:()=>void) => void;
   onSave: (id: string, patch: Record<string, unknown>) => Promise<void>;
 }) {
   const [name, setName] = useState(channel.name),
@@ -77,15 +77,16 @@ export function ChannelEditor({
   const [dirty, mark] = useState(false);
   const [discard] = useState(() => createConfirm());
   const dismiss = async (fn?: () => void) => {
-    if (!saving && (!dirty || (await discard()))) {
-      onClose();
-      fn?.();
+    if (!saving && !clients.installing && (!dirty || (await discard()))) {
+      onClose(fn);
     }
   };
   const { guard } = useNavigation();
   useEffect(() => {
-    guard.current = () => { void dismiss(); };
-    return () => { guard.current = null; };
+    if(!dirty&&!saving&&!clients.installing)return;
+    const protect=()=>{if(!clients.installing)void dismiss();};
+    guard.current=protect;
+    return ()=>{if(guard.current===protect)guard.current=null;};
   });
   const canEditProviders =
     channel.managed && ((channel.kind === 'stdio_local' && channel.service_names.length === 0) || typeof initial?.launcher_path === 'string');
@@ -211,7 +212,7 @@ export function ChannelEditor({
           if (!open) dismiss();
         }}
       >
-        <GlassDialogContent className="w-[calc(100vw_-_2rem)]! max-w-xl!">
+        <GlassDialogContent className="channel-history w-[calc(100vw_-_2rem)]! max-w-xl!">
           <GlassDialogTitle>{t('通道設定')}</GlassDialogTitle>
           <GlassDialogDescription>{channel.name}</GlassDialogDescription>
           <form

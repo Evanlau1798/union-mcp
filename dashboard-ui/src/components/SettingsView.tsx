@@ -81,14 +81,14 @@ export function SettingsView({
   onCloseContext, onCancelJob, onDisconnectMcp, onSystemShutdown, onSystemUninstallAccepted,
 }: Props) {
   const { groups, saveNote } = settingsLabels(useLanguage().resolved);
-  const { guard } = useNavigation();
-  const [group, select] = useState<(typeof groups)[number]['id']>('features');
+  const { guard, entry:{visit}, openGroup } = useNavigation();
+  const group = groups.find(g=>g.id===visit.group)?.id ?? 'features';
   const mobile = useSyncExternalStore(subscribeWidth, () => narrow().matches, () => false);
   const pane = useRef<HTMLDivElement>(null);
   const changeGroup = (id: string | null) => {
     const next = groups.find(item => item.id === id);
     if (!next || guard.current) return;
-    select(next.id);
+    openGroup(next.id);
     pane.current?.scrollTo(0, 0);
   };
   const categories = groups.map(({ id, label }) => ({ value: id, label }));

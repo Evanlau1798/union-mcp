@@ -15,7 +15,7 @@ const allPermissions:readonly AgentPermission[]=['pause','resume','run','cancel'
 const permWord=(p:AgentPermission)=>('權限_'+p) as Word;
 
 type Props={
- route:Route;open:(route:Route)=>void;drawer:()=>void;message:(room:string,id:number)=>void;
+ route:Route;open:(route:Route,mode?:import("../navigation").RouteMode)=>void;drawer:()=>void;message:(room:string,id:number)=>void;
  session:Session;names:Map<string,string>;rooms?:Map<string,{name:string}>;version:string;reload:()=>void;meta:ReturnType<typeof useMeta>;
  onUnauthorized:()=>void;
 };
@@ -162,7 +162,7 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
      await operation('/'+rule.id+'/actions',{expected_version:rule.version,action,run_id:run?.id,...(permissions!==undefined&&{permissions})},password);
      if(current.current!==route)return;
      ask(undefined);
-     if(action==='delete')open({});
+     if(action==='delete')open({},'back');
    });
    if(action==='enable'&&(rule.target||rule.steps?.length)&&!rule.approved)ask({title:'確認私訊',detail:'私訊提示',rule,password:true,grant:!isNonCalendar(rule.trigger)&&!rule.steps?.length,submit});
    else if(action==='delete')ask({title:'刪除',detail:'刪除說明',rule,submit});
@@ -191,13 +191,13 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
          const enabled=await operation('/'+saved.id+'/actions',{expected_version:saved.version,action:'enable'});
          if(current.current===route)setDirect({id:enabled.id,rule:enabled});
        }catch(err){
-         if(current.current===route){open({id:saved.id});session.set('au-note:'+saved.id,errorText(err))}
+         if(current.current===route){open({id:saved.id},'replace');session.set('au-note:'+saved.id,errorText(err))}
          return;
        }
      }
      if(current.current!==route)return;
      if(enable&&saved.target)session.set('au-approve:'+saved.id,saved.version);
-     open({id:saved.id});
+     open({id:saved.id},'replace');
    });
    if(selected&&(selected.state==='active'||selected.state==='paused')){
      const revokes=isExternal(selected)||!!selected.agent_grant?.approved;
@@ -254,12 +254,12 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
     </div>
     <div className="au-detail">
       {(id||edit)&&<div className="au-bar">
-        <button className="wk-link" onClick={()=>open(edit&&id?{id}:{})}>‹ {a('返回')}</button>
+        <button className="wk-link" onClick={()=>open(edit&&id?{id}:{},'back')}>‹ {a('返回')}</button>
         <h3>{title}</h3>
       </div>}
       {(!data||id&&!selected)?<p>{a(id&&direct?.id===id?'暫無資料':'載入中')}</p>:
        edit&&(consumed||selected?.private_target||isNonCalendar(selected?.trigger)||!!selected?.steps?.length)?<p>{a(consumed?'已結束':selected?.steps?.length?'多步規則不可編輯':selected?.trigger.type==='condition'?'條件規則不可編輯':selected?.trigger.type==='event'?'事件規則不可編輯':'本機限定')}</p>:edit?<Editor key={(id??destination??'new')+':'+selected?.version} rule={selected} meta={data} room={destination}
-        session={session} choices={choices} save={save} cancel={()=>open({id})} busy={disabled} error={error} onUnauthorized={onUnauthorized}/>:
+        session={session} choices={choices} save={save} cancel={()=>open({id},'back')} busy={disabled} error={error} onUnauthorized={onUnauthorized}/>:
        selected?<div className="au-scroll" key={selected.id}>
         <div className="au-copy">
          <p>{to(selected)}</p>

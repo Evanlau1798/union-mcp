@@ -48,12 +48,12 @@ export function History({ rows, render, target }: {
   return <div role="log" aria-relevant="additions">{blocks}</div>;
 }
 
-export function Picture({ src, close }: { src: string; close: () => void }) {
+export function Picture({ src, close, routed }: { routed?:boolean; src: string; close: () => void }) {
   const [scale, setScale] = useState(0);
   const [width, setWidth] = useState(0);
   const [failed, fail] = useState(false);
   return <GlassDialog open onOpenChange={open => { if (!open) close(); }}>
-    <GlassDialogContent className="w-[min(92vw,72rem)]!" tint={0.96}>
+    <GlassDialogContent className={(routed?'picture-history ':'')+'w-[min(92vw,72rem)]!'} tint={0.96}>
       <div className="wk-tools">
         <GlassDialogTitle className="grow">{w('圖片')}</GlassDialogTitle>
         <GlassDialogClose>{t('關閉')}</GlassDialogClose>

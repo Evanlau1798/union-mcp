@@ -1,3 +1,4 @@
+import {useNavigation} from '../navigation';
 import { CopyButton } from '@/components/CopyButton';
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { t, useLanguage } from '../i18n';
@@ -16,7 +17,7 @@ import { SessionLink } from './SessionLink';
 import { TimelineAttachment } from './TimelineAttachment';
 import { groupTools, ToolRecord, ToolStack } from './ToolStack';
 import { w, visibleText } from './words';
-import { History, Picture } from './History';
+import { History } from './History';
 import { Formula, Mermaid } from './RichBlocks';
 
 type Prose = { text: string; mentions: string[]; names: Map<string,string>; originals: Map<string,string> };
@@ -200,7 +201,7 @@ export function Messages({ automation,feed, names, agents, change, target, unrea
   const list = useRef<HTMLDivElement>(null);
   const pinned = useRef(!records);
   const [away, setAway] = useState(false);
-  const [picture, setPicture] = useState<string>();
+  const {picture:setPicture}=useNavigation();
   const [delivery, showDelivery] = useState<number>();
   const jumped = useRef<number | undefined>(undefined);
   const through = useRef(0);
@@ -415,7 +416,6 @@ export function Messages({ automation,feed, names, agents, change, target, unrea
     </div>
     {selected && room && <DeliveryDetails key={selected.id} message={selected} room={room} names={names} agents={agents}
       close={() => showDelivery(undefined)}/>}
-    {picture && <Picture src={picture} close={() => setPicture(undefined)}/>}
     {(away || latest) && <button type="button" className="wk-latest" data-new={fresh}
       title={w('最新訊息')} aria-label={w(fresh ? '新訊息' : '最新訊息')} onClick={() => {
         if (latest) return latest();

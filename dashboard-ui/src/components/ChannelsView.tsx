@@ -1,3 +1,4 @@
+import {useNavigation} from '@/navigation';
 import { ChannelCheck } from '@/onboarding/ChannelCheck';
 import { label } from '@/onboarding/words';
 import { ChannelCopy, canResumeSetup, channelHealth } from './ConnectionGuide';
@@ -75,7 +76,7 @@ function ChannelList({
   const [confirmInterruption] = useState(() => createConfirm());
   const [interruption, setInterruption] = useState<{ name: string; action: 'stop' | 'pause' }>();
   const pausing = interruption?.action === 'pause';
-  const [editTarget, setEditTarget] = useState<ChannelView | null>(null);
+  const {entry:{editor:editTarget},editChannel,closeEditor}=useNavigation();
   const [busyChannel, setBusyChannel] = useState<string | null>(null);
 
   const onlineInstanceChannels = new Set(instances.filter((item) => item.status !== 'offline').map((item) => item.channel_id));
@@ -233,15 +234,15 @@ function ChannelList({
                         className="chip icon-control"
                         title={t('通道設定')}
                         aria-label={t('通道設定 ') + ch.name}
-                        onClick={() => setEditTarget(ch)}
+                        onClick={() => editChannel(ch)}
                       >
                         <HugeiconsIcon icon={Settings02Icon} className="size-5" />
                       </GlassButton>
                     </div>}
-                    {editTarget?.channel_id === ch.channel_id && (
+                    {editTarget?.channel_id === ch.channel_id && editTarget.created_at===ch.created_at && (
                       <ChannelEditor
                         channel={ch}
-                        onClose={() => setEditTarget(null)}
+                        onClose={closeEditor}
                         onSave={onEditChannel}
                         info={
                           <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-3 break-all text-xs">

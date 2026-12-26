@@ -1,3 +1,4 @@
+import { useNavigation } from '@/navigation';
 import { activityDuration } from '@/request-display';
 import { t, languageState, translateLabel } from '@/i18n';
 import { formatTime, requestStatus, toolLabel } from '@/request-display';
@@ -183,13 +184,15 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
   error: string;
 }) {
   const [index, select] = useState(0);
-  const [section, tab] = useState('摘要');
+  const {entry,media}=useNavigation();
+  const [detail, tab] = useState('摘要');
+  const section=entry.media&&request?.has_images?'圖片':detail;
   useLayoutEffect(() => {
     if (open) { select(0); tab('摘要'); }
   }, [open]);
   if (!request) return (
     <GlassDialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
-      <GlassDialogContent>
+      <GlassDialogContent className="request-history">
         <GlassDialogTitle>{t('請求詳細資訊')}</GlassDialogTitle>
         <GlassDialogDescription>{error || t('載入中…')}</GlassDialogDescription>
         <GlassDialogFooter><GlassDialogClose>{t('關閉')}</GlassDialogClose></GlassDialogFooter>
@@ -239,7 +242,7 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
   );
   return (
       <GlassDialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
-        <GlassDialogContent tint={0.92} className="w-[calc(100vw_-_2rem)]! max-w-3xl!">
+        <GlassDialogContent tint={0.92} className="request-history w-[calc(100vw_-_2rem)]! max-w-3xl!">
           <GlassDialogTitle>{toolLabel(r)} · {status}</GlassDialogTitle>
           <GlassDialogDescription className="wrap-anywhere">
             {formatTime(start)} · {r.channel_name}
@@ -252,7 +255,10 @@ export function RequestDetailDialog({ request, liveTask, open, onClose, timestam
             options={sections
               .filter(name => name === '圖片' ? r.has_images : name === '請求' ? !!r.args_preview : name === '回應' ? !!r.result_preview : true)
               .map((value) => ({ value, label: t(value) }))}
-            onValueChange={tab}
+            onValueChange={value=>{
+              if(value!=='圖片')tab(value);
+              media(value==='圖片');
+            }}
           />
           <DetailBody section={section}>
             {section === '摘要' ? (
