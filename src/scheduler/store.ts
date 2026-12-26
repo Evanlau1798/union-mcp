@@ -42,6 +42,25 @@ export function installScheduler(db:DatabaseSync){
   installAgentGrants(db);
   installEvents(db);
   installSteps(db);
+  // Snapshot only local reminder text. Never copy private prompts or guess pre-upgrade history.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS automation_run_labels(
+      run_id TEXT PRIMARY KEY REFERENCES automation_runs(id) ON DELETE CASCADE,
+      rule_id TEXT NOT NULL REFERENCES automation_rules(id) ON DELETE CASCADE,
+      destination TEXT NOT NULL,title TEXT);
+    CREATE INDEX IF NOT EXISTS automation_labels_rule ON automation_run_labels(rule_id);
+    CREATE TRIGGER IF NOT EXISTS automation_label_run AFTER INSERT ON automation_runs BEGIN
+      INSERT INTO automation_run_labels(run_id,rule_id,destination,title)
+      SELECT new.id,new.rule_id,destination,CASE WHEN destination='local' THEN title END
+      FROM (SELECT title,CASE
+        WHEN EXISTS(SELECT 1 FROM automation_rule_steps WHERE rule_id=new.rule_id) THEN 'steps'
+        WHEN EXISTS(SELECT 1 FROM automation_targets WHERE rule_id=new.rule_id) THEN 'private'
+        ELSE 'local' END destination
+        FROM automation_rules WHERE id=new.rule_id AND version=new.version AND state!='deleted');
+    END;
+    CREATE TRIGGER IF NOT EXISTS automation_forget_labels AFTER UPDATE OF state ON automation_rules
+      WHEN new.state='deleted' BEGIN DELETE FROM automation_run_labels WHERE rule_id=new.id; END;
+  `);
   installed.add(db);
 }
 
@@ -86,8 +105,9 @@ export function findRule(db:DatabaseSync,id:string){
 export function listRules(db:DatabaseSync,params:URLSearchParams,id?:string){
   const limit=z.coerce.number().int().min(1).max(100).parse(params.get('limit')??30);
   const before=z.coerce.number().int().positive().parse(params.get('before')??Number.MAX_SAFE_INTEGER);
-  const history=`SELECT r.*,(EXISTS(SELECT 1 FROM automation_notices n WHERE n.run_id=r.id) OR ${unknownCond(db)}) unseen,o.msg message_id,o.room room_id,o.reply_id,w.state transport,w.route,
+  const history=`SELECT r.*,l.title run_title,l.destination run_destination,(EXISTS(SELECT 1 FROM automation_notices n WHERE n.run_id=r.id) OR ${unknownCond(db)}) unseen,o.msg message_id,o.room room_id,o.reply_id,w.state transport,w.route,
       rd.retrieved_at,rd.acknowledged_at FROM automation_runs r
+      LEFT JOIN automation_run_labels l ON l.run_id=r.id
       LEFT JOIN automation_origins o ON o.run_id=r.id
       LEFT JOIN work_wake_decisions w ON w.msg=o.msg AND w.actor=o.actor
       LEFT JOIN work_reads rd ON rd.msg=o.msg AND rd.actor=o.actor

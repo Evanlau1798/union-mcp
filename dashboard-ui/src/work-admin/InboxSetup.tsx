@@ -1,3 +1,4 @@
+import { canManageChannels } from '@/features';
 import { useContext, useRef, useState } from 'react';
 import { AddChannelDialog } from '@/components/AddChannelDialog';
 import { AvailableChannels, ChannelRecovery, channelProblem } from '@/components/ChannelRecovery';
@@ -20,6 +21,11 @@ function protectedChannel(channel: ChannelView) {
 
 function readyChannel(channel: ChannelView) {
   return protectedChannel(channel) && !channelProblem(channel) && !channel.config.work_restart_required;
+}
+
+export function useManualOnly() {
+  const { channels } = useContext(AvailableChannels);
+  return !canManageChannels && !channels.some(readyChannel);
 }
 
 function Capability({channel,usable}: {channel: ChannelView; usable: boolean}) {
@@ -57,8 +63,9 @@ export function InboxSetup({ data, change, selectCreated, resume }: {
   const current = selected === undefined ? suggested : list.find(c => c.channel_id === selected);
   const usable = current && readyChannel(current);
   const route = usable ? current : ready.length === 1 ? ready[0] : undefined;
-  const manual = step === 'manual';
-  const recipient = step === 'recipient' && usable;
+  const manualOnly = useManualOnly();
+  const manual = manualOnly || step === 'manual';
+  const recipient = !manualOnly && step === 'recipient' && usable;
   function focus() {
     requestAnimationFrame(() => root.current?.focus({ preventScroll: false }));
   }
@@ -66,9 +73,9 @@ export function InboxSetup({ data, change, selectCreated, resume }: {
     {manual || recipient ? <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{text(manual ? 'client' : 'recipient')}</h3>
-        <button className="setup-link" type="button" onClick={() => {go('channel');focus();}}>{text('return')}</button>
+        {!manualOnly && <button className="setup-link" type="button" onClick={() => {go('channel');focus();}}>{text('return')}</button>}
       </div>
-      {manual && <p className="muted">{text('clientInfo')}</p>}
+      {manual && <p className="muted">{manualOnly ? text('previewManual') : text('clientInfo')}</p>}
       {recipient && <p className="muted wrap-anywhere">{text('useRoute', current.name)} · {String(current.config.public_url)}</p>}
       <Pair key={manual ? 'manual' : current?.channel_id} data={data} change={op =>
         change(op, recipient && !op.task_id ? String(current.config.public_url) : undefined)}
@@ -93,7 +100,7 @@ export function InboxSetup({ data, change, selectCreated, resume }: {
         <span className="block min-w-0 truncate">{text('useRoute',route.name)}</span>
       </GlassButton>}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {!ready.length && (candidates.length
+        {canManageChannels && !ready.length && (candidates.length
           ? <button type="button" className="setup-link text-xs" aria-haspopup="dialog" onClick={() => add(true)}>{text('optional')}</button>
           : <GlassButton {...chip} aria-haspopup="dialog" onClick={() => add(true)}>
             {list.length ? text('optional') : t('新增通道')}

@@ -145,10 +145,12 @@ export async function verifyCloudflareToken(
     if (verifyRes.status === 401) {
       return { valid: false, status: 'expired', expires_on: expiresOn };
     }
-    if (verifyRes.status >= 200 && verifyRes.status < 300 && verifyRes.data.success !== false) {
+    if (verifyRes.status >= 200 && verifyRes.status < 300 && verifyRes.data.success === true) {
       const tokenState = typeof verifyRes.data.result?.status === 'string'
         ? verifyRes.data.result.status.trim().toLowerCase()
         : '';
+      if (!tokenState || (verifyRes.data.result?.expires_on != null && (!expiresOn || !Number.isFinite(Date.parse(expiresOn)))))
+        return { valid: false, status: 'unreachable', expires_on: null };
       if (tokenState === 'expired') return { valid: false, status: 'expired', expires_on: expiresOn };
       if (tokenState && tokenState !== 'active') return { valid: false, status: 'invalid', expires_on: expiresOn };
       if (expiresOn) {
@@ -164,7 +166,7 @@ export async function verifyCloudflareToken(
     const zoneRes = await cfRequest<unknown>(fetchImpl, token, 'GET', '/zones?status=active&per_page=1');
     if (zoneRes.status === 401) return { valid: false, status: 'expired', expires_on: expiresOn };
     if (zoneRes.status === 403) return { valid: false, status: 'forbidden', expires_on: expiresOn };
-    if (zoneRes.status >= 200 && zoneRes.status < 300 && zoneRes.data.success !== false) {
+    if (zoneRes.status >= 200 && zoneRes.status < 300 && zoneRes.data.success === true && Array.isArray(zoneRes.data.result)) {
       return { valid: true, status: 'valid', expires_on: expiresOn };
     }
     return { valid: false, status: 'unreachable', expires_on: expiresOn };

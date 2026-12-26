@@ -1,3 +1,4 @@
+import { workEnabled } from '@/features';
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { GlassButton, GlassCard } from '@/components/liquid-glass';
 import { loadCheckpoint, title, type Page, type Platform, type SetupDraft } from './flow';
@@ -58,6 +59,7 @@ export function FirstConnection({ start, later }: { start: (resume: boolean) => 
           <p className="muted min-w-0 max-w-md text-[15px] leading-relaxed wrap-anywhere">
             {progress ? progressTitle(progress) : label('intro')}
           </p>
+          {workEnabled && !progress && <p className="muted max-w-md text-sm">{label('localTip')}</p>}
           <div className="mt-3 flex flex-wrap justify-center gap-2.5">
             <GlassButton pull={false} material="tinted" className="min-h-11! bg-[#007aff] px-6! text-white" aria-haspopup="dialog" onClick={() => start(!!progress)}>
               {label(progress ? 'resume' : 'begin')}

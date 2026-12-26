@@ -27,6 +27,8 @@ const phrases = {
   clientInfo: ["使用權杖連接 Work 工具。需要自動收件時，請回上一步選擇已連線的通道。","Use a token to access Work tools. For automatic delivery, go back and select a connected channel.","使用令牌连接 Work 工具。若要自动收信，请返回上一步选择已连接的通道。","トークンで Work ツールに接続します。自動受信には前の画面で接続済みのチャンネルを選択してください。"],
   createToken: ["建立權杖","Create token","创建令牌","トークンを作成"],
   token: ["權杖存取","Token access","令牌访问","トークン接続"],
+  manualButton: ["手動配對","Pair manually","手动配对","手動でペアリング"],
+  previewManual: ["此體驗版僅支援手動權杖或單一任務。要設定自動收件，請使用正式版。","This preview supports manual tokens or a single task only. Set up automatic delivery in the full version.","此体验版仅支持手动令牌或单个任务。请在正式版中设置自动收信。","この体験版で使えるのは手動トークンと単一タスクのみです。自動受信は通常版で設定してください。"],
   manual: ["進階 · 手動權杖或單一任務","Advanced · Manual token or single task","高级 · 手动令牌或单个任务","詳細 · 手動トークンまたは単一タスク"],
   useRoute: ["沿用 {0}","Use {0}","使用 {0}","{0} を使う"],
   return: ["更換通道","Change channel","更换通道","接続を変更"],

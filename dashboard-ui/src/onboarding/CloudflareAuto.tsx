@@ -85,14 +85,18 @@ export function CloudflareKeyStep({
           {cfLabel(reason === 'forbidden' ? 'errForbidden' : reason === 'expired' ? 'expiredBanner' : 'missingBanner')}
         </p>
       )}
-      <p className="muted text-[13.5px] leading-relaxed">{cfLabel('tokenNote')}</p>
+      <p className="muted text-[13.5px] leading-relaxed">{cfLabel('tokenUsage')}</p>
+      <details className="text-sm">
+        <summary className="cursor-pointer">{cfLabel('tokenDetails')}</summary>
+        <p className="muted mt-2 leading-relaxed">{cfLabel('tokenNote')}</p>
+      </details>
       <div className="flex flex-wrap items-center gap-3">
         <GlassButton
           asChild
           size="md"
           material="tinted"
           pull={false}
-          className="bg-[#007aff] text-white"
+          className="h-auto! min-h-11 max-w-full min-w-0 bg-[#007aff] py-2 text-center whitespace-normal! text-white"
         >
           <a href={CLOUDFLARE_TOKEN_TEMPLATE_URL} target="_blank" rel="noopener noreferrer">
             {cfLabel('openCfLogin')} ↗

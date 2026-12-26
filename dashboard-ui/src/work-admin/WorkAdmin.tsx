@@ -9,7 +9,7 @@ import {
 } from '@/components/liquid-glass/glass-dialog';
 import { w } from './labels';
 import { pairText as say } from './pairCopy';
-import { InboxSetup } from './InboxSetup';
+import { InboxSetup, useManualOnly } from './InboxSetup';
 import { inboxLabel } from './inboxWords';
 import { AgentEditor, Agents, AgentStatus, chip, type Snapshot, type Change } from './AgentForms';
 import { eligible, EventSubscriptions, eventsUrl, type Catalog } from './EventSubscriptions';
@@ -81,6 +81,7 @@ function Panel(props: Props & {
   result?: Receipt; show: React.Dispatch<React.SetStateAction<Receipt | undefined>>;
 }) {
   const [data, setData] = useState<Snapshot>();
+  const manualOnly = useManualOnly();
   const { inline, onChange, busy, setBusy, pair, result, show } = props;
   const target = inline ? undefined : props.target;
   const [selected, setSelected] = useState<{id:string;origin:string}>();
@@ -201,7 +202,7 @@ function Panel(props: Props & {
   const loading = !failed && <p role="status">{t('載入中…')}</p>;
   const editor = <>
     <div className="flex items-center justify-between gap-2">
-      <GlassDialogTitle className="line-clamp-2 min-w-0 wrap-anywhere">{agent?.name ?? (target ? 'Bot' : inboxLabel('start'))}</GlassDialogTitle>
+      <GlassDialogTitle className="line-clamp-2 min-w-0 wrap-anywhere">{agent?.name ?? (target ? 'Bot' : inboxLabel(manualOnly ? 'manualButton' : 'start'))}</GlassDialogTitle>
       {close}
     </div>
     <div className="work-admin flex min-h-0 flex-col gap-3 p-1 text-sm">
@@ -241,7 +242,7 @@ function Panel(props: Props & {
   </>;
   if (pair || target) return editor;
   const add = <GlassButton {...chip} className="chip primary" aria-haspopup="dialog" disabled={locked || !data || !!output}
-    onClick={() => edit('new')}>{w('新增 Bot')}</GlassButton>;
+    onClick={() => edit('new')}>{manualOnly ? inboxLabel('manualButton') : w('新增 Bot')}</GlassButton>;
   const refreshButton = <GlassButton {...chip} className="chip" disabled={busy || syncing || !!retry}
     onClick={refresh}>{w('重新整理')}</GlassButton>;
   return <>
@@ -263,7 +264,7 @@ function Panel(props: Props & {
           <h3 className="font-semibold">{w('需要核准的操作')} · {data.approvals.length}</h3>
           <Approvals data={data} change={change} />
         </section>}
-        {!data.agents.length && <p className="muted text-sm leading-relaxed">{say('purpose')}</p>}
+        {!data.agents.length && <p className="muted text-sm leading-relaxed">{manualOnly ? inboxLabel('previewManual') : say('purpose')}</p>}
         <Agents data={data} recovering={recovering} subscriptions={events.data?.subscriptions} edit={id => {
           const item = events.data?.subscriptions.find(s => s.agent_id === id);
           const known = item?.paired || item?.active_events.length || data.agents.find(a => a.id === id)?.last_seen;
@@ -292,6 +293,7 @@ const editorSize = 'has-[.bot-tabs]:h-[min(42rem,calc(100dvh-2rem))]! w-[min(38r
 
 export function WorkAdmin(props: Props) {
   useLanguage();
+  const manualOnly = useManualOnly();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, show] = useState<Receipt>();
@@ -304,7 +306,7 @@ export function WorkAdmin(props: Props) {
       setOpen(next);
       props.target?.toggle(next);
     }}>
-      <GlassDialogTrigger {...chip}>{props.target?.label ?? (props.pair ? w('新增 Bot') : 'Bots')}</GlassDialogTrigger>
+      <GlassDialogTrigger {...chip}>{props.target?.label ?? (props.pair ? manualOnly ? inboxLabel('manualButton') : w('新增 Bot') : 'Bots')}</GlassDialogTrigger>
       <GlassDialogContent tint={0.94} className={props.pair || props.target ? editorSize : 'w-[min(32rem,calc(100%-2rem))]!'}>
         {open && panel}
       </GlassDialogContent>

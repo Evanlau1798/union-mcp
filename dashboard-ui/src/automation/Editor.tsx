@@ -59,7 +59,7 @@ function usePreview(key:string|null,onUnauthorized?:()=>void){
 }
 export function Editor({session,rule,choices,meta,room,cancel,save,busy,error,onUnauthorized}:{
  session:Session;rule?:Rule;choices:Choice[];meta:Meta;room?:string;cancel:()=>void;
- save:(input:Record<string,unknown>,active:boolean,clear:()=>void)=>void;
+ save:(input:Pick<Rule,'title'|'trigger'|'target'|'misfire'>&{limit?:number;expires?:number},active:boolean,clear:()=>void,next?:number)=>void;
  busy:boolean;error?:string;onUnauthorized?:()=>void;
 }){
  const key='automation-draft:'+(rule?.id??'new:'+(room??''));
@@ -119,7 +119,7 @@ export function Editor({session,rule,choices,meta,room,cancel,save,busy,error,on
    const text=draft.text.trim();
    save({title:bots?(draft.title.trim()||Array.from(text).slice(0,80).join('')):text,trigger,misfire:draft.misfire,
      ...(limit&&{limit}),...(duration&&{expires:end}),
-     ...(target&&{target:{actor:target.actor,room:target.room,text}})},active,clear);
+     ...(target&&{target:{actor:target.actor,room:target.room,text}})},active,clear,preview?.result?.occurrences[0]?.at);
  }
  return <form className="au-editor" onSubmit={e=>{e.preventDefault();submit(true)}}>
    <div className="au-body">

@@ -4,7 +4,7 @@ import { ChannelCopy, canResumeSetup, channelHealth } from './ConnectionGuide';
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
 import { WorkAdmin } from '@/work-admin/WorkAdmin';
-import { onboardingPreview, workEnabled } from '@/features';
+import { canManageChannels, onboardingPreview, workEnabled } from '@/features';
 import { usesExternalTunnel } from './ChannelSetup';
 import { ChannelEditor } from './ChannelEditor';
 import { channelColor } from '@/request-display';
@@ -115,7 +115,7 @@ function ChannelList({
             <h1 className="text-2xl font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">{t('通道')}</h1>
             <span className="text-xs text-[#6E6E73] tabular-nums dark:text-[#98989D]">{channels.length} {t('個')}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          {canManageChannels && <div className="flex flex-wrap items-center gap-2.5">
             {!onboardingPreview && <GlassButton
               size="sm"
               pull={false}
@@ -137,12 +137,12 @@ function ChannelList({
             >
               {t('新增通道')}
             </GlassButton>
-          </div>
+          </div>}
         </div>
 
         <section className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
           {channels.length === 0 ? (
-            <p className="muted px-4 py-6 text-sm">{label('intro')}</p>
+            <p className="muted px-4 py-6 text-sm">{label(canManageChannels ? 'intro' : 'channelUnavailable')}</p>
           ) : (
             channels.map((ch) => {
               const hasServices = ch.service_names.length > 0;
@@ -200,7 +200,7 @@ function ChannelList({
                   </div>
 
                   <div className="channel-actions flex min-w-0 flex-wrap items-center justify-end gap-2">
-                    {canResumeSetup(ch) ? (
+                    {canManageChannels && canResumeSetup(ch) ? (
                       <GlassButton size="sm" pull={false} material="tinted" className="chip link" aria-haspopup="dialog"
                         onClick={() => onOpenAdd(ch)}>{label(ch.setup_checks?.length ? 'checkAgain' : 'resume')}</GlassButton>
                     ) : null}
@@ -225,7 +225,7 @@ function ChannelList({
                     </GlassButton>
                     {ch.config.requires_restart === true && <span className="text-xs text-amber-600 dark:text-amber-400">{t('待重啟')}</span>}
 
-                    <div role="group" aria-label={t('{0} 操作', ch.name)} className="flex items-center gap-0.5">
+                    {canManageChannels && <div role="group" aria-label={t('{0} 操作', ch.name)} className="flex items-center gap-0.5">
                       <GlassButton
                         size="sm"
                         pull={false}
@@ -237,7 +237,7 @@ function ChannelList({
                       >
                         <HugeiconsIcon icon={Settings02Icon} className="size-5" />
                       </GlassButton>
-                    </div>
+                    </div>}
                     {editTarget?.channel_id === ch.channel_id && (
                       <ChannelEditor
                         channel={ch}

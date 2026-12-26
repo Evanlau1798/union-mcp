@@ -449,7 +449,8 @@ export async function serveCloudflare(
         return;
       }
       if (pathname === '/api/cloudflare/provision') {
-        const out = await provisionCloudflare(body, { channels, store, boundPort, mutate, tokenStore });
+        // Own one mutation from preflight through remote changes, compensation and local start.
+        const out = await mutate(()=>provisionCloudflare(body, { channels, store, boundPort, tokenStore }));
         afterMutate();
         sendJson(res, 201, out);
         return;

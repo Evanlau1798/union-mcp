@@ -31,7 +31,7 @@ export type Confirmation = {
   recentUntil?: number; review?: ReactNode;
 };
 
-function Save(props: Confirmation & { unlimited?: boolean }) {
+function Save(props: Confirmation & { onCancel?: () => void; unlimited?: boolean }) {
   const { valid, unlimited } = props;
   // Keep the visible recipients and the submitted revisions together across background refreshes.
   const [opened, setOpened] = useState<Confirmation>();
@@ -85,7 +85,7 @@ function Save(props: Confirmation & { unlimited?: boolean }) {
         setOpened(props);
       }}>{action ?? t('確認儲存')}</GlassButton>
     <GlassDialog open={!!opened} onOpenChange={next => {
-      if (!busy && !next) { setOpened(undefined); setPassword(''); setError(''); }
+      if (!busy && !next) { props.onCancel?.(); setOpened(undefined); setPassword(''); setError(''); }
     }}>
       <GlassDialogContent>
         <GlassDialogTitle>{title}</GlassDialogTitle>
@@ -129,7 +129,7 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
   const local = initial.local;
   const day = new Intl.NumberFormat(resolved, { style: 'unit', unit: 'day', unitDisplay: 'long' });
   const full = access === 'full';
-  const accessNote = w('適用於所有專案的新開發對話。') + (full ? ' ' + d('AI 可執行命令、連網及修改專案外的檔案，執行前不會再詢問。') : '');
+  const accessNote = w('適用於所有專案的新開發對話。') + (full ? ' ' + d('AI 可執行命令、連網及修改專案外的檔案，執行前不會再詢問。') : ' ' + d('僅能列出、讀取和編輯專案文字檔。'));
   const shorter = days > 0 && (storage.days === 0 || days < storage.days);
   const retentionNote = shorter ? w('縮短保留時間會立即刪除過期附件，無法復原。') : w('達到容量上限後將無法再上傳附件。');
   return <>
@@ -145,14 +145,15 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
       <p role="status" className={unlimited ? 'text-sm text-red-700 dark:text-red-300' : 'muted text-xs'}>{limitNote}</p>
     </div>
     {local && (access !== saved.default_access || chain !== saved.max_chain) &&
-      <Save title={w('Work 權限與限制')} warning={unlimited ? limitNote + ' ' + accessNote : accessNote}
+      <Save title={w('工作區權限與限制')} warning={unlimited ? limitNote + ' ' + accessNote : accessNote}
         valid={validLimit} unlimited={unlimited}
+        onCancel={() => { setAccess(saved.default_access); setChain(saved.max_chain); }}
         save={async password => {
           setSaved(await request<Preferences>(preferencesUrl, {
             method: 'PUT', body: JSON.stringify({ default_access: access, max_chain: chain, confirm_unlimited: unlimited, password }), signal: AbortSignal.timeout(15000),
           }));
         }} />}
-    <h2 className="mt-3 px-1">{w('Work 附件')}</h2>
+    <h2 className="mt-3 px-1">{w('工作區附件')}</h2>
     <div className="panel settings-group work-settings">
       <GlassSelect label={t('保留時間')} tempo="quick" disabled={!local} value={String(days)}
         onValueChange={value => { if (value) setDays(Number(value)); }}
@@ -161,7 +162,7 @@ function Controls({ initial, policy }: { initial: Preferences; policy: Policy })
       <p className="muted text-xs">{t('已使用 {0} MB', (storage.used_bytes / 1048576).toFixed(2))} · {retentionNote}</p>
     </div>
     {local && (days !== storage.days || +capacity !== storage.capacity_mb) &&
-      <Save title={w('Work 附件')} warning={retentionNote} valid={Number.isInteger(+capacity) && +capacity >= 100 && +capacity <= 102400}
+      <Save title={w('工作區附件')} warning={retentionNote} valid={Number.isInteger(+capacity) && +capacity >= 100 && +capacity <= 102400}
         save={async password => {
           setStorage(await request<Policy>(policyUrl, {
             method: 'PUT', body: JSON.stringify({ days, capacity_mb: +capacity, password }), signal: AbortSignal.timeout(15000),
@@ -185,7 +186,7 @@ export function WorkSettings({ active = true }: { active?: boolean }) {
     return () => controller.abort();
   }, [retry]);
   return <>
-    <h2 className="mt-3 px-1">{w('Work 權限與限制')}</h2>
+    <h2 className="mt-3 px-1">{w('工作區權限與限制')}</h2>
     {data ? <Controls initial={data[0]} policy={data[1]} /> : failed ?
       <div role="alert">{w('無法讀取 Work 資料')} <GlassButton className="chip link" onClick={() => refresh(n => n + 1)}>{t('重試')}</GlassButton></div>
       : <p role="status">{t('載入中…')}</p>}

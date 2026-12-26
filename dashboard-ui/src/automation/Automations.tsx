@@ -19,12 +19,13 @@ type Props={
  session:Session;names:Map<string,string>;rooms?:Map<string,{name:string}>;version:string;reload:()=>void;meta:ReturnType<typeof useMeta>;
  onUnauthorized:()=>void;
 };
-type Prompt={title:Word;detail:Word;rule?:Rule;run?:Run;password?:boolean;grant?:boolean;submit:(password?:string,permissions?:AgentPermission[])=>Promise<void>};
+type Revision=Pick<Rule,'title'|'trigger'|'target'|'misfire'>&{limit?:number;expires?:number};
+type Prompt={replacement?:{input:Revision;enable:boolean;next?:number};title:Word;detail:Word;rule?:Rule;run?:Run;password?:boolean;grant?:boolean;submit:(password?:string,permissions?:AgentPermission[])=>Promise<void>};
 const group=(r:Rule)=>r.unseen?0:r.state==='active'?1:r.state==='draft'?2:r.state==='paused'?3:4;
 const isNonCalendar=(t?:Rule['trigger'])=>t?.type==='event'||t?.type==='condition';
 const isExternal=(r?:Rule)=>!!(r?.target||r?.steps?.length);
 
-function cadence({trigger:t}:Rule){
+function cadence({trigger:t}:Pick<Rule,'trigger'>){
  if(t.type==='event'||t.type==='condition')return t.source;
  if(t.type==='interval')return [a('每隔'),t.minutes,a('分')].join(' ');
  const days=new Intl.DateTimeFormat(languageState().resolved,{weekday:'short',timeZone:'UTC'});
@@ -36,7 +37,8 @@ function cadence({trigger:t}:Rule){
 function Consent({prompt,busy,error,close,recipient,stepTarget}:{
  prompt:Prompt;busy:boolean;error:string;close:()=>void;recipient:(r:Rule)=>string;stepTarget:(s:{actor?:string|null;room:string})=>string;
 }){
- const {rule,run,password,grant,title,detail,submit}=prompt;
+ const {replacement,rule,run,password,grant,title,detail,submit}=prompt;
+ const showRecovery = replacement && rule && replacement.input.misfire !== rule.misfire;
  const [selectedPerms,setSelectedPerms]=useState<AgentPermission[]>([]);
  const toggle=(p:AgentPermission)=>setSelectedPerms(prev=>prev.includes(p)?prev.filter(x=>x!==p):[...prev,p]);
  return <GlassDialog open onOpenChange={open=>{if(!open&&!busy)close()}}>
@@ -50,15 +52,28 @@ function Consent({prompt,busy,error,close,recipient,stepTarget}:{
       if(field)field.value='';
     }}>
      {rule&&<div className="au-confirm-rule">
+      {replacement&&<h4>{a('原本')}</h4>}
       <strong>{recipient(rule)}</strong>
       {rule.agent_grant?.proposed&&<p>{a('代理提案')}</p>}
       <p>{rule.target?.text??(rule.private_target?a('私訊提醒'):rule.title)}</p>
       {rule.steps?.map(s=><p key={s.step_key}>{stepTarget(s)} · {s.text}</p>)}
-      {(detail==='停用說明'||detail==='取代說明')&&rule.next_at!=null&&<p>{a('下一次')} · {format(rule.next_at)}</p>}
+      {replacement&&rule.next_at!=null&&<p>{a('下一次')} · {format(rule.next_at)}</p>}
       {run&&<p>{a('本次')} · {format(run.scheduled_at)}</p>}
       {run?rule.next_at!=null&&<p>{a('下一次')} · {format(rule.next_at)}</p>:<p>{cadence(rule)}</p>}
+      {showRecovery&&<p>{a(rule.misfire==='latest'?'補最近一次':'略過')}</p>}
       {rule.quota!=null&&<p>{a('執行上限')} · {rule.quota}</p>}
       {rule.expires!=null&&<p>{a('到期')} · {format(rule.expires)}</p>}
+      {replacement&&<div className="mt-3 border-t border-current/15 pt-3">
+       <h4>{a('新內容')}</h4>
+       <strong>{recipient({ ...rule,steps:undefined,target:replacement.input.target })}</strong>
+       <p>{replacement.input.title}</p>
+       {replacement.input.target&&replacement.input.target.text!==replacement.input.title&&<p>{replacement.input.target.text}</p>}
+       <p>{cadence(replacement.input)}</p>
+       {!replacement.enable?<p>{a('尚待啟用')}</p>:replacement.next!=null&&<p>{a('預計下次')} · {format(replacement.next)}</p>}
+       {showRecovery&&<p>{a(replacement.input.misfire==='latest'?'補最近一次':'略過')}</p>}
+       {replacement.input.limit!=null&&<p>{a('執行上限')} · {replacement.input.limit}</p>}
+       {replacement.input.expires!=null&&<p>{a('到期')} · {format(replacement.input.expires)}</p>}
+      </div>}
      </div>}
      {grant&&<fieldset className="au-perms"><legend>{a('代理權限')}</legend>
       {allPermissions.map(p=><label key={p}><input type="checkbox" checked={selectedPerms.includes(p)} onChange={()=>toggle(p)}/>{a(permWord(p))}</label>)}
@@ -164,7 +179,7 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
    });
    if(data.paused)void submit();else ask({title:'暫停提醒',detail:'暫停說明',submit});
  }
- function save(input:Record<string,unknown>,enable:boolean,clear:()=>void){
+ function save(input:Revision,enable:boolean,clear:()=>void,next?:number){
    const submit=()=>perform(async()=>{
      ask(undefined);
      const saved=await operation(id?'/'+id:'',{...input,expected_version:selected?.version});
@@ -185,7 +200,9 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
      open({id:saved.id});
    });
    if(selected&&(selected.state==='active'||selected.state==='paused')){
-     ask({title:enable?'取代提醒':'停用並儲存',detail:enable?'取代說明':'停用說明',rule:selected,submit});
+     const revokes=isExternal(selected)||!!selected.agent_grant?.approved;
+     ask({title:enable?'取代提醒':'停用並儲存',detail:enable?(revokes?'取代說明':'本機取代'):(revokes?'停用說明':'本機停用'),
+       replacement:{input,enable,next},rule:selected,submit});
    }else void submit();
  }
  useEffect(()=>{
@@ -228,7 +245,8 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
           onClick={e=>{focused.current=e.currentTarget;open({id:r.id})}}>
           <strong>{display(r)}</strong>{!!r.unseen&&<b>{r.unseen}</b>}
           <span>{to(r)} · {r.next_at?a('下一次')+' '+format(r.next_at):a(stateLabel[r.state])}</span>
-          {r.last&&<span>{a('上次執行')} · {a(result(r.last,r.private_target||isExternal(r)))}</span>}
+          {r.last?.run_title&&r.last.run_title!==r.title&&<span>{a('當時內容')} · {r.last.run_title}</span>}
+          {r.last&&<span>{a('上次執行')} · {a(result(r.last))}</span>}
         </button>
       </div>)}
       {list.more&&<button className="wk-link" onClick={list.more}>{a('顯示更多')}</button>}
@@ -273,7 +291,10 @@ export function Automations({route,open,drawer,message,session,names,rooms,versi
         <h3>{a('執行紀錄')}</h3>
         {history.failed?warning:!history.items?<p>{a('載入中')}</p>:!history.items.length?<p>{a('沒有紀錄')}</p>:null}
         {history.items?.map(run=><div className="au-run" key={run.id}>
-          <strong>{a(result(run,selected.private_target||isExternal(selected)))}</strong><time>{format(run.scheduled_at)}</time>
+          <strong>{a(result(run))}</strong><time>{format(run.scheduled_at)}</time>
+          {run.run_title?<p className="wrap-anywhere">{a('當時內容')} · {run.run_title}</p>:
+           run.run_destination?<p>{a(run.run_destination==='steps'?'多步任務':'私訊提醒')}</p>:
+           run.version!==selected.version&&<p>{a('舊版未保留')}</p>}
           {run.steps?.map(st=><p key={st.step_key}>{stepTarget(st)} · {a(stepResult(st))}{st.message_id&&<> <button className="wk-link" onClick={()=>message(st.room,st.reply_id??st.message_id!)}>{a(st.reply_id?'查看回覆':'查看訊息')}</button></>}</p>)}
           {!!run.skipped&&<p>{a('略過次數')} · {run.skipped}</p>}
           {!!run.retrieved_at&&<p>{a('取件時間')} · {format(run.retrieved_at)}</p>}

@@ -1,6 +1,15 @@
 import {languageState} from '../i18n';
 
 const labels={
+ 原本:['Current','当前','現在','目前'],
+ 新內容:['After saving','保存后','保存後','儲存後'],
+ 本機取代:['The new reminder replaces the old one. If activation fails, it stays a draft.','新提醒将替换原提醒。若启用失败，将保留为草稿。','以前の予定を新しいリマインダーに置き換えます。有効化できない場合は下書きになります。','新提醒會取代原本的排程。若啟用失敗，會保留為草稿。'],
+ 本機停用:['The current schedule will stop. The draft won’t run until enabled.','原计划将停止。启用前不会执行草稿。','現在のスケジュールを停止します。下書きは有効にするまで実行されません。','原本的排程會停止。草稿要重新啟用才會執行。'],
+ 尚待啟用:['Draft · no scheduled run','草稿 · 暂不执行','下書き · 実行予定なし','草稿 · 暫不執行'],
+ 預計下次:['Next if enabled','启用后预计下次执行','有効にした場合の次回予定','啟用後預計下次執行'],
+ 舊版未保留:['Earlier version · text unavailable','旧版本 · 无法显示当时的内容','以前のバージョン · 当時の内容は表示できません','舊版提醒 · 無法顯示當時的內容'],
+ 當時內容:['At the time','执行时','実行時','執行時'],
+ 多步任務:['Multi-step task','多步任务','複数ステップのタスク','多步任務'],
  已還原:['Unsaved draft restored. Cancel discards changes.','已恢复未保存的草稿。取消会放弃更改。','未保存の下書きを復元しました。キャンセルすると変更は破棄されます。','已還原未儲存的草稿。按取消會捨棄變更。'],
  整數範圍:['Enter a whole number in this range','请输入此范围内的整数','次の範囲の整数を入力してください','請輸入範圍內的整數'],
  不可外送:['This preview cannot send requests to a Bot.','此预览版无法向 Bot 发送请求。','このプレビューでは Bot に依頼できません。','這個預覽版無法傳送請求給 Bot。'],

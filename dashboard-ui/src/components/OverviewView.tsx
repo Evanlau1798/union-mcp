@@ -1,3 +1,4 @@
+import { canManageChannels } from '@/features';
 import { t, translateLabel } from '@/i18n';
 import { useState } from 'react';
 import { FirstConnection, progressTitle, useSetupSession } from '@/onboarding/SetupSession';
@@ -50,7 +51,7 @@ export function OverviewView({
   const [later, setLater] = useState(() => {
     try { return localStorage.getItem('union-skip-welcome') === '1'; } catch { return false; }
   });
-  if (!later && !channels.length && !summary.total_requests && !active_contexts.length && !active_jobs.length) {
+  if (canManageChannels && !later && !channels.length && !summary.total_requests && !active_contexts.length && !active_jobs.length) {
     return <FirstConnection start={onConnect} later={() => {
       setLater(true);
       try { localStorage.setItem('union-skip-welcome', '1'); } catch { /* Private mode. */ }
@@ -139,7 +140,7 @@ export function OverviewView({
     const inFlight = live.reduce((acc, item) => acc + item.metrics.in_flight_tools, 0);
     const sessions = contextsByChannel.get(ch.channel_id) ?? 0;
     const jobs = jobsByChannel.get(ch.channel_id) ?? 0;
-    const resume = !ch.paused && !live.length && ch.setup_checks?.length === 0 && canResumeSetup(ch);
+    const resume = canManageChannels && !ch.paused && !live.length && ch.setup_checks?.length === 0 && canResumeSetup(ch);
 
     return (
       <button
@@ -253,7 +254,7 @@ export function OverviewView({
               </div>
 
               <div className="panel divide-y divide-black/5 overflow-hidden dark:divide-white/10">
-                {channels.length === 0 ? (
+                {!channels.length && !canManageChannels ? <p className="muted p-4 text-sm">{label('channelUnavailable')}</p> : channels.length === 0 ? (
                   <button type="button" aria-haspopup="dialog" onClick={() => onConnect(!!progress)}
                     className="overview-row flex w-full cursor-pointer items-center gap-3 p-4 text-start text-sm">
                     <span className="grid min-w-0 flex-1 gap-1">

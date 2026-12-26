@@ -36,15 +36,43 @@ export async function raceWithTimeout(promise: Promise<void>, ms: number): Promi
 }
 
 /** Human-facing preview only. Archived stdout/stderr/combined and their hashes never change. */
-export function readableJobPreview(text:string, _stdout:number, stderr:number) {
+export function readableJobPreview(text:string, stdout:number, stderr:number, streams?:{out:string;err:string}):string {
   if (!stderr || !text.includes('#< CLIXML') || !text.includes('<Objs')) return text;
+  if(stdout){
+    // A byte count alone cannot tell us which stream produced an XML example.
+    if(!streams?.out||!streams.err)return text;
+    const {out,err}=streams;
+    if(text===out+err&&text!==err+out&&out.endsWith('\n'))return out+readableJobPreview(err,0,stderr);
+    if(text===err+out&&text!==out+err&&err.endsWith('\n'))return readableJobPreview(err,0,stderr)+out;
+    return text;
+  }
   // Only remove a complete, standalone CLIXML envelope containing exclusively progress records.
   // Keep mixed streams, incomplete/truncated XML, errors, warnings and unfamiliar documents intact.
   const lines=text.match(/[^\r\n]+(?:\r\n|\r|\n|$)|(?:\r\n|\r|\n)/g)??[];
   const progress=(line:string)=>{
-    if(!/^<Objs\b[^>]*>[\s\S]*<\/Objs>$/.test(line.trim()))return false;
-    const body=line.trim().replace(/^<Objs\b[^>]*>/,'').replace(/<\/Objs>$/,'');
-    return !!body && !body.replace(/<Obj S="progress"(?: RefId="[0-9]+")?>((?!<Obj\b)[\s\S])*?<\/Obj>/g,'').trim();
+    const xml=line.trim(), stack:string[]=[];
+    let pos=0,records=0;
+    // Accept only the small, balanced subset emitted by PowerShell progress records.
+    for(const token of xml.matchAll(/<([^<>]+)>/g)){
+      const between=xml.slice(pos,token.index);
+      if(between.includes('<')||((stack.length<2||stack.at(-1)==='Obj')&&between.trim()))return false;
+      pos=token.index+token[0].length;
+      const tag=token[1];
+      if(tag.startsWith('/')){
+        if(stack.pop()!==tag.slice(1)||(!stack.length&&pos!==xml.length))return false;
+      }else if(!stack.length){
+        if(!/^Objs(?: Version="[0-9.]+")?(?: xmlns="http:\/\/schemas\.microsoft\.com\/powershell\/2004\/04")?$/.test(tag))return false;
+        stack.push('Objs');
+      }else if(stack.length===1){
+        if(!/^Obj S="progress"(?: RefId="\d+")?$/.test(tag))return false;
+        stack.push('Obj');records++;
+      }else{
+        const part=/^(TN|TNRef|T|MS|S|I64|PR|AV|AI|Nil|PI|PC|SR|SD)(?: (?:N|RefId)="[\w]+")? *(\/?)$/.exec(tag);
+        if(!part||stack.length>10)return false;
+        if(!part[2])stack.push(part[1]);
+      }
+    }
+    return records>0&&pos===xml.length&&!stack.length;
   };
   const keep:string[]=[];
   for(let i=0;i<lines.length;i++){
@@ -56,7 +84,18 @@ export function readableJobPreview(text:string, _stdout:number, stderr:number) {
 
 export function formatJobReceipt(state: HostState, job: JobRecord): Record<string, unknown> {
   const preview = state.store.readPreview(job, 'combined', state.pageBytes);
-  const display=/^(?:powershell|pwsh)(?:\.exe)?$/i.test(path.basename(job.executable)) ? readableJobPreview(preview.text,job.stream_bytes.stdout,job.stream_bytes.stderr) : preview.text;
+  let display=preview.text;
+  const {stdout,stderr}=job.stream_bytes;
+  if(stderr&&!preview.truncated&&display.includes('#< CLIXML')&&/^(?:powershell|pwsh)(?:\.exe)?$/i.test(path.basename(job.executable))){
+    if(!stdout)display=readableJobPreview(display,0,stderr);
+    else {
+      // Use spool sizes, since decoding Windows code pages may change the byte length.
+      const out=state.store.readPreview(job,'stdout',state.pageBytes);
+      const err=state.store.readPreview(job,'stderr',state.pageBytes);
+      if(!out.truncated&&!err.truncated&&out.total_bytes===stdout&&err.total_bytes===stderr)
+        display=readableJobPreview(display,stdout,stderr,{out:out.text,err:err.text});
+    }
+  }
   const error = state.store.getOperation(state.owner, job.operation_id)?.error;
   return {
     job_id: job.job_id,

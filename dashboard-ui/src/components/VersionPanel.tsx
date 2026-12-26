@@ -97,7 +97,7 @@ export function VersionPanel({ instances }: { instances: InstanceView[] }) {
                 Union MCP <span className="font-mono text-sm">{!version ? t('讀取中…') : 'v' + version.version}</span>
               </h3>
               {version && (split || !version.versions_match) && <p className="muted mt-1 text-xs">
-                {split ? t('部分元件版本不一致') : t('服務版本待確認')}
+                {split ? t('部分元件版本不一致') : !online.length ? setup('noServices') : t('服務版本待確認')}
               </p>}
             </div>
           </div>

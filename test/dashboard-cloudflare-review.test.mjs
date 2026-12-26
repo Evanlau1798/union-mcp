@@ -461,7 +461,9 @@ test('UX60 Cloudflare compensated and non-compensated typed failures retain safe
       assert.equal(e.details.original_code,orig);
       assert.equal(e.details.original_type,'reported_error');
       assert.match(e.message,new RegExp('HTTP '+origin));
-      if(cleanup===200||cleanup===null)assert.equal(e.code,orig);
+      if(cleanup===null&&origin===500){
+        assert.equal(e.code,'CF_CLEANUP_INCOMPLETE');assert.equal(e.details.cleanup[0].unknown,true);
+      }else if(cleanup===200||cleanup===null)assert.equal(e.code,orig);
       else {assert.equal(e.code,'CF_CLEANUP_INCOMPLETE');assert.deepEqual(e.details.cleanup,[{resource:'access_app',id:APP_ID,status:cleanup==='network'?null:cleanup,removed:false}]);}
       return true;
     });

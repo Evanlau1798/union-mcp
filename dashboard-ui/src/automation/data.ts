@@ -11,7 +11,7 @@ export type Trigger=CalendarTrigger|{type:'event';source:string}|{type:'conditio
 export type Target={actor:string;room:string;text:string};
 export type RunStep={step_key:string;purpose:string;actor?:string|null;room:string;state:string;reason?:string|null;
   message_id?:number|null;reply_id?:number|null;transport?:string|null;retrieved_at?:number|null;acknowledged_at?:number|null};
-export type Run={id:string;version?:number;occurrence_key?:string;unseen?:number;state:string;reason?:string;scheduled_at:number;queued_at:number;completed_at?:number;
+export type Run={id:string;run_title?:string|null;run_destination?:'local'|'private'|'steps'|null;version?:number;occurrence_key?:string;unseen?:number;state:string;reason?:string;scheduled_at:number;queued_at:number;completed_at?:number;
   skipped:number;transport?:string;retrieved_at?:number;acknowledged_at?:number;message_id?:number;reply_id?:number;room_id?:string;steps?:RunStep[]};
 export type AgentPermission='pause'|'resume'|'run'|'cancel'|'update'|'delete';
 export type StepSummary={step_key:string;depends_on?:string;purpose:string;actor?:string;room:string;text:string};
@@ -37,8 +37,8 @@ export function errorText(err:unknown) {
   LOCAL_REMINDERS_ONLY:'隔離提示',PREVIEW_ONLY:'隔離提示',MISSING_BUDGET:'無效規則'};
  return a(err instanceof ApiError&&codes[err.code]||'操作失敗');
 }
-export function result(run:Run,privateTarget?:boolean):Word{
- if(run.state==='completed')return run.reply_id?'已回覆':privateTarget?'已完成':'已提醒';
+export function result(run:Run):Word{
+ if(run.state==='completed')return run.reply_id?'已回覆':run.run_destination==='local'?'已提醒':'已完成';
  if(run.reason==='safety_hold'||run.transport==='refused'||run.transport==='stopped')return '已拒絕';
  if(run.state==='unknown'||run.state==='failed'||run.transport==='unknown'||run.transport==='failed')return '需確認';
  if(run.state==='cancelled')return '已取消';

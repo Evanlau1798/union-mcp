@@ -66,10 +66,12 @@ const phrases = {
   ],
   openCfLogin: [
     '開啟 Cloudflare 登入並產生金鑰',
-    'Open Cloudflare sign-in and create key',
+    'Create a Cloudflare API token',
     '打开 Cloudflare 登录并生成密钥',
     'Cloudflare にログインしてキーを作成',
   ],
+  tokenUsage: ['Union 會建立通道、設定登入限制及網域紀錄。金鑰預設加密存在這台電腦，可在下方關閉儲存。','Union will create the tunnel, sign-in rules and DNS records. By default the key is encrypted on this PC. You can turn off saving below.','Union 会创建通道、设置登录限制和域名记录。密钥默认加密保存在这台电脑上，可在下方关闭保存。','Union はトンネル、ログイン制限、DNS レコードを設定します。キーは既定でこの PC に暗号化して保存されます。下で保存をオフにできます。'],
+  tokenDetails: ['查看 6 項權限與儲存方式','Review the 6 permissions and key storage','查看 6 项权限与保存方式','6 つの権限とキーの保存方法を確認'],
   tokenNote: [
     '點擊後會開啟 Cloudflare 並預勾 6 項最小權限（Tunnel、Access、Zero Trust 讀取、網域讀取、DNS、帳號信箱讀取）。建議將金鑰以本機 DPAPI 加密儲存，方便之後新增或接續通道時直接使用，隨時可在設定頁移除。',
     'Opens Cloudflare with 6 minimal permissions pre-selected (Tunnel, Access, Zero Trust read, Zone read, DNS, User details read for your email). Storing the key encrypted locally with DPAPI is recommended for adding or resuming channels later, and you can remove it anytime in Settings.',

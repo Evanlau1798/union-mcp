@@ -58,6 +58,7 @@
 .au-perms input {width:auto;min-height:auto}
 .au-confirm-rule {max-height:35dvh;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
 .au [role=alert],.au-confirm [role=alert] {color:light-dark(#ad2825,#ffa79e)}
+.au-confirm-rule:has(h4) {max-height:min(55dvh, 28rem)}
 .au :disabled {opacity:.58}
 @container (max-width:690px) {
  .au-columns {display:flex}

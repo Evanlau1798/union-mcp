@@ -45,7 +45,7 @@ export async function compensateCloudflare(fetchImpl:FetchLike, token:string, er
   resources: readonly {kind:string;id?:string;route:string}[]):Promise<never> {
   const {detail,message}=publicCause(err,stage);
   const statusCode=detail.original_http_status;
-  const uncertain=detail.original_type==='request_failed'||(statusCode!==null&&statusCode>=200&&statusCode<300)||
+  const uncertain=statusCode===408||(statusCode!==null&&statusCode>=500)||detail.original_type==='request_failed'||(statusCode!==null&&statusCode>=200&&statusCode<300)||
     (err instanceof UnionError && String(err.details.cf_reason).endsWith('_identity_missing'));
   const cleanup: {resource:string;id:string|null;unknown?:boolean;status:number|null;removed:boolean}[]=[];
   for (const {kind:resource,id,route} of resources) {

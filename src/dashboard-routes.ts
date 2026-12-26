@@ -422,8 +422,9 @@ export function createDashboardRoutes(deps:Dependencies){
       if (method === 'GET') { sendJson(res,200,channels.tunnelClients());return; }
       if (method === 'POST') {
         const body=z.object({client:z.enum(['cloudflared','openai']),password:z.string().max(256).optional()}).strict().parse(await readJsonBody(req));
-        try {sendJson(res,200,{path:await channels.installTunnel(body.client)});}
-        catch {sendJson(res,502,{code:'INSTALL_FAILED',message:'下載或驗證失敗，請檢查網路，或手動指定官方用戶端。'});}
+        const installed = await mutateChannel(()=>channels.installTunnel(body.client).catch(()=>null));
+        if(installed)sendJson(res,200,{path:installed});
+        else sendJson(res,502,{code:'INSTALL_FAILED',message:'下載或驗證失敗，請檢查網路，或手動指定官方用戶端。'});
         return;
       }
     }

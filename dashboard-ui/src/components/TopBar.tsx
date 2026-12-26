@@ -1,3 +1,4 @@
+import { canManageChannels } from '@/features';
 import { t, languageState } from '@/i18n';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
@@ -218,14 +219,14 @@ export function TopBar({
                 <HugeiconsIcon icon={theme === 'dark' ? Sun03Icon : Moon02Icon} />
               </GlassButtonGroupItem>
               <GlassButtonGroupSeparator />
-              <GlassButtonGroupItem
+              {canManageChannels && <GlassButtonGroupItem
                 aria-label={t('新增通道')}
                 title={t('新增 MCP 通道')}
                 reveal={t('新增通道')}
                 onClick={onOpenAddChannel}
               >
                 <HugeiconsIcon icon={Add01Icon} />
-              </GlassButtonGroupItem>
+              </GlassButtonGroupItem>}
               <GlassButtonGroupItem
                 aria-label={t('登出')}
                 title={username ? t('登出（{0}）', username) : t('登出控制台')}

@@ -58,6 +58,24 @@ test('global pause parks future timers, never catches up paused slots, and permi
   assert.equal((await refresh()).used,1);
 });
 
+test('run summaries belong to the original reminder, are private to this host, and expire with the rule',async t=>{
+ const {request,rule,db,runs,go}=await lab(t);
+ go(first);
+ const [original]=await runs();
+ assert.equal(original.run_title,'Wake up');
+ assert.equal(original.run_destination,'local');
+ const edit=await request('/'+rule.id,{operation_id:randomUUID(),expected_version:rule.version,title:'New topic',trigger:interval});
+ const item=(await request('')).rules[0];
+ assert.equal(item.last.run_title,'Wake up');assert.equal(item.unseen,1);
+ assert.equal(item.title,'New topic');
+ assert.equal((await request('/'+rule.id+'/runs',undefined,200,false)).runs[0].run_title,undefined);
+ await request('/'+rule.id+'/actions',{action:'ack',expected_version:edit.version,run_id:original.id,operation_id:randomUUID()});
+ assert.equal((await runs())[0].run_title,'Wake up');
+ assert.equal((await request('')).rules[0].unseen,0);
+ await request('/'+rule.id+'/actions',{action:'delete',expected_version:edit.version,operation_id:randomUUID()});
+ assert.equal(db.prepare('SELECT count(*) n FROM automation_run_labels').get().n,0);
+});
+
 test('global pause preserves pending deadlines and an expired one-off remains a manual choice',async t=>{
   const {db,change,rule,go,refresh,runs,request}=await lab(t,{type:'once',time:'09:00',date:'2027-01-04',zone:'Asia/Taipei'});
   await change('pause');

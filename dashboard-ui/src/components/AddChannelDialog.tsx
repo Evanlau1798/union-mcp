@@ -1,3 +1,4 @@
+import { canManageChannels } from '@/features';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { api, ApiError } from '@/api';
 import { t } from '@/i18n';
@@ -45,6 +46,10 @@ type Props = {
 };
 
 export function AddChannelDialog(props: Props) {
+  return canManageChannels ? <ChannelSetup {...props} /> : null;
+}
+
+function ChannelSetup(props: Props) {
   const [locked, lock] = useState(false);
   const [draft, save] = useState<SetupDraft>();
   const { report } = useSetupSession();

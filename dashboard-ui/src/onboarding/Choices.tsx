@@ -55,6 +55,14 @@ export function Choices({
   const persisted=resume?[]:loadCheckpoints(channels);
   const savedSlots=draft&&!resume&&!persisted.some(s=>s.draft.p===draft.p&&s.draft.channelId===draft.channelId)
     ? [{draft,channel:undefined},...persisted] : persisted;
+  function enterPlatform(p: Platform) {
+    // The other-platforms card opens a menu shared by two independent drafts.
+    if (p === 'other' && page === 'platform') return select(p);
+    const pending = savedSlots.find(slot => !slot.draft.channelId && slot.draft.p === p &&
+      !['platform','reuse','route','other'].includes(slot.draft.page));
+    if (pending) resumeDraft(pending);
+    else select(p);
+  }
   const reusable = channels.filter(c => matches(c, platform));
   const pending = reusable.some(nextChannelStep);
   const cloud = channels.some(c => matches(c, 'other'));
@@ -90,16 +98,13 @@ export function Choices({
         <div className="connection-choices">
           {platforms.map(p => <Choice key={p} name={title(p)} icon={logo(p)}
             hint={resume ? undefined : label(p === 'other' ? 'otherHint' : p === 'chatgpt' ? 'chatHint' : cloud ? 'reuseHint' : 'remoteHint')}
-            onClick={() => {
-              const pending=savedSlots.find(slot=>!slot.draft.channelId&&slot.draft.p===p&&!['platform','reuse','route','other'].includes(slot.draft.page));
-              if(pending)resumeDraft(pending);else select(p);
-            }} />)}
+            onClick={() => enterPlatform(p)} />)}
         </div>
       </>;
     case 'other':
       return <div className="connection-choices">
-        <Choice name={label('web')} icon={logo('other')} hint={label(cloud ? 'reuseHint' : 'remoteHint')} onClick={() => select('other')} />
-        <Choice name={label('desktop')} icon={logo('desktop')} hint={label('desktopInfo')} onClick={() => select('desktop')} />
+        <Choice name={label('web')} icon={logo('other')} hint={label(cloud ? 'reuseHint' : 'remoteHint')} onClick={() => enterPlatform('other')} />
+        <Choice name={label('desktop')} icon={logo('desktop')} hint={label('desktopInfo')} onClick={() => enterPlatform('desktop')} />
       </div>;
     case 'reuse':
       return <>
@@ -143,7 +148,7 @@ export function Choices({
       return <>
         <p>{label('domainCheck')}</p>
         <p className="muted">{label('domainMissing')}</p>
-        <button className="setup-link" type="button" onClick={() => select('chatgpt')}>{label('chatHint')} →</button>
+        <button className="setup-link" type="button" onClick={() => enterPlatform('chatgpt')}>{label('switchChat')} →</button>
       </>;
     case 'zone':
     case 'activate':

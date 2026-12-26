@@ -10,7 +10,7 @@ import { LanAccess } from './LanAccess';
 import { CloudflareKeySetting } from './CloudflareKeySetting';
 import { Preferences } from './Preferences';
 import { WorkSettings } from '@/work-admin/WorkSettings';
-import { isolatedPreview, onboardingPreview, workEnabled } from '@/features';
+import { canManageChannels, isolatedPreview, onboardingPreview, workEnabled } from '@/features';
 import { formatTime } from '@/request-display';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon, Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons';
@@ -99,7 +99,7 @@ export function SettingsView({
   const [advanced, setAdvanced] = useState(() => !!pendingRestart());
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const canManageChannels = !isolatedPreview || onboardingPreview;
+
   const frozen = snapshot.control_state.global_freeze;
   const activeContexts = snapshot.active_contexts.filter(ctx => ctx.state === 'active');
   const activeJobs = snapshot.active_jobs;

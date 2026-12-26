@@ -1,3 +1,4 @@
+import { w } from '@/work/words';
 import { t, type Locale } from '@/i18n';
 import { workEnabled } from '@/features';
 
@@ -13,7 +14,7 @@ export function settingsLabels(locale: Locale) {
   return {
     groups: [
       { id: 'features', label: features },
-      ...(workEnabled ? [{ id: 'work', label: 'Work' }] as const : []),
+      ...(workEnabled ? [{ id: 'work', label: w('工作區') }] as const : []),
       { id: 'images', label: t('圖片') },
       { id: 'about', label: about },
     ] as const,
