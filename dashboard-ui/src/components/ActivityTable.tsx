@@ -12,6 +12,7 @@ import { channelColor, failed, formatTime, requestStatus, toolLabel } from '@/re
 import type { Activity, ChannelView, RequestView } from '@/types';
 import { ActivityClock, Elapsed } from './ActivityClock';
 import { useEventPreview } from './activity/useEventPreview';
+import { useRowHighlight } from './activity/useRowHighlight';
 import { RequestDetailDialog } from './RequestDetailDialog';
 import './activity.css';
 
@@ -109,7 +110,7 @@ const ActivityRow = memo(function ActivityRow({ row, pinned, dated, carried, nam
   const split = Math.max(dir.lastIndexOf('/'), dir.lastIndexOf('\\'));
   const status = stage === 'queued' ? t('排隊中') : stage ? t('執行中') : requestStatus[row.status].label;
   return (
-    <button type="button" className="activity-line data-row" data-pinned={pinned||undefined} data-stage={stage} aria-haspopup="dialog" style={{'--channel-color': color} as CSSProperties}
+    <button type="button" className="activity-line data-row" data-row-seq={row.seq} data-pinned={pinned||undefined} data-stage={stage} aria-haspopup="dialog" style={{'--channel-color': color} as CSSProperties}
       onClick={() => inspect(row)}
       onKeyDown={e => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -222,6 +223,7 @@ export function ActivityTable(props: Props) {
     }
   }, [selected]);
   const pin=useEventPreview(props.timeline,props.events,rows);
+  useRowHighlight(list,props.timeline);
   const rest=pin?rows.filter(r=>r.seq!==pin.seq):rows;
   const windowed = useActivityWindow(list, rest.length);
   function render(row:Activity){

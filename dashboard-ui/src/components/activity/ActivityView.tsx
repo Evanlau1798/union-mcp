@@ -78,7 +78,7 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
     <section className="panel act-list">
       <Boundary mode={q.hidden?'hidden':'visible'}>
         <ActivityTable key={q.turn} dated={!data?.range||new Date(data.range.from).toDateString()!==new Date().toDateString()}
-          timeline={timeline} events={current&&!selected&&!cluster&&!collapsed&&!q.hidden?data?.events:undefined}
+          timeline={current&&!selected&&!collapsed&&!q.hidden?timeline:undefined} events={!cluster?data?.events:undefined}
           from={data?.range?.from} carryLabel={a('跨段')} rows={rows} tasks={selected?buildConnectionView(snapshot,snapshot.timestamp).tasks:[]} recent={snapshot.recent_requests??[]}
           channels={names} sources={sources} threshold={snapshot.monitoring?.slow_ms}
           timestamp={fixed&&data?data.timestamp:snapshot.timestamp} ticking={connected&&!fixed}

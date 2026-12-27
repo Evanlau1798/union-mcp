@@ -101,6 +101,12 @@
 .act-lane .time-track{overflow:clip}
 .act-lane .event{display:grid;place-items:center;padding:0;font-variant-numeric:tabular-nums}
 .act-lane .event:focus-visible{outline-offset:-2px}
+.act-lane .event[data-row-highlight]{
+  z-index:2;
+  outline:2px solid var(--accent);
+  outline-offset:0;
+  box-shadow:inset 0 0 0 1.5px white,0 0 0 3px var(--panel);
+}
 .act-strip{position:absolute;inset:0}
 .act-preview{position:absolute;inset:0;pointer-events:none;overflow:visible;font:600 10px system-ui}
 .act-strip [data-running]::after{
