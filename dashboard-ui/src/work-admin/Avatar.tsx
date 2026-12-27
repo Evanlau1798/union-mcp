@@ -1,17 +1,21 @@
 import { useState } from 'react';
+import geminiLogo from '../onboarding/gemini-color.svg';
+import './avatar.css';
 
 type Identity = { name: string; platform?: string | null; avatar?: string | null };
 
 function brand(value?: string | null) {
   switch (value?.trim().toLowerCase().replace(/[\s_-]+/g, '')) {
     case 'dots': case 'chatgptdots': case 'openai': case 'chatgpt': case 'codex':
-      return new URL('./openai.svg', import.meta.url).href;
+      return { src: new URL('./openai.svg', import.meta.url).href, tone: 'mono' };
     case 'grok': case 'grokbot': case 'xai':
-      return new URL('./grok.svg', import.meta.url).href;
+      return { src: new URL('./grok.svg', import.meta.url).href, tone: 'mono' };
     case 'muse': case 'muse.ai':
-      return new URL('./muse-color.svg', import.meta.url).href;
+      return { src: new URL('./muse-color.svg', import.meta.url).href, tone: 'color' };
     case 'claude': case 'claudeduet': case 'anthropic':
-      return new URL('./claude-color.svg', import.meta.url).href;
+      return { src: new URL('./claude-color.svg', import.meta.url).href, tone: 'color' };
+    case 'gemini': case 'googlegemini':
+      return { src: geminiLogo, tone: 'color' };
   }
 }
 
@@ -30,11 +34,13 @@ export function Avatar({ agent }: { agent: Identity | undefined }) {
   const custom = agent?.avatar;
   const useCustom = localImage(custom) && custom !== failedCustom;
   // Pairing defaults to Dots even when a different bot name was entered.
-  const src = useCustom ? custom : agent?.platform === 'Work client' ? undefined : brand(agent?.name) ?? brand(agent?.platform);
+  const logo = useCustom || agent?.platform === 'Work client' ? undefined : brand(agent?.name) ?? brand(agent?.platform);
+  const src = useCustom ? custom : logo?.src;
   return (
-    <span aria-hidden="true" className="wk-avatar grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-(--wash) font-semibold text-(--accent)">
+    <span aria-hidden="true" data-brand={src !== failedBrand ? logo?.tone : undefined}
+      className="wk-avatar grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-(--wash) font-semibold text-(--accent)">
       {src && src !== failedBrand
-        ? <img alt="" src={src} className={useCustom ? 'size-full object-cover' : 'size-full bg-white object-contain p-[17%]'}
+        ? <img alt="" src={src} className={useCustom ? 'size-full object-cover' : 'size-3/5 object-contain'}
             onError={() => useCustom ? setFailedCustom(src) : setFailedBrand(src)} />
         : (Array.from(agent?.name?.trim() ?? '')[0]?.toUpperCase() || '?')}
     </span>

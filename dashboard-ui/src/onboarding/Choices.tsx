@@ -3,7 +3,6 @@ import { ArrowRight01Icon, ComputerTerminal01Icon, Globe02Icon, Link01Icon } fro
 import { HugeiconsIcon } from '@hugeicons/react';
 import type { ChannelKind, ChannelView } from '@/types';
 import { Avatar } from '@/work-admin/Avatar';
-import geminiLogo from './gemini-color.svg';
 import { nextChannelStep } from '@/components/ChannelRecovery';
 import { FieldLink } from '@/components/ChannelSetup';
 import { clearCheckpoint, loadCheckpoints, matches, names, platforms, title, type Page, type Platform, type SetupDraft } from './flow';
@@ -31,9 +30,7 @@ function symbol(icon: typeof Globe02Icon) {
 function logo(p: Platform) {
   if (p === 'other') return symbol(Globe02Icon);
   if (p === 'desktop') return symbol(ComputerTerminal01Icon);
-  return <span className="setup-brand" data-monochrome={p === 'chatgpt' || p === 'grok' || undefined}>
-    {p === 'gemini' ? <img alt="" src={geminiLogo} /> : <Avatar agent={{ name: title(p) }} />}
-  </span>;
+  return <Avatar agent={{ name: title(p) }} />;
 }
 
 export function Choices({
