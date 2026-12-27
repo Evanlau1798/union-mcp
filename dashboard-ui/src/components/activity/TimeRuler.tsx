@@ -1,7 +1,7 @@
 import {useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {languageState} from '@/i18n';
 import type {Range,Result} from './query';
-import {useStrip} from './useStrip';
+import {useStrip,type StripClock} from './useStrip';
 
 const second=1000,minute=60*second,hour=60*minute,day=24*hour;
 const intervals=[1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,604800,1209600];
@@ -51,12 +51,12 @@ function ticks(from:number,to:number,width:number,locale:string){
   return result;
 }
 
-export function TimeRuler({from,to,live,detailed,density=[]}:Range&{
-  live:boolean;detailed:boolean;density?:Result['bins'];
+export function TimeRuler({clock,from,to,live,detailed,density=[]}:Range&{
+  clock:StripClock;live:boolean;detailed:boolean;density?:Result['bins'];
 }){
   const ref=useRef<HTMLDivElement>(null);
   const [{left,width},place]=useState({left:0,width:0});
-  const strip=useStrip(live,from,to,width);
+  const {strip,travel}=useStrip(clock,live,from,to,width);
   useLayoutEffect(()=>{
     const plot=ref.current!.parentElement!;
     const measure=()=>{
@@ -78,10 +78,10 @@ export function TimeRuler({from,to,live,detailed,density=[]}:Range&{
   return <div className="act-ruler muted" ref={ref} style={{left,width}} aria-hidden="true">
     <div className="act-ruler-strip" ref={strip}>
       {density.filter(b=>b.starts+b.carry>0).map(b=><i key={'density-'+b.from} className="act-density" style={{
-        left:100*(b.from-from)/(to-from)+'%',width:100*(b.to-b.from)/(to-from)+'%',
+        left:width*(b.from-from)/(to-from)+travel,width:100*(b.to-b.from)/(to-from)+'%',
         height:`calc((100% - 23px) * ${(b.starts+b.carry)/peak})`,
       }}/>)}
-      {marks.map(mark=><div key={mark.time} className="act-tick" style={{left:mark.left}}>
+      {marks.map(mark=><div key={mark.time} className="act-tick" style={{left:mark.left+travel}}>
         {mark.label&&<span>{mark.label}</span>}
       </div>)}
     </div>

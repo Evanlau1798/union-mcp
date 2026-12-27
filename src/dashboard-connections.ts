@@ -217,28 +217,62 @@ export function buildConnectionView(
   tasks.sort((a, b) => a.startedAt - b.startedAt || a.key.localeCompare(b.key));
   return { channels, tasks };
 }
-export function timelineGroups<T extends { started_at: number; finished_at: number | null }>(
+type TimelineGroup<T> = { key: string; left: number; width: number; lane: number; events: T[] };
+
+export function timelineGroups<T extends { request_id: string; started_at: number; finished_at: number | null }>(
   events: T[],
   from: number,
   to: number,
   pixels: number,
+  previous: readonly TimelineGroup<T>[] = [],
 ) {
-  type Group = { left: number; width: number; lane: number; events: T[] };
+  type Group = TimelineGroup<T>;
   const groups: Group[] = [],
     ends = [0, 0, 0];
+  // Reuse assignments, never old payloads or coordinates. Otherwise removing
+  // one event on the left can change the packing of the entire visible strip.
+  const prior = new Map<string, { group: Group; order: number }>();
+  for (const group of previous) for (const row of group.events) {
+    prior.set(row.request_id, { group, order: prior.size });
+  }
+  const tails: (Group | undefined)[] = [];
+  // A group can outlive its first request. Reserve its key even if that
+  // request returns separately, and allow only one successor on a split.
+  const reserved = new Set(previous.map(group => group.key));
+  const inherited = new Set<Group>();
   pixels = Math.max(12, pixels);
-  const position = (time: number) => Math.min(pixels, Math.max(0, ((time - from) / (to - from)) * pixels));
-  for (const event of [...events].sort((a, b) => a.started_at - b.started_at)) {
-    const left = Math.min(pixels - 12, position(event.started_at)),
-      right = Math.max(left + 12, position(event.finished_at ?? to));
-    const lane = ends.findIndex((end) => end <= left);
-    if (lane === -1) {
-      const group = groups[groups.length - 1];
+  const position = (time: number) => Math.min(pixels, ((time - from) / (to - from)) * pixels);
+  const fits = (end: number, start: number) => end <= Math.max(0, start) + 1e-7;
+  // Queries return the newest sequence first on ties. Place surviving
+  // requests in their previous order before adding same-millisecond arrivals.
+  const order = (event: T) => prior.get(event.request_id)?.order ?? prior.size;
+  for (const event of [...events].sort((a, b) => a.started_at - b.started_at || order(a) - order(b))) {
+    // Clip a carry *after* applying its minimum width. Forcing it to start
+    // at zero reserves extra space on every tick and dislodges its neighbour.
+    const start = Math.min(pixels - 12, position(event.started_at));
+    const right = Math.max(start + 12, position(event.finished_at ?? to));
+    const left = Math.min(Math.max(0, start), right - 12);
+    const old = prior.get(event.request_id)?.group;
+    const tail = old && tails[old.lane];
+    const same = tail && prior.get(tail.events[0].request_id)?.group === old;
+    const lane = old && fits(ends[old.lane], left) ? old.lane : ends.findIndex(end => fits(end, left));
+    if (same || lane === -1) {
+      const group = same ? tail : groups[groups.length - 1];
       group.events.push(event);
       group.width = Math.max(group.width, right - group.left);
       ends[group.lane] = group.left + group.width;
     } else {
-      groups.push({ left, width: right - left, lane, events: [event] });
+      let key = event.request_id;
+      if (old && !inherited.has(old)) {
+        key = old.key;
+        inherited.add(old);
+      } else {
+        while (reserved.has(key)) key = '#' + key;
+        reserved.add(key);
+      }
+      const group = { key, left, width: right - left, lane, events: [event] };
+      groups.push(group);
+      tails[lane] = group;
       ends[lane] = right;
     }
   }

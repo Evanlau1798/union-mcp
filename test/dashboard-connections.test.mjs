@@ -120,6 +120,78 @@ test('timeline keeps 20ms work visible, separates overlaps and folds dense burst
  assert.equal(new Set(groups.map(g=>g.lane)).size,3);
 });
 
+test('live timeline keeps the surviving lanes and counts when the left edge drops a request',async()=>{
+ const {timelineGroups}=await import('../dist/dashboard-connections.js');
+ const rows=[100,300,400,500,600,800,1500,1620].map((started_at,i)=>({
+  request_id:String(i),started_at,finished_at:started_at+10,
+ }));
+ const prior=timelineGroups(rows,0,60000,600);
+ const next=timelineGroups(rows.slice(1).map(r=>({...r})),200,60200,600,prior);
+ const shape=g=>[g.lane,g.width,g.events.map(r=>r.request_id)];
+ assert.deepEqual(next.map(shape),prior.slice(1).map(shape));
+ for(let i=0;i<next.length;i++)assert.equal(next[i].left,prior[i+1].left-2);
+});
+
+test('live timeline refreshes payloads and retains completed groups after a long request finishes',async()=>{
+ const {timelineGroups}=await import('../dist/dashboard-connections.js');
+ const rows=[1000,4000,4100,4200,4300].map((started_at,i)=>({
+  request_id:String(i),started_at,finished_at:i?started_at+50:null,
+ }));
+ const prior=timelineGroups(rows,0,60000,600);
+ const fresh=rows.map(r=>({...r,finished_at:r.finished_at??2000}));
+ const next=timelineGroups(fresh,100,60100,600,prior);
+ const ids=g=>[g.lane,g.events.map(r=>r.request_id)];
+ assert.deepEqual(next.map(ids),prior.map(ids));
+ assert.equal(next[0].width,12);
+ assert.ok(next.flatMap(g=>g.events).every(r=>fresh.includes(r)));
+});
+
+test('clipping a short carry at the left edge does not repack the rest of a dense stream',async()=>{
+ const {timelineGroups}=await import('../dist/dashboard-connections.js');
+ const rows=Array.from({length:1000},(_,i)=>({request_id:String(i),started_at:i*458,finished_at:i*458+351}));
+ let previous=[];
+ for(let from=100;from<60000;from+=980){
+  const to=from+300001;
+  const rowsInView=rows.filter(r=>r.finished_at>from&&r.started_at<to);
+  const next=timelineGroups(rowsInView,from,to,987,previous);
+  const key=g=>[g.lane,...g.events.map(e=>e.request_id)].join(':');
+  const old=new Set(previous.map(key));
+  if(previous.length)for(const g of next){
+   if(g.left>24&&g.left<960)assert.ok(old.has(key(g)),`unexpected change at ${from}: ${key(g)}`);
+  }
+  assert.deepEqual(next.flatMap(g=>g.events),rowsInView);
+  previous=next;
+ }
+});
+
+test('newest-first arrivals in one millisecond keep established lanes and group leaders',async()=>{
+ const {timelineGroups}=await import('../dist/dashboard-connections.js');
+ const row=request_id=>({request_id,started_at:4000,finished_at:4050});
+ let groups=timelineGroups(['B','A'].map(row),0,60000,600);
+ for(const ids of ['CBA','DCBA','EDCBA','EDCBA']){
+  groups=timelineGroups([...ids].map(row),10,60010,600,groups);
+  assert.deepEqual(groups.map(g=>[g.lane,g.events.map(r=>r.request_id).join('')]),
+   [[0,'B'],[1,'A'],[2,'CDE'.slice(0,ids.length-2)]]);
+ }
+});
+
+test('a live group keeps its identity when its first event expires',async()=>{
+ const {timelineGroups}=await import('../dist/dashboard-connections.js');
+ const rows=Array.from({length:5},(_,i)=>({request_id:String(i),started_at:i*100,finished_at:i*100+50}));
+ const before=timelineGroups(rows,0,60000,600);
+ const identity=g=>g.key??g.events[0].request_id;
+ assert.deepEqual(before[2].events,rows.slice(2));
+ let groups=before;
+ for(const n of [3,4]){
+  groups=timelineGroups(rows.slice(n),n*100,60000+n*100,600,groups);
+  assert.deepEqual(groups[0].events,rows.slice(n));
+  assert.equal(identity(groups[0]),identity(before[2]));
+ }
+ const restored=timelineGroups([rows[4],{...rows[2],started_at:5000,finished_at:5010}],400,60400,600,groups);
+ assert.equal(identity(restored[0]),identity(before[2]));
+ assert.equal(new Set(restored.map(identity)).size,2);
+});
+
 test('activity keeps live work first, removes duplicates and returns finished rows to start order',async()=>{
  const {mergeActivities}=await import('../dist/dashboard-connections.js');
  const early=request('early','a','op'), late={...request('late','b','op'),started_at:20,finished_at:25,duration_ms:5,status:'completed'};

@@ -6,9 +6,7 @@
 .act-page .act-list{min-height:205px;flex:1 0 0;display:flex;flex-direction:column;overflow:hidden}
 .act-page .act-range{width:clamp(130px,23vw,195px)}
 .act-tools,.act-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-.act-bar,.act-filters,.act-meta,.act-pages{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.act-bar .act-source{width:clamp(135px,17vw,215px)}
-.act-tools .act-all{flex-shrink:0}
+.act-filters,.act-meta,.act-pages{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .act-meta,.act-pages,.act-link,.act-filters{font-size:13px}
 .act-meta b{color:var(--ink,currentColor);font-weight:600}
 .act-link,.act-pages button{cursor:pointer;color:light-dark(#1451ad,#8abaff);min-height:32px;padding-inline:5px}
@@ -88,7 +86,7 @@
 .act-tick{position:absolute;top:17px;bottom:0;width:1px;background:color-mix(in srgb,currentColor 28%,transparent)}
 .act-tick::before{content:"";position:absolute;width:1px;height:5px;background:currentColor;opacity:.6}
 .act-tick span{position:absolute;bottom:100%;left:0;transform:translateX(-50%);white-space:nowrap;line-height:17px}
-.act-chart :is(.act-strip,.act-bins,.act-ruler-strip){transform-origin:left center;translate:var(--act-pull,0px) 0}
+.act-chart :is(.act-strip,.act-bins,.act-ruler-strip){transform-origin:left center;translate:calc(var(--act-pull,0px) - var(--act-travel,0px)) 0}
 .act-chart:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .act-chart button:disabled{opacity:1;pointer-events:none}
 .act-hint,.act-keys{display:none}
@@ -99,6 +97,7 @@
 .act-lanes{max-height:22dvh;overflow:auto;display:grid;gap:5px}
 .act-lane{display:grid;gap:8px;grid-template-columns:minmax(95px,16%) 1fr;align-items:center}
 .act-lane .time-track{overflow:clip}
+.act-lane .event{display:grid;place-items:center;padding:0;font-variant-numeric:tabular-nums}
 .act-lane .event:focus-visible{outline-offset:-2px}
 .act-strip{position:absolute;inset:0}
 .act-preview{position:absolute;inset:0;pointer-events:none;overflow:visible;font:600 10px system-ui}
@@ -121,8 +120,6 @@
   .act-page .page-head h1{font-size:20px}
   .act-tools .chip{padding-inline:10px;font-size:13px}
   .act-page .act-range{width:36%}
-  .act-bar[data-more=false]{display:none}
-  .act-bar .act-source{width:calc(50% - 4px)}
   .act-overview{padding:6px 10px 9px}
   .act-meta,.act-filters{gap:5px;font-size:12px}
   .act-lane{grid-template-columns:minmax(50px,22%) 1fr}
@@ -143,8 +140,3 @@
 .act-page .activity-line time:has(.act-day){font-size:11px}
 .act-page .act-chart:not(:has(.act-bins)) .act-scale{margin-left:calc(16% + 8px)}
 @media(max-width:719px){.act-page .act-chart:not(:has(.act-bins)) .act-scale{margin-left:calc(22% + 8px)}}
-@media(max-width:479px){
-  .act-tools .traffic-search:has(input:not(:placeholder-shown)){flex-wrap:wrap;justify-content:flex-end;gap:6px}
-  .act-tools .traffic-search:has(input:not(:placeholder-shown))> :first-child{flex:0 0 100%;width:100%}
-  .act-tools .traffic-search:has(input:not(:placeholder-shown)) .advanced-filter{width:auto;padding-inline:10px}
-}

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {t} from '@/i18n';
 import {useNavigation} from '@/navigation';
 import type {Activity,ChannelView} from '@/types';
@@ -12,7 +12,7 @@ import {useTimeline} from './useTimeline';
 import {useChartBuffer,drawing} from './chartBuffer';
 import {useGlide} from './useGlide';
 import {TimeRuler} from './TimeRuler';
-import {useStrip} from './useStrip';
+import {useStrip,useStripClock,type StripClock} from './useStrip';
 
 // Project only the visible part of each existing bar while a new snapshot
 // is pending. Counts always come from the server, never from interpolation.
@@ -25,11 +25,11 @@ function project(bin:Range,axis:Range){
 // During navigation events are not actionable until the requested snapshot
 // arrives. Batch their rounded bars by color instead of laying out hundreds
 // of disabled buttons on each input. Idle buttons retain the real labels.
-function previewBars(groups:ReturnType<typeof timelineGroups<Activity>>,width:number,color:(rows:Activity[])=>string){
+function previewBars(groups:ReturnType<typeof timelineGroups<Activity>>,origin:number,color:(rows:Activity[])=>string){
   const paths=new Map<string,string>();
   const labels=[];
   for(const {left,width:w,lane,events} of groups){
-    const x=left-width,y=lane*18+2,fill=color(events);
+    const x=left-origin,y=lane*18+2,fill=color(events);
     const path=`M${x+5} ${y}h${w-10}q5 0 5 5v5q0 5 -5 5h-${w-10}q-5 0 -5 -5v-5q0 -5 5 -5Z`;
     paths.set(fill,(paths.get(fill)??'')+path);
     if(events.length>1)labels.push(<text key={events[0].request_id} x={x+w/2} y={y+11}>{events.length}</text>);
@@ -41,6 +41,7 @@ function previewBars(groups:ReturnType<typeof timelineGroups<Activity>>,width:nu
 }
 
 function Lane({
+  clock,
   events,
   sources,
   ch,
@@ -49,12 +50,15 @@ function Lane({
   pick,
   group,
   queued,
+  filter,
   live,
   updating,
 }: {
+  clock: StripClock;
   events: Activity[];
   sources: Map<string,string>;
   queued: Set<string>;
+  filter: Query['filter'];
   live:boolean;
   updating:boolean;
   ch?: ChannelView;
@@ -65,19 +69,27 @@ function Lane({
 }) {
   const ref = useRef<HTMLDivElement>(null),
     [width, setWidth] = useState(300);
-  const strip=useStrip(live,from,to,width);
+  const {strip,travel}=useStrip(clock,live,from,to,width);
+  const previous=useRef<{from:number;to:number;width:number;filter:Query['filter'];groups:ReturnType<typeof timelineGroups<Activity>>}>(undefined);
+  const last=previous.current;
+  const reuse=last&&last.filter===filter&&last.width===width&&last.to-last.from===to-from
+    &&(from===last.from||(live&&from>last.from&&from<last.to));
+  const groups=updating?undefined:timelineGroups(events,from,to,width,reuse?last.groups:undefined);
+  useLayoutEffect(()=>{
+    if(groups)previous.current={from,to,width,filter,groups};
+  },[groups,from,to,width,filter]);
   const color=(rows:Activity[])=>rows.some(failed)?'#ee534d':queued.has(rows[0].request_id)?'#d98816':
     rows[0].status==='running'?'#17a478':channelColor(ch);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.target.clientWidth));
     observer.observe(ref.current!);
     return () => observer.disconnect();
   }, []);
   return (
     <div ref={ref} className="time-track">
       <div ref={strip} className="act-strip">
-      {updating?previewBars(timelineGroups(events,from-(to-from),to+(to-from),3*width),width,color):
-      timelineGroups(events,from,to,width).map(({ left, width:barWidth, lane, events }) => {
+      {!groups?previewBars(timelineGroups(events,from-(to-from),to+(to-from),3*width),width-travel,color):
+      groups.map(({ key, left, width:barWidth, lane, events }) => {
         const item = events[0],
           multi = events.length > 1;
         const label = multi
@@ -86,14 +98,14 @@ function Lane({
             (queued.has(item.request_id) ? t('排隊中') : item.duration_ms === null ? requestStatus[item.status].label : activityDuration(item.duration_ms));
         return (
           <button
-            key={item.request_id}
+            key={key}
             title={label}
             aria-label={label}
             className="event"
             data-running={events.some(r=>r.status==='running')||undefined}
             onClick={() => (multi ? group(events) : pick(item))}
             style={{
-              left,
+              left:left+travel,
               width:barWidth,
               top: lane * 18 + 2,
               backgroundColor:color(events),
@@ -111,6 +123,7 @@ function Lane({
 
 export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;sources:Map<string,string>}){
   const {inspect}=useNavigation();
+  const clock=useStripClock();
   const {chart,preview,motion,wheelMotion}=useTimeline(q);
   const {data}=q;
   const buffer=useChartBuffer(q);
@@ -138,7 +151,7 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
     aria-busy={updating} data-dragging={motion==='drag'||undefined}
     aria-label={[a('時間軸'),a('拖曳或滾輪平移，Alt＋滾輪縮放'),a('單指平移，雙指縮放'),a('左右鍵平移，＋／－縮放')].join(' · ')}>
     <div className="act-plot">
-    <TimeRuler from={from} to={to} live={q.moving&&!projecting} detailed={!bins.length&&!!lanes.size}
+    <TimeRuler clock={clock} from={from} to={to} live={q.moving&&!projecting} detailed={!bins.length&&!!lanes.size}
       density={density}/>
     {bins.length>0?<div className="act-bins" role="group" data-projecting={projecting||undefined} aria-label={a('分段統計')}>
       {bins.map((b,index)=>{
@@ -160,7 +173,7 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
         const ch=names.get(id);
         return <div key={id} className="act-lane">
           <b className="truncate text-xs" title={ch?.name??id}>{ch?.name??items[0]?.channel_name??id}</b>
-          <Lane events={items} sources={sources} queued={queued} ch={ch} from={from} to={to} pick={inspect} group={q.select}
+          <Lane clock={clock} events={items} sources={sources} queued={queued} filter={q.filter} ch={ch} from={from} to={to} pick={inspect} group={q.select}
             live={q.moving&&!projecting} updating={updating}/>
         </div>;
       })}
