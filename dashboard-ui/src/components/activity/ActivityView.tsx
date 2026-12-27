@@ -7,6 +7,8 @@ import {ActivityTable} from '../ActivityTable';
 import {CopyButton} from '../CopyButton';
 import {connectText as say} from '../connectionCopy';
 import {Chart} from './Chart';
+import {workEnabled} from '@/features';
+import {BotDiagnostics} from '@/work-admin/BotDiagnostics';
 import {Controls} from './Controls';
 import {clear,useQuery} from './query';
 import {a,stamp} from './labels';
@@ -45,7 +47,7 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
       !!data?.range&&<button className="act-link" onClick={()=>q.range(0)}>{a('查全部紀錄')}</button>}
   </div>;
   return <div className="act-page">
-    <Controls q={q} snapshot={snapshot} sources={sources}/>
+    <Controls q={q} snapshot={snapshot}/>
     <section className="panel act-overview">
       <div className="act-meta muted">
         {data&&<><b>{t('符合 {0} 筆',data.total.toLocaleString())}</b>
@@ -57,8 +59,11 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
           {q.viewport&&!q.following&&!q.period&&<button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>}
           {q.custom&&<button className="act-link" onClick={()=>q.range(q.liveLength)}>{a('回到即時')}</button>}
         </>}
+        {workEnabled&&!q.hidden&&q.filter.bots&&<BotDiagnostics rows={data?.requests??[]} names={sources}/>}
         {!connected&&<span role="status">{a('正在重新連線')}</span>}
-        {q.fresh>0&&!q.cluster&&<button className="act-link" onClick={q.latest}>{a('新增')} {q.fresh}+</button>}
+        {!q.cluster&&(q.fresh>0||q.paused)&&<button className="act-link" onClick={q.latest}>
+          {q.fresh>0?a('新增')+' '+q.fresh+'+':t('回到最新')}
+        </button>}
         <span className="ml-auto" role="status">{sliding&&!slow&&data?stamp(data.timestamp,false):loading?t('更新中…'):data?
           (!current?a('目前顯示上次結果')+' · ':q.stopped?t('已暫停 · '):'')+stamp(data.timestamp,false):''}</span>
       </div>

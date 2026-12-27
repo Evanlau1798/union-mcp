@@ -29,7 +29,6 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   const following=!!view?.live;
   const [filter,setFilter]=useVisitState<Criteria>('filter',{...clear(defaults.polls),channelId:visit.channel??'',search:visit.tool??''});
   const [paging,setPaging]=useVisitState<Paging|undefined>('paging',undefined);
-  const [paused,hold]=useVisitState('hold',false);
   const [reading,readHistory]=useVisitState('reading',false);
   const [cluster,group]=useVisitState<Activity[]|null>('cluster',null);
   const [data,save]=useState<Result|undefined>(()=>visit.filters.get('lastPage') as Result|undefined);
@@ -50,7 +49,8 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   const span=following&&viewport?viewport.to-viewport.from:minutes?minutes*60000+1:0;
   const criteria=JSON.stringify({filter,minutes,custom,paging,span});
   const stale=!!data&&data.criteria!==criteria;
-  const stopped=paused||reading||!!paging||!!cluster||!!selected;
+  const paused=reading||!!paging;
+  const stopped=paused||!!cluster||!!selected;
   const frozen=stopped&&!!data&&!stale;
   const [attempt,retry]=useState(0);
   function resetList(panning=false){
@@ -61,7 +61,7 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
     changed(false);fail('');load(true);
   }
   function resume(panning=false){
-    resetList(panning);hold(false);setPaging(undefined);retry(n=>n+1);
+    resetList(panning);setPaging(undefined);retry(n=>n+1);
   }
   function latest(){resume();}
   function update(part:Partial<Criteria>){
@@ -81,7 +81,7 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
     resume(true);setView({range:next,live});
   }
   function page(back=false){
-    if(back&&paging?.stack.length===1&&!paused){latest();return;}
+    if(back&&paging?.stack.length===1){latest();return;}
     if(!data||loading||stale||drift)return;
     const stack=paging?.stack??[];
     if(back&&!stack.length||!back&&!data.next)return;
@@ -166,9 +166,9 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   return {minutes,liveLength,custom,filter,update,range,drill,data,error,drift,stale,loading,latest,page,turn,
     viewport,following,rolling,span,adjust,period:ranges.length>0,warmup,online:connected&&visible,
     moving:connected&&visible&&!hidden&&!stopped&&!custom&&!stale&&!error&&!drift,
-    defaults,depth:paging?.stack.length??0,paused:paused||reading||!!paging,hold,cluster,
-    canReturnLive:!paused&&paging?.stack.length===1,
-    onReadHistory:(away:boolean)=>{if(!hidden&&!paging&&!cluster&&!selected&&!paused)readHistory(away);},
+    defaults,depth:paging?.stack.length??0,paused,cluster,
+    canReturnLive:paging?.stack.length===1,
+    onReadHistory:(away:boolean)=>{if(!hidden&&!paging&&!cluster&&!selected)readHistory(away);},
     select:(items:Activity[]|null)=>{readHistory(false);visit.listScroll=0;reset(n=>n+1);group(items);},
     fresh,stopped,hidden,inspectable:!!data&&!stale&&!drift};
 }

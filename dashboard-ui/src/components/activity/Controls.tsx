@@ -1,7 +1,7 @@
 import {lazy,Suspense,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
 import {t} from '@/i18n';
 import type {OverviewSnapshot} from '@/types';
-import {GlassButton,GlassSelect} from '../liquid-glass';
+import {GlassSelect} from '../liquid-glass';
 import {GlassDialog,GlassDialogContent,GlassDialogTitle,GlassDialogClose} from '../liquid-glass/glass-dialog';
 import {a,stamp} from './labels';
 import {Search} from './Search';
@@ -76,7 +76,7 @@ function Dates({q,done}:{q:Query;done:()=>void}){
     </div>
   </form>;
 }
-export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot;sources:Map<string,string>}){
+export function Controls({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
   const {custom,minutes}=q;
   const [dates,open]=useState(false);
   // The activity toolbar stays mounted offscreen. Only a new user action may reopen it.
@@ -113,13 +113,10 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
   return <>
     <div className="page-head" ref={header}>
       <h1>{a('活動')}</h1>
+      {!q.hidden&&<Search q={q} snapshot={snapshot}/>}
       {!q.hidden&&<GlassSelect label={t('時間範圍')} hideLabel tempo="quick" className="act-range"
         placeholder={q.following?a('即時區間'):a('自訂區間')} value={dates?'-1':q.viewport&&!q.following?null:custom?'-1':preset??null} options={options}
         onValueChange={v=>{if(v==='-1')showDates();else if(v){open(false);q.range(Number(v));}}}/>}
-      <GlassButton size="sm" title={!q.paused?a('暫停畫面更新，服務仍會繼續。'):undefined}
-        onClick={()=>q.paused?q.latest():q.hold(true)}>
-        {q.paused?t('回到最新'):t('暫停更新')}
-      </GlassButton>
     </div>
     <GlassDialog open={dates&&!q.hidden} onOpenChange={open}>
       <GlassDialogContent className="act-date-dialog" tint={0.93} dim={0.23} style={position}
@@ -130,10 +127,7 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
         </Suspense>
       </GlassDialogContent>
     </GlassDialog>
-    <div className="act-tools">
-      {!q.hidden&&<Search q={q} snapshot={snapshot} sources={sources}/>}
-      {custom&&q.period&&<div className="act-filters act-period"><button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>
+    {custom&&q.period&&<div className="act-filters act-period"><button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>
         <button onClick={e=>showDates(e.currentTarget)}><span>{stamp(custom.from)} – </span><span>{stamp(custom.to)}</span></button></div>}
-    </div>
   </>;
 }

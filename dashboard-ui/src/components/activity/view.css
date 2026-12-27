@@ -4,8 +4,10 @@
 }
 .act-page>*{flex-shrink:0}
 .act-page .act-list{min-height:205px;flex:1 0 0;display:flex;flex-direction:column;overflow:hidden}
-.act-page .act-range{width:clamp(130px,23vw,195px)}
-.act-tools,.act-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.act-page .page-head{flex-wrap:nowrap;padding-inline:0}
+.act-page .page-head h1{flex:none}
+.act-page .act-range{flex:none;width:clamp(140px,14vw,175px)}
+.act-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .act-filters,.act-meta,.act-pages{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .act-meta,.act-pages,.act-link,.act-filters{font-size:13px}
 .act-meta b{color:var(--ink,currentColor);font-weight:600}
@@ -116,10 +118,9 @@
 .act-legend{flex-shrink:0}
 @media(max-width:719px){
   .act-page{padding:0 10px 6px;gap:8px;scrollbar-gutter:auto}
-  .act-page .page-head{gap:4px;padding:0}
+  .act-page .page-head{flex-wrap:wrap;gap:8px}
   .act-page .page-head h1{font-size:20px}
-  .act-tools .chip{padding-inline:10px;font-size:13px}
-  .act-page .act-range{width:36%}
+  .act-page .act-range{width:clamp(140px,40%,175px)}
   .act-overview{padding:6px 10px 9px}
   .act-meta,.act-filters{gap:5px;font-size:12px}
   .act-lane{grid-template-columns:minmax(50px,22%) 1fr}

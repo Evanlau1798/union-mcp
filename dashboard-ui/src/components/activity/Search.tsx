@@ -4,8 +4,7 @@ import {Search01Icon} from '@hugeicons/core-free-icons';
 import {workEnabled} from '@/features';
 import {t} from '@/i18n';
 import type {OverviewSnapshot} from '@/types';
-import {BotDiagnostics} from '@/work-admin/BotDiagnostics';
-import {GlassButton,GlassInput,GlassSelect} from '../liquid-glass';
+import {GlassInput,GlassSelect} from '../liquid-glass';
 import {clear,type Criteria,type Query} from './query';
 import {a} from './labels';
 import './search.css';
@@ -14,7 +13,7 @@ const optics={shadow:.25};
 type Section='quick'|'filters'|'commands';
 type Command={name:string;tool:string};
 
-export function Search({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot;sources:Map<string,string>}){
+export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
   const {filter:f,data,update}=q;
   const ref=useRef<HTMLDivElement>(null);
   const id=useId();
@@ -165,6 +164,5 @@ export function Search({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot;s
     <GlassSelect label={t('篩選通道')} hideLabel tempo="quick" className="act-source" value={f.channelId}
       options={[{value:'',label:t('全部通道')},...[...channels].map(([value,label])=>({value,label}))]}
       onValueChange={v=>update({channelId:v??''})}/>
-    {workEnabled&&f.bots&&<BotDiagnostics rows={data?.requests??[]} names={sources}/>}
   </div>;
 }

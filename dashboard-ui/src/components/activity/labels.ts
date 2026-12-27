@@ -42,7 +42,6 @@ const copy={
   '搜尋工具、指令或錯誤代碼':['Tool, command or error code','搜索工具、命令或错误代码','ツール、コマンド、エラーコード'],
   '搜尋已去敏的摘要與預覽，不含完整輸出。':['Searches redacted summaries and previews only.','仅搜索脱敏后的摘要和预览。','マスク済みの要約とプレビューを検索します。'],
   '已保留的紀錄':['Retained history','保留的记录','保存済みの履歴'],
-  '暫停畫面更新，服務仍會繼續。':['Pause display updates. Services keep running.','暂停画面更新，服务继续运行。','表示の更新だけを一時停止します。'],
   '無法載入活動':['Could not load activity','无法加载活动','アクティビティを読み込めませんでした'],
   '查詢逾時，請縮小範圍再試。':['Timed out. Narrow the range and retry.','查询超时，请缩小范围后重试。','時間切れです。範囲を絞って再試行してください。'],
   '正在重新連線':['Reconnecting','正在重新连接','再接続中'],
