@@ -1,6 +1,7 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import type {Query,Range} from './query';
 import {edgeSpring} from './useGlide';
+import {timelineGesture} from './timelineGesture';
 
 const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n));
 
@@ -35,10 +36,22 @@ function shift(range:Range,steps:number,anchor:number|null,now:number):Range {
 export function useTimeline(q:Query){
   const chart=useRef<HTMLDivElement>(null);
   const [preview,show]=useState<Range>();
+  const [dragging,drag]=useState(false);
+  const sent=useRef<Range>(undefined);
+  const interrupt=useRef<()=>void>(undefined);
   const latest=useRef(q);
   const lastSent=useRef(-Infinity);
   const [pan]=useState(panCurve);
-  useLayoutEffect(()=>{latest.current=q;});
+  useLayoutEffect(()=>{
+    const old=latest.current;
+    latest.current=q;
+    // A gesture can span several query commits. Only navigation or an
+    // independent change of filters, pause state, etc. should interrupt it.
+    if(q.turn!==old.turn||q.paused!==old.paused){
+      if(!sent.current||q.viewport!==sent.current||q.paused)interrupt.current?.();
+      sent.current=undefined;
+    }
+  });
   const enabled=!!q.data?.range&&!q.hidden;
   const edge=useRef<ReturnType<typeof edgeSpring>>(undefined);
   useLayoutEffect(()=>{
@@ -71,12 +84,38 @@ export function useTimeline(q:Query){
       const next=pending;
       clear();
       lastSent.current=performance.now();
+      sent.current=next;
       adjust(next);
     }
+    function queue(next:Range){
+      pending=next;
+      show(next);
+      if(timer===undefined)timer=window.setTimeout(flush,Math.max(16,lastSent.current+150-performance.now()));
+    }
+    function current(){
+      return pending??latest.current.viewport??latest.current.data?.range;
+    }
+    const gesture=timelineGesture(node,{
+      read(){
+        const range=current();
+        const {data,custom,paused}=latest.current;
+        if(!range||!data)return;
+        // The server timestamp can be slightly ahead of the live window.
+        const live=!pending&&!custom&&!paused;
+        return {...range,end:live?range.to:Math.max(data.timestamp+1,range.to)};
+      },
+      update:queue,
+      drag(active){
+        if(active)edge.current?.stop();
+        drag(active);
+      },
+      pull:amount=>edge.current?.pull(amount),
+    });
+    interrupt.current=()=>{gesture.reset();clear();};
     function move(steps:number,anchor:number|null,pressure=1){
-      const {data,viewport}=latest.current;
-      const base=pending??viewport??data?.range;
-      if(!data||!base)return;
+      const {data}=latest.current;
+      const base=current();
+      if(!data||!base||gesture.busy())return;
       if(anchor===null&&steps<0){
         const live=!pending&&!latest.current.custom&&!latest.current.paused;
         const gap=live?0:Math.max(0,data.timestamp+1-base.to);
@@ -86,10 +125,7 @@ export function useTimeline(q:Query){
       }else edge.current?.stop();
       const next=shift(base,steps,anchor,data.timestamp);
       if(next.from===base.from&&next.to===base.to)return;
-      pending=next;
-      show(next);
-      // Start on the first frame. Trackpad inertia must not postpone loading.
-      if(timer===undefined)timer=window.setTimeout(flush,Math.max(16,lastSent.current+150-performance.now()));
+      queue(next);
     }
     function wheel(e:WheelEvent){
       if(e.defaultPrevented||!e.cancelable||e.ctrlKey||e.metaKey||e.shiftKey)return;
@@ -122,10 +158,13 @@ export function useTimeline(q:Query){
     node.addEventListener('wheel',wheel,{passive:false});
     node.addEventListener('keydown',key);
     return ()=>{
+      interrupt.current=undefined;
+      sent.current=undefined;
+      gesture.dispose();
       clear();
       node.removeEventListener('wheel',wheel);
       node.removeEventListener('keydown',key);
     };
-  },[enabled,q.turn,q.paused]);
-  return {chart,preview};
+  },[enabled]);
+  return {chart,preview,dragging};
 }

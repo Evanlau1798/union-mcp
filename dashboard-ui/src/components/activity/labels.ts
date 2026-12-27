@@ -1,7 +1,8 @@
 import { languageState } from '@/i18n';
 
 const copy={
-  '滾輪平移，Alt＋滾輪縮放':['Scroll to pan, Alt + scroll to zoom','滚轮平移，Alt＋滚轮缩放','ホイールで移動、Alt＋ホイールで拡大・縮小'],
+  '拖曳或滾輪平移，Alt＋滾輪縮放':['Drag or scroll to pan, Alt + scroll to zoom','拖动或滚轮平移，Alt＋滚轮缩放','ドラッグまたはホイールで移動、Alt＋ホイールで拡大・縮小'],
+  '單指平移，雙指縮放':['Swipe to pan, pinch to zoom','单指平移，双指缩放','スワイプで移動、ピンチで拡大・縮小'],
   '左右鍵平移，＋／－縮放':['Arrow keys to pan, + / − to zoom','左右键平移，＋／－缩放','左右キーで移動、＋／－で拡大・縮小'],
   '搜尋或篩選條件仍生效。':['Your search or filters are still applied.','仍在使用当前搜索或筛选条件。','検索条件または絞り込みが有効です。'],
   '活動':['Activity','活动','アクティビティ'],

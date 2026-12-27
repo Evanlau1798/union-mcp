@@ -180,8 +180,7 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
         {workEnabled&&f.bots&&<BotDiagnostics rows={data?.requests??[]} names={sources}/>}
         {(count>0||f.search)&&<button className="act-link" onClick={()=>update(clear(q.defaults.polls))}>{a('清除條件')}</button>}
       </div>
-      {!more&&!!count&&<div className="act-filters">
-        {f.channelId&&<button onClick={()=>update({channelId:''})}>{channels.get(f.channelId)} ×</button>}
+      {!more&&(f.tool||chips.some(c=>c.active))&&<div className="act-filters">
         {f.tool&&<button onClick={()=>update({tool:''})}>{f.tool} ×</button>}
         {chips.filter(c=>c.active).map(c=><button className="min-[720px]:hidden" key={c.name} onClick={c.click}>{c.name} ×</button>)}
         <button className="act-link min-[720px]:hidden" onClick={()=>update(clear(q.defaults.polls))}>{a('清除條件')}</button>

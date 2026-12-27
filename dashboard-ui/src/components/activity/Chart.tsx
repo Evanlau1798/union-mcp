@@ -92,11 +92,11 @@ function Lane({
 
 export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;sources:Map<string,string>}){
   const {inspect}=useNavigation();
-  const {chart,preview}=useTimeline(q);
+  const {chart,preview,dragging}=useTimeline(q);
   const {data}=q;
   const buffer=useChartBuffer(q);
   const target=preview??(!q.error?q.viewport:undefined)??data?.range;
-  const moving=useGlide(chart,target,!!(preview||q.viewport)&&!q.hidden&&!q.error);
+  const moving=useGlide(chart,target,!dragging&&!!(preview||q.viewport)&&!q.hidden&&!q.error);
   if(!data?.range)return null;
   const axis=target??data.range;
   const {events,bins,density}=drawing(data,buffer,axis);
@@ -115,8 +115,8 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
   const showDate=to-from>3600000||new Date(from).toDateString()!==new Date(to).toDateString()||
     new Date(from).getTimezoneOffset()!==new Date(to).getTimezoneOffset();
   return <div className="act-chart" data-glass-skip="" ref={chart} tabIndex={0} role="group"
-    aria-busy={updating}
-    aria-label={a('時間軸')+' · '+a('滾輪平移，Alt＋滾輪縮放')+' · '+a('左右鍵平移，＋／－縮放')}>
+    aria-busy={updating} data-dragging={dragging||undefined}
+    aria-label={[a('時間軸'),a('拖曳或滾輪平移，Alt＋滾輪縮放'),a('單指平移，雙指縮放'),a('左右鍵平移，＋／－縮放')].join(' · ')}>
     <div className="act-plot">
     <TimeRuler from={from} to={to} live={q.moving&&!projecting} detailed={!bins.length&&!!lanes.size}
       density={density}/>
@@ -147,7 +147,7 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
     </div>}
     </div>
     <div className="act-scale muted"><span>{stamp(from,showDate)}</span>
-        <span className="act-hint">{a('滾輪平移，Alt＋滾輪縮放')}</span>
+        <span className="act-hint">{a('拖曳或滾輪平移，Alt＋滾輪縮放')}</span>
         <span className="act-keys">{a('左右鍵平移，＋／－縮放')}</span>
         {!updating&&!!bins.length&&<span className="act-legend">{a('此段開始')} {bins.reduce((sum,v)=>sum+v.starts,0)} · {a('跨段')} {bins[0].carry}</span>}
       <span>{stamp(to,showDate)}</span></div>

@@ -78,7 +78,10 @@
 }
 .act-chart{min-width:0}
 .act-chart:has(.act-bins){overflow:clip}
-.act-plot{position:relative;padding-top:23px;overflow:clip}
+.act-plot{position:relative;padding-top:23px;overflow:clip;user-select:none;-webkit-user-select:none;cursor:grab}
+/* Touch arbitration stops at the nearest scroll container, including lanes. */
+.act-plot,.act-lanes{touch-action:pan-y}
+.act-chart[data-dragging] .act-plot,.act-chart[data-dragging] .act-plot *{cursor:grabbing}
 .act-ruler{position:absolute;inset-block:0;overflow:clip;pointer-events:none;font-size:11px;font-variant-numeric:tabular-nums}
 .act-ruler-strip{position:absolute;inset:0}
 .act-density{position:absolute;bottom:0;min-height:3px;background:#3884e8aa;border-right:1px solid var(--edge)}
