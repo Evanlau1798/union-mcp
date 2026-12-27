@@ -18,6 +18,8 @@ export type GlassDateReelProps = {
   defaultValue?: string | null
   /** Runs once a reel has come to rest on a new entry, and on every change from the keyboard. */
   onValueChange?: DateInputProps['onValueChange']
+  /** True while a drag or wheel gesture has an uncommitted value. */
+  onPendingChange?: (pending: boolean) => void
   /** The earliest value (ISO). Also where the year reel begins (default: 100 years back). */
   min?: string
   /** The latest value (ISO). Also where the year reel ends (default: 20 years ahead). */
@@ -172,7 +174,19 @@ class Reels {
   /** When a key last went down in a reel: a value that changes just after it is the key's. */
   keyAt = -Infinity
 
+  onPendingChange?: (pending: boolean) => void
+  private pending = false
+
+  syncPending() {
+    if (!this.onPendingChange) return
+    const pending = Array.from(this.reels.values()).some(r => r.drag || r.commit)
+    if (pending === this.pending) return
+    this.pending = pending
+    this.onPendingChange(pending)
+  }
+
   wake() {
+    this.syncPending()
     if (this.raf || typeof window === 'undefined') return
     this.last = performance.now()
     this.raf = requestAnimationFrame(this.frame)
@@ -195,6 +209,7 @@ class Reels {
       if (reel.pos !== was) this.draw(reel)
     }
     if (moving) this.wake()
+    else this.syncPending()
   }
 
   /** Sends a reel to an entry on the spring, from where it is and as fast as it goes. */

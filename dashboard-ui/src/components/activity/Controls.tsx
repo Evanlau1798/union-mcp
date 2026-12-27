@@ -1,4 +1,4 @@
-import {lazy,Suspense,useState} from 'react';
+import {lazy,Suspense,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
 import {HugeiconsIcon} from '@hugeicons/react';
 import {FilterIcon,Search01Icon} from '@hugeicons/core-free-icons';
 import {t} from '@/i18n';
@@ -6,6 +6,7 @@ import type {OverviewSnapshot} from '@/types';
 import {workEnabled} from '@/features';
 import {useVisitState} from '@/navigation';
 import {GlassButton,GlassSelect,GlassInput} from '../liquid-glass';
+import {GlassDialog,GlassDialogContent,GlassDialogTitle,GlassDialogClose} from '../liquid-glass/glass-dialog';
 import {BotDiagnostics} from '@/work-admin/BotDiagnostics';
 import {a,stamp} from './labels';
 import {clear,type Query} from './query';
@@ -19,35 +20,76 @@ function civil(date:Date){
 function Dates({q,done}:{q:Query;done:()=>void}){
   const [start,setStart]=useState(()=>civil(new Date(q.custom?.from??Date.now()-3600000)));
   const [end,setEnd]=useState(()=>civil(new Date(q.custom?.to??Date.now()+60000)));
+  // A submit can follow a native wheel event before React paints the disabled button.
+  const pending=useRef({start:false,end:false});
+  const [moving,setMoving]=useState(false);
+  function motion(side:'start'|'end',active:boolean){
+    pending.current[side]=active;
+    setMoving(pending.current.start||pending.current.end);
+  }
   const from=Date.parse(start),to=Date.parse(end);
   const valid=from>=0&&from<to&&civil(new Date(from))===start&&civil(new Date(to))===end;
-  return <form className="act-dates" onSubmit={e=>{e.preventDefault();if(valid){q.drill({from,to});done();}}}>
-    <Suspense fallback={<p role="status">{t('載入中…')}</p>}>
+  const ready=valid&&!moving;
+  return <form className="act-dates" onSubmit={e=>{
+    e.preventDefault();
+    if(!ready||pending.current.start||pending.current.end)return;
+    q.drill({from,to});
+    done();
+  }}>
+    <div className="act-date-body">
       <div className="act-wheels" data-glass-skip="">
         <section>
           <h2>{a('開始')}</h2>
           <DateReel aria-label={a('開始')} required hourCycle={24} intro={false} value={start||null}
-            onValueChange={v=>setStart(v??'')}/>
+            onPendingChange={active=>motion('start',active)} onValueChange={v=>setStart(v??'')}/>
         </section>
         <section>
           <h2>{a('結束（不含）')}</h2>
           <DateReel aria-label={a('結束（不含）')} required hourCycle={24} intro={false} value={end||null}
-            onValueChange={v=>setEnd(v??'')}/>
+            onPendingChange={active=>motion('end',active)} onValueChange={v=>setEnd(v??'')}/>
         </section>
       </div>
-    </Suspense>
-    <div className="flex items-center justify-end gap-2">
-      <GlassButton size="sm" type="submit" className="chip primary" disabled={!valid}>{a('套用區間')}</GlassButton>
-      <GlassButton size="sm" type="button" onClick={done}>{t('取消')}</GlassButton>
     </div>
     {!valid&&<p className="text-xs" role="status">{a('請確認起訖時間，結束須晚於開始。')}</p>}
+    <div className="act-date-actions">
+      <GlassDialogClose>{t('取消')}</GlassDialogClose>
+      <GlassDialogClose variant="solid" type="submit" disabled={!ready}>{a('套用區間')}</GlassDialogClose>
+    </div>
   </form>;
 }
 const optics={shadow:.25};
 export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot;sources:Map<string,string>}){
   const {data,filter:f,update,custom,minutes}=q;
   const [more,toggle]=useVisitState('advanced',false);
-  const [dates,open]=useVisitState('dates',false);
+  const [dates,open]=useState(false);
+  // The activity toolbar stays mounted offscreen. Only a new user action may reopen it.
+  useLayoutEffect(()=>{if(q.hidden)open(false);},[q.hidden]);
+  const header=useRef<HTMLDivElement>(null);
+  const opener=useRef<HTMLElement|null>(null);
+  const [position,place]=useState<CSSProperties>();
+  function showDates(trigger?:HTMLElement){
+    opener.current=trigger??header.current?.querySelector<HTMLElement>('.act-range [role=combobox]')??null;
+    open(true);
+  }
+  useLayoutEffect(()=>{
+    if(!dates||!header.current)return;
+    const head=header.current;
+    const align=()=>{
+      const rect=head.querySelector('.act-range')?.getBoundingClientRect();
+      if(rect)place({'--range-x':rect.right+'px','--range-y':rect.bottom+8+'px'} as CSSProperties);
+    };
+    align();
+    const observer=new ResizeObserver(align);
+    observer.observe(head);
+    const scroller=head.closest('.act-page');
+    scroller?.addEventListener('scroll',align);
+    window.addEventListener('resize',align);
+    return ()=>{
+      observer.disconnect();
+      scroller?.removeEventListener('scroll',align);
+      window.removeEventListener('resize',align);
+    };
+  },[dates]);
   const channels=new Map(snapshot.channels.map(ch=>[ch.channel_id,ch.name]));
   const tools=new Set<string>();
   for(const item of [...snapshot.recent_requests??[],...data?.requests??[]]){
@@ -69,17 +111,25 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
     {name:t('輪詢')+(data?.polls?' '+data.polls:''),active:f.showPolls,click:()=>update({showPolls:!f.showPolls})},
   ];
   return <>
-    <div className="page-head">
+    <div className="page-head" ref={header}>
       <h1>{a('活動')}</h1>
       {!q.hidden&&<GlassSelect label={t('時間範圍')} hideLabel tempo="quick" className="act-range"
         value={String(dates||custom?-1:minutes)} options={options}
-        onValueChange={v=>{if(v==='-1')open(true);else if(v){open(false);q.range(Number(v));}}}/>}
+        onValueChange={v=>{if(v==='-1')showDates();else if(v){open(false);q.range(Number(v));}}}/>}
       <GlassButton size="sm" title={!q.paused?a('暫停畫面更新，服務仍會繼續。'):undefined}
         onClick={()=>q.paused?q.latest():q.hold(true)}>
         {q.paused?t('回到最新'):t('暫停更新')}
       </GlassButton>
     </div>
-    {dates&&<Dates q={q} done={()=>open(false)}/>}
+    <GlassDialog open={dates&&!q.hidden} onOpenChange={open}>
+      <GlassDialogContent className="act-date-dialog" tint={0.93} dim={0.23} style={position}
+        finalFocus={()=>opener.current?.isConnected?opener.current:null}>
+        <GlassDialogTitle>{a('自訂區間')}</GlassDialogTitle>
+        <Suspense fallback={<p role="status">{t('載入中…')}</p>}>
+          <Dates q={q} done={()=>open(false)}/>
+        </Suspense>
+      </GlassDialogContent>
+    </GlassDialog>
     <div className="glass-tools act-tools">
       <div className="traffic-search flex min-w-0 items-center gap-2">
         <GlassInput type="search" aria-label={a('搜尋活動')} className="w-0 min-w-0 flex-1" clearLabel={t('清除搜尋')}
@@ -114,7 +164,7 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
         <button className="act-link min-[720px]:hidden" onClick={()=>update(clear(q.defaults.polls))}>{a('清除條件')}</button>
       </div>}
       {custom&&<div className="act-filters"><button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>
-        <button onClick={()=>open(true)}>{stamp(custom.from)} – {stamp(custom.to)}</button></div>}
+        <button onClick={e=>showDates(e.currentTarget)}>{stamp(custom.from)} – {stamp(custom.to)}</button></div>}
     </div>
   </>;
 }

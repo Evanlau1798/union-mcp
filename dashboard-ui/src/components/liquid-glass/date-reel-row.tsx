@@ -32,7 +32,7 @@ export function ReelRow({
 }) {
   const editable = segments.filter((s) => s.editable)
   // One visible row, with a full touch target around the 36px selection.
-  const height = 44
+  const height = DATE_REEL.row * 3
 
   // A value that changed from outside the reels (a key, a typed digit, the controller, a month that
   // shortens the day) turns the reels to it on the spring, the shorter way round, one after another.
@@ -218,6 +218,7 @@ function ReelColumn({
     reel.motion = 'drag'
     reel.wait = 0
     reel.drag = { y0: e.clientY, pos0: reel.pos, samples: [{ t: performance.now(), y: e.clientY }], moved: 0, pointer: e.pointerId }
+    reels.syncPending()
     e.currentTarget.closest('[data-slot]')?.setAttribute('data-dragging', '')
   }
 

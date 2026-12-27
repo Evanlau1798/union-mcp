@@ -15,6 +15,7 @@ export function GlassDateReel({
   value,
   defaultValue,
   onValueChange,
+  onPendingChange,
   min,
   max,
   hourCycle,
@@ -43,6 +44,7 @@ export function GlassDateReel({
   const root = useRef<HTMLDivElement>(null)
   const [introState, setIntro] = useState<'wait' | 'play' | 'done'>(intro ? 'wait' : 'done')
 
+  reels.onPendingChange = onPendingChange
   reels.commit = (type, v) => {
     const next = compose(segmentsRef.current, mode, { [type]: v })
     ctl.setValue(next)
