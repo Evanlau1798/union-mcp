@@ -44,10 +44,10 @@ const option = (a: Agent, name = a.name) => ({
   value: a.id, label: [name, a.name !== a.platform && platformLabel(a.platform), a.archived && w('已封存')].filter(Boolean).join(' · '),
 });
 
-export function Pair({ data, change, selectCreated, linked, resume }: {
-  data: Snapshot; change: Change; selectCreated?: boolean; linked:boolean; resume:(id:string)=>void;
+export function Pair({ data, change, selectCreated, linked, resume, initialPlatform }: {
+  data: Snapshot; change: Change; selectCreated?: boolean; linked:boolean; initialPlatform?:string; resume:(id:string)=>void;
 }) {
-  const [choice, select] = useState(platforms[0]);
+  const [choice, select] = useState(initialPlatform ?? platforms[0]);
   const [custom, setCustom] = useState('');
   const [editedName, setName] = useState<string>();
   const platform = !linked ? 'Work client' : choice === 'custom' ? custom : choice;

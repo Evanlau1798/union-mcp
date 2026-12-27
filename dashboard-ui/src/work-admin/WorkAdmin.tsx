@@ -136,6 +136,12 @@ function Panel(props: Props & {
       const receipt = await request<Receipt>('/api/work', {
         method: 'POST', body: JSON.stringify(origin ? { ...op, origin } : op), signal: AbortSignal.timeout(15000),
       });
+      // A channel pairing never returns a manual token. Retry an ambiguous response with the same operation ID.
+      if (origin && op.action === 'pair' && !receipt.pending && !receipt.agent_id) {
+        setError(w('無法確認操作結果'));
+        setRetry({op, origin});
+        return;
+      }
       if (op.action === 'pair' && !receipt.pending && receipt.agent_id) {
         const id = receipt.agent_id;
         if (!props.inline && !op.task_id) props.selectCreated?.(id);
@@ -185,9 +191,13 @@ function Panel(props: Props & {
     c.recovery && c.recovery.expires_at > Date.now()).map(c => c.agent_id) : []);
   const output = (result?.token || result?.instruction) ? result : undefined;
   const section = agent && eligible(agent) ? view : 'profile';
+  const retryAlert = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (retry) retryAlert.current?.scrollIntoView({block:'nearest'});
+  }, [retry]);
   const feedback = output ? <Output result={output} done={() => show(undefined)} /> : <>
     {result?.pending && <p role="status" className="mb-3">{w('等待核准')}</p>}
-    {error && <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 wrap-anywhere">
+    {error && <div ref={retryAlert} role="alert" className="mb-2 flex flex-wrap items-center gap-2 wrap-anywhere">
       <span className="text-red-700 dark:text-red-300">{error}</span>
       {retry && <>
         <GlassButton {...chip} onClick={() => void submit(retry.op, retry.origin)}>{t('重試')}</GlassButton>

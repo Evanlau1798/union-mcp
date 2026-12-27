@@ -19,6 +19,15 @@ function protectedChannel(channel: ChannelView) {
   } catch { return false; }
 }
 
+function suggestedBot(channel: ChannelView) {
+  const sources = new Set([channel.config.onboarding_platform,
+    ...(channel.setup_checks ?? []).map(check => check.platform)].filter(Boolean));
+  if (sources.size !== 1) return;
+  if (sources.has('muse')) return 'Muse';
+  if (sources.has('grok')) return 'Grok Bot';
+  if (sources.has('chatgpt')) return 'ChatGPT Dots';
+}
+
 function readyChannel(channel: ChannelView) {
   return protectedChannel(channel) && !channelProblem(channel) && !channel.config.work_restart_required;
 }
@@ -82,6 +91,7 @@ export function InboxSetup({ data, change, selectCreated, resume }: {
       {recipient && <p className="muted wrap-anywhere">{text('useRoute', current.name)} · {String(current.config.public_url)}</p>}
       <Pair key={manual ? 'manual' : current?.channel_id} data={data} change={op =>
         change(op, recipient && !op.task_id ? String(current.config.public_url) : undefined)}
+        initialPlatform={recipient ? suggestedBot(current) : undefined}
         selectCreated={selectCreated} linked={!!recipient} resume={resume} />
     </> : <>
       {!list.length && <h3 className="font-semibold">{text('route')}</h3>}
