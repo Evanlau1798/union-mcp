@@ -164,7 +164,7 @@ export const api = {
     request<LanStatus>('/api/lan', change ? {method:'POST', body:JSON.stringify(change)} : {}),
   monitoring:(policy?:Policy|'clear',password?:string)=>request<Policy&{used:number}>('/api/monitoring'+(policy==='clear'?'/clear':''),policy?{method:policy==='clear'?'POST':'PATCH',body:JSON.stringify({password,...(policy==='clear'?{}:policy)})}:{}),
   images:(id:string)=>request<{images:{ordinal:number;direction:string;mime:string;bytes:number}[]}>('/api/requests/'+encodeURIComponent(id)+'/images'),
-  detail:(id:string)=>request<RequestView>('/api/requests/'+encodeURIComponent(id)),
+  detail:(id:string,signal?:AbortSignal)=>request<RequestView>('/api/requests/'+encodeURIComponent(id),{signal}),
   version:(notesFor?:string)=>request<DashboardVersion>('/api/version'+(notesFor?'?notes_for='+encodeURIComponent(notesFor):''),{signal:AbortSignal.timeout(10000)}),
   checkVersion:()=>request<DashboardVersion>('/api/version/check',{method:'POST',body:'{}'}),
   installVersion:(password:string,expected_commit:string,request_id:string)=>request<DashboardInstallation>('/api/version/install',{

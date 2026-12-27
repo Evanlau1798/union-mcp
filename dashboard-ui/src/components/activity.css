@@ -34,6 +34,14 @@
 .activity-line[data-stage] { background: color-mix(in srgb, var(--channel-color) 14%, transparent) }
 .activity-line[data-stage=queued] { background: color-mix(in srgb, var(--channel-color) 7%, transparent) }
 .activity-line[data-stage]:hover { background: color-mix(in srgb, var(--channel-color) 20%, transparent) }
+.activity-scroll .data-row[data-pinned] {
+  position:sticky;
+  top:0;
+  z-index:1;
+  background:color-mix(in srgb,var(--channel-color) 20%,var(--panel));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--channel-color) 55%,transparent);
+  transition:none;
+}
 @keyframes activity-breathe { 50% { opacity: .32 } }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduced=true]) [data-ticking=true] .activity-line[data-stage]::before {

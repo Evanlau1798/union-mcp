@@ -102,6 +102,7 @@ function Lane({
             title={label}
             aria-label={label}
             className="event"
+            data-event-seq={multi?undefined:item.seq}
             data-running={events.some(r=>r.status==='running')||undefined}
             onClick={() => (multi ? group(events) : pick(item))}
             style={{

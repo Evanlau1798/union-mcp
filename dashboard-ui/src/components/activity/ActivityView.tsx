@@ -1,4 +1,4 @@
-import {Activity as Boundary,useEffect,useState} from 'react';
+import {Activity as Boundary,useEffect,useRef,useState} from 'react';
 import {t} from '@/i18n';
 import {useVisitState,useNavigation} from '@/navigation';
 import type {OverviewSnapshot} from '@/types';
@@ -21,6 +21,7 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
   const {data,cluster,depth,error,loading,drift,stale}=q;
   const {entry:{selected}}=useNavigation();
   const [collapsed,collapse]=useVisitState('collapse',false);
+  const timeline=useRef<HTMLElement>(null);
   const names=new Map(snapshot.channels.map(c=>[c.channel_id,c]));
   const sources=botNames(data?.bots??[]);
   const hasChart=!!data?.range&&(!!data.total||!!q.viewport||!!q.custom);
@@ -48,7 +49,7 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
   </div>;
   return <div className="act-page">
     <Controls q={q} snapshot={snapshot}/>
-    <section className="panel act-overview">
+    <section className="panel act-overview" ref={timeline}>
       <div className="act-meta muted">
         {data&&<><b>{t('符合 {0} 筆',data.total.toLocaleString())}</b>
           {!!data.running&&<span>{t('執行中')} {data.running}</span>}
@@ -77,6 +78,7 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
     <section className="panel act-list">
       <Boundary mode={q.hidden?'hidden':'visible'}>
         <ActivityTable key={q.turn} dated={!data?.range||new Date(data.range.from).toDateString()!==new Date().toDateString()}
+          timeline={timeline} events={current&&!selected&&!cluster&&!collapsed&&!q.hidden?data?.events:undefined}
           from={data?.range?.from} carryLabel={a('跨段')} rows={rows} tasks={selected?buildConnectionView(snapshot,snapshot.timestamp).tasks:[]} recent={snapshot.recent_requests??[]}
           channels={names} sources={sources} threshold={snapshot.monitoring?.slow_ms}
           timestamp={fixed&&data?data.timestamp:snapshot.timestamp} ticking={connected&&!fixed}
