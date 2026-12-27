@@ -22,15 +22,22 @@
   --pane:min(620px,100vw - 32px);
   width:var(--pane); margin:0; inset:auto;
   left:clamp(16px,var(--range-x,100vw) - var(--pane),100vw - var(--pane) - 16px);
-  top:clamp(12px,var(--range-y,120px),100dvh - 330px);
+  top:clamp(12px,var(--range-y,120px),100dvh - 380px);
   max-height:calc(100dvh - 24px);padding:18px;gap:14px;border-radius:25px;transform-origin:85% top;
 }
 .act-dates{min-height:0;display:flex;flex-direction:column;gap:14px}
 .act-dates p[role=status]{text-align:center}
 .act-dates>p{color:light-dark(#a42720,#ffaaa4)}
 .act-date-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+.act-days{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.act-days button,.act-until{cursor:pointer;font-size:13px;font-weight:550;border-radius:999px;min-height:36px}
+.act-days button{background:var(--wash);border:1px solid var(--edge)}
+.act-until{position:absolute;top:2px;right:6px;padding-inline:9px;color:light-dark(#1155af,#93c5ff)}
+.act-date-body button:hover:not(:disabled){background:light-dark(#1673ff1a,#68afff29)}
+.act-date-body button:focus-visible{outline:2px solid #3291ff;outline-offset:-3px}
+.act-date-body button:disabled{opacity:.5;cursor:default}
 .act-wheels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.act-wheels section{display:flex;flex-direction:column;align-items:center;gap:4px;background:var(--wash);border:1px solid var(--edge);border-radius:16px;padding:10px 4px 4px}
+.act-wheels section{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;background:var(--wash);border:1px solid var(--edge);border-radius:16px;padding:10px 4px 4px}
 .act-wheels h2{font-size:14px;font-weight:600}
 .act-wheels section>div{overflow:clip;flex:none}
 .act-wheels [data-reel]{font-size:17px}
@@ -48,12 +55,16 @@
   .act-date-dialog[role=dialog]:is([data-starting-style],[data-ending-style]){translate:0 20px;scale:1}
   .act-date-dialog[role=dialog]{transition:translate .2s ease-out,opacity .15s ease-out}
   .act-wheels{grid-template-columns:minmax(0,1fr);gap:10px}
+  .act-days button{min-height:40px}
   .act-wheels [data-reel]{padding-inline:9px}
   .act-wheels [data-reel-drum]{inset-inline:9px}
   .act-date-actions button{flex:1;padding-inline:8px}
 }
 @media(max-width:719px) and (max-height:480px) and (min-width:560px){
   .act-date-dialog[role=dialog]{width:min(100%,620px);gap:8px;padding-top:10px}
+  .act-days{margin-bottom:6px}
+  .act-days button{min-height:32px}
+  .act-dates{gap:8px}
   .act-wheels{grid-template-columns:repeat(2,minmax(0,1fr))}
   .act-wheels [data-reel]{padding-inline:6px}
   .act-wheels [data-reel-drum]{inset-inline:6px}
@@ -101,6 +112,8 @@
   .act-pages button,.act-filters>button{min-height:38px}
   .act-filters{flex-wrap:nowrap;overflow:auto}
   .act-filters button{flex-shrink:0}
+  .act-period button:last-child{flex:1;min-width:0;overflow-wrap:anywhere}
+  .act-period button span{display:block}
 }
 
 @media(max-height:650px){.act-lanes{max-height:65px}.act-bins{height:48px}.act-page{gap:6px}}

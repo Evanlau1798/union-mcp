@@ -17,9 +17,19 @@ function civil(date:Date){
   return new Date(date.getTime()-60000*date.getTimezoneOffset()).toISOString().slice(0,16);
 }
 
+// Preserve the exact instant when reopening a range in a repeated local hour.
+function useBoundary(initial:()=>number){
+  const [value,setValue]=useState<string|number>(initial);
+  const instant=typeof value==='number'?value:Date.parse(value);
+  const text=typeof value==='number'?civil(new Date(value)):value;
+  return {instant,text,setValue};
+}
+
+const shortcuts=[['今天',1],['昨天',-1],['近 7 天',7],['近 30 天',30]] as const;
+
 function Dates({q,done}:{q:Query;done:()=>void}){
-  const [start,setStart]=useState(()=>civil(new Date(q.custom?.from??Date.now()-3600000)));
-  const [end,setEnd]=useState(()=>civil(new Date(q.custom?.to??Date.now()+60000)));
+  const {instant:from,text:start,setValue:setStart}=useBoundary(()=>q.custom?.from??Math.floor(Date.now()/60000)*60000-3600000);
+  const {instant:to,text:end,setValue:setEnd}=useBoundary(()=>q.custom?.to??Math.floor(Date.now()/60000)*60000+60000);
   // A submit can follow a native wheel event before React paints the disabled button.
   const pending=useRef({start:false,end:false});
   const [moving,setMoving]=useState(false);
@@ -27,9 +37,16 @@ function Dates({q,done}:{q:Query;done:()=>void}){
     pending.current[side]=active;
     setMoving(pending.current.start||pending.current.end);
   }
-  const from=Date.parse(start),to=Date.parse(end);
   const valid=from>=0&&from<to&&civil(new Date(from))===start&&civil(new Date(to))===end;
   const ready=valid&&!moving;
+  function chooseDays(days?:number){
+    if(pending.current.start||pending.current.end)return;
+    const now=new Date();
+    const midnight=(offset:number)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()+offset);
+    if(days!==undefined)setStart(midnight(days===-1?-1:1-days).getTime());
+    // End is exclusive. Include the current minute even during a repeated local hour.
+    setEnd(days===-1?midnight(0).getTime():(Math.floor(now.getTime()/60000)+1)*60000);
+  }
   return <form className="act-dates" onSubmit={e=>{
     e.preventDefault();
     if(!ready||pending.current.start||pending.current.end)return;
@@ -37,6 +54,10 @@ function Dates({q,done}:{q:Query;done:()=>void}){
     done();
   }}>
     <div className="act-date-body">
+      <div className="act-days">
+        {shortcuts.map(([label,days])=><button key={label} type="button" disabled={moving}
+          onClick={()=>chooseDays(days)}>{a(label)}</button>)}
+      </div>
       <div className="act-wheels" data-glass-skip="">
         <section>
           <h2>{a('開始')}</h2>
@@ -45,6 +66,8 @@ function Dates({q,done}:{q:Query;done:()=>void}){
         </section>
         <section>
           <h2>{a('結束（不含）')}</h2>
+          <button className="act-until" type="button" disabled={moving}
+            onClick={()=>chooseDays()}>{a('到今天')}</button>
           <DateReel aria-label={a('結束（不含）')} required hourCycle={24} intro={false} value={end||null}
             onPendingChange={active=>motion('end',active)} onValueChange={v=>setEnd(v??'')}/>
         </section>
@@ -163,8 +186,8 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
         {chips.filter(c=>c.active).map(c=><button className="min-[720px]:hidden" key={c.name} onClick={c.click}>{c.name} ×</button>)}
         <button className="act-link min-[720px]:hidden" onClick={()=>update(clear(q.defaults.polls))}>{a('清除條件')}</button>
       </div>}
-      {custom&&<div className="act-filters"><button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>
-        <button onClick={e=>showDates(e.currentTarget)}>{stamp(custom.from)} – {stamp(custom.to)}</button></div>}
+      {custom&&<div className="act-filters act-period"><button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>
+        <button onClick={e=>showDates(e.currentTarget)}><span>{stamp(custom.from)} – </span><span>{stamp(custom.to)}</span></button></div>}
     </div>
   </>;
 }
