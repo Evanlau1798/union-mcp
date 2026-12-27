@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { detectPortableInstall, runSystemUninstall, serveSystemUninstall } from '../dist/dashboard-uninstall.js';
@@ -14,8 +14,13 @@ const UNINSTALL_PS1 = path.resolve('scripts', 'uninstall.ps1');
 
 function svc(name){return {name,executable:PS,identity_arguments:['fixture-'+name]};}
 
+// Keep fixture roots canonical even when the runner exposes an 8.3 TEMP path.
+function fixtureDir(prefix) {
+  return realpathSync.native(mkdtempSync(path.join(tmpdir(), prefix)));
+}
+
 function makePortableLayout(t, opts = {}) {
-  const base = mkdtempSync(path.join(tmpdir(), 'union-uninst-'));
+  const base = fixtureDir('union-uninst-');
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const installRoot = path.join(base, 'Union MCP');
   const runtime = opts.versioned
@@ -51,7 +56,7 @@ test('detectPortableInstall identifies valid portable layouts and rejects source
     installRoot: versioned.installRoot,
   });
 
-  const repo = mkdtempSync(path.join(tmpdir(), 'union-uninst-repo-'));
+  const repo = fixtureDir('union-uninst-repo-');
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   mkdirSync(path.join(repo, '.git'));
   mkdirSync(path.join(repo, '.artifacts'));
@@ -104,7 +109,7 @@ test('scripts/uninstall.ps1 removes portable install with data when -RemoveData 
 });
 
 test('scripts/uninstall.ps1 refuses to delete a git repo or source directory', { skip: process.platform !== 'win32' }, t => {
-  const repo = mkdtempSync(path.join(tmpdir(), 'union-uninst-guard-'));
+  const repo = fixtureDir('union-uninst-guard-');
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   mkdirSync(path.join(repo, '.git'));
   writeFileSync(path.join(repo, 'package.json'), '{"name":"union-mcp"}');
@@ -183,7 +188,7 @@ test('runSystemUninstall stops non-dashboard services, signals tray, and schedul
 });
 
 test('uninstall refuses a source checkout and its nested artifacts before stopping or deleting anything', { skip: process.platform !== 'win32' }, async t => {
-  const repo = mkdtempSync(path.join(tmpdir(), 'union-uninst-source-'));
+  const repo = fixtureDir('union-uninst-source-');
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   mkdirSync(path.join(repo, '.git'));
   const artifacts = path.join(repo, '.artifacts');
@@ -229,7 +234,7 @@ test('uninstall refuses data paths unrelated to the portable installation', t =>
 });
 
 function makeLegacyLayout(t, sourceAncestor) {
-  const base = mkdtempSync(path.join(tmpdir(), 'union-uninst-legacy-'));
+  const base = fixtureDir('union-uninst-legacy-');
   t.after(() => rmSync(base, { recursive: true, force: true }));
   if (sourceAncestor) mkdirSync(path.join(base, '.git'));
   const data = path.join(base, sourceAncestor ? '.artifacts' : 'union-data');

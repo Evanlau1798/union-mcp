@@ -6,11 +6,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
-import {mkdtempSync,readFileSync,writeFileSync,rmSync,mkdirSync,existsSync} from 'node:fs';
+import {mkdtempSync,realpathSync,readFileSync,writeFileSync,rmSync,mkdirSync,existsSync} from 'node:fs';
 import {portableUpdate} from '../scripts/portable-update.mjs';
 
 function offline(t,opts={}){
-  const root=mkdtempSync(path.join(tmpdir(),'Union repair '));
+  // Windows runners can expose TEMP through a short name. Model a canonical install.
+  const root=realpathSync.native(mkdtempSync(path.join(tmpdir(),'Union repair ')));
   t.after(()=>rmSync(root,{force:true,recursive:true}));
   const app=path.join(root,'runtime'),data=path.join(root,'data'),configFile=path.join(data,'union-update.json');
   function put(name,content){
@@ -200,7 +201,8 @@ test('the installer never replaces an unverified repair cache',{skip:process.pla
   const fn=text.slice(text.indexOf('    function SignedManifest('),text.indexOf('    function GetBundle('))+
     text.slice(text.indexOf('    function SaveCache('),text.indexOf('    function InvokeBundle('));
   const script=path.join(f.root,'save.ps1');
-  writeFileSync(script,"$ErrorActionPreference='Stop'\nfunction AssertLocal($path){}\n"+fn+
+  // Windows PowerShell 5.1 uses the local ANSI code page without a BOM.
+  writeFileSync(script,"\uFEFF$ErrorActionPreference='Stop'\nfunction AssertLocal($path){}\n"+fn+
     "\n$cache=Join-Path $PSScriptRoot 'repair-cache'\ntry {SaveCache (Join-Path $PSScriptRoot 'stage')}catch {exit 0}");
   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script],{windowsHide:true});
   for(const name of names)assert.equal(readFileSync(path.join(cache,name),'utf8'),'personal');

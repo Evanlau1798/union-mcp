@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,rmSync,mkdirSync,readFileSync,writeFileSync,existsSync,copyFileSync} from 'node:fs';
+import {mkdtempSync,realpathSync,rmSync,mkdirSync,readFileSync,writeFileSync,existsSync,copyFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 const windows={skip:process.platform!=='win32'};
 function lab(t){
-  const parent=mkdtempSync(path.join(tmpdir(),"Union's menu "));
+  const parent=realpathSync.native(mkdtempSync(path.join(tmpdir(),"Union's menu ")));
   t.after(()=>rmSync(parent,{recursive:true,force:true,maxRetries:3}));
   const root=path.join(parent,'Union MCP'),programs=path.join(parent,'Programs'),app=path.join(root,'runtime'),scripts=path.join(app,'scripts');
   const data=path.join(root,'data'),launcher=path.join(root,'Union MCP.exe'),startup=path.join(data,'union-autostart.json');
