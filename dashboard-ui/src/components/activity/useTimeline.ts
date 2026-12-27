@@ -36,7 +36,7 @@ function shift(range:Range,steps:number,anchor:number|null,now:number):Range {
 export function useTimeline(q:Query){
   const chart=useRef<HTMLDivElement>(null);
   const [preview,show]=useState<Range>();
-  const [dragging,drag]=useState(false);
+  const [motion,setMotion]=useState<'drag'|'coast'|null>(null);
   const sent=useRef<Range>(undefined);
   const interrupt=useRef<()=>void>(undefined);
   const latest=useRef(q);
@@ -105,9 +105,9 @@ export function useTimeline(q:Query){
         return {...range,end:live?range.to:Math.max(data.timestamp+1,range.to)};
       },
       update:queue,
-      drag(active){
-        if(active)edge.current?.stop();
-        drag(active);
+      motion(mode){
+        if(mode==='drag')edge.current?.stop();
+        setMotion(mode);
       },
       pull:amount=>edge.current?.pull(amount),
     });
@@ -166,5 +166,5 @@ export function useTimeline(q:Query){
       node.removeEventListener('keydown',key);
     };
   },[enabled]);
-  return {chart,preview,dragging};
+  return {chart,preview,motion};
 }

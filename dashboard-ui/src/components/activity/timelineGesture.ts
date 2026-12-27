@@ -1,11 +1,13 @@
 import type {Range} from './query';
+import {coast,releaseSpeed} from './timelineInertia';
+import {reduced} from './useGlide';
 
 type Point={x:number;y:number};
 type WindowRange=Range&{end:number};
 type Gesture={
   read:()=>WindowRange|undefined;
   update:(range:Range)=>void;
-  drag:(active:boolean)=>void;
+  motion:(mode:'drag'|'coast'|null)=>void;
   pull:(amount:number)=>void;
 };
 
@@ -13,6 +15,8 @@ type Gesture={
 // against the start of the gesture, even if a new server snapshot arrives.
 export function timelineGesture(node:HTMLElement,actions:Gesture){
   const points=new Map<number,Point>();
+  const speed=releaseSpeed();
+  let glide=0;
   let start:WindowRange|undefined;
   let drawn:Range|undefined;
   let left=0,width=0,origin=0,top=0,distance=0,excess=0;
@@ -22,13 +26,15 @@ export function timelineGesture(node:HTMLElement,actions:Gesture){
     return b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2,gap:Math.hypot(b.x-a.x,b.y-a.y)}
       :{x:a.x,y:a.y,gap:0};
   };
-  function anchor(){
+  function anchor(at:number){
     drawn=start;
     const {x,y,gap}=position();
     origin=x;
     top=y;
     distance=gap;
     excess=0;
+    speed.clear();
+    if(points.size===1)speed.record(x,at);
   }
   function capture(){
     for(const id of points.keys())if(!node.hasPointerCapture(id)){
@@ -56,17 +62,45 @@ export function timelineGesture(node:HTMLElement,actions:Gesture){
   function flush(){
     if(frame){cancelAnimationFrame(frame);draw();}
   }
+  function stopGlide(){
+    if(!glide)return;
+    cancelAnimationFrame(glide);
+    glide=0;
+    actions.motion(null);
+  }
+  function launch(range:Range,end:number,velocity:number){
+    const span=range.to-range.from;
+    if((velocity>0&&range.from<=0)||(velocity<0&&range.to>=end))return;
+    const sample=coast(velocity,width);
+    const at=performance.now();
+    let previous=range.from;
+    function tick(now:number){
+      if(reduced()||document.hidden){stopGlide();return;}
+      const {offset,done}=sample(Math.max(0,now-at));
+      const desired=Math.round(range.from-offset*span/width);
+      const from=Math.min(end-span,Math.max(0,desired));
+      if(from!==previous)actions.update({from,to:from+span});
+      previous=from;
+      if(desired>from)actions.pull(Math.min(1,(desired-from)*width/span/60));
+      if(done||from!==desired){stopGlide();return;}
+      glide=requestAnimationFrame(tick);
+    }
+    actions.motion('coast');
+    glide=requestAnimationFrame(tick);
+  }
   function reset(){
+    stopGlide();
     cancelAnimationFrame(frame);
     frame=0;
     for(const id of points.keys())if(node.hasPointerCapture(id))node.releasePointerCapture(id);
     points.clear();
     start=undefined;
-    if(active)actions.drag(false);
+    if(active)actions.motion(null);
     active=false;
   }
   function down(e:PointerEvent){
-    if(!points.size)suppress=false;
+    if(!points.size)suppress=!!glide;
+    stopGlide();
     if(e.button!==0||e.defaultPrevented||!(e.target instanceof Element)||!e.target.closest('.act-plot'))return;
     if(points.size){
       if(kind!=='touch'||e.pointerType!==kind||points.size>1)return;
@@ -81,24 +115,25 @@ export function timelineGesture(node:HTMLElement,actions:Gesture){
     start=actions.read();
     if(!start){reset();return;}
     points.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    anchor();
+    anchor(e.timeStamp);
     if(points.size===2){
       active=suppress=true;
       capture();
-      actions.drag(true);
+      actions.motion('drag');
     }
   }
   function move(e:PointerEvent){
     if(!points.has(e.pointerId))return;
     if(kind==='mouse'&&!(e.buttons&1)){reset();return;}
     points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(points.size===1)speed.record(e.clientX,e.timeStamp);
     if(!active){
       const dx=Math.abs(e.clientX-origin),dy=Math.abs(e.clientY-top);
       if(Math.max(dx,dy)<(kind==='touch'?7:4))return;
       if(dy>dx){reset();return;}
       active=suppress=true;
       capture();
-      actions.drag(true);
+      actions.motion('drag');
     }
     if(!frame)frame=requestAnimationFrame(draw);
   }
@@ -111,14 +146,27 @@ export function timelineGesture(node:HTMLElement,actions:Gesture){
       draw();
     }
     points.delete(e.pointerId);
-    if(!points.size){reset();return;}
+    if(!points.size){
+      const velocity=active&&!reduced()?speed.read(e.timeStamp):0;
+      const end=start?.end;
+      reset();
+      if(velocity&&drawn&&end!==undefined)launch(drawn,end,velocity);
+      return;
+    }
     start=actions.read();
-    anchor();
+    anchor(e.timeStamp);
   }
   function click(e:MouseEvent){
     if(suppress&&e.detail){e.preventDefault();e.stopPropagation();}
   }
-  node.addEventListener('pointerdown',down);
+  function press(e:PointerEvent){
+    if(e.target instanceof Node&&node.contains(e.target))down(e);
+    else stopGlide();
+  }
+  window.addEventListener('pointerdown',press,true);
+  window.addEventListener('wheel',stopGlide,{capture:true,passive:true});
+  window.addEventListener('keydown',stopGlide,true);
+  document.addEventListener('visibilitychange',reset);
   node.addEventListener('click',click,true);
   window.addEventListener('pointermove',move,true);
   window.addEventListener('pointerup',end,true);
@@ -126,7 +174,10 @@ export function timelineGesture(node:HTMLElement,actions:Gesture){
   window.addEventListener('blur',reset);
   return {reset,busy:()=>!!points.size,dispose(){
     reset();
-    node.removeEventListener('pointerdown',down);
+    window.removeEventListener('pointerdown',press,true);
+    window.removeEventListener('wheel',stopGlide,true);
+    window.removeEventListener('keydown',stopGlide,true);
+    document.removeEventListener('visibilitychange',reset);
     node.removeEventListener('click',click,true);
     window.removeEventListener('pointermove',move,true);
     window.removeEventListener('pointerup',end,true);

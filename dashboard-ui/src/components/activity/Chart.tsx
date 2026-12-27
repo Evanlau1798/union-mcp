@@ -92,17 +92,17 @@ function Lane({
 
 export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;sources:Map<string,string>}){
   const {inspect}=useNavigation();
-  const {chart,preview,dragging}=useTimeline(q);
+  const {chart,preview,motion}=useTimeline(q);
   const {data}=q;
   const buffer=useChartBuffer(q);
   const target=preview??(!q.error?q.viewport:undefined)??data?.range;
-  const moving=useGlide(chart,target,!dragging&&!!(preview||q.viewport)&&!q.hidden&&!q.error);
+  const moving=useGlide(chart,target,!motion&&!!(preview||q.viewport)&&!q.hidden&&!q.error);
   if(!data?.range)return null;
   const axis=target??data.range;
   const {events,bins,density}=drawing(data,buffer,axis);
   const {from,to}=axis;
   const projecting=from!==data.range.from||to!==data.range.to;
-  const updating=!!preview||moving||q.stale;
+  const updating=!!preview||motion==='coast'||moving||q.stale;
   const lanes=new Map<string,Activity[]>();
   const queued=new Set<string>();
   for(const r of events){
@@ -115,7 +115,7 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
   const showDate=to-from>3600000||new Date(from).toDateString()!==new Date(to).toDateString()||
     new Date(from).getTimezoneOffset()!==new Date(to).getTimezoneOffset();
   return <div className="act-chart" data-glass-skip="" ref={chart} tabIndex={0} role="group"
-    aria-busy={updating} data-dragging={dragging||undefined}
+    aria-busy={updating} data-dragging={motion==='drag'||undefined}
     aria-label={[a('時間軸'),a('拖曳或滾輪平移，Alt＋滾輪縮放'),a('單指平移，雙指縮放'),a('左右鍵平移，＋／－縮放')].join(' · ')}>
     <div className="act-plot">
     <TimeRuler from={from} to={to} live={q.moving&&!projecting} detailed={!bins.length&&!!lanes.size}
