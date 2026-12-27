@@ -7,7 +7,7 @@ import {timelineGroups} from '../../../../src/dashboard-connections';
 import {workEnabled} from '@/features';
 import {botLabel} from '../ActivityTable';
 import {a,stamp} from './labels';
-import type {Query,Range} from './query';
+import type {Query,Range,Result} from './query';
 import {useTimeline} from './useTimeline';
 import {useChartBuffer,drawing} from './chartBuffer';
 import {useGlide} from './useGlide';
@@ -19,7 +19,7 @@ import {useStrip,useStripClock,type StripClock} from './useStrip';
 function project(bin:Range,axis:Range){
   const percent=(time:number)=>Math.max(-100,Math.min(200,100*(time-axis.from)/(axis.to-axis.from)));
   const left=percent(bin.from),right=percent(bin.to);
-  return {left:left+'%',width:`max(0px, calc(${right-left}% - 2px))`};
+  return {left:left+'%',width:`max(0px, calc(${right-left}% - min(2px, ${(right-left)*.2}%)))`};
 }
 
 // During navigation events are not actionable until the requested snapshot
@@ -121,6 +121,35 @@ function Lane({
 }
 
 
+// A fixed vertical scale keeps a quiet interval unchanged when a large
+// spike enters or leaves the window. Keep each stack's actual proportions.
+function Bars({bins,axis,live,clock,updating,drill}:{
+  bins:Result['bins'];
+  axis:Range;live:boolean;clock:StripClock;updating:boolean;drill:(range:Range)=>void;
+}){
+  const [width,measure]=useState(0);
+  const {strip,travel}=useStrip(clock,live,axis.from,axis.to,width);
+  useLayoutEffect(()=>{
+    const el=strip.current!;
+    const observer=new ResizeObserver(()=>measure(el.clientWidth));
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[strip]);
+  return <div className="act-bins" ref={strip} role="group" aria-label={a('分段統計')+' · '+a('對數刻度')}>
+    {bins.map(b=>{
+      const label=updating?undefined:stamp(b.from)+' – '+stamp(b.to)+' · '+a('此段開始')+' '+b.starts+' · '+a('跨段')+' '+b.carry;
+      const total=b.starts+b.carry;
+      const unit=total?100*Math.min(1,Math.log1p(total)/Math.log1p(10000))/total:0;
+      const pos=project(b,axis);
+      return <button key={b.from} type="button" title={label} aria-label={label} disabled={updating||!total}
+        style={{...pos,left:`calc(${pos.left} + ${travel}px)`}} onClick={()=>drill({from:b.from,to:b.to})}>
+        {b.starts>0&&<i style={{height:unit*b.starts+'%'}}/>}
+        {b.carry>0&&<i className="act-carried" style={{height:unit*b.carry+'%'}}/>}
+      </button>;
+    })}
+  </div>;
+}
+
 export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;sources:Map<string,string>}){
   const {inspect}=useNavigation();
   const clock=useStripClock();
@@ -144,7 +173,6 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
     lanes.get(r.channel_id)!.push(r);
     if(r.job_status==='queued'&&r.status==='running')queued.add(r.request_id);
   }
-  const max=Math.max(...bins.map(b=>b.starts+b.carry),1);
   const showDate=to-from>3600000||new Date(from).toDateString()!==new Date(to).toDateString()||
     new Date(from).getTimezoneOffset()!==new Date(to).getTimezoneOffset();
   return <div className="act-chart" data-glass-skip="" ref={chart} tabIndex={0} role="group"
@@ -153,18 +181,8 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
     <div className="act-plot">
     <TimeRuler clock={clock} from={from} to={to} live={q.moving&&!projecting} detailed={!bins.length&&!!lanes.size}
       density={density}/>
-    {bins.length>0?<div className="act-bins" role="group" data-projecting={projecting||undefined} aria-label={a('分段統計')}>
-      {bins.map((b,index)=>{
-        const label=updating?undefined:stamp(b.from)+' – '+stamp(b.to)+' · '+a('此段開始')+' '+b.starts+' · '+a('跨段')+' '+b.carry;
-        // Each slot represents a position in the rolling window. Its exact
-        // timestamp advances on every tick; keep the control and its focus.
-        return <button key={index} type="button" title={label} aria-label={label} disabled={updating||(!b.starts&&!b.carry)}
-          style={projecting?project(b,axis):undefined} onClick={()=>q.drill({from:b.from,to:b.to})}>
-          {b.starts>0&&<i style={{height:100*b.starts/max+'%'}}/>}
-          {b.carry>0&&<i className="act-carried" style={{height:100*b.carry/max+'%'}}/>}
-        </button>;
-      })}
-    </div>:<div className="act-lanes">
+    {bins.length>0?<Bars bins={bins} axis={axis} live={q.moving&&!projecting} clock={clock}
+      updating={updating} drill={q.drill}/>:<div className="act-lanes">
       {!lanes.size&&<div className="act-lane" aria-hidden="true">
         <span/><div className="time-track act-empty-track"/>
       </div>}
@@ -182,7 +200,7 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
     <div className="act-scale muted"><span>{stamp(from,showDate)}</span>
         <span className="act-hint">{a('拖曳或滾輪平移，Alt＋滾輪縮放')}</span>
         <span className="act-keys">{a('左右鍵平移，＋／－縮放')}</span>
-        {!updating&&!!bins.length&&<span className="act-legend">{a('此段開始')} {bins.reduce((sum,v)=>sum+v.starts,0)} · {a('跨段')} {bins[0].carry}</span>}
+        {!updating&&!!bins.length&&<span className="act-legend">{a('對數刻度')} · {a('此段開始')} {bins.reduce((sum,v)=>sum+v.starts,0)} · {a('跨段')} {bins[0].carry}</span>}
       <span>{stamp(to,showDate)}</span></div>
   </div>;
 }

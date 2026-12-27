@@ -5,6 +5,8 @@ import { redactStoredPreview, sanitizeRequestPreviews } from './telemetry-displa
 import type { RequestRecord } from './telemetry-types.js';
 import { activityCwd, type Activity } from './dashboard-connections.js';
 import { timelineSummary } from './dashboard-request-summary.js';
+import { activityBins,binWidth } from './activity-bins.js';
+export type {Bin} from './activity-bins.js';
 
 const time=z.int().min(0).max(8640000000000000);
 const key=z.object({live:z.int().min(0).max(1),started_at:time,seq:z.int().positive()}).strict();
@@ -18,7 +20,6 @@ export const activitySchema=z.object({
   && (!v.before||v.through!==undefined));
 export type ActivityInput=z.infer<typeof activitySchema>;
 type Cursor=z.infer<typeof key>;
-export type Bin={from:number;to:number;starts:number;carry:number};
 type Row=Cursor&{end:number|null;poll:number;job:string|null;status:string};
 const activeJob=`FROM active_jobs j JOIN instances i ON i.backend_instance=j.backend_instance
     WHERE j.backend_instance=requests.backend_instance AND j.operation_id=requests.operation_id
@@ -102,11 +103,7 @@ function query(db:DatabaseSync,f:ActivityInput,at:number,slowMs:number){
     FROM scoped WHERE ${after.join(' AND ')} ORDER BY live DESC,started_at DESC,seq DESC`;
   const bounded=f.from!==undefined;
   const short=bounded&&to-from<=3600000;
-  const width=Math.ceil((to-from)/(f.parts??60));
-  const bins:Bin[]=bounded?Array.from({length:Math.ceil((to-from)/width)},(_,i)=>({
-    from:from+i*width,to:Math.min(to,from+(i+1)*width),starts:0,carry:0
-  })):[];
-  const carry=new Array<number>(bins.length+1).fill(0);
+  const histogram=bounded?activityBins(from,to,binWidth(to-from,f.parts??60)):undefined;
   const limit=f.limit??100;
   const cursor=f.before;
   const page:Cursor[]=[], chart:Cursor[]=[];
@@ -121,12 +118,8 @@ function query(db:DatabaseSync,f:ActivityInput,at:number,slowMs:number){
     chunk+=r.seq+':'+r.status+':'+r.job+':'+r.end+';';
     if(chunk.length>=16384){digest.update(chunk);chunk='';}
     const start=r.started_at;
-    if(bounded){
-      const n=Math.floor((start-from)/width);
-      if(n>=0)bins[n]!.starts++;
-      const first=Math.max(0,n+1);
-      const stop=Math.min(bins.length,Math.ceil(((r.end??now+1)-from)/width));
-      if(stop>first){carry[first]!++;carry[stop]!--;}
+    if(histogram){
+      histogram.add(start,r.end??now+1);
       if(short&&total<=2000)chart.push(r);
     }
     if(cursor&&(r.live>cursor.live||r.live===cursor.live&&(start>cursor.started_at||
@@ -134,12 +127,10 @@ function query(db:DatabaseSync,f:ActivityInput,at:number,slowMs:number){
     if(page.length<limit)page.push(r);
     else more=true;
   }
-  let previous=0;
-  for(const [index,bin] of bins.entries())bin.carry=previous+=carry[index]!;
   const revision=digest.update(chunk).digest('hex');
   const last=page.at(-1);
   const individual=short&&total<=2000;
-  return {requests:rows(db,page,true),events:individual?rows(db,chart,false):[],bins:individual?[]:bins,
+  return {requests:rows(db,page,true),events:individual?rows(db,chart,false):[],bins:individual?[]:histogram?.result()??[],
     through,timestamp:now,earliest:bounds.earliest as number|null,latest:bounds.latest as number|null,
     total,polls,queued,running,revision,changed:!!f.revision&&revision!==f.revision,
     next:more&&last?{live:last.live,started_at:last.started_at,seq:last.seq}:null};

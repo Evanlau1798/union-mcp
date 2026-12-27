@@ -108,7 +108,7 @@
   width:var(--active-tail,0px);background:inherit;border-radius:0 5px 5px 0
 }
 .act-bins{display:flex;position:relative;height:76px;gap:2px}
-.act-bins[data-projecting] button{position:absolute;inset-block:0;overflow:clip}
+.act-bins button{position:absolute;inset-block:0;overflow:clip}
 .act-bins button{flex:1;display:flex;flex-direction:column;justify-content:end;background:var(--wash);cursor:pointer}
 .act-bins button:not(:disabled):hover{background:var(--edge)}
 .act-bins i{display:block;width:100%;min-height:3px;border-radius:4px 4px 0 0;background:#3884e8}

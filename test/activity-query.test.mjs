@@ -22,6 +22,29 @@ function fixture(t){
 }
 const run=async(f,input)=> (await import('../dist/activity-query.js')).queryActivity(f.dbPath,input,2000);
 
+test('pan, live tick and double-width prefetch use the same clock-aligned activity buckets',async t=>{
+  const f=fixture(t),hour=3600000,start=Date.UTC(2024,2,5),from=start+173221;
+  f.add('across',start+50,start+3*hour);
+  f.add('first',from,from+100);
+  f.add('boundary',start+3*hour,start+3*hour);
+  f.add('last',from+24*hour,from+24*hour+100);
+  const page=async(offset,parts=60,hours=24)=>run(f,{from:from+offset,to:from+offset+hour*hours+1,parts});
+  const a=await page(0),tick=await page(2510),pan=await page(hour/3),buffer=await page(-12*hour,120,48);
+  assert.equal(a.bins[0].from,from);
+  assert.equal(a.bins.at(-1).to,from+24*hour+1);
+  assert.equal(a.bins[0].to,start+hour/2);
+  for(const col of a.bins.slice(1,-1)){
+    for(const peer of [tick,pan,buffer])assert.deepEqual(peer.bins.find(b=>b.from===col.from),col);
+  }
+  for(const b of a.bins){
+    const drill=await run(f,{from:b.from,to:b.to});
+    assert.equal(b.starts+b.carry,drill.total);
+  }
+  assert.equal(a.total,4);
+  assert.equal(a.bins.find(b=>b.from===start+3*hour).carry,0);
+  assert.equal((await page(0,24)).bins[0].to,start+hour);
+});
+
 test('half-open intervals include instants, not a task ending at the boundary, and retain full duration',async t=>{
   const f=fixture(t);
   f.add('ended',20,100);f.add('ongoing',40,140);f.add('instant',100,100);f.add('right',200,211);
@@ -33,7 +56,10 @@ test('half-open intervals include instants, not a task ending at the boundary, a
   assert.equal(page.events.length,3);
   assert.equal(JSON.stringify(page).includes('secret-value'),false);
   const long=await run(f,{from:100,to:7200100,parts:2});
-  assert.deepEqual(long.bins.map(b=>[b.starts,b.carry]),[[2,2],[0,1]]);
+  // Both clipped edges and the full hour in between are separate drill targets.
+  assert.deepEqual(long.bins.map(b=>[b.from,b.to,b.starts,b.carry]),[
+    [100,3600000,2,2],[3600000,7200000,0,1],[7200000,7200100,0,1],
+  ]);
   assert.equal(long.total,4);
   assert.deepEqual((await run(f,{from:long.bins[1].from,to:long.bins[1].to})).requests.map(r=>r.request_id),['active']);
   assert.deepEqual(long.events,[]);

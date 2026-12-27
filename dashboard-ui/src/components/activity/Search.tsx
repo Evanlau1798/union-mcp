@@ -3,6 +3,7 @@ import {HugeiconsIcon} from '@hugeicons/react';
 import {Search01Icon} from '@hugeicons/core-free-icons';
 import {workEnabled} from '@/features';
 import {t} from '@/i18n';
+import {useVisitState} from '@/navigation';
 import type {OverviewSnapshot} from '@/types';
 import {GlassInput,GlassSelect} from '../liquid-glass';
 import {clear,type Criteria,type Query} from './query';
@@ -10,7 +11,7 @@ import {a} from './labels';
 import './search.css';
 
 const optics={shadow:.25};
-type Section='quick'|'filters'|'commands';
+type Section='recent'|'filters'|'commands';
 type Command={name:string;tool:string};
 
 export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
@@ -18,7 +19,11 @@ export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
   const ref=useRef<HTMLDivElement>(null);
   const id=useId();
   const [open,show]=useState(false);
-  const [section,switchTo]=useState<Section>('quick');
+  const [section,switchTo]=useState<Section>('filters');
+  // Keep submitted searches in this dashboard visit only. Never persist
+  // fragments, command arguments or history to browser storage.
+  const [history,save]=useVisitState<Omit<Criteria,'channelId'>[]>('recentSearches',[]);
+  const pending=useRef<Criteria|null>(null);
   const [active,highlight]=useState('');
   const [recent,remember]=useState<Command[]>([]);
   const [limit,fit]=useState(330);
@@ -41,29 +46,40 @@ export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
   const choices=section==='commands';
   const all=!q.custom&&!q.span;
   const filters=[
-    {name:t('執行中'),on:f.status==='running',click:()=>update({status:f.status==='running'?'':'running'})},
-    {name:t('異常'),on:f.status==='errors',click:()=>update({status:f.status==='errors'?'':'errors'})},
-    ...(workEnabled?[{name:'Bots',on:f.bots,click:()=>update({bots:!f.bots})}]:[]),
-    {name:t('慢請求'),on:f.slow,click:()=>update({slow:!f.slow})},
-    {name:t('包含圖片'),on:f.images,click:()=>update({images:!f.images})},
-    {name:t('輪詢'),on:f.showPolls,click:()=>update({showPolls:!f.showPolls})},
+    {name:t('執行中'),on:f.status==='running',click:()=>apply({status:f.status==='running'?'':'running'})},
+    {name:t('異常'),on:f.status==='errors',click:()=>apply({status:f.status==='errors'?'':'errors'})},
+    ...(workEnabled?[{name:'Bots',on:f.bots,click:()=>apply({bots:!f.bots})}]:[]),
+    {name:t('慢請求'),on:f.slow,click:()=>apply({slow:!f.slow})},
+    {name:t('包含圖片'),on:f.images,click:()=>apply({images:!f.images})},
+    {name:t('輪詢'),on:f.showPolls,click:()=>apply({showPolls:!f.showPolls})},
   ];
   const selected=filters.filter(c=>c.on);
-  if(f.tool)selected.unshift({name:f.tool,on:true,click:()=>update({tool:''})});
+  if(f.tool)selected.unshift({name:f.tool,on:true,click:()=>apply({tool:''})});
   const filterCount=selected.length;
-  const tabs:[Section,string][]=[['quick',a('常用搜尋')],['filters',a('篩選條件')+(filterCount?' '+filterCount:'')],['commands',a('指令')]];
-  const presets:[string,number,Partial<Criteria>][]=[
-    [a('近 5 分鐘的異常'),5,{status:'errors'}],
-    [a('近 1 小時的慢請求'),60,{slow:true}],
-    [a('近 24 小時的圖片'),1440,{images:true}],
-  ];
+  const tabs:[Section,string][]=[['filters',a('篩選條件')+(filterCount?' '+filterCount:'')],['commands',a('指令')]];
+  if(history.length)tabs.unshift(['recent',a('最近使用')]);
+  const initial=history.length?'recent':'filters';
+  const describe=(c:Omit<Criteria,'channelId'>)=>[
+    c.tool&&!c.search.startsWith(c.tool+'.')&&c.tool,c.search,c.status&&t(c.status==='running'?'執行中':'異常'),
+    c.bots&&'Bots',c.slow&&t('慢請求'),c.images&&t('包含圖片'),c.showPolls&&t('輪詢'),
+  ].filter(Boolean).join(' · ');
+  function apply(change:Partial<Criteria>){
+    if(open||change.search!==undefined)pending.current={...f,...change};
+    update(change);
+  }
   function begin(){
     if(open)return;
     remember([...commands.values()]);
-    switchTo(term?'commands':'quick');
+    switchTo(initial);
     highlight('');show(true);
   }
   function close(){
+    if(pending.current){
+      const {channelId,...entry}=pending.current;
+      pending.current=null;
+      entry.search=entry.search.trim();
+      if(describe(entry))save(old=>[entry,...old.filter(v=>JSON.stringify(v)!==JSON.stringify(entry))].slice(0,6));
+    }
     show(false);highlight('');
   }
   function finish(){
@@ -71,7 +87,7 @@ export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
     close();
   }
   function pick(c:Command){
-    update({tool:c.tool,search:c.name===c.tool?'':c.name});
+    apply({tool:c.tool,search:c.name===c.tool?'':c.name});
     finish();
   }
   function key(e:KeyboardEvent<HTMLInputElement>){
@@ -133,7 +149,7 @@ export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
         role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={open&&choices}
         aria-controls={open&&choices?id:undefined} aria-activedescendant={open&&choices&&index>=0?id+'-'+index:undefined}
         onFocus={begin} onClick={begin} onKeyDown={key}
-        onValueChange={search=>{begin();switchTo(search?'commands':'quick');highlight('');update({search});}}/>
+        onValueChange={search=>{begin();switchTo(search?'commands':initial);highlight('');apply({search});}}/>
       {open&&<div className="act-search-menu" style={{maxHeight:limit}}>
         <div className="act-search-tabs">{tabs.map(([value,label])=>
           <button key={value} type="button" aria-pressed={value===section}
@@ -141,10 +157,15 @@ export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
               switchTo(value);highlight('');
               if(value==='commands')ref.current?.querySelector('input')?.focus({preventScroll:true});
             }}>{label}</button>)}</div>
-        {section==='quick'&&presets.map(([label,minutes,filter])=>
-          <button className="act-choice" key={label} onClick={()=>{
-            q.range(minutes);update({...clear(q.defaults.polls),channelId:f.channelId,...filter});finish();
-          }}>{label}</button>)}
+        {section==='recent'&&history.map(entry=>
+          <div className="act-recent" key={JSON.stringify(entry)}>
+            <button className="act-choice" title={describe(entry)} onClick={()=>{apply(entry);finish();}}>{describe(entry)}</button>
+            <button aria-label={a('移除紀錄')+' '+describe(entry)} onClick={()=>{
+              save(history.filter(v=>v!==entry));
+              if(history.length===1)switchTo('filters');
+              ref.current?.querySelector('input')?.focus({preventScroll:true});
+            }}>×</button>
+          </div>)}
         {section==='filters'&&<div className="act-search-filters">
           {filters.map(c=><button key={c.name} aria-pressed={c.on} onClick={c.click}>
             {c.name}{c.name===t('輪詢')&&data?.polls?' '+data.polls:''}</button>)}
@@ -157,7 +178,7 @@ export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
         {choices&&!results.length&&<p role="status" className="muted">{a('目前沒有符合的指令')}</p>}
         <div className="act-search-actions">
           <button className="act-link" onClick={()=>{q.range(all?q.liveLength:0);finish();}}>{all?a('回到即時'):a('查全部紀錄')}</button>
-          {(f.search||selected.length>0||f.channelId)&&<button className="act-link" onClick={()=>{update(clear(q.defaults.polls));finish();}}>{a('清除條件')}</button>}
+          {(f.search||selected.length>0||f.channelId)&&<button className="act-link" onClick={()=>{pending.current=null;update(clear(q.defaults.polls));finish();}}>{a('清除條件')}</button>}
         </div>
       </div>}
     </div>

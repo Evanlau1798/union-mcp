@@ -13,6 +13,9 @@
 .act-page .page-head:has(.act-search-menu){position:relative;z-index:5}
 .act-search-tabs,.act-search-filters,.act-hint-row,.act-search-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
 .act-search-tabs{margin-bottom:6px}
+.act-recent{display:flex;align-items:center}
+.act-recent .act-choice{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.act-recent button:last-child{width:36px;min-height:36px;border-radius:50%;font-size:18px}
 .act-search-tabs button{padding:6px 12px;border-radius:14px}
 .act-search-menu button:hover,.act-choice[aria-selected=true],.act-search-filters button{background:var(--wash)}
 .act-search-menu button[aria-pressed=true],.act-tokens button{background:light-dark(#dceaff,#224267);color:light-dark(#164981,#c7dfff)}
