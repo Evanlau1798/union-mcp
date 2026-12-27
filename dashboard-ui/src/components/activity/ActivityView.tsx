@@ -54,7 +54,7 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
           {hasChart&&<button className="act-link" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>
             {data.bins.length?a('分段統計'):a('時間軸')} {collapsed?'＋':'−'}
           </button>}
-          {q.viewport&&!q.period&&<button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>}
+          {q.viewport&&!q.following&&!q.period&&<button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>}
           {q.custom&&<button className="act-link" onClick={()=>q.range(q.liveLength)}>{a('回到即時')}</button>}
         </>}
         {!connected&&<span role="status">{a('正在重新連線')}</span>}

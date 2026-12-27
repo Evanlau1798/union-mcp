@@ -46,7 +46,7 @@ export function edgeSpring(node:HTMLElement){
 
 // Project the whole strip on the compositor. Never regroup all events for
 // each animation frame. A new gesture starts at the current visual position.
-export function useGlide(chart:RefObject<HTMLDivElement|null>,target:Range|undefined,active:boolean,wheel:RefObject<WheelMotion>){
+export function useGlide(chart:RefObject<HTMLDivElement|null>,target:Range|undefined,active:boolean,wheel:RefObject<WheelMotion>,rolling?:Range){
   const last=useRef<Range>(undefined);
   const [moving,setMoving]=useState(false);
   const from=target?.from,to=target?.to;
@@ -90,7 +90,7 @@ export function useGlide(chart:RefObject<HTMLDivElement|null>,target:Range|undef
     animations[0].oncancel=stop;
     reduce.addEventListener('change',stop);
     return ()=>{
-      last.current=position();
+      if(animations[0].playState!=='idle')last.current=position();
       motion.position=undefined;
       reduce.removeEventListener('change',stop);
       animations[0].onfinish=null;
@@ -98,5 +98,8 @@ export function useGlide(chart:RefObject<HTMLDivElement|null>,target:Range|undef
       for(const animation of animations)animation.cancel();
     };
   },[chart,from,to,active,wheel]);
+  // A live refresh moves the origin of the next gesture, without restarting
+  // the glide that brought the chart back to the right edge.
+  useLayoutEffect(()=>{if(rolling)last.current=rolling;},[rolling]);
   return moving;
 }

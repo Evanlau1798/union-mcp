@@ -65,11 +65,13 @@ export function useTimeline(q:Query){
     const node=chart.current;
     if(!node||!enabled)return;
     let pending:Range|undefined;
+    let follow=false;
     let timer:number|undefined;
     const clear=()=>{
       window.clearTimeout(timer);
       timer=undefined;
       pending=undefined;
+      follow=false;
       show(undefined);
     };
     function flush(){
@@ -83,18 +85,21 @@ export function useTimeline(q:Query){
         return;
       }
       const next=pending;
+      const live=follow;
       clear();
       lastSent.current=performance.now();
       sent.current=next;
-      adjust(next);
+      adjust(next,live);
     }
-    function queue(next:Range){
+    function queue(next:Range,live=false){
       pending=next;
+      follow=live;
       show(next);
       if(timer===undefined)timer=window.setTimeout(flush,Math.max(16,lastSent.current+150-performance.now()));
     }
     function current(){
-      return pending??latest.current.viewport??latest.current.data?.range;
+      const q=latest.current;
+      return pending??q.rolling??q.viewport??q.data?.range;
     }
     // The compositor keeps travelling between notches. A grab, reversal or
     // change of input must start at the visible time, not the destination.
@@ -133,17 +138,20 @@ export function useTimeline(q:Query){
       const base=current();
       if(!data||!base)return;
       if(anchor===null&&steps<0){
-        const live=!pending&&!latest.current.custom&&!latest.current.paused;
+        const live=pending?follow:!latest.current.custom&&!latest.current.paused;
         const gap=live?0:Math.max(0,data.timestamp+1-base.to);
         const excess=-steps-gap*5/(base.to-base.from);
         if(excess>0)edge.current?.pull(excess*pressure);
-        if(!gap)return;
+        if(!gap){
+          if(!live)queue({...base},true);
+          return;
+        }
       }else edge.current?.stop();
       const next=shift(base,steps,anchor,data.timestamp);
       if(next.from===base.from&&next.to===base.to)return;
       wheel.direction=Math.sign(steps);
       wheel.duration=duration;
-      queue(next);
+      queue(next,anchor===null&&steps<0&&next.to>=data.timestamp+1);
     }
     function wheel(e:WheelEvent){
       if(e.defaultPrevented||!e.cancelable||e.ctrlKey||e.metaKey||e.shiftKey)return;

@@ -121,10 +121,11 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
   }
   if(f.channelId&&!channels.has(f.channelId))channels.set(f.channelId,f.channelId);
   if(f.tool)tools.add(f.tool);
-  const all=!custom&&!minutes;
+  const all=!custom&&!q.span;
   const count=[f.channelId,f.tool,f.status,f.bots,f.slow,f.images,f.showPolls].filter(Boolean).length;
   const options=[1,5,15,60,1440,-1,0].map((n,i)=>({value:String(n),label:[
     a('近 1 分鐘'),t('近 5 分鐘'),t('近 15 分鐘'),t('近 1 小時'),t('近 24 小時'),a('自訂區間'),a('全部紀錄')][i]}));
+  const preset=q.following?options.find(({value})=>Number(value)>0&&Math.abs(Number(value)*60000-q.span)<=1)?.value:String(minutes);
   const chips=[
     {name:t('執行中'),active:f.status==='running',click:()=>update({status:f.status==='running'?'':'running'})},
     {name:t('異常'),active:f.status==='errors',click:()=>update({status:f.status==='errors'?'':'errors'})},
@@ -137,7 +138,7 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
     <div className="page-head" ref={header}>
       <h1>{a('活動')}</h1>
       {!q.hidden&&<GlassSelect label={t('時間範圍')} hideLabel tempo="quick" className="act-range"
-        placeholder={a('自訂區間')} value={q.viewport&&!dates?null:String(dates||custom?-1:minutes)} options={options}
+        placeholder={q.following?a('即時區間'):a('自訂區間')} value={dates?'-1':q.viewport&&!q.following?null:custom?'-1':preset??null} options={options}
         onValueChange={v=>{if(v==='-1')showDates();else if(v){open(false);q.range(Number(v));}}}/>}
       <GlassButton size="sm" title={!q.paused?a('暫停畫面更新，服務仍會繼續。'):undefined}
         onClick={()=>q.paused?q.latest():q.hold(true)}>

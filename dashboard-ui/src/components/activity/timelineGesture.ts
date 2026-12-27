@@ -6,7 +6,7 @@ type Point={x:number;y:number};
 type WindowRange=Range&{end:number};
 type Gesture={
   read:()=>WindowRange|undefined;
-  update:(range:Range)=>void;
+  update:(range:Range,live:boolean)=>void;
   motion:(mode:'drag'|'coast'|null)=>void;
   pull:(amount:number)=>void;
   braking:()=>boolean;
@@ -58,7 +58,7 @@ export function timelineGesture(node:HTMLElement,actions:Gesture){
     // still at the original boundary must not turn live mode into history.
     if(drawn?.from===from&&drawn.to===from+size)return;
     drawn={from,to:from+size};
-    actions.update(drawn);
+    actions.update(drawn,!distance&&drawn.to===start.end);
   }
   function flush(){
     if(frame){cancelAnimationFrame(frame);draw();}
@@ -80,7 +80,7 @@ export function timelineGesture(node:HTMLElement,actions:Gesture){
       const {offset,done}=sample(Math.max(0,now-at));
       const desired=Math.round(range.from-offset*span/width);
       const from=Math.min(end-span,Math.max(0,desired));
-      if(from!==previous)actions.update({from,to:from+span});
+      if(from!==previous)actions.update({from,to:from+span},velocity<0&&from+span===end);
       previous=from;
       if(desired>from)actions.pull(Math.min(1,(desired-from)*width/span/60));
       if(done||from!==desired){stopGlide();return;}

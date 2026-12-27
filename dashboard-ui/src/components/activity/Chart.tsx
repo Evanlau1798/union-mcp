@@ -115,9 +115,10 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
   const {data}=q;
   const buffer=useChartBuffer(q);
   const target=preview??(!q.error?q.viewport:undefined)??data?.range;
-  const moving=useGlide(chart,target,!motion&&!!(preview||q.viewport)&&!q.hidden&&!q.error,wheelMotion);
+  const rolling=preview?undefined:q.rolling;
+  const moving=useGlide(chart,target,!motion&&!!(preview||q.viewport)&&!q.hidden&&!q.error,wheelMotion,rolling);
   if(!data?.range)return null;
-  const axis=target??data.range;
+  const axis=rolling??target??data.range;
   const {events,bins,density}=drawing(data,buffer,axis);
   const {from,to}=axis;
   const projecting=from!==data.range.from||to!==data.range.to;
