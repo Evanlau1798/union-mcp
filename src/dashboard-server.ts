@@ -120,7 +120,7 @@ export async function serveDashboard(options: DashboardServerOptions): Promise<D
     if (closing) return;
     try {
       const control = store.getControlState();
-      const instances = store.listInstances(false);
+      const instances = store.refreshLiveInstances(force);
       const channelsById = new Map(store.listChannels().map(ch => [ch.channel_id, ch.name]));
       const contexts = store.listActiveContexts().filter(ctx => ctx.state === 'active');
       const jobs = store.listActiveJobs().filter(job => job.status === 'running' || job.status === 'queued');

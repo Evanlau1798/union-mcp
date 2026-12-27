@@ -1,5 +1,5 @@
 import { ConnectionChecks } from './connection-checks.js';
-import type {TransportKind,RequestStatus,RequestRecord,RequestStartInput,RequestFinishInput,RequestFilter,TelemetryStoreOptions} from './telemetry-types.js';
+import type {InstanceRecord,TransportKind,RequestStatus,RequestRecord,RequestStartInput,RequestFinishInput,RequestFilter,TelemetryStoreOptions} from './telemetry-types.js';
 import {activityCwd} from './dashboard-connections.js';
 import {timelineSummary} from './dashboard-request-summary.js';
 import {DashboardMedia} from './dashboard-media.js';
@@ -21,7 +21,8 @@ function defaultPidAlive(pid: number): boolean {
     return true;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    return code === 'EPERM';
+    // Only ESRCH establishes that a worker is gone. Keep access errors inconclusive.
+    return code !== 'ESRCH';
   }
 }
 
@@ -407,6 +408,30 @@ export class TelemetryDatabase {
     `).run(code, timestamp, timestamp, backend);
   }
 
+  private retireLostInstance(id: string, timestamp: number): void {
+    this.db.prepare("UPDATE instances SET status = 'offline', http_in_flight = 0 WHERE backend_instance = ?").run(id);
+    this.db.prepare('DELETE FROM active_contexts WHERE backend_instance = ?').run(id);
+    this.db.prepare('DELETE FROM active_jobs WHERE backend_instance = ?').run(id);
+    this.db.prepare('DELETE FROM downstream_connections WHERE backend_instance = ?').run(id);
+    this.abortRequests(id, 'INSTANCE_LOST', timestamp);
+  }
+
+  protected reconcileWorkers(instances: InstanceRecord[], immediate: boolean): boolean {
+    const timestamp = this.now();
+    const lost = instances.filter(i =>
+      (immediate || timestamp - i.last_heartbeat_at >= DEFAULT_STALE_HEARTBEAT_MS) && !defaultPidAlive(i.pid));
+    if (!lost.length) return false;
+    // A replacement or a new heartbeat may have been written since the snapshot.
+    this.withTransaction(() => {
+      const unchanged = this.db.prepare(`SELECT 1 FROM instances WHERE backend_instance = ?
+        AND pid = ? AND last_heartbeat_at = ? AND status != 'offline'`);
+      for (const i of lost) {
+        if (unchanged.get(i.backend_instance, i.pid, i.last_heartbeat_at)) this.retireLostInstance(i.backend_instance, timestamp);
+      }
+    });
+    return true;
+  }
+
   prune(options: {
     staleHeartbeatMs?: number;
     forceOfflineMs?: number;
@@ -431,12 +456,7 @@ export class TelemetryDatabase {
         const age = timestamp - Number(row.last_heartbeat_at);
         const pid = Number(row.pid);
         if (age >= forceMs || (age >= staleMs && !isPidAlive(pid))) {
-          const id = String(row.backend_instance);
-          this.db.prepare("UPDATE instances SET status = 'offline', http_in_flight = 0 WHERE backend_instance = ?").run(id);
-          this.db.prepare('DELETE FROM active_contexts WHERE backend_instance = ?').run(id);
-          this.db.prepare('DELETE FROM active_jobs WHERE backend_instance = ?').run(id);
-          this.db.prepare('DELETE FROM downstream_connections WHERE backend_instance = ?').run(id);
-          this.abortRequests(id, 'INSTANCE_LOST', timestamp);
+          this.retireLostInstance(String(row.backend_instance), timestamp);
           markedOffline++;
         }
       }

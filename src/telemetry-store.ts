@@ -299,6 +299,13 @@ export class TelemetryStore extends TelemetryDatabase {
     });
   }
 
+  // Reuse the dashboard's existing snapshot. Do not run retention or take a
+  // write lock on every tick when the workers are healthy.
+  refreshLiveInstances(immediate = false): InstanceRecord[] {
+    const live = this.listInstances(false);
+    return this.reconcileWorkers(live, immediate) ? this.listInstances(false) : live;
+  }
+
   listInstances(includeOffline = true): InstanceRecord[] {
     const sql = `SELECT i.*,coalesce(c.name,i.channel_name) channel_label FROM instances i LEFT JOIN channels c USING(channel_id)
       ${includeOffline?'':"WHERE status!='offline'"} ORDER BY coalesce(json_extract(c.config_json,'$.monitoring.pinned'),0) DESC,i.channel_id,i.backend_instance`;
