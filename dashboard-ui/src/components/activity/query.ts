@@ -27,6 +27,7 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   const [filter,setFilter]=useVisitState<Criteria>('filter',{...clear(defaults.polls),channelId:visit.channel??'',search:visit.tool??''});
   const [paging,setPaging]=useVisitState<Paging|undefined>('paging',undefined);
   const [paused,hold]=useVisitState('hold',false);
+  const [reading,readHistory]=useVisitState('reading',false);
   const [cluster,group]=useVisitState<Activity[]|null>('cluster',null);
   const [data,save]=useState<Result|undefined>(()=>visit.filters.get('lastPage') as Result|undefined);
   const [turn,reset]=useState(0);
@@ -41,11 +42,11 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   const custom=ranges.at(-1);
   const criteria=JSON.stringify({filter,minutes,custom,paging});
   const stale=!!data&&data.criteria!==criteria;
-  const stopped=paused||!!paging||!!cluster||!!selected;
+  const stopped=paused||reading||!!paging||!!cluster||!!selected;
   const frozen=stopped&&!!data&&!stale;
   const [attempt,retry]=useState(0);
   function resetList(){
-    group(null);visit.listScroll=0;
+    group(null);readHistory(false);visit.listScroll=0;
     reset(n=>n+1);changed(false);fail('');load(true);
   }
   function latest(){
@@ -63,10 +64,11 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
     setRanges(next?[...ranges,next]:ranges.slice(0,-1));
   }
   function page(back=false){
+    if(back&&paging?.stack.length===1&&!paused){latest();return;}
     if(!data||loading||stale||drift)return;
     const stack=paging?.stack??[];
     if(back&&!stack.length||!back&&!data.next)return;
-    resetList();hold(false);
+    resetList();
     setPaging({through:data.through,asOf:data.timestamp,revision:data.revision,range:data.range,
       stack:back?stack.slice(0,-1):[...stack,data.next!]});
   }
@@ -82,11 +84,22 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
     notify();document.addEventListener('visibilitychange',notify);
     return ()=>document.removeEventListener('visibilitychange',notify);
   },[]);
+  // The overview stream announces traffic changes. Query the authoritative
+  // filtered snapshot once for both the table and chart, never in parallel.
+  const wake=useRef<(() => void)|null>(null);
+  const head=snapshot.recent_requests?.[0];
+  const liveIds=snapshot.active_requests?.map(r=>r.seq).join(',');
+  useEffect(()=>{wake.current?.();},[head?.seq,head?.status,liveIds]);
   useEffect(()=>{
     if(hidden||!visible||frozen){if(frozen)load(false);return;}
     let timer:number;
     const abort=new AbortController();
     async function refresh(){
+      // Coalesce stream changes arriving after this request's snapshot.
+      let pending=false;
+      wake.current=()=>{pending=true;};
+      const started=performance.now();
+      let ok=false;
       const anchor=Math.floor(server.current.at+performance.now()-server.current.clock);
       const windowRange=paging?.range??custom??(minutes?{from:anchor-minutes*60000,to:anchor+1}:undefined);
       const payload={...filter,...windowRange,parts:innerWidth<720?24:60,before:paging?.stack.at(-1),
@@ -100,23 +113,40 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
         const result={...response,range:windowRange,criteria};
         visit.filters.set('lastPage',result);
         save(result);
+        ok=true;
       }catch(err){
         if(abort.signal.aborted)return;
         if(err instanceof ApiError&&err.status===401){logout.current();return;}
         fail(err instanceof ApiError&&err.status===503?a('查詢忙碌，請稍後重試。'):
           err instanceof Error&&err.name==='TimeoutError'?a('查詢逾時，請縮小範圍再試。'):a('無法載入活動'));
       }finally{
-        if(!abort.signal.aborted)load(false);
+        if(!abort.signal.aborted){
+          wake.current=null;
+          load(false);
+        }
       }
-      if(!stopped&&connected)timer=window.setTimeout(refresh,minutes&&!custom?2500:12000);
+      if(stopped||!connected)return;
+      timer=window.setTimeout(refresh,minutes&&!custom?2500:12000);
+      if(ok&&!custom&&minutes>0&&minutes<=60&&!filter.search){
+        const earliest=Math.max(started+700,performance.now()+150);
+        wake.current=()=>{
+          wake.current=null;
+          window.clearTimeout(timer);
+          timer=window.setTimeout(refresh,Math.max(0,earliest-performance.now()));
+        };
+        if(pending)wake.current();
+      }
     }
     timer=window.setTimeout(refresh,filter.search?240:60);
-    return ()=>{window.clearTimeout(timer);abort.abort();};
+    return ()=>{wake.current=null;window.clearTimeout(timer);abort.abort();};
   },[criteria,attempt,hidden,visible,frozen,connected,stopped,visit]);
   const fresh=data&&stopped?(snapshot.recent_requests??[]).filter(r=>r.seq>data.through).length:0;
   return {minutes,liveLength,custom,filter,update,range,drill,data,error,drift,stale,loading,latest,page,turn,
-    defaults,depth:paging?.stack.length??0,paused:paused||!!paging,hold,cluster,
-    select:(items:Activity[]|null)=>{visit.listScroll=0;reset(n=>n+1);group(items);},
+    moving:connected&&visible&&!hidden&&!stopped&&!custom&&!stale&&!error&&!drift,
+    defaults,depth:paging?.stack.length??0,paused:paused||reading||!!paging,hold,cluster,
+    canReturnLive:!paused&&paging?.stack.length===1,
+    onReadHistory:(away:boolean)=>{if(!hidden&&!paging&&!cluster&&!selected&&!paused)readHistory(away);},
+    select:(items:Activity[]|null)=>{readHistory(false);visit.listScroll=0;reset(n=>n+1);group(items);},
     fresh,stopped,hidden,inspectable:!!data&&!stale&&!drift};
 }
 export type Query=ReturnType<typeof useQuery>;

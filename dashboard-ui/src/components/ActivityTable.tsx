@@ -28,7 +28,7 @@ type Props = {
   dated?: boolean;
   from?: number;
   carryLabel?:string;
-  onReadHistory?: () => void;
+  onReadHistory?: (reading:boolean) => void;
 };
 
 // All rows use the same single-line layout at each breakpoint. Measure an
@@ -227,7 +227,7 @@ export function ActivityTable(props: Props) {
       <div data-glass-skip="" className="activity-scroll min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]" ref={list} tabIndex={-1}
         onScroll={e => {
           visit.listScroll = e.currentTarget.scrollTop;
-          if (visit.listScroll > 5) onReadHistory?.();
+          if (visit.listScroll > 5 || visit.listScroll <= 1) onReadHistory?.(visit.listScroll > 5);
         }}>
         {!rows.length && <div role="status" className="muted grid min-h-32 place-items-center text-sm">{loading ? t('載入中…') : empty}</div>}
         <ActivityClock timestamp={timestamp} ticking={ticking && rows.some(r => r.status === 'running')}>

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {lazy,Suspense,useState} from 'react';
 import {HugeiconsIcon} from '@hugeicons/react';
 import {FilterIcon,Search01Icon} from '@hugeicons/core-free-icons';
 import {t} from '@/i18n';
@@ -10,6 +10,8 @@ import {BotDiagnostics} from '@/work-admin/BotDiagnostics';
 import {a,stamp} from './labels';
 import {clear,type Query} from './query';
 
+const DateReel=lazy(()=>import('../liquid-glass/glass-date-reel'));
+
 function civil(date:Date){
   return new Date(date.getTime()-60000*date.getTimezoneOffset()).toISOString().slice(0,16);
 }
@@ -20,14 +22,25 @@ function Dates({q,done}:{q:Query;done:()=>void}){
   const from=Date.parse(start),to=Date.parse(end);
   const valid=from>=0&&from<to&&civil(new Date(from))===start&&civil(new Date(to))===end;
   return <form className="act-dates" onSubmit={e=>{e.preventDefault();if(valid){q.drill({from,to});done();}}}>
-    <label>{a('開始')}<input type="datetime-local" required value={start} onChange={e=>setStart(e.target.value)}/></label>
-    <label>{a('結束（不含）')}<input type="datetime-local" required value={end} onChange={e=>setEnd(e.target.value)}/></label>
-    <div className="flex items-center gap-2">
+    <Suspense fallback={<p role="status">{t('載入中…')}</p>}>
+      <div className="act-wheels" data-glass-skip="">
+        <section>
+          <h2>{a('開始')}</h2>
+          <DateReel aria-label={a('開始')} required hourCycle={24} intro={false} value={start||null}
+            onValueChange={v=>setStart(v??'')}/>
+        </section>
+        <section>
+          <h2>{a('結束（不含）')}</h2>
+          <DateReel aria-label={a('結束（不含）')} required hourCycle={24} intro={false} value={end||null}
+            onValueChange={v=>setEnd(v??'')}/>
+        </section>
+      </div>
+    </Suspense>
+    <div className="flex items-center justify-end gap-2">
       <GlassButton size="sm" type="submit" className="chip primary" disabled={!valid}>{a('套用區間')}</GlassButton>
       <GlassButton size="sm" type="button" onClick={done}>{t('取消')}</GlassButton>
     </div>
-    <p className="muted w-full text-xs" role="status">{Intl.DateTimeFormat().resolvedOptions().timeZone} · {valid?
-      stamp(from)+' – '+stamp(to)+' · '+a('重複的當地時間會取第一次出現的時刻。'):a('請確認時間順序和時區。')}</p>
+    {!valid&&<p className="text-xs" role="status">{a('請確認起訖時間，結束須晚於開始。')}</p>}
   </form>;
 }
 const optics={shadow:.25};

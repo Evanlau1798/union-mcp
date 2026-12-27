@@ -67,10 +67,10 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
           channels={names} sources={sources} threshold={snapshot.monitoring?.slow_ms}
           timestamp={fixed&&data?data.timestamp:snapshot.timestamp} ticking={connected&&!fixed}
           loading={loading} empty={empty}
-          onReadHistory={()=>{if(!q.stopped&&current)q.hold(true);}}/>
+          onReadHistory={q.onReadHistory}/>
       </Boundary>
       {!cluster&&(depth>0||!!data?.next)&&<div className="act-pages">
-        <button disabled={!depth||!q.inspectable||loading} onClick={()=>q.page(true)}>‹ {t('上一頁')}</button>
+        <button disabled={!q.canReturnLive&&(!depth||!q.inspectable||loading)} onClick={()=>q.page(true)}>‹ {t('上一頁')}</button>
         <span>{t('第 {0} 頁',depth+1)}</span>
         <button disabled={!data?.next||!q.inspectable||loading} onClick={()=>q.page()}>{t('下一頁')} ›</button>
       </div>}

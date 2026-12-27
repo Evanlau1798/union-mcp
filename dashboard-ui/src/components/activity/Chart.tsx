@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {t} from '@/i18n';
 import {useNavigation} from '@/navigation';
 import type {Activity,ChannelView} from '@/types';
@@ -9,6 +9,43 @@ import {botLabel} from '../ActivityTable';
 import {a,stamp} from './labels';
 import type {Query} from './query';
 
+// Move a single strip per channel between snapshots. Project the clock only,
+// never request outcomes, and stop if the next snapshot doesn't arrive.
+const horizon=3000;
+function useStrip(live:boolean,from:number,to:number,width:number){
+  const strip=useRef<HTMLDivElement>(null);
+  const clock=useRef<{at:number;to:number;offset:number;span:number} | null>(null);
+  useLayoutEffect(()=>{
+    const node=strip.current;
+    const previous=clock.current;
+    clock.current=null;
+    if(!node||!live||document.documentElement.dataset.reduced==='true')return;
+    const media=matchMedia('(prefers-reduced-motion: reduce)');
+    if(media.matches)return;
+    const at=Number(document.timeline.currentTime??performance.now());
+    const span=to-from;
+    let offset=0;
+    if(previous&&previous.span===span){
+      const elapsed=at-previous.at;
+      // Carry unfinished motion across the commit and ease out small timing
+      // differences. A large jump is a different window, not a catch-up run.
+      const residual=to-previous.to-elapsed+previous.offset*(1-elapsed/horizon);
+      if(elapsed<horizon&&Math.abs(residual)<300)offset=residual;
+    }
+    clock.current={at,to,offset,span};
+    const shift=(ms:number)=>({transform:`translateX(${ms*width/span}px)`});
+    const slide=node.animate([shift(offset),shift(-horizon)],
+      {duration:horizon,fill:'forwards',easing:'linear',id:'activity-window'});
+    slide.startTime=at;
+    const stop=()=>{slide.cancel();node.style.removeProperty('--active-tail');};
+    const reduce=()=>{clock.current=null;stop();};
+    node.style.setProperty('--active-tail',4+horizon*width/span+'px');
+    media.addEventListener('change',reduce);
+    return ()=>{media.removeEventListener('change',reduce);stop();};
+  },[from,to,width,live]);
+  return strip;
+}
+
 function Lane({
   events,
   sources,
@@ -18,10 +55,12 @@ function Lane({
   pick,
   group,
   queued,
+  live,
 }: {
   events: Activity[];
   sources: Map<string,string>;
   queued: Set<string>;
+  live:boolean;
   ch?: ChannelView;
   from: number;
   to: number;
@@ -30,6 +69,7 @@ function Lane({
 }) {
   const ref = useRef<HTMLDivElement>(null),
     [width, setWidth] = useState(300);
+  const strip=useStrip(live,from,to,width);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(ref.current!);
@@ -37,6 +77,7 @@ function Lane({
   }, []);
   return (
     <div ref={ref} className="time-track">
+      <div ref={strip} className="act-strip">
       {timelineGroups(events, from, to, width).map(({ left, width, lane, events }) => {
         const item = events[0],
           multi = events.length > 1;
@@ -50,6 +91,7 @@ function Lane({
             title={label}
             aria-label={label}
             className="event"
+            data-running={events.some(r=>r.status==='running')||undefined}
             onClick={() => (multi ? group(events) : pick(item))}
             style={{
               left,
@@ -63,6 +105,7 @@ function Lane({
           </button>
         );
       })}
+      </div>
     </div>
   );
 }
@@ -94,11 +137,13 @@ export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;s
         </button>;
       })}
     </div>:<div className="act-lanes">
-      {[...lanes].map(([id,items])=>{
+      {Array.from(lanes.keys()).sort().map(id=>{
+        const items=lanes.get(id)!;
         const ch=names.get(id);
         return <div key={id} className="act-lane">
           <b className="truncate text-xs" title={ch?.name??id}>{ch?.name??items[0].channel_name??id}</b>
-          <Lane events={items} sources={sources} queued={queued} ch={ch} from={from} to={to} pick={inspect} group={q.select}/>
+          <Lane events={items} sources={sources} queued={queued} ch={ch} from={from} to={to} pick={inspect} group={q.select}
+            live={q.moving}/>
         </div>;
       })}
     </div>}

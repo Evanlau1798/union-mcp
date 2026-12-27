@@ -18,12 +18,34 @@
 .act-filters>button:not(.act-link){padding:5px 10px;background:var(--wash);border-radius:14px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .act-filters:empty{display:none}
 .act-overview{padding:9px 18px 12px;gap:5px}
-.act-dates{padding:10px;border-radius:14px;background:var(--wash);align-items:end}
-.act-dates label{display:grid;gap:4px;font-size:13px;min-width:0}
-.act-dates input{min-width:0;max-width:100%;padding:9px;background:var(--wash);border:1px solid var(--edge);border-radius:12px}
+.act-dates{padding:8px 12px;border-radius:16px;background:var(--wash);justify-content:space-between}
+.act-dates p{width:100%;color:light-dark(#a42720,#ffaaa4)}
+.act-wheels{display:grid;flex:1 1 740px;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.act-wheels section{display:flex;align-items:center;justify-content:center;gap:12px;background:var(--wash);border-radius:12px}
+.act-wheels h2{font-size:13px;font-weight:600}
+.act-wheels section>div{overflow:clip;flex:none}
+.act-wheels [data-reel]{font-size:16px}
+.act-wheels [data-reel=minute]::before{content:":";position:absolute;left:-2px;top:50%;transform:translateY(-50%)}
+.act-wheels [data-reel]:focus-within{outline-offset:-2px}
+.act-dates>div:last-of-type{margin-left:auto}
+@media(max-width:800px){
+  .act-dates{padding:6px}
+  .act-wheels{grid-template-columns:minmax(0,1fr);gap:4px}
+  .act-wheels section{display:grid;grid-template-columns:minmax(0,88px) auto;gap:4px}
+  .act-wheels h2{text-align:center;overflow-wrap:anywhere}
+  .act-wheels [data-reel]{padding-inline:6px}
+  .act-wheels [data-reel-drum]{inset-inline:6px}
+}
 .act-chart{min-width:0}
 .act-lanes{max-height:22dvh;overflow:auto;display:grid;gap:5px}
 .act-lane{display:grid;gap:8px;grid-template-columns:minmax(95px,16%) 1fr;align-items:center}
+.act-lane .time-track{overflow:clip}
+.act-lane .event:focus-visible{outline-offset:-2px}
+.act-strip{position:absolute;inset:0}
+.act-strip [data-running]::after{
+  content:"";position:absolute;top:0;bottom:0;left:calc(100% - 4px);
+  width:var(--active-tail,0px);background:inherit;border-radius:0 5px 5px 0
+}
 .act-bins{display:flex;height:76px;gap:2px}
 .act-bins button{flex:1;display:flex;flex-direction:column;justify-content:end;background:var(--wash);cursor:pointer}
 .act-bins button:disabled{cursor:default}
@@ -50,7 +72,6 @@
   .act-pages button,.act-filters>button{min-height:38px}
   .act-filters{flex-wrap:nowrap;overflow:auto}
   .act-filters button{flex-shrink:0}
-  .act-dates label{width:100%}
 }
 
 @media(max-height:650px){.act-lanes{max-height:65px}.act-bins{height:48px}.act-page{gap:6px}}
