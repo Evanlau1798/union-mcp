@@ -137,7 +137,7 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
     <div className="page-head" ref={header}>
       <h1>{a('活動')}</h1>
       {!q.hidden&&<GlassSelect label={t('時間範圍')} hideLabel tempo="quick" className="act-range"
-        value={String(dates||custom?-1:minutes)} options={options}
+        placeholder={a('自訂區間')} value={q.viewport&&!dates?null:String(dates||custom?-1:minutes)} options={options}
         onValueChange={v=>{if(v==='-1')showDates();else if(v){open(false);q.range(Number(v));}}}/>}
       <GlassButton size="sm" title={!q.paused?a('暫停畫面更新，服務仍會繼續。'):undefined}
         onClick={()=>q.paused?q.latest():q.hold(true)}>
@@ -186,7 +186,7 @@ export function Controls({q,snapshot,sources}:{q:Query;snapshot:OverviewSnapshot
         {chips.filter(c=>c.active).map(c=><button className="min-[720px]:hidden" key={c.name} onClick={c.click}>{c.name} ×</button>)}
         <button className="act-link min-[720px]:hidden" onClick={()=>update(clear(q.defaults.polls))}>{a('清除條件')}</button>
       </div>}
-      {custom&&<div className="act-filters act-period"><button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>
+      {custom&&q.period&&<div className="act-filters act-period"><button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>
         <button onClick={e=>showDates(e.currentTarget)}><span>{stamp(custom.from)} – </span><span>{stamp(custom.to)}</span></button></div>}
     </div>
   </>;

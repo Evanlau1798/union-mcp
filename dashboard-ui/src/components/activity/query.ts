@@ -24,6 +24,7 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   const [minutes,setMinutes]=useVisitState('minutes',valid(defaults.minutes));
   const [liveLength,remember]=useVisitState('live',valid(defaults.minutes));
   const [ranges,setRanges]=useVisitState<Range[]>('ranges',[]);
+  const [viewport,setViewport]=useVisitState<Range|undefined>('viewport',undefined);
   const [filter,setFilter]=useVisitState<Criteria>('filter',{...clear(defaults.polls),channelId:visit.channel??'',search:visit.tool??''});
   const [paging,setPaging]=useVisitState<Paging|undefined>('paging',undefined);
   const [paused,hold]=useVisitState('hold',false);
@@ -39,7 +40,7 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   if(snapshot.timestamp!==server.current.at)server.current={at:snapshot.timestamp,clock:performance.now()};
   const logout=useRef(onUnauthorized);
   logout.current=onUnauthorized;
-  const custom=ranges.at(-1);
+  const custom=viewport??ranges.at(-1);
   const criteria=JSON.stringify({filter,minutes,custom,paging});
   const stale=!!data&&data.criteria!==criteria;
   const stopped=paused||reading||!!paging||!!cluster||!!selected;
@@ -56,12 +57,17 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
     latest();setFilter(old=>({...old,...part}));
   }
   function range(n:number){
-    latest();setRanges([]);setMinutes(n);
+    latest();setViewport(undefined);setRanges([]);setMinutes(n);
     if(n>0&&n<=60)remember(n);
   }
   function drill(next?:Range){
     latest();
-    setRanges(next?[...ranges,next]:ranges.slice(0,-1));
+    setViewport(undefined);
+    if(next)setRanges(viewport?[...ranges,viewport,next]:[...ranges,next]);
+    else if(!viewport)setRanges(ranges.slice(0,-1));
+  }
+  function adjust(next:Range){
+    latest();setViewport(next);
   }
   function page(back=false){
     if(back&&paging?.stack.length===1&&!paused){latest();return;}
@@ -137,11 +143,12 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
         if(pending)wake.current();
       }
     }
-    timer=window.setTimeout(refresh,filter.search?240:60);
+    timer=window.setTimeout(refresh,filter.search?240:viewport?0:60);
     return ()=>{wake.current=null;window.clearTimeout(timer);abort.abort();};
   },[criteria,attempt,hidden,visible,frozen,connected,stopped,visit]);
   const fresh=data&&stopped?(snapshot.recent_requests??[]).filter(r=>r.seq>data.through).length:0;
   return {minutes,liveLength,custom,filter,update,range,drill,data,error,drift,stale,loading,latest,page,turn,
+    viewport,adjust,period:ranges.length>0,
     moving:connected&&visible&&!hidden&&!stopped&&!custom&&!stale&&!error&&!drift,
     defaults,depth:paging?.stack.length??0,paused:paused||reading||!!paging,hold,cluster,
     canReturnLive:!paused&&paging?.stack.length===1,

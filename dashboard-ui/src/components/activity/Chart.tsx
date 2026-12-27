@@ -7,7 +7,16 @@ import {timelineGroups} from '../../../../src/dashboard-connections';
 import {workEnabled} from '@/features';
 import {botLabel} from '../ActivityTable';
 import {a,stamp} from './labels';
-import type {Query} from './query';
+import type {Query,Range} from './query';
+import {useTimeline} from './useTimeline';
+
+// Project only the visible part of each existing bar while a new snapshot
+// is pending. Counts always come from the server, never from interpolation.
+function project(bin:Range,axis:Range){
+  const percent=(time:number)=>Math.max(0,Math.min(100,100*(time-axis.from)/(axis.to-axis.from)));
+  const left=percent(bin.from),right=percent(bin.to);
+  return {left:left+'%',width:`max(0px, calc(${right-left}% - 2px))`};
+}
 
 // Move a single strip per channel between snapshots. Project the clock only,
 // never request outcomes, and stop if the next snapshot doesn't arrive.
@@ -56,11 +65,13 @@ function Lane({
   group,
   queued,
   live,
+  updating,
 }: {
   events: Activity[];
   sources: Map<string,string>;
   queued: Set<string>;
   live:boolean;
+  updating:boolean;
   ch?: ChannelView;
   from: number;
   to: number;
@@ -91,6 +102,7 @@ function Lane({
             title={label}
             aria-label={label}
             className="event"
+            disabled={updating}
             data-running={events.some(r=>r.status==='running')||undefined}
             onClick={() => (multi ? group(events) : pick(item))}
             style={{
@@ -113,42 +125,55 @@ function Lane({
 
 export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;sources:Map<string,string>}){
   const {inspect}=useNavigation();
+  const {chart,preview}=useTimeline(q);
   const {data}=q;
-  if(!data?.range||!data.total)return null;
-  const {events,bins,range:{from,to}}=data;
+  if(!data?.range)return null;
+  const {events,bins}=data;
+  const axis=preview??(q.stale&&!q.error?q.viewport:undefined)??data.range;
+  const {from,to}=axis;
+  const projecting=axis!==data.range;
+  const updating=!!preview||q.stale;
   const lanes=new Map<string,Activity[]>();
   const queued=new Set<string>();
   for(const r of events){
     if(!lanes.has(r.channel_id))lanes.set(r.channel_id,[]);
+    if(projecting&&(r.started_at>=to||(r.finished_at!==null&&r.finished_at<from)))continue;
     lanes.get(r.channel_id)!.push(r);
     if(r.job_status==='queued'&&r.status==='running')queued.add(r.request_id);
   }
   const max=Math.max(...bins.map(b=>b.starts+b.carry),1);
   const showDate=to-from>3600000||new Date(from).toDateString()!==new Date(to).toDateString()||
     new Date(from).getTimezoneOffset()!==new Date(to).getTimezoneOffset();
-  return <div className="act-chart" data-glass-skip="">
-    {bins.length>0?<div className="act-bins" role="group" aria-label={a('分段統計')}>
+  return <div className="act-chart" data-glass-skip="" ref={chart} tabIndex={0} role="group"
+    aria-busy={updating}
+    aria-label={a('時間軸')+' · '+a('滾輪平移，Alt＋滾輪縮放')+' · '+a('左右鍵平移，＋／－縮放')}>
+    {bins.length>0?<div className="act-bins" role="group" data-projecting={projecting||undefined} aria-label={a('分段統計')}>
       {bins.map(b=>{
         const label=stamp(b.from)+' – '+stamp(b.to)+' · '+a('此段開始')+' '+b.starts+' · '+a('跨段')+' '+b.carry;
-        return <button key={b.from} type="button" title={label} aria-label={label} disabled={!b.starts&&!b.carry}
-          onClick={()=>q.drill({from:b.from,to:b.to})}>
+        return <button key={b.from} type="button" title={label} aria-label={label} disabled={updating||(!b.starts&&!b.carry)}
+          style={projecting?project(b,axis):undefined} onClick={()=>q.drill({from:b.from,to:b.to})}>
           {b.starts>0&&<i style={{height:100*b.starts/max+'%'}}/>}
           {b.carry>0&&<i className="act-carried" style={{height:100*b.carry/max+'%'}}/>}
         </button>;
       })}
     </div>:<div className="act-lanes">
+      {!lanes.size&&<div className="time-track act-empty-track"/>}
       {Array.from(lanes.keys()).sort().map(id=>{
         const items=lanes.get(id)!;
         const ch=names.get(id);
         return <div key={id} className="act-lane">
-          <b className="truncate text-xs" title={ch?.name??id}>{ch?.name??items[0].channel_name??id}</b>
+          <b className="truncate text-xs" title={ch?.name??id}>{ch?.name??items[0]?.channel_name??id}</b>
           <Lane events={items} sources={sources} queued={queued} ch={ch} from={from} to={to} pick={inspect} group={q.select}
-            live={q.moving}/>
+            live={q.moving&&!projecting} updating={updating}/>
         </div>;
       })}
     </div>}
     <div className="act-scale muted"><span>{stamp(from,showDate)}</span>
-      {!!bins.length&&<span className="act-legend">{a('此段開始')} {bins.reduce((sum,v)=>sum+v.starts,0)} · {a('跨段')} {bins[0].carry}</span>}
+      {updating?<span>{t('更新中…')}</span>:<>
+        <span className="act-hint">{a('滾輪平移，Alt＋滾輪縮放')}</span>
+        <span className="act-keys">{a('左右鍵平移，＋／－縮放')}</span>
+        {!!bins.length&&<span className="act-legend">{a('此段開始')} {bins.reduce((sum,v)=>sum+v.starts,0)} · {a('跨段')} {bins[0].carry}</span>}
+      </>}
       <span>{stamp(to,showDate)}</span></div>
   </div>;
 }

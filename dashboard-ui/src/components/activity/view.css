@@ -77,6 +77,14 @@
   .act-wheels [data-reel-drum]{inset-inline:6px}
 }
 .act-chart{min-width:0}
+.act-chart:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.act-chart[aria-busy=true] :is(.act-lanes,.act-bins){opacity:.8}
+.act-chart[aria-busy=true] button{pointer-events:none}
+.act-hint,.act-keys{display:none}
+@media(hover:hover) and (min-width:1024px){
+  .act-chart:hover:not(:focus-visible) .act-hint,.act-chart:focus-visible .act-keys{display:inline}
+  .act-chart:is(:hover,:focus-visible) .act-legend{display:none}
+}
 .act-lanes{max-height:22dvh;overflow:auto;display:grid;gap:5px}
 .act-lane{display:grid;gap:8px;grid-template-columns:minmax(95px,16%) 1fr;align-items:center}
 .act-lane .time-track{overflow:clip}
@@ -86,9 +94,10 @@
   content:"";position:absolute;top:0;bottom:0;left:calc(100% - 4px);
   width:var(--active-tail,0px);background:inherit;border-radius:0 5px 5px 0
 }
-.act-bins{display:flex;height:76px;gap:2px}
+.act-bins{display:flex;position:relative;height:76px;gap:2px}
+.act-bins[data-projecting] button{position:absolute;inset-block:0;overflow:clip}
 .act-bins button{flex:1;display:flex;flex-direction:column;justify-content:end;background:var(--wash);cursor:pointer}
-.act-bins button:disabled{cursor:default}
+.act-bins button:disabled{pointer-events:none}
 .act-bins button:not(:disabled):hover{background:var(--edge)}
 .act-bins i{display:block;width:100%;min-height:3px;border-radius:4px 4px 0 0;background:#3884e8}
 .act-bins i.act-carried{background:repeating-linear-gradient(135deg,#ce8522 0 3px,#f5bc68 3px 6px)}

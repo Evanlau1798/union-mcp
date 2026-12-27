@@ -21,7 +21,7 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
   const [collapsed,collapse]=useVisitState('collapse',false);
   const names=new Map(snapshot.channels.map(c=>[c.channel_id,c]));
   const sources=botNames(data?.bots??[]);
-  const hasChart=!!data?.range&&!!data.total;
+  const hasChart=!!data?.range&&(!!data.total||!!q.viewport||!!q.custom);
   const rows=cluster??data?.requests??[];
   const current=!error&&!stale&&!drift;
   const failed=error||(drift?a('紀錄已有變動，請重新整理。'):'');
@@ -47,6 +47,8 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
           {hasChart&&<button className="act-link" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}>
             {data.bins.length?a('分段統計'):a('時間軸')} {collapsed?'＋':'−'}
           </button>}
+          {q.viewport&&!q.period&&<button className="act-link" onClick={()=>q.drill()}>‹ {a('上層區間')}</button>}
+          {q.custom&&<button className="act-link" onClick={()=>q.range(q.liveLength)}>{a('回到即時')}</button>}
         </>}
         {!connected&&<span role="status">{a('正在重新連線')}</span>}
         {q.fresh>0&&!q.cluster&&<button className="act-link" onClick={q.latest}>{a('新增')} {q.fresh}+</button>}
