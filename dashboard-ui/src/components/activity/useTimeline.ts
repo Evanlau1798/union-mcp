@@ -1,9 +1,27 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import type {Query,Range} from './query';
+import {edgeSpring} from './useGlide';
 
 const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n));
 
-// One mouse notch moves a fifth of the span, or changes scale by 25%.
+// Scale a single notch to 5% of the view. Only full, closely spaced notches
+// build speed: a stream of tiny trackpad deltas must not act like a fast wheel.
+function panCurve(){
+  let direction=0,last=-Infinity,streak=0;
+  return (steps:number,time:number)=>{
+    const sign=Math.sign(steps);
+    const gap=time-last;
+    const full=Math.abs(steps)>=.8;
+    if(!full||sign!==direction||gap<0||gap>=240)streak=0;
+    else streak=Math.min(5,(streak+1)*clamp((240-gap)/100,0,1));
+    direction=full?sign:0;
+    last=time;
+    const x=streak/5;
+    return steps*(.25+.75*x*x*(3-2*x));
+  };
+}
+
+// A full-speed pan unit moves a fifth of the span. Zoom stays independent.
 function shift(range:Range,steps:number,anchor:number|null,now:number):Range {
   const {from,to}=range;
   const span=to-from;
@@ -19,8 +37,16 @@ export function useTimeline(q:Query){
   const [preview,show]=useState<Range>();
   const latest=useRef(q);
   const lastSent=useRef(-Infinity);
+  const [pan]=useState(panCurve);
   useLayoutEffect(()=>{latest.current=q;});
   const enabled=!!q.data?.range&&!q.hidden;
+  const edge=useRef<ReturnType<typeof edgeSpring>>(undefined);
+  useLayoutEffect(()=>{
+    if(!enabled||!chart.current)return;
+    const spring=edgeSpring(chart.current);
+    edge.current=spring;
+    return ()=>{spring.stop();edge.current=undefined;};
+  },[enabled]);
   useLayoutEffect(()=>{
     const node=chart.current;
     if(!node||!enabled)return;
@@ -47,10 +73,17 @@ export function useTimeline(q:Query){
       lastSent.current=performance.now();
       adjust(next);
     }
-    function move(steps:number,anchor:number|null){
+    function move(steps:number,anchor:number|null,pressure=1){
       const {data,viewport}=latest.current;
       const base=pending??viewport??data?.range;
       if(!data||!base)return;
+      if(anchor===null&&steps<0){
+        const live=!pending&&!latest.current.custom&&!latest.current.paused;
+        const gap=live?0:Math.max(0,data.timestamp+1-base.to);
+        const excess=-steps-gap*5/(base.to-base.from);
+        if(excess>0)edge.current?.pull(excess*pressure);
+        if(!gap)return;
+      }else edge.current?.stop();
       const next=shift(base,steps,anchor,data.timestamp);
       if(next.from===base.from&&next.to===base.to)return;
       pending=next;
@@ -70,7 +103,10 @@ export function useTimeline(q:Query){
       if(!rect.width||!delta)return;
       e.preventDefault();
       const unit=e.deltaMode===1?3:e.deltaMode===2?1:100;
-      move(clamp(delta/unit,-4,4),e.altKey?clamp((e.clientX-rect.left)/rect.width,0,1):null);
+      const steps=clamp(delta/unit,-4,4);
+      const adjusted=pan(e.altKey?0:steps,e.timeStamp);
+      if(e.altKey)move(steps,clamp((e.clientX-rect.left)/rect.width,0,1));
+      else move(adjusted,null,steps/adjusted);
     }
     function key(e:KeyboardEvent){
       if(e.target!==node||e.ctrlKey||e.metaKey||e.altKey)return;

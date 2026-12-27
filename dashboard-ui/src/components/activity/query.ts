@@ -93,6 +93,7 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   // The overview stream announces traffic changes. Query the authoritative
   // filtered snapshot once for both the table and chart, never in parallel.
   const wake=useRef<(() => void)|null>(null);
+  const warmup=useRef<AbortController|null>(null);
   const head=snapshot.recent_requests?.[0];
   const liveIds=snapshot.active_requests?.map(r=>r.seq).join(',');
   useEffect(()=>{wake.current?.();},[head?.seq,head?.status,liveIds]);
@@ -101,6 +102,10 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
     let timer:number;
     const abort=new AbortController();
     async function refresh(){
+      // A live tick may arrive while the idle read is finishing. Cancelling
+      // a running SQLite worker here would force a cold restart on every tick.
+      // Explicit navigation still aborts the buffer immediately via its effect.
+      if(warmup.current){timer=window.setTimeout(refresh,40);return;}
       // Coalesce stream changes arriving after this request's snapshot.
       let pending=false;
       wake.current=()=>{pending=true;};
@@ -148,7 +153,7 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   },[criteria,attempt,hidden,visible,frozen,connected,stopped,visit]);
   const fresh=data&&stopped?(snapshot.recent_requests??[]).filter(r=>r.seq>data.through).length:0;
   return {minutes,liveLength,custom,filter,update,range,drill,data,error,drift,stale,loading,latest,page,turn,
-    viewport,adjust,period:ranges.length>0,
+    viewport,adjust,period:ranges.length>0,warmup,online:connected&&visible,
     moving:connected&&visible&&!hidden&&!stopped&&!custom&&!stale&&!error&&!drift,
     defaults,depth:paging?.stack.length??0,paused:paused||reading||!!paging,hold,cluster,
     canReturnLive:!paused&&paging?.stack.length===1,

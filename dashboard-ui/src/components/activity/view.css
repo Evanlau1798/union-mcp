@@ -77,9 +77,17 @@
   .act-wheels [data-reel-drum]{inset-inline:6px}
 }
 .act-chart{min-width:0}
+.act-chart:has(.act-bins){overflow:clip}
+.act-plot{position:relative;padding-top:23px;overflow:clip}
+.act-ruler{position:absolute;inset-block:0;overflow:clip;pointer-events:none;font-size:11px;font-variant-numeric:tabular-nums}
+.act-ruler-strip{position:absolute;inset:0}
+.act-density{position:absolute;bottom:0;min-height:3px;background:#3884e8aa;border-right:1px solid var(--edge)}
+.act-tick{position:absolute;top:17px;bottom:0;width:1px;background:color-mix(in srgb,currentColor 28%,transparent)}
+.act-tick::before{content:"";position:absolute;width:1px;height:5px;background:currentColor;opacity:.6}
+.act-tick span{position:absolute;bottom:100%;left:0;transform:translateX(-50%);white-space:nowrap;line-height:17px}
+.act-chart :is(.act-strip,.act-bins,.act-ruler-strip){transform-origin:left center;translate:var(--act-pull,0px) 0}
 .act-chart:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.act-chart[aria-busy=true] :is(.act-lanes,.act-bins){opacity:.8}
-.act-chart[aria-busy=true] button{pointer-events:none}
+.act-chart button:disabled{opacity:1;pointer-events:none}
 .act-hint,.act-keys{display:none}
 @media(hover:hover) and (min-width:1024px){
   .act-chart:hover:not(:focus-visible) .act-hint,.act-chart:focus-visible .act-keys{display:inline}
@@ -97,7 +105,6 @@
 .act-bins{display:flex;position:relative;height:76px;gap:2px}
 .act-bins[data-projecting] button{position:absolute;inset-block:0;overflow:clip}
 .act-bins button{flex:1;display:flex;flex-direction:column;justify-content:end;background:var(--wash);cursor:pointer}
-.act-bins button:disabled{pointer-events:none}
 .act-bins button:not(:disabled):hover{background:var(--edge)}
 .act-bins i{display:block;width:100%;min-height:3px;border-radius:4px 4px 0 0;background:#3884e8}
 .act-bins i.act-carried{background:repeating-linear-gradient(135deg,#ce8522 0 3px,#f5bc68 3px 6px)}

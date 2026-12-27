@@ -1,4 +1,4 @@
-import {Activity as Boundary} from 'react';
+import {Activity as Boundary,useEffect,useState} from 'react';
 import {t} from '@/i18n';
 import {useVisitState,useNavigation} from '@/navigation';
 import type {OverviewSnapshot} from '@/types';
@@ -24,6 +24,13 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
   const hasChart=!!data?.range&&(!!data.total||!!q.viewport||!!q.custom);
   const rows=cluster??data?.requests??[];
   const current=!error&&!stale&&!drift;
+  const sliding=!!q.viewport&&loading&&stale&&!error&&!drift;
+  const [slow,setSlow]=useState(false);
+  useEffect(()=>{
+    if(!sliding){setSlow(false);return;}
+    const timer=window.setTimeout(()=>setSlow(true),800);
+    return ()=>window.clearTimeout(timer);
+  },[sliding]);
   const failed=error||(drift?a('紀錄已有變動，請重新整理。'):'');
   const fixed=q.stopped||!current;
   const filtered=Object.entries(q.filter).some(([key,v])=>key!=='showPolls'&&!!v);
@@ -52,7 +59,7 @@ export function ActivityView({snapshot,connected,onUnauthorized}:{
         </>}
         {!connected&&<span role="status">{a('正在重新連線')}</span>}
         {q.fresh>0&&!q.cluster&&<button className="act-link" onClick={q.latest}>{a('新增')} {q.fresh}+</button>}
-        <span className="ml-auto" role="status">{loading?t('更新中…'):data?
+        <span className="ml-auto" role="status">{sliding&&!slow&&data?stamp(data.timestamp,false):loading?t('更新中…'):data?
           (!current?a('目前顯示上次結果')+' · ':q.stopped?t('已暫停 · '):'')+stamp(data.timestamp,false):''}</span>
       </div>
       {failed&&<p role="alert" className="text-sm">{failed} <button className="act-link" onClick={q.latest}>{t('重試')}</button></p>}

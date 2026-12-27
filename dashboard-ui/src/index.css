@@ -173,7 +173,7 @@ button:disabled {opacity:.55}
 .settings-group input[type=range] {max-width:48%;accent-color:#007aff}
 [role=dialog] summary {font-size:14px;cursor:pointer;padding:6px 0}
 [role=dialog] .settings-group{border-radius:16px;background:var(--wash)}
-.time-track{height:56px;position:relative;border-radius:10px;background:repeating-linear-gradient(to right,var(--edge) 0 1px,transparent 1px 25%),var(--wash)}
+.time-track{height:56px;position:relative;border-radius:10px;background:var(--wash)}
 .event{position:absolute;border-radius:5px;min-height:15px;font:600 10px/15px system-ui;color:white;box-shadow:inset 0 1px #ffffff40}
 .event:hover,.event:focus-visible{z-index:1;outline:2px solid var(--accent);outline-offset:1px}
 @media(max-width:639px){
