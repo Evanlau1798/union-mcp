@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ChannelView } from '@/types';
 import { ArchiveDownload } from '@/components/ChatGPTSetup';
+import { MusePermission } from '@/components/MusePermission';
 import { canExport } from '@/components/chatgptArchive';
 import { clientSettings } from '@/components/ConnectionGuide';
 import { FieldLink, OfficialLink } from '@/components/ChannelSetup';
@@ -131,6 +132,7 @@ export function PlatformSetup({
   return <>
     <p>{label(platform === 'desktop' || platform === 'other' ? 'linkWeb' : platform, title(platform))}</p>
     <Launch platform={platform} configure />
+    {platform === 'muse' && <MusePermission url={channel.config.public_url} />}
     {platform === 'muse'
       ? <Transfer name={label('privateChat')} value={label('museInvite',settings)} />
       : <Transfer name="MCP URL" value={settings} />}

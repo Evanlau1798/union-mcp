@@ -3,6 +3,7 @@ import { useNavigation } from '@/navigation';
 import { api } from '@/api';
 import type { ChannelView, RequestView } from '@/types';
 import { CopyButton } from '@/components/CopyButton';
+import { MusePermission } from '@/components/MusePermission';
 import { GlassButton } from '@/components/liquid-glass';
 import { t } from '@/i18n';
 import { Launch } from './Platform';
@@ -113,6 +114,7 @@ export function Verification({platform, channel, complete, inspect}: {
   if (!ticket) return <p role="status">{t('檢查中...')}</p>;
   return <>
     <p>{label(platform === 'chatgpt' || platform === 'gemini' ? 'at' : 'connector')}</p>
+    {platform === 'muse' && <MusePermission url={channel.config.public_url} />}
     <div className="grid min-w-0 gap-1.5">
       <CopyButton inlineFeedback keepTogether={ticket.code} label={label('copyTest')} value={label(platform === 'muse' ? 'verifyTool' : 'challenge', ticket.code)} />
       <time className="muted text-[13px] text-balance" dateTime={new Date(ticket.expires_at).toISOString()}>

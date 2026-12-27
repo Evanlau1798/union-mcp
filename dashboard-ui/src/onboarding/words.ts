@@ -1,6 +1,20 @@
 import { languageState } from '@/i18n';
 
 const phrases = {
+  museHost: ['在 Muse 核對連線主機','Check the connection host in Muse','在 Muse 核对连接主机','Muse で接続先を確認'],
+  museNotifyHost: ['在 Muse 核對通知主機','Check the notification host in Muse','在 Muse 核对通知主机','Muse で通知の接続先を確認'],
+  museAlways: [
+    '想讓 Muse 自動收發訊息？第一次詢問時，先查看詳情。若你信任畫面列出的網域及所有子網域，請選「這個網站一律允許」。',
+    'To send and receive messages automatically, open the details when Muse first asks. Choose “Always allow this site” only if you trust the listed domain and all its subdomains.',
+    '想让 Muse 自动收发消息？首次询问时，先查看详情。如果你信任列出的域名及所有子域名，请选“始终允许此网站”。',
+    'メッセージを自動で送受信するには、初回の確認画面で詳細を開きます。表示されたドメインとすべてのサブドメインを信頼できる場合のみ「このサイトを常に許可」を選んでください。',
+  ],
+  museOnce: [
+    '只想試用可選「允許一次」。下次可能要回到 Muse 批准，訊息才會送出。',
+    'For a trial, choose “Allow once”. You may need to return to Muse to approve the next reply.',
+    '只想试用可选“允许一次”。下次可能需要回到 Muse 批准，消息才能发出。',
+    '試すだけなら「今回のみ許可」を選べます。次の返信には Muse で再度承認が必要な場合があります。',
+  ],
   previewAvailable: ['已有新版，請在正式版中更新。','A newer version is available. Update from your regular installation.','已有新版，请在正式版中更新。','新しいバージョンがあります。通常版から更新してください。'],
   previewNotice: ["體驗版使用獨立資料。你可以檢查版本或關閉控制台。區網連入、寄信、安裝更新、全部重啟與解除安裝已停用。","This preview uses separate data. You can check the version or close the dashboard. LAN, email, installing updates, restarting all services and uninstalling are disabled.","体验版使用独立数据。你可以检查版本或关闭控制台。局域网接入、发信、安装更新、重启全部服务和卸载已停用。","プレビュー版のデータは個別に保存されます。バージョンの確認と画面の終了は可能です。LAN 接続、メール送信、更新の適用、全サービスの再起動、アンインストールは利用できません。"],
   previewStart: ["隨體驗版啟動，不隨 Windows 啟動","Start only when I open this preview","随体验版启动，不随 Windows 启动","プレビューを開いたときだけ起動"],

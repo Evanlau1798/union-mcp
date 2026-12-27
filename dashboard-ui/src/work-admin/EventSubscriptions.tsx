@@ -1,4 +1,5 @@
 import { MuseChannel } from './MuseChannel';
+import { MusePermission } from '@/components/MusePermission';
 import { inboxLabel as text } from './inboxWords';
 import { pairText as say } from './pairCopy';
 import { botNames } from '@/work/data';
@@ -89,6 +90,7 @@ function MuseWake({ data, subscription, dirty, post }: {
   const instruction = live && !connected && grant?.until === until ? grant : undefined;
   return <section aria-label={w('雲端事件接收')} className="grid min-w-0 gap-2 rounded-2xl bg-(--wash) p-3 wrap-anywhere" data-glass-skip="">
     <h3 className="font-medium">{!live && !paired && !device ? text('museDevice') : w('雲端事件接收')} · {w('實驗性')}</h3>
+    {configured && !paired && !connected && <MusePermission url={data.wake_url} receiver />}
     {!paired && <p>{!data.wake_url && data.local ? text('museSetup') : w('配對 Muse 裝置可長期接收已勾選的私訊與群組訊息。僅將配對指令貼到自己的 Muse 私人對話。')}</p>}
     <p role="status">{paired
       ? <>{w('已配對')} · {new Date(device.paired_at!).toLocaleString(resolved)} · {w(connected ? '連線中' : '離線')}</>

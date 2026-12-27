@@ -10,6 +10,7 @@ import { t, useLanguage } from '@/i18n';
 import { GlassButton, GlassSelect, Switch } from '@/components/liquid-glass';
 import { toast } from '@/components/liquid-glass/glass-toast';
 import { CopyButton } from '@/components/CopyButton';
+import { MusePermission } from '@/components/MusePermission';
 export { CopyButton };
 import { chip, isDots, platformLabel } from './AgentForms';
 import { useBefore } from './Delivery';
@@ -263,6 +264,8 @@ export function BotConnection({ id, platform, setBusy, preferred, receive, manua
             </>}
             {connection.status === 'pending' && link}
             {connection.status === 'pending' && connection.claim?.discovered_at && <p className="muted text-xs">{text('seen')}</p>}
+            {isMuse(platform) && connection.claim && !blocked && !confirm && !stale &&
+              (connection.status === 'pending' || expired) && <MusePermission url={connection.url} />}
             {connection.claim && !blocked && !confirm && (connection.status === 'pending' || expired) &&
               <ClaimInbox key={connection.url} platform={platform} claim={connection.claim}
                 issue={async()=>(await post({action:'issue_claim',agent_id:id,url:connection.url}))?.claim_code} />}
