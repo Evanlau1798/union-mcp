@@ -10,26 +10,19 @@
     if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
         throw (InstallText 'Run this installer in 64-bit PowerShell on Windows x64.' '請在 Windows x64 的 64 位元 PowerShell 執行安裝。' '请在 Windows x64 的 64 位 PowerShell 运行安装程序。' 'Windows x64 の 64 ビット版 PowerShell で実行してください。')
     }
-    $defaultRoot = Join-Path $env:LOCALAPPDATA 'Union MCP'
-    $root = $defaultRoot
+    $root = Join-Path $env:LOCALAPPDATA 'Union MCP'
     $fromMenu = $PSCommandPath -and [IO.Path]::GetFileName($PSCommandPath) -eq 'Union-Maintenance.ps1'
-    if ($fromMenu) {
-        $root = [IO.Path]::GetDirectoryName($PSCommandPath)
-    }
+    if ($fromMenu) { $root = [IO.Path]::GetDirectoryName($PSCommandPath) }
     $product = Join-Path $root 'Union MCP.exe'
     $dataDir = Join-Path $root 'data'
     $settings = Join-Path $dataDir 'union-update.json'
     $startup = Join-Path $dataDir 'union-autostart.json'
     $pointer = Join-Path $root 'current.txt'
     $cache = Join-Path $root 'repair-cache'
-    $readonlyInput = $true
+    $plain = $true; $readonlyInput = $true
     try { $readonlyInput = [Console]::IsInputRedirected } catch {}
-    $plain = $true
     try { $plain = [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or $Host.Name -ne 'ConsoleHost' -or [Environment]::GetCommandLineArgs() -contains '-NonInteractive' } catch {}
-    function ConfirmInstall($text) {
-        $response = Read-Host ($text + ' [y/N]')
-        return ($response -in @('y','yes'))
-    }
+    function ConfirmInstall($text) { return ((Read-Host ($text + ' [y/N]')) -in @('y','yes')) }
     function AssertLocal($path) {
         if ($path -notmatch '^[A-Za-z]:\\' -or $path.Substring(2).Contains(':')) { throw 'path' }
         for ($item = [IO.Path]::GetFullPath($path); $item; $item = [IO.Path]::GetDirectoryName($item)) {
@@ -49,7 +42,8 @@
         }
         if (Test-Path -LiteralPath ($startup+'.update.lock')) { return @{kind='busy'} }
         $config = LoadJson $settings
-        if ($config.portable_root -ne $root -or $config.startup_config -ne $startup) { throw 'ownership' }
+        if ($config.portable_root -isnot [string] -or ![string]::Equals($root,$config.portable_root.TrimEnd('\/'.ToCharArray()),[StringComparison]::OrdinalIgnoreCase) -or
+            $config.startup_config -ne $startup) { throw 'ownership' }
         $app = Join-Path $root 'runtime'
         $versionRoot = Join-Path $root 'versions'
         $node = [string]$config.node_executable
@@ -64,8 +58,7 @@
         if ($node -ne (Join-Path $app 'node.exe')) { throw 'runtime' }
         AssertLocal $app
         AssertLocal $product
-        $services = (LoadJson $startup).services
-        $dash = @($services | Where-Object { $_.name -eq 'union-dashboard' })
+        $dash = @((LoadJson $startup).services | Where-Object { $_.name -eq 'union-dashboard' })
         if ($dash.Count -ne 1 -or $dash[0].executable -ne $node) { throw 'service' }
         if (!(Test-Path -LiteralPath $product) -and !(Test-Path -LiteralPath (Join-Path $root 'runtime')) -and
             !(Test-Path -LiteralPath $versionRoot) -and !(Test-Path -LiteralPath $pointer)) {
@@ -88,64 +81,83 @@
         $legacy = $missing.Count -eq 1 -and $missing[0] -eq 'scripts\maintenance.mjs' -and ![IO.File]::Exists((Join-Path $app 'scripts\start-menu.ps1'))
         return @{kind='installed';legacy=$legacy;app=$app;version=$ver;missing=$missing;node=$node}
     }
+    $plain = $plain -or $env:TERM -eq 'dumb'
+    $vt = !$plain -and $Host.UI.SupportsVirtualTerminal
+    $esc = [char]27
+    if ($vt -and !$env:NO_COLOR) {
+        $accent,$dim,$reset = "$esc[1;36m","$esc[90m","$esc[0m"
+        $highlight,$warn = "$esc[30;106m","$esc[1;33m"
+    } else { $accent=$dim=$reset=$highlight=$warn='' }
+    function Banner($title,$version) {
+        if ($plain -or [Console]::WindowWidth -lt 56 -or [Console]::WindowHeight -lt 18) { return "  U   Union MCP  $version  $title`n  $root" }
+        ""
+        "   ${accent}██  ██${reset}    ${accent}Union MCP${reset}   $version"
+        "   ${accent}██  ██${reset}    $title  ${dim}/  Windows x64${reset}"
+        "   ${accent} ▀▀▀▀ ${reset}    $root"
+    }
     function ShowMenu($info,$state) {
-        $labels = @(
-            (InstallText 'Open dashboard' '開啟控制台' '打开控制台' 'ダッシュボードを開く')
-            (InstallText 'Check for updates' '檢查與更新' '检查与更新' '更新を確認')
-            (InstallText 'Check and repair' '檢查與修復' '检查与修复' '点検と修復')
-            (InstallText 'Uninstall' '解除安裝' '卸载' 'アンインストール')
-            (InstallText 'Exit' '離開' '退出' '終了')
-        )
+        $labels = (InstallText 'Open dashboard|Check for updates|Check and repair|Uninstall|Exit' '開啟控制台|檢查與更新|檢查與修復|解除安裝|離開' '打开控制台|检查与更新|检查与修复|卸载|退出' 'ダッシュボードを開く|更新を確認|点検と修復|アンインストール|終了').Split('|')
         $tips = @(
             (InstallText 'Open on this PC. Keep stopped channels off.' '開啟本機控制台。停用的通道維持關閉。' '打开本机控制台。已停用的通道保持关闭。' '停止中のチャンネルは起動しません。')
-            (InstallText 'Review the version before restarting services.' '先比較版本。確認後才重新啟動服務。' '先比较版本。确认后才重启服务。' 'バージョンを確認してから再起動します。')
+            (InstallText 'Update keeps chats and settings. Services restart.' '更新會保留設定與對話，確認後才重啟服務。' '更新会保留设置和对话，确认后才重启服务。' '設定と会話を残し、確認後に再起動します。')
             (InstallText 'Check files first. Keep your settings and chats.' '先檢查檔案。修復會保留設定和對話。' '先检查文件。修复会保留设置和对话。' 'ファイルを確認し、設定と会話を保持します。')
-            (InstallText 'Keep data by default. Erasure needs confirmation.' '預設保留資料。完整清除需另行確認。' '默认保留数据。彻底清除需另行确认。' 'データの削除には別途確認が必要です。')
+            (InstallText 'Keep settings and chats for reinstall by default.' '預設保留設定與對話供重裝，清除需另行確認。' '默认保留设置和对话供重装，清除需另行确认。' '再インストール用に設定と会話を残します。')
             (InstallText 'Leave this window without further changes.' '離開維護，不再變更。' '退出维护，不再更改。' '変更せずに終了します。')
         )
-        $pos = 0
-        $ids = @('1','2','3','4','0')
-        $accent = if ($env:NO_COLOR) { @{} } else { @{ForegroundColor='Cyan'} }
+        $title,$actions,$impact = (InstallText 'Maintenance|Actions|Before you continue' '維護中心|選擇操作|操作說明' '维护中心|选择操作|操作说明' 'メンテナンス|操作を選択|操作の説明').Split('|')
+        $update = InstallText 'Update required' '須先更新' '需先更新' '更新が必要'
+        $keys,$select = (InstallText 'Move|Select' '移動|確認' '移动|确认' '移動|決定').Split('|')
+        $pos,$ids = [int]$menuResult.Position,'12340'
+        if (!$plain) { Clear-Host }
         while ($true) {
-            $wide = !$plain -and [Console]::WindowWidth -ge 96 -and [Console]::WindowHeight -ge 18
-            if (!$plain) { Clear-Host }
-            Write-Host ("  U   Union MCP    v" + $info.version + '    Windows x64') @accent
-            Write-Host "      $root"
-            Write-Host "      $state"
-            if ($menuResult.Note) { Write-Host ("      "+$menuResult.Note) @accent }
-            if (!$plain) { Write-Host ('  ' + ('-' * [Math]::Min(88,[Math]::Max(8,[Console]::WindowWidth-5)))) @accent }
-            Write-Host ''
-            for ($i=0; $i -lt $labels.Count; $i++) {
-                $label = $labels[$i]
-                $prefix = if (!$plain -and $pos -eq $i) { '  > ' } else { '    ' }
-                $line = $prefix + $ids[$i] + '  ' + $label
-                if ($wide) {
-                    $line += (' ' * [Math]::Max(1,35 - $Host.UI.RawUI.LengthInBufferCells($line))) + '|  '
-                    if ($i -eq 0) { $line += $labels[$pos] }
-                    if ($i -eq 2) { $line += $tips[$pos] }
+            $w,$h = if ($plain) { 0,0 } else { [Console]::WindowWidth,[Console]::WindowHeight }
+            $wide = $w -ge 96 -and $h -ge 18
+            $room = $h -ge 24 -and $w -ge 64
+            $small = !$plain -and ($h -lt 16 -or $w -lt 56)
+            $rule = "   $dim" + ('─' * [Math]::Max(1,[Math]::Min(108,$w-7))) + $reset
+            $locked = $info.legacy -and $pos -in 2,3
+            $tip = if ($locked) { "$warn!  $update$reset" } else { $tips[$pos] }
+            $detail = @("$accent$($labels[$pos])$reset",'','','',''); $detail[2-[int]$room]=$tip
+            $frame = @(
+                if ($small) { "  ${accent}Union MCP${reset}  v$($info.version)" } else { Banner $title "v$($info.version)" }
+                if ($room) { '' }
+                "   $state"
+                if ($menuResult.Note) { "   $accent$($menuResult.Note)$reset" }
+                if (!$plain -and !$small) { $rule }
+                if ($wide) { "   $actions" + (' ' * (33-($actions -replace '[^ -~]','  ').Length)) + $impact }
+                if ($room) { '' }
+                for ($i=0; $i -lt $labels.Count; $i++) {
+                    $label = $labels[$i]
+                    $pad = ' ' * [Math]::Max(1,23-($label -replace '[^ -~]','  ').Length)
+                    $item = "$($ids[$i])   $label$pad"
+                    $line = if (!$plain -and $pos -eq $i) { "   $highlight > $item$reset" } else { "      $item" }
+                    if ($wide) { $line += "${dim}│${reset}  $($detail[$i])" }
+                    $line
+                    if ($room -and $i -lt 4) { if ($wide) { "                                 ${dim}│$reset" } else { '' } }
                 }
-                if (!$plain -and $i -eq $pos) { Write-Host $line @accent } else { Write-Host $line }
-            }
-            Write-Host ''
+                if (!$wide -and !$plain) { "   $tip" }
+                if ($small) { '  ↑↓  1-4   Enter   Esc' }
+                elseif (!$plain) { $rule; "   ${accent}↑↓  1-4${reset} $keys    ${accent}Enter${reset} $select    ${accent}Esc${reset} $($labels[4])" }
+            )
+            if ($vt) { Write-Host ("$esc[H" + ($frame -join "$esc[K`n") + "$esc[J") }
+            else { if (!$plain) { Clear-Host }; Write-Host ($frame -join "`n") }
             if ($readonlyInput) { return '0' }
             if ($plain) {
                 $choice = Read-Host (InstallText 'Choose 1-4 or 0 to exit' '選擇 1-4，或輸入 0 離開' '选择 1-4，或输入 0 退出' '1-4 を選択、0 で終了')
-                if (!$choice -or $choice -notin $ids) { return '0' }
-                Write-Host $tips[[array]::IndexOf($ids,$choice)]
+                if (!$choice -or $choice -notmatch '^[0-4]$') { return '0' }
+                Write-Host $tips[$ids.IndexOf($choice)]
                 return $choice
             }
-            if (!$wide) { Write-Host ('  '+$tips[$pos]) }
-            Write-Host (InstallText '  Up/Down or 1-4   Enter Select   Esc Exit' '  上下鍵或 1-4 選擇   Enter 確認   Esc 離開' '  上下键或 1-4 选择   Enter 确认   Esc 退出' '  上下キー / 1-4 選択   Enter 決定   Esc 終了')
-            $key = [Console]::ReadKey($true)
-            switch ($key.Key.ToString()) {
+            while (![Console]::KeyAvailable -and $w -eq [Console]::WindowWidth -and $h -eq [Console]::WindowHeight) { Start-Sleep -Milliseconds 65 }
+            if (![Console]::KeyAvailable) { continue }
+            switch (($key = [Console]::ReadKey($true)).Key.ToString()) {
                 UpArrow { $pos=($pos+4)%5 }
                 DownArrow { $pos=($pos+1)%5 }
                 Escape { return '0' }
-                Enter { return $ids[$pos] }
+                Enter { $menuResult.Position=$pos; return [string]$ids[$pos] }
                 default {
-                    $digit = [string]$key.KeyChar
-                    if ($digit -eq '0') { return '0' }
-                    if ($digit -in $ids) { $pos = [int]$digit - 1 }
+                    if ($key.KeyChar -eq '0') { return '0' }
+                    if ($key.KeyChar -match '^[1-4]$') { $pos = $ids.IndexOf($key.KeyChar) }
                 }
             }
         }
@@ -172,8 +184,7 @@
             $rsa.FromXmlString('<RSAKeyValue><Modulus>o+5IklAcBODAhIu/tKToQANBk5z4EcRa87NMDVe6mu/3xsL93e0ms75j8ht14xUchxE6+s2KBacpRwFeY2ISKXblVO+K6fRxcscEfDg9DDtykDlHs4psniIN7wSGEPsxfI8oRlC0jrEpyjGlf1DM9G1yRjK7pfytpVSDsvc5Fty6gkK2fAzVLt6inkkeLanpQ/3w5LyYFD9VnfbePz8J7/Xt5UErQItWvd0N6rFC+XtIyoRFn3gN5C/PpWAiXKDxHmMeaYblu4NjVKHuXgtVQ5J2T2//wyJCBH9e9ieayU2nLx/Liw50xM4xGn+iUsyvrvtFp8EifZ5LCQ3PY+JhTzotJUXhp8MtwtZaNp7reP2ApPfWw1Z2WkrCuSpu/QVaLdErBeL5yKFHDp9EZLYEj0TWxkdZAGQBKDJur8q+oUUeYLVlPPU7RTPy8v524jKCbJolOQxZkH3G+j2JFA7YEWKqXuFGCQL5I70mOQ02J9RFCc0iUVVrJOfXWYbg2DHR</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>')
             if (-not $rsa.VerifyData($data, 'SHA256', $sig)) { throw (InstallText 'Invalid package signature' '套件簽章無效' '软件包签名无效' 'パッケージの署名が無効です') }
         } finally { $rsa.Dispose() }
-        $manifest = [Text.Encoding]::UTF8.GetString($data) | ConvertFrom-Json
-        return $manifest
+        return ([Text.Encoding]::UTF8.GetString($data) | ConvertFrom-Json)
     }
     function AssertCache($cache) {
         $manifest = SignedManifest $cache
@@ -184,7 +195,6 @@
     function GetBundle($stage,$release,$local) {
         $tag = $release.tag
         $uri = "https://github.com/Evanlau1798/union-mcp/releases/download/$tag"
-        $file = 'Union-MCP-win-x64.zip'
         function FetchPart($name,$max) {
             $target = Join-Path $stage $name
             if ($local) {
@@ -235,8 +245,7 @@
             $versioned = $folder -ne $root
             if ($versioned) { [void][IO.Directory]::CreateDirectory($folder) }
             $exe = Join-Path $out 'Union MCP.exe'
-            $moved = $false
-            $movedExe = $false
+            $moved,$movedExe = $false,$false
             try {
                 [IO.Directory]::Move($app,$dest)
                 $moved = $true
@@ -313,7 +322,7 @@
             $menuResult.Show = $false
             $choice = ShowMenu $info $status
             $menuResult.Note = InstallText 'Cancelled. No changes made.' '已取消，未變更安裝及資料。' '已取消，未更改安装和数据。' 'キャンセルしました。変更はありません。'
-            if ($info.legacy -and $choice -in @('3','4')) { $menuResult.Note=$status; continue }
+            if ($info.legacy -and $choice -in @('3','4')) { $menuResult.Note=$null; continue }
             if ($choice -eq '0') { return }
             $menuResult.Show = $true
             if (Test-Path -LiteralPath ($startup+'.update.lock')) {
@@ -377,10 +386,8 @@
                 Write-Host (InstallText 'Program removed.' '程式已移除。' '程序已移除。' 'プログラムを削除しました。')
                 if ($action -eq 'uninstall') { Write-Host $dataDir }
                 return
-
             }
-            $local = $false
-            $release = $null
+            $local,$release = $false,$null
             if ($choice -eq '3') {
                 $action = 'repair'
                 Write-Host (InstallText 'Checking startup files…' '正在檢查啟動檔案…' '正在检查启动文件…' '起動ファイルを確認中…')
@@ -437,12 +444,9 @@
     }
     $menuResult = @{Show=$false}
     $oldTls = [Net.ServicePointManager]::SecurityProtocol
-    $savedOptions = $env:NODE_OPTIONS
-    $savedPath = $env:NODE_PATH
-    $savedLanguage = $env:UNION_SETUP_LANGUAGE
+    $savedOptions,$savedPath,$savedLanguage = $env:NODE_OPTIONS,$env:NODE_PATH,$env:UNION_SETUP_LANGUAGE
     try {
-        $env:NODE_OPTIONS = $null
-        $env:NODE_PATH = $null
+        $env:NODE_OPTIONS = $env:NODE_PATH = $null
         try {
             $lang = Join-Path $dataDir 'dashboard\language.json'
             if ([IO.File]::Exists($lang)) {
@@ -464,8 +468,7 @@
         }
         if ($readonlyInput) { Write-Host (InstallText 'Use an interactive PowerShell window to make changes.' '請在互動式 PowerShell 視窗操作。' '请在交互式 PowerShell 窗口操作。' '操作には対話式 PowerShell が必要です。') }
         if ($info.kind -eq 'installed') { Maintain $info; return }
-        Write-Host '  U   Union MCP    Windows x64' -ForegroundColor Cyan
-        Write-Host "      $root"
+        Banner (InstallText 'Setup' '安裝精靈' '安装向导' 'セットアップ') '' | ForEach-Object { Write-Host $_ }
         if ($info.kind -ne 'retained') { Write-Host (InstallText '  Install for this account, then create a local dashboard login.' '  安裝在目前的 Windows 帳戶下，再設定本機控制台帳號。' '  安装到当前 Windows 帐户，然后设置本机控制台帐号。' '  このユーザー用にインストールし、ローカルのログインを設定します。') }
         if ($readonlyInput) { return }
         $prompt = if ($info.kind -eq 'retained') {

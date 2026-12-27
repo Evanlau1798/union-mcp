@@ -36,6 +36,17 @@ test('per-user launch and offline maintenance links are idempotent and scoped to
   assert.equal(list().length,0);
   assert.ok(!existsSync(copy));
 });
+test('shortcut setup recognizes legacy trailing separators and refuses a different root',windows,t=>{
+  const {install,list,data,root}=lab(t);
+  const file=path.join(data,'union-update.json');
+  const config=JSON.parse(readFileSync(file,'utf8'));
+  writeFileSync(file,JSON.stringify({...config,portable_root:root+' copy\\'}));
+  assert.throws(install);
+  assert.equal(list().length,0);
+  writeFileSync(file,JSON.stringify({...config,portable_root:root+'\\'}));
+  install();
+  assert.equal(list().length,2);
+});
 test('preview registration is skipped and foreign shortcuts are not replaced',windows,t=>{
   const {install,list,data,ps,copy}=lab(t);
   ps(['-Command',"$l=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $env:MENU 'Union MCP.lnk'));$l.TargetPath='C:\\Windows\\explorer.exe';$l.Save()"]);

@@ -41,6 +41,21 @@ test('existing installation offers maintenance without downloading or opening a 
   assert.match(text,/1\.3\.0/);
   for(const label of ['Open dashboard','update','repair','Uninstall'])assert.ok(text.toLowerCase().includes(label.toLowerCase()),text);
 });
+test('legacy portable root may end in separators without adopting a different directory',windows,t=>{
+  const {setup,run,root,put}=fixture(t);setup();
+  const file=path.join(root,'data/union-update.json');
+  const config=JSON.parse(readFileSync(file,'utf8'));
+  for(const suffix of ['\\','/']){
+    put('data/union-update.json',{...config,portable_root:root+suffix});
+    const original=readFileSync(file,'utf8');
+    assert.match(run('0'),/Open dashboard/);
+    assert.equal(readFileSync(file,'utf8'),original);
+  }
+  for(const portable_root of [root+' copy\\',root+'\\other\\..\\',[root]]){
+    put('data/union-update.json',{...config,portable_root});
+    assert.match(run('0'),/cannot verify/i);
+  }
+});
 test('retained data offers reinstallation, refusal preserves account and does not fetch',windows,t=>{
   const {root,setup,run}=fixture(t);setup();
   rmSync(path.join(root,'runtime'),{recursive:true});rmSync(path.join(root,'Union MCP.exe'));

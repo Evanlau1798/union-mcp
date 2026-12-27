@@ -28,7 +28,8 @@ if ([IO.File]::Exists($pointer)) {
     if ($id -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid version.' }
     $expected = Join-Path $root "versions\$id\runtime"
 }
-if ($root -ne $meta.portable_root -or $meta.startup_config -ne (Join-Path $data 'union-autostart.json') -or
+if ($meta.portable_root -isnot [string] -or ![string]::Equals($root,$meta.portable_root.TrimEnd('\/'.ToCharArray()),[StringComparison]::OrdinalIgnoreCase) -or
+    $meta.startup_config -ne (Join-Path $data 'union-autostart.json') -or
     $runtime -ne $expected -or $meta.node_executable -ne (Join-Path $runtime 'node.exe')) { throw 'Unverified install.' }
 $exe = PlainLocation (Join-Path $root 'Union MCP.exe')
 if (![IO.File]::Exists($exe)) { throw 'Launcher missing.' }
