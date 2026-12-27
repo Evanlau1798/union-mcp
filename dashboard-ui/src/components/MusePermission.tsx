@@ -8,9 +8,12 @@ export function MusePermission({ url, receiver = false }: { url: unknown; receiv
   const endpoint = URL.parse(url);
   if (!endpoint || endpoint.protocol !== (receiver ? 'wss:' : 'https:') ||
     endpoint.username || endpoint.password) return null;
-  return <aside className="grid min-w-0 gap-1 rounded-xl bg-(--wash) p-3 text-[13px] leading-relaxed wrap-anywhere">
-    <strong className="font-medium">{label(receiver ? 'museNotifyHost' : 'museHost')} <bdi>{endpoint.hostname}</bdi></strong>
-    <p>{label('museAlways')}</p>
-    <p className="muted">{label('museOnce')}</p>
-  </aside>;
+  return <div className="grid min-w-0 gap-1 text-[13px] leading-relaxed wrap-anywhere">
+    <p className="muted">{label(receiver ? 'museNotifyHost' : 'museHost')} <bdi className="font-medium text-(--ink)">{endpoint.hostname}</bdi></p>
+    <details className="muse-grant">
+      <summary className="cursor-pointer text-(--accent)">{label('museScope')}</summary>
+      <p>{label('museAlways')}</p>
+      <p className="muted mt-1">{label('museOnce')}</p>
+    </details>
+  </div>;
 }

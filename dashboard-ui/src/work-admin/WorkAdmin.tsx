@@ -289,7 +289,7 @@ function Panel(props: Props & {
   </>;
 }
 
-const editorSize = 'has-[.bot-tabs]:h-[min(42rem,calc(100dvh-2rem))]! w-[min(38rem,calc(100%-2rem))]!';
+const editorSize = 'bot-editor has-[.bot-tabs]:h-[min(42rem,calc(100dvh-2rem))]! w-[min(38rem,calc(100%-2rem))]!';
 
 export function WorkAdmin(props: Props) {
   useLanguage();

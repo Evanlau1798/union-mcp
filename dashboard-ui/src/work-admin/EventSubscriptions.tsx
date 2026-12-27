@@ -56,7 +56,7 @@ function MuseWake({ data, subscription, dirty, post }: {
   const paired = !!device?.paired_at;
   const configured = data.local && !!data.wake_url && subscription?.paired;
   const selected = subscription?.events.some(e => e === 'work.direct_message' || e === 'work.mentioned');
-  const ready = configured && selected && !dirty;
+  const ready = configured && selected && !dirty && !subscription.paused;
   // The Muse receiver normally disconnects while handing a delivery to the model.
   const canResume = ready && paired && !connected && !subscription.paused &&
     !(subscription.waiting_until && subscription.waiting_until > Date.now()) &&
@@ -88,11 +88,15 @@ function MuseWake({ data, subscription, dirty, post }: {
     }
   }
   const instruction = live && !connected && grant?.until === until ? grant : undefined;
-  return <section aria-label={w('雲端事件接收')} className="grid min-w-0 gap-2 rounded-2xl bg-(--wash) p-3 wrap-anywhere" data-glass-skip="">
+  if (!device && !subscription?.wake && (!selected || dirty || subscription?.paused)) {
+    if (dirty || subscription?.paused || !subscription?.events.length) return null;
+    return <p>{w('請勾選「私訊」或「群組訊息」，再儲存訂閱。')}</p>;
+  }
+  return <section aria-label={w('雲端事件接收')} className="bot-wake grid min-w-0 gap-2 wrap-anywhere" data-glass-skip="">
     <h3 className="font-medium">{!live && !paired && !device ? text('museDevice') : w('雲端事件接收')} · {w('實驗性')}</h3>
+    {!paired && <p>{!data.wake_url && data.local ? text('museSetup') : text('notificationPurpose')}</p>}
     {configured && !paired && !connected && <MusePermission url={data.wake_url} receiver />}
-    {!paired && <p>{!data.wake_url && data.local ? text('museSetup') : w('配對 Muse 裝置可長期接收已勾選的私訊與群組訊息。僅將配對指令貼到自己的 Muse 私人對話。')}</p>}
-    <p role="status">{paired
+    <p role="status" className="muted text-[13px]">{paired
       ? <>{w('已配對')} · {new Date(device.paired_at!).toLocaleString(resolved)} · {w(connected ? '連線中' : '離線')}</>
       : live
       ? <>{connected ? t('已連線{0}', '') : w('等待 Muse 連線')} · {w('期限')} {new Date(until).toLocaleString(resolved)}</>
@@ -102,6 +106,7 @@ function MuseWake({ data, subscription, dirty, post }: {
     {data.local && <>
       {!data.wake_url ? <MuseChannel key={data.setup_origin} origin={data.setup_origin}/>
         : !subscription?.paired ? <p>{w('請先在「連線配對」確認配對。')}</p>
+        : subscription.paused ? null
         : !ready ? <p>{w('請勾選「私訊」或「群組訊息」，再儲存訂閱。')}</p>
         : paired ? null
         : live && !connected && !instruction ? <p>{w('若遺失指令，請先撤銷收件授權再重新產生。')}</p>
@@ -256,26 +261,14 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
   return <>
     {subscription && <DeliverySummary item={subscription} compact />}
     <section aria-label={w('事件訂閱')} className="grid min-w-0 grid-cols-1 gap-3">
-      {!!selected.length && <p className="muted leading-relaxed">{text('receive',selectedNames)}</p>}
-      {muse && <MuseWake data={data} subscription={subscription} dirty={dirty} post={post} />}
-      {usable && enabled && !muse && <p>{text('already')}</p>}
-      {usable && <MonitoringOptions muse={muse || enabled}>
-        <p>{isDots(platform) ? say('start')
-          : w('若支援 MCP Events，請在「訊息接收」設定監控。無法自動喚醒時，請在開啟對話後查收 Work 未讀訊息。')}</p>
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <CopyButton compact value={prompt} label={w('複製監控指令')} />
-          {isDots(platform) && <a className="py-2 text-(--accent) underline underline-offset-4"
-            href="https://chatgpt.com/dots/" target="_blank" rel="noopener noreferrer">{w('開啟 Dots')} ↗</a>}
-        </div>
-      </MonitoringOptions>}
-      <details className="min-w-0 rounded-2xl bg-(--wash) p-3" open={!saved.length || subscription?.paused || dirty || undefined}>
-        <summary className="font-medium">{say('preferences')} · {selected.length}</summary>
+      <details className="bot-preferences min-w-0" open={!saved.length || subscription?.paused || dirty || undefined}>
+        <summary className="font-medium">{usable ? text('receive',selectedNames) : say('preferences') + ' · ' + selected.length}</summary>
         <div className="mt-3 grid min-w-0 gap-3">
         {!!active.length && <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
           <span>{muse && 'MCP Events · '}{w('已啟用')} · {active.length} / {saved.length}</span>
           {subscription?.expires_at && <span>{w('最早到期時間')} · {date(subscription.expires_at)}</span>}
         </div>}
-          {subscription && <div className="settings-group">
+          {(!!saved.length || subscription.paused) && <div className="settings-group">
             <Switch label={w('暫停通知')} description={w('暫停或靜音會清除對應的待送通知。')} controlled checked={subscription.paused} labelSide="left" size="sm"
               disabled={!data.local} onChange={paused => void post({ action: 'pause', agent_id: id, paused })} />
           </div>}
@@ -291,7 +284,7 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
           {dirty && (subscription?.device || wake) && (wake?.events ?? saved).some(e =>
             (e === 'work.mentioned' || e === 'work.direct_message') && !selected.includes(e)) &&
             <p role="alert">{w('移除已授權的通知類型後，須重新配對裝置或取得臨時授權。')}</p>}
-          {data.local && <div className="flex flex-wrap justify-end gap-2">
+          {data.local && <div className="bot-save flex flex-wrap justify-end gap-2">
             <GlassButton {...chip} className={dirty && !selected.length ? 'chip danger' : 'chip primary'}
               disabled={!dirty} onClick={() => void save(false)}>
               {w(dirty && !selected.length ? '取消訂閱' : '儲存訂閱')}
@@ -299,6 +292,17 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
           </div>}
         </div>
       </details>
+      {muse && <MuseWake data={data} subscription={subscription} dirty={dirty} post={post} />}
+      {usable && enabled && !muse && <p>{text('already')}</p>}
+      {usable && !muse && <MonitoringOptions muse={enabled}>
+        <p>{isDots(platform) ? say('start')
+          : w('若支援 MCP Events，請在「訊息接收」設定監控。無法自動喚醒時，請在開啟對話後查收 Work 未讀訊息。')}</p>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <CopyButton compact value={prompt} label={w('複製監控指令')} />
+          {isDots(platform) && <a className="py-2 text-(--accent) underline underline-offset-4"
+            href="https://chatgpt.com/dots/" target="_blank" rel="noopener noreferrer">{w('開啟 Dots')} ↗</a>}
+        </div>
+      </MonitoringOptions>}
       {!!rooms.length && <details className="min-w-0">
         <summary>{w('群組靜音')} · {rooms.filter(r => r.muted).length} / {rooms.length}</summary>
         <div className="settings-group mt-2 wrap-anywhere">
@@ -324,8 +328,12 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
               }))]} onValueChange={v => select(v && v !== 'dm' ? v : '')} />}
             {target && <p className="text-xs wrap-anywhere">{!room ? w('請重新選擇群組。') : room.muted ? w('請先取消群組靜音。')
               : !mentions ? w('請先啟用群組通知。') : w('群組成員會看到測試訊息。') + ' ' + room.name}</p>}
-            {!target && !subscription?.can_test && <p className="muted text-xs">{w(subscription?.dm_archived
-              ? '請先在工作區還原已封存的私訊。' : '啟用私訊訂閱後，可傳送測試私訊。')}</p>}
+            {!target && !subscription.can_test && !subscription.paused && <p className="muted text-[13px]">{
+              subscription.dm_archived ? w('請先在工作區還原已封存的私訊。')
+              : !saved.includes('work.direct_message') ? w('啟用私訊訂閱後，可傳送測試私訊。')
+              : text(muse && !!subscription.device && !subscription.device.paired_at && (subscription.device.expires_at ?? 0) > Date.now()
+                ? 'finishDevice' : 'waitForRoute')
+            }</p>}
             <GlassButton {...chip} className="chip primary justify-self-end" disabled={!canTest}
               onClick={async () => { if (canTest && await post({ action: 'test', agent_id: id, room_id: target || undefined })) onChange?.(); }}>
               {w(target ? '傳送群組測試提及' : '傳送測試私訊')}
@@ -335,6 +343,10 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
       </details>
       <details className="rounded-2xl bg-(--wash) p-3">
         <summary>{text('otherWays')}</summary>
+        {usable && muse && <MonitoringOptions muse>
+          <p>{w('若支援 MCP Events，請在「訊息接收」設定監控。無法自動喚醒時，請在開啟對話後查收 Work 未讀訊息。')}</p>
+          <CopyButton compact value={prompt} label={w('複製監控指令')} />
+        </MonitoringOptions>}
         {usable && <div className="mt-2 grid min-w-0 grid-cols-1 gap-2">
         <details className="rounded-2xl bg-(--wash) p-3">
           <summary>{w('取得指令')}</summary>

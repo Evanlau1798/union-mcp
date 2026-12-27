@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ChannelView } from '@/types';
 import { ArchiveDownload } from '@/components/ChatGPTSetup';
+import { CopyButton } from '@/components/CopyButton';
 import { MusePermission } from '@/components/MusePermission';
 import { canExport } from '@/components/chatgptArchive';
 import { clientSettings } from '@/components/ConnectionGuide';
@@ -39,21 +40,23 @@ export function PlatformSetup({
     const id = channel.config.tunnel_id;
     return <>
       <Launch platform={platform} configure />
-      <ol className="setup-plugin-steps">
-        <li>
-          <p>{label('choosePlugin')}</p>
-          <Transfer name={label('pluginName')} value="Union MCP" />
-        </li>
-        <li>
-          <p>{label('pluginManual')}</p>
-          <Transfer name="Tunnel ID" value={String(id)} />
-          <StepExample name="chatgpt-tunnel" />
-        </li>
-        <li>
-          <p>{label('tunnelAuth')}</p>
-          <p className="font-medium">{label('pluginConnect')}</p>
-        </li>
-      </ol>
+      <div className="setup-tunnel-pair">
+        <ol className="setup-plugin-steps">
+          <li>
+            <p>{label('choosePlugin')}</p>
+            <Transfer name={label('pluginName')} value="Union MCP" />
+          </li>
+          <li>
+            <p>{label('pluginManual')}</p>
+            <Transfer name="Tunnel ID" value={String(id)} />
+          </li>
+          <li>
+            <p>{label('tunnelAuth')}</p>
+            <p className="font-medium">{label('pluginConnect')}</p>
+          </li>
+        </ol>
+        <StepExample name="chatgpt-tunnel" />
+      </div>
       <details>
         <summary>{label('pluginHelp')}</summary>
         <p>{label('pluginPermissions')}</p>
@@ -131,12 +134,18 @@ export function PlatformSetup({
   }
   return <>
     <p>{label(platform === 'desktop' || platform === 'other' ? 'linkWeb' : platform, title(platform))}</p>
-    <Launch platform={platform} configure />
-    {platform === 'muse' && <MusePermission url={channel.config.public_url} />}
-    {platform === 'muse'
-      ? <Transfer name={label('privateChat')} value={label('museInvite',settings)} />
-      : <Transfer name="MCP URL" value={settings} />}
-    {autoRedirect ?? <details open={platform === 'muse'}>
+    {platform === 'muse' ? <>
+      <div className="setup-actions">
+        <CopyButton compact label={label('privateChat')} value={label('museInvite',settings)} />
+        <Launch platform={platform} configure />
+      </div>
+      <details><summary>{label('inspectPrompt')}</summary><p className="select-text">{label('museInvite',settings)}</p></details>
+      <MusePermission url={channel.config.public_url} />
+    </> : <>
+      <Launch platform={platform} configure />
+      <Transfer name="MCP URL" value={settings} />
+    </>}
+    {autoRedirect ?? <details>
       <summary>{label('callback')}</summary>
       {onEnableAutoRedirect && (
         <button type="button" className="setup-link mb-2 text-[13px]" onClick={onEnableAutoRedirect}>

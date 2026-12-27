@@ -29,3 +29,36 @@
   background: #0967df;
 }
 .work-admin [role=switch][aria-checked=true]:has(canvas:not([width]))::before { left: auto; right: 2px; }
+.work-admin :is(.bot-claim, .bot-preferences, .bot-wake) {
+  padding-block: .25rem;
+  border-block: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+}
+.work-admin :is(.bot-claim, .bot-preferences, .bot-wake, .muse-grant) summary {
+  padding-block: .5rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.work-admin .bot-wake { border-top: none; padding-block: 0 .75rem; }
+.work-admin .bot-claim[open] { padding-bottom: .875rem; }
+.work-admin .bot-claim > summary { color: var(--accent); }
+@media (max-width: 640px), (pointer: coarse) {
+  .work-admin :is(.chip, .reset-command, summary) { min-height: 44px; }
+  .work-admin .bot-tabs [role=radio] { min-height: 40px; }
+}
+.bot-editor {
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+}
+@media (max-width: 640px) {
+  .bot-editor { padding: 1rem !important; gap: .625rem !important; }
+}
+@media (max-width: 640px), (max-height: 640px) {
+  .work-admin .bot-save:has(button:enabled) {
+    position: sticky;
+    bottom: 0;
+    padding-block: .35rem;
+    background: light-dark(#f9f9fa, #202125);
+    z-index: 1;
+  }
+  .work-admin .bot-preferences { scroll-padding-bottom: 4rem; }
+  .work-admin .bot-preferences [role=switch] { scroll-margin-bottom: 4rem; }
+}

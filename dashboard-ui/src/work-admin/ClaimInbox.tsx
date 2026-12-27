@@ -17,8 +17,9 @@ export function ClaimInbox({platform, claim, issue}: {
   useEffect(() => {
     if (!fresh || secret?.id !== claim.id) setSecret(undefined);
   }, [fresh, secret, claim.id]);
-  return <section className="grid min-w-0 grid-cols-1 gap-2 rounded-2xl bg-(--wash) p-3">
-    <strong>{text('activate')}</strong>
+  return <details className="bot-claim" open={!!claim.id || !!claim.discovered_at || undefined}>
+    <summary className="font-medium">{text(claim.id || claim.discovered_at ? 'activate' : 'afterLogin')}</summary>
+    <div className="grid min-w-0 grid-cols-1 gap-2">
     <p>{text('challenge',platformLabel(platform))}</p>
     {secret && secret.id === claim.id && fresh ? <>
       <CopyButton compact label={text('copy')} value={text('prompt',secret.code)} className="justify-self-start" />
@@ -29,5 +30,6 @@ export function ClaimInbox({platform, claim, issue}: {
         {text(claim.id ? 'newCode' : 'issueCode')}
       </GlassButton>
     </>}
-  </section>;
+    </div>
+  </details>;
 }

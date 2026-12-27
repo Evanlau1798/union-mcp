@@ -25,7 +25,7 @@ const phrases = {
   errUpstream:['無法確認此帳戶的 Access 組織，請重試。','Could not inspect this account’s Access organization. Try again.','无法确认该账户的 Access 组织，请重试。','このアカウントの Access 組織を確認できません。再試行してください。'],
   notStarted:['通道已建立，但啟動未確認。請查看通道服務，不要重新建立。','Channel created, but startup was not confirmed. Check its services; do not provision again.','通道已建立，但启动未确认。请检查服务，不要重复创建。','チャネルを作成しましたが、起動は未確認です。再作成せずサービスを確認してください。'],
   callbacks:['建立時確認的 OAuth 回呼','OAuth callbacks confirmed at creation','创建时确认的 OAuth 回调','作成時に確認した OAuth コールバック'],
-  noCallbacks:['尚無已確認的 OAuth 回呼，請核對平台提供的完整網址。','No OAuth callback confirmed. Check the exact URL supplied by the platform.','尚无已确认的 OAuth 回调，请核对平台的完整网址。','OAuth コールバックは未確認です。プラットフォームの正確な URL を確認してください。'],
+  noCallbacks:['如果平台要求新增回呼，請在 Cloudflare 加入平台顯示的完整網址。已能登入就不用再加。','If the platform asks for a callback, add the exact URL it shows in Cloudflare. Skip this if sign-in works.','如果平台要求添加回调，请在 Cloudflare 添加平台显示的完整网址。已能登录就不必再加。','サービスからコールバックを求められたら、表示された URL をそのまま Cloudflare に追加します。ログインできる場合は不要です。'],
   detectedClient:['已偵測，尚未為此通道啟用','Detected, not enabled for this channel','已检测，尚未为此通道启用','検出済み、このチャネルでは未使用です'],
 
   autoChoice: [

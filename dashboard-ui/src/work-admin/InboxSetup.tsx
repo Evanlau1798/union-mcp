@@ -34,6 +34,8 @@ function Capability({channel,usable}: {channel: ChannelView; usable: boolean}) {
   const verified = channel.setup_checks?.filter(c => Object.hasOwn(platformNames, c.platform))
     .map(c => title(c.platform as Platform)).join(' · ');
   return <>
+    {usable && <p role="status">{text('support')} · {text('away')}{' '}{text('depends')}</p>}
+    <details><summary>{text('capabilities')}</summary>
     <dl className="grid min-w-0 grid-cols-1 gap-2 rounded-2xl bg-(--wash) p-3 text-sm">
       {[[text('tool'), verified ? verified + ' · ' + text('ready') : text(usable ? 'continuePair' : 'unknown')],
         [text('who'), text(usable ? 'support' : unavailable)],
@@ -43,6 +45,7 @@ function Capability({channel,usable}: {channel: ChannelView; usable: boolean}) {
           <dd className="min-w-0 text-end wrap-anywhere">{value}</dd>
         </div>)}
     </dl>
+    </details>
     {!compatible && <p>{text(channel.kind === 'stdio_openai_tunnel' ? 'tunnelTools' : 'onlyTools')}</p>}
   </>;
 }

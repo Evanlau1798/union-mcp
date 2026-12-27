@@ -429,13 +429,7 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
               />
             )}
             {page === 'attach' && channel && <>
-              {channel.kind==='http_cloudflare' && <div role="status">
-                {receipt?.id===channel.channel_id && !receipt.started && <p>{cfLabel('notStarted')}</p>}
-                {confirmedUris?.length ? <details><summary>{cfLabel('callbacks')}</summary><ul>{confirmedUris.map(u=><li key={u}><code>{u}</code></li>)}</ul></details>
-                  : <p>{cfLabel('noCallbacks')}</p>}
-              </div>}
-              <details><summary>{label('browserAsk')}</summary>
-                <EgoStatus clients={clients}/><p>{cfLabel('browserAfterCheck')}</p></details>
+              {receipt?.id===channel.channel_id && !receipt.started && <p role="alert">{cfLabel('notStarted')}</p>}
               {diagnosis.pane}
               <ChannelRecovery channel={channel} />
               {!blocked && (recheck ? <>
@@ -447,6 +441,12 @@ function Wizard({ open, first, resume, continueDraft, channels, onCreated, onReq
                   </div>
                 </details>
               </> : <PlatformSetup channel={channel} platform={platform} confirmedUris={confirmedUris} autoRedirect={redirectHelper} onEnableAutoRedirect={enableAutoRedirect} />)}
+              {channel.kind==='http_cloudflare' && <div role="status">
+                {confirmedUris?.length ? <details><summary>{cfLabel('callbacks')}</summary><ul>{confirmedUris.map(u=><li key={u}><code>{u}</code></li>)}</ul></details>
+                  : <p>{cfLabel('noCallbacks')}</p>}
+              </div>}
+              <details><summary>{label('browserAsk')}</summary>
+                <EgoStatus clients={clients}/><p>{cfLabel('browserAfterCheck')}</p></details>
               {!blocked && resume && channel.kind === 'http_cloudflare' && (
                 <button type="button" className="setup-link min-h-8! text-xs" onClick={() => { setCreated(undefined); setForceCfAuto(false); setSkipCfAuto(false); setTrail(['platform']); }}>
                   {label('restartChoice')}

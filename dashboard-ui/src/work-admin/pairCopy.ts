@@ -86,10 +86,10 @@ const messages = {
     "ChatGPT のプラグインでカスタム MCP サーバーを追加し、URL 全体を貼り付けます。アプリに「接続」があれば選んで認可し、ここに戻って確認用の指示を取得してください。",
   ],
   museConnect: [
-    "在 Muse 的私人對話請它新增 MCP 連接器。核對網址後按「連結」，完成授權，再回到這裡取得認領指令。",
-    "Ask Muse to add an MCP connector in a private chat. Check the URL, select Connect and authorize it. Return here to get the pairing prompt.",
-    "在 Muse 的私人对话中请它添加 MCP 连接器。核对网址后点击“连接”，完成授权，再回到这里获取认领指令。",
-    "Muse の非公開チャットで MCP コネクタの追加を依頼します。URL を確認して「接続」を選び、認可後にここで確認用の指示を取得してください。",
+    "保留原本的連接器。請在 Muse 私人對話用專用網址另加一個，讓 Union 辨認這個 Bot。核對網址後按「連結」並授權。",
+    "Keep your existing connector. In a private Muse chat, add a separate connector with the dedicated URL so Union can identify the Bot. Check the URL, then select Connect and authorize it.",
+    "保留原来的连接器。在 Muse 私密对话中，用专用网址另加一个，方便 Union 识别这个 Bot。核对网址后点击“连接”并授权。",
+    "既存のコネクタは残します。Union がこの Bot を識別できるように、Muse の非公開チャットで専用 URL を使って別のコネクタを追加します。URL を確認し、「接続」を選んで許可してください。",
   ],
   callback: [
     '在 Cloudflare Access 的 Managed OAuth 重新導向清單核對完整回呼網址。只加入缺少的網址，保留其他項目。',

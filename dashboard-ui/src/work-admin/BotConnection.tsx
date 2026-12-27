@@ -90,9 +90,13 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
       setBusy(false);
     }
   }
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) alert.current?.scrollIntoView({block: 'nearest'});
+  }, [error]);
   const feedback = <>
     {!data && !failed && <p role="status">{t('載入中…')}</p>}
-    {(failed || error) && <p role="alert">{failed ? w('無法讀取 Work 資料') : error}</p>}
+    {(failed || error) && <p ref={alert} role="alert">{failed ? w('無法讀取 Work 資料') : error}</p>}
     {(!autoRefreshOnly || failed || error) && <GlassButton {...chip} className="chip link justify-self-start" onClick={() => {
       report(''); reload(n => n + 1);
     }}>{failed ? t('重試') : w('重新整理')}</GlassButton>}
@@ -139,12 +143,12 @@ function Setup({ platform: p, stage }: { platform: string; stage: 'channel' | 'l
     w('操作瀏覽器前請先讀取並使用 ego-browser skill。登入、授權與配對確認由我操作。請勿在對話中索取或貼出專屬網址、配對碼、權杖或密碼。'),
   ].join('\n');
   return <div className="grid min-w-0 grid-cols-1 gap-2 text-sm wrap-anywhere">
-    {stage === 'link' && <div className="grid justify-items-start gap-1">
-      <CopyButton compact value={prompt} label={w('複製給 AI 的提示')} />
-      <p className="muted text-xs leading-relaxed">{say('promptHelp')}</p>
-    </div>}
     {(stage !== 'channel' || chapter === 'stdio') && <details className="rounded-2xl bg-(--wash) p-3">
       <summary className="font-medium">{platformLabel(p)} · {w('安裝檢查')}</summary>
+      {stage === 'link' && <div className="mt-2 grid justify-items-start gap-1">
+        <CopyButton compact value={prompt} label={w('複製給 AI 的提示')} />
+        <p className="muted text-xs leading-relaxed">{say('promptHelp')}</p>
+      </div>}
       {stage === 'receive' ? null : chapter === 'stdio' ? <p className="mt-2">{w('不開放外部通道時，請用 stdio 和私下保存的 Work 權杖。遺失時可在「資料」重新配對。請勿將權杖貼到對話中。')}</p> : <>
         <ol className="mt-2 list-decimal space-y-2 pl-5">
           <li>{w('用 Access 登入原則保護 HTTPS 網址，開啟 Managed OAuth 和動態用戶端註冊（DCR）。')}</li>
@@ -232,7 +236,7 @@ export function BotConnection({ id, platform, setBusy, preferred, receive, manua
             : unfinished ? <p role="alert">{text('oldLink')}</p> : <>
             <strong role="status">{connection.status === 'paired' ? w('已配對') + time(connection.paired_at)
               : connection.status === 'requested' ? (expired ? w('已到期') : text('checkRequest')) + time(connection.requested_at)
-              : !blocked && text('firstLink',platformLabel(platform))}</strong>
+              : !blocked && !connection.claim?.id && !connection.claim?.discovered_at && text('firstLink',platformLabel(platform))}</strong>
             {connection.status === 'requested' && connection.last_seen && <p className="muted text-xs">{w('上次連線')}{time(connection.last_seen)}</p>}
             {recovery && !confirm && <div key={recovery.id} className="grid gap-2 rounded-2xl bg-(--wash) p-3">
               <strong role="status">{w(valid ? '收到重新連結要求' : '已到期')} · {platformLabel(platform)}{time(recovery.requested_at)}</strong>
@@ -245,11 +249,13 @@ export function BotConnection({ id, platform, setBusy, preferred, receive, manua
                 </div>
               </> : <p>{w('請在原平台重新登入並使用原網址連線，再回來確認。')}</p>}
             </div>}
-            {!blocked && connection.status === 'pending' &&
+            {!blocked && connection.status === 'pending' && !connection.claim?.id && !connection.claim?.discovered_at &&
               <p>{say(isDots(platform) ? 'dotsConnect' : isMuse(platform) ? 'museConnect' : 'confirm')}</p>}
             {connection.status === 'paired' && !recovery && !blocked && <>
               <p>{text('next')}</p>
               <GlassButton {...chip} className="chip primary justify-self-start" onClick={receive}>{say('receive')}</GlassButton>
+              <details><summary>{text('extraOptions')}</summary>
+              <div className="grid min-w-0 gap-3">
               {connection.opened_at ? <p>{say('opened')}{time(connection.opened_at)}</p> : <>
                 <p className="muted leading-relaxed">{say('trial')} {text('pending')}</p>
                 <CopyButton compact value={(isMuse(platform) ? say('museUse') + '\n' : '') + say('check')} label={say('tryNow')} className="justify-self-start" />
@@ -257,12 +263,14 @@ export function BotConnection({ id, platform, setBusy, preferred, receive, manua
               <Switch controlled labelSide="left" size="sm" label={text('wait')} description={text('cost')}
                 checked={!!connection.reply_wait} onChange={enabled=>void post({action:'reply_wait',agent_id:id,
                   url:connection.url,generation:connection.generation,enabled})} />
+              </div></details>
             </>}
             {connection.status === 'requested' && connection.claim?.id && !expired && !confirm && <>
               <p>{text('recheck',platformLabel(platform))}</p>
               <GlassButton {...chip} className="chip primary justify-self-start" onClick={() => change('confirm')}>{w('確認配對')}</GlassButton>
             </>}
-            {connection.status === 'pending' && link}
+            {connection.status === 'pending' && (connection.claim?.id || connection.claim?.discovered_at
+              ? <details><summary>{text('address')}</summary>{link}</details> : link)}
             {connection.status === 'pending' && connection.claim?.discovered_at && <p className="muted text-xs">{text('seen')}</p>}
             {isMuse(platform) && connection.claim && !blocked && !confirm && !stale &&
               (connection.status === 'pending' || expired) && <MusePermission url={connection.url} />}

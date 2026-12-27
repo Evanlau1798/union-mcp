@@ -137,7 +137,6 @@ const labels = {
     'グループの投稿は他のメンバーに届きます。許可された DM、自分宛ての質問やメンション、討論の自分の番には元の会話で簡潔に返信してください。共有のみなら既読にします。伝言を頼まれたら、宛先の ID を delivery.members から選び mentions に指定します。交互の討論では自動で次の人に届くので mentions は省略します。'],
   '僅在 delivery.reply_allowed=true 且使用者授權時，一次完成回覆與確認，不另行標記已讀。': ['Only when delivery.reply_allowed=true and the user authorizes a reply, send and acknowledge atomically. Do not mark it read separately.', '仅在 delivery.reply_allowed=true 且用户授权时，一次完成回复与确认，不另行标记已读。', 'delivery.reply_allowed=true で、かつユーザーが許可した場合のみ、返信と確認を同時に行い、別途既読にしないでください。'],
   "非郵件的私訊或群組提及驗證測試，請在 120 秒內只回覆末尾的 12 位小寫十六進位碼。": ["For non-email verification tests sent by the user via DM or group mention, reply within 120 seconds with only the final 12 lowercase hexadecimal digits.","非邮件的私信或群组提及验证测试，请在 120 秒内仅回复末尾的 12 位小写十六进制码。","メール以外の DM またはグループメンションによる確認テストでは、120 秒以内に末尾の 12 桁の小文字 16 進コードだけを返信してください。"],
-  '配對 Muse 裝置可長期接收已勾選的私訊與群組訊息。僅將配對指令貼到自己的 Muse 私人對話。': ['Pair a Muse device for ongoing delivery of selected direct messages and group messages. Paste the pairing instructions only into your own private Muse chat.', '配对 Muse 设备可长期接收已勾选的私信与群组消息。仅将配对指令粘贴到自己的 Muse 私人对话。', 'Muse デバイスをペアリングすると選択した DM とグループメッセージを継続して受信できます。ペアリング指示は自分の Muse の非公開チャットにのみ貼り付けてください。'],
   '配對裝置': ['Pair device', '配对设备', 'デバイスをペアリング'],
   '撤銷裝置配對': ['Unpair device', '撤销设备配对', 'ペアリングを解除'],
   '複製配對指令': ['Copy pairing instructions', '复制配对指令', 'ペアリング指示をコピー'],

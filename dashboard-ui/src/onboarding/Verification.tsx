@@ -114,22 +114,21 @@ export function Verification({platform, channel, complete, inspect}: {
   if (!ticket) return <p role="status">{t('檢查中...')}</p>;
   return <>
     <p>{label(platform === 'chatgpt' || platform === 'gemini' ? 'at' : 'connector')}</p>
-    {platform === 'muse' && <MusePermission url={channel.config.public_url} />}
     <div className="grid min-w-0 gap-1.5">
       <CopyButton inlineFeedback keepTogether={ticket.code} label={label('copyTest')} value={label(platform === 'muse' ? 'verifyTool' : 'challenge', ticket.code)} />
+    </div>
+    <div className="setup-actions">
+      <Launch platform={platform} />
       <time className="muted text-[13px] text-balance" dateTime={new Date(ticket.expires_at).toISOString()}>
         {label('validUntil', new Date(ticket.expires_at).toLocaleTimeString(document.documentElement.lang || undefined))}
       </time>
     </div>
+    {platform === 'muse' && <MusePermission url={channel.config.public_url} />}
     <div className="setup-waiting" role="status" aria-live="polite">
       <WaitingGraphic />
       <div className="setup-waiting-copy">
         <strong>{label('waitingTitle')}</strong>
-        <span>{label('waitingDetail')}</span>
       </div>
-    </div>
-    <div className="flex flex-wrap items-center justify-between gap-x-2">
-      <Launch platform={platform} />
     </div>
     {platform==='chatgpt' && <p className="muted text-[13px]">{label('reviewVerify')}</p>}
     {slow && <p className="muted text-[13px]" role="status">{label('checkManually')}</p>}
