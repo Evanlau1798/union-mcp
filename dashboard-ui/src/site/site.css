@@ -89,6 +89,9 @@ h3{font-size:25px;letter-spacing:-.03em}
  .guide nav{gap:8px}
  .guide nav [role=radio]{padding-inline:10px;min-width:30px}
 }
+.principle{width:min(92%,860px);margin:clamp(20px,4vw,70px) auto clamp(56px,7vw,108px);text-align:center}
+.principle h2{font-size:clamp(34px,4.4vw,68px)}
+.principle p{max-width:36em;margin:22px auto 28px;text-wrap:balance}
 .feature{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.95fr);align-items:center;gap:5%;width:min(1300px,90%);margin:clamp(64px,10vw,156px) auto}
 .feature:first-of-type{margin-top:18px}
 .feature strong{font-size:16px;color:#315dab}

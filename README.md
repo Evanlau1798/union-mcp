@@ -6,7 +6,7 @@ Union MCP lets AI agents search files, run commands and use other Model Context 
 
 ![Union MCP dashboard overview showing connections and active requests](docs/images/dashboard-overview.png)
 
-*These screenshots show an earlier dashboard layout with synthetic data in place of private information.*
+*The dashboard screenshots use sample channels, files and requests.*
 
 <details>
 <summary>View request traffic and the mobile dashboard</summary>

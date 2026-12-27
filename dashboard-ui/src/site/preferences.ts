@@ -26,7 +26,7 @@ if(!selectedLanguage)window.addEventListener('languagechange',()=>{
 });
 export const t = (en:string,tw:string,cn:string,ja:string) => ({en,'zh-TW':tw,'zh-CN':cn,ja})[locale];
 export const media = (page:string,theme?:ThemeMode) =>
-  '/media/'+(theme==='light'?'light/':'')+(locale==='zh-CN'?'zh-TW':locale)+'/'+page;
+  '/media/'+(theme==='light'?'light/':'')+locale+'/'+page;
 
 export function useMedia(){
   const theme=useGlassAppearance();

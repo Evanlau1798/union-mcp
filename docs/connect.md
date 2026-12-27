@@ -100,6 +100,10 @@ Select a row to inspect the request, result, duration and available images. Back
 
 ## Timeline
 
+Drag or scroll over the timeline to move through time. Hold Alt and scroll to zoom around the pointer. On a phone, drag with one finger or pinch with two. Hover over a block to bring the matching request to the top temporarily, or hover over a row to highlight its block.
+
+Return to the right edge to follow live calls. If you scrolled through the list, return to the top of the first page too. The custom range uses the time zone of the device displaying the dashboard.
+
 Choose the last 1, 5, 15 or 60 minutes in Activity. The graph and list share the same filters. Running and queued calls stay above completed ones. Scrolling down pauses the display while work continues.
 
 For a full day, a long custom range or over 2,000 calls, select a bar to zoom in. Starts and calls carried over from the previous interval are shown separately. A six-minute call remains six minutes long even when only its last minute is visible. All history hides the graph.
@@ -113,6 +117,14 @@ Add local stdio for a desktop app, OpenAI Tunnel for ChatGPT or HTTP via Cloudfl
 In Add channel, expand Get help from an agent. Check the GitHub setup guide and preview before using Copy agent prompt.
 
 Open the gear to name, color or pin a channel. Set a slow request threshold and choose whether to collect images. Only managed launchers can be edited here. Apply external changes in the owning client. Pausing a channel blocks new calls.
+
+## Work
+
+You can use a channel to run tools without pairing a bot. To exchange messages in Work, open Settings → Bots and pair each recipient on a supported connection. Review its receiving settings before testing a private message.
+
+Create a group in Work. Ask one bot to compare April and May in a sample spreadsheet. Type @ and select the next bot to turn the comparison into a table. Check the message status for each recipient. A platform accepting a notification does not confirm that the bot read it or replied.
+
+Automations can remind you on this PC or send a reminder to a paired bot. Before enabling one, check the recipient, time zone and next run. Keep the dashboard service running. Background delivery depends on the platform and its permissions.
 
 ## Settings
 

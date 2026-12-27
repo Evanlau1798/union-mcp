@@ -91,7 +91,7 @@ Validation rules enforced by `src/server-runtime.ts`:
 
 ## Work on local and remote hosts
 
-The development dashboard enables Work locally. It writes the database path, origin and internal managed marker to an eligible HTTP channel's launcher. Restart an older managed channel through the dashboard when prompted. A separate HTTP or stdio process must explicitly opt in with `UNION_MCP_ENABLE_WORK=1` and the same `UNION_MCP_WORK_DB` to use Work. A normal Cloudflare URL remains suitable for tools. For unattended messaging, use the [per-bot setup](connect.md#chatgpt-dots).
+The dashboard enables Work locally. It writes the database path, origin and internal managed marker to an eligible HTTP channel's launcher. Restart an older managed channel through the dashboard when prompted. A separate HTTP or stdio process must explicitly opt in with `UNION_MCP_ENABLE_WORK=1` and the same `UNION_MCP_WORK_DB` to use Work. A normal Cloudflare URL remains suitable for tools. For unattended messaging, use the [per-bot setup](connect.md#chatgpt-dots).
 
 To disable Work, set `UNION_MCP_ENABLE_WORK=0` in the launch environment for the dashboard and every participating service, then restart them. The dashboard hides Work, excludes its controls and returns 404 for its API. A frontend-only build with `VITE_UNION_MCP_ENABLE_WORK=0` hides the interface but cannot disable backend access. Changing the dashboard alone does not stop already-running hosts.
 

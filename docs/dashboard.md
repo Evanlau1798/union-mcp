@@ -4,9 +4,7 @@
 
 Monitor HTTP and stdio hosts from one browser. The dashboard reads their shared SQLite telemetry database. Each host keeps its own credentials, permissions and operation history.
 
-*Earlier dashboard layout.*
-
-![Overview with two online channels and a request duration chart](images/dashboard-overview.png)
+![Overview with three online channels and a request duration chart](images/dashboard-overview.png)
 
 *Screenshots use the real interface with synthetic channels, commands and results.*
 
@@ -62,9 +60,7 @@ LAN access is optional and off by default. Use a trusted Windows **Private** net
 4. Sign in with the dashboard account. Anyone with these credentials can view saved images and manage services. Only a local dashboard session can change LAN access.
 5. Turn the switch off on the PC to disconnect all LAN clients. Timed access ends at the displayed time. Ordinary restarts end sharing. Updates started from a dashboard that supports LAN handover restore **Never** only on the same verified private network and port. Check the new fingerprint before signing back in. The next activation defaults to 8 hours. Windows network events such as an address or profile category change can close sharing early, even on another adapter. A background check also stops sharing if the selected address, prefix or private profile changes or cannot be verified.
 
-*Earlier mobile layout.*
-
-<img src="images/dashboard-mobile.png" width="320" alt="Earlier mobile overview">
+<img src="images/dashboard-mobile.png" width="320" alt="Mobile overview">
 
 On phones, Settings opens a category list. Its subpages keep the bottom navigation visible. Back first closes the current dialog or steps through the wizard. On Overview, scroll down to hide the navigation bar. Scroll up or move keyboard focus to it to bring it back. Reduced motion in Settings or the OS skips transitions.
 
@@ -99,7 +95,7 @@ For background messages, open **Settings → Bots** separately. Select an existi
 
 In Work you can create a group or start a local task. On a phone the menu opens the conversation list. Select a message's delivery status to check each recipient. A notification confirms only that the service accepted it. If a bot is waiting for setup, follow the link to finish pairing or restart the affected channel. If it read the message, check its own platform for pending requests before sending again.
 
-The public v1.3.0 release hides Work. See [Work configuration](configuration.md#work-on-local-and-remote-hosts) for the development build and opt-out controls.
+In v1.4.0 the dashboard enables Work locally by default. Connecting an AI for tool calls does not pair it for messages. See [Work configuration](configuration.md#work-on-local-and-remote-hosts) for managed channels, standalone hosts and opt-out controls.
 
 For an existing Dots subscription or a paired Muse receiver, **Message delivery → Advanced delivery options → Text replies only** provides a prompt to copy into the private setup chat. It asks the receiver to use a text-only context for new notifications. Each context can read one addressed text, acknowledge it or reply in its original conversation. With **Keep listening after a reply** enabled and the receiver's agreement, the bot can wait for the next text in that conversation in intervals of up to 20 seconds. Empty waits never extend the 10-minute window or make the bot available in unrelated rooms. Tasks, images, attachments and computer tools require separate authorization and do not become accessible through these contexts.
 

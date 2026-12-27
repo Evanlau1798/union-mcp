@@ -1,4 +1,4 @@
-import { isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GlassButton } from '../components/liquid-glass/glass-button';
 import { GlassTabs } from '../components/liquid-glass/glass-tabs';
 import { link, t, useMedia } from './preferences';
@@ -66,7 +66,7 @@ export function Guide({install}:{install:ReactNode}){
           '在「設定 → AI 連接」新增通道，選擇要連接的 AI。同一台電腦上的桌面程式可用本機 stdio。',
           '在“设置 → AI 连接”添加通道，选择要连接的 AI。同一台电脑上的桌面客户端可用本机 stdio。',
           '「設定 → AI 接続」でチャンネルを追加し、接続する AI を選びます。同じ PC のアプリにはローカル stdio を使えます。'),
-      panel:<img src={media('channels')+'.jpg'} alt={t('AI connections in an earlier version','舊版 AI 連接','旧版 AI 连接','旧版の AI 接続')}/>,
+      panel:<img src={media('channels')+'.jpg'} alt={t('AI connections','AI 連接','AI 连接','AI 接続')}/>,
     },
     {
       title:t('Connect your client','設定 AI 連線','连接 AI 客户端','アプリを接続'),
@@ -82,7 +82,7 @@ export function Guide({install}:{install:ReactNode}){
           '把精靈提供的測試訊息傳給 AI，再到「活動」查看結果。如果超過目前的時間範圍，請選「查全部紀錄」。',
           '把向导提供的测试消息发给 AI，再到“活动”查看结果。如果超出当前时间范围，请选“查全部记录”。',
           'ウィザードのテストメッセージを AI に送り、「アクティビティ」で結果を確認します。表示期間より前の記録は「全履歴を検索」で探せます。'),
-      panel:<img src={media('traffic')+'.jpg'} alt={t('Activity in an earlier version','舊版活動紀錄','旧版活动记录','旧版のアクティビティ')}/>,
+      panel:<img src={media('traffic')+'.jpg'} alt={t('Search results in Activity','活動搜尋結果','活动搜索结果','アクティビティの検索結果')}/>,
     }
   ];
   const [index,setIndex]=useState(0);
@@ -131,7 +131,6 @@ export function Guide({install}:{install:ReactNode}){
         <span className="step-count">{String(index+1).padStart(2,'0')} / {String(steps.length).padStart(2,'0')}</span>
         <h2>{step.title}</h2>
         <p>{step.text}</p>
-        {isValidElement(step.panel)&&step.panel.type==='img'&&<small>{t('Earlier dashboard layout','舊版控制台畫面','旧版控制台界面','旧版の画面')}</small>}
         <a href={link('docs')}>{t('Agent instructions','AI 助理設定指南','AI 助手配置指南','AI エージェント向けガイド')} →</a>
       </div>
       {step.panel}

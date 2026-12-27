@@ -132,13 +132,13 @@
                     $label = $labels[$i]; $pad = ' ' * [Math]::Max(1,23-($label -replace '[^ -~]','  ').Length)
                     $item = "$($ids[$i])   $label$pad"
                     $line = if (!$plain -and $pos -eq $i) { "   $highlight > $item$reset" } else { "      $item" }
-                    if ($wide) { $line += "${dim}│${reset}  $($detail[$i])" }
+                    if ($wide) { $line += $dim + '│' + "$reset  $($detail[$i])" }
                     $line
-                    if ($room -and $i -lt 4) { if ($wide) { "                                 ${dim}│$reset" } else { '' } }
+                    if ($room -and $i -lt 4) { if ($wide) { "                                 $dim" + '│' + $reset } else { '' } }
                 }
                 if (!$wide -and !$plain) { "   $tip" }
                 if ($small) { '  ↑↓  1-4   Enter   Esc' }
-                elseif (!$plain) { $rule; "   ${accent}↑↓  1-4${reset} $keys    ${accent}Enter${reset} $select    ${accent}Esc${reset} $($labels[4])" }
+                elseif (!$plain) { $rule; "   $accent" + '↑↓' + "  1-4${reset} $keys    ${accent}Enter${reset} $select    ${accent}Esc${reset} $($labels[4])" }
             )
             if ($vt) { Write-Host ("$esc[H" + ($frame -join "$esc[K`n") + "$esc[J") }
             else { if (!$plain) { Clear-Host }; Write-Host ($frame -join "`n") }

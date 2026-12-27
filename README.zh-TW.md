@@ -6,7 +6,7 @@ Union MCP 讓 AI Agent 在你的 Windows 電腦上搜尋檔案、執行命令，
 
 ![Union MCP 控制台總覽，顯示連線狀態與進行中的請求](docs/images/dashboard-overview.png)
 
-*以下截圖及上方總覽取自舊版控制台，畫面中的私人資訊已用合成資料取代。*
+*控制台截圖中的通道、檔案與請求均為示範資料。*
 
 <details>
 <summary>查看請求流量與手機版控制台</summary>
