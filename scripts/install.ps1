@@ -21,7 +21,7 @@
     $cache = Join-Path $root 'repair-cache'
     $plain = $true; $readonlyInput = $true
     try { $readonlyInput = [Console]::IsInputRedirected } catch {}
-    try { $plain = [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or $Host.Name -ne 'ConsoleHost' -or [Environment]::GetCommandLineArgs() -contains '-NonInteractive' } catch {}
+    try { $plain = $env:TERM -eq 'dumb' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or $Host.Name -ne 'ConsoleHost' -or [Environment]::GetCommandLineArgs() -contains '-NonInteractive' } catch {}
     function ConfirmInstall($text) { return ((Read-Host ($text + ' [y/N]')) -in @('y','yes')) }
     function AssertLocal($path) {
         if ($path -notmatch '^[A-Za-z]:\\' -or $path.Substring(2).Contains(':')) { throw 'path' }
@@ -81,21 +81,26 @@
         $legacy = $missing.Count -eq 1 -and $missing[0] -eq 'scripts\maintenance.mjs' -and ![IO.File]::Exists((Join-Path $app 'scripts\start-menu.ps1'))
         return @{kind='installed';legacy=$legacy;app=$app;version=$ver;missing=$missing;node=$node}
     }
-    $plain = $plain -or $env:TERM -eq 'dumb'
-    $vt = !$plain -and $Host.UI.SupportsVirtualTerminal
-    $esc = [char]27
-    if ($vt -and !$env:NO_COLOR) {
-        $accent,$dim,$reset = "$esc[1;36m","$esc[90m","$esc[0m"
-        $highlight,$warn = "$esc[30;106m","$esc[1;33m"
-    } else { $accent=$dim=$reset=$highlight=$warn='' }
+    $vt,$esc = (!$plain -and $Host.UI.SupportsVirtualTerminal),[char]27
+    $accent,$dim,$highlight,$reset = if ($vt -and !$env:NO_COLOR) { "$esc[1m","$esc[2m","$esc[7m","$esc[0m" } else { '','','','' }
     function Banner($title,$version) {
         if ($plain -or [Console]::WindowWidth -lt 56 -or [Console]::WindowHeight -lt 18) { return "  U   Union MCP  $version  $title`n  $root" }
-        ""
-        "   ${accent}██  ██${reset}    ${accent}Union MCP${reset}   $version"
-        "   ${accent}██  ██${reset}    $title  ${dim}/  Windows x64${reset}"
-        "   ${accent} ▀▀▀▀ ${reset}    $root"
+        # Two-by-two cell quadrants trace the split left stem in union.svg.
+        $mark = if ([Console]::WindowHeight -ge 28 -and [Console]::WindowWidth -ge 84) { '▄███▙          ▟███▄|█████▌        ▐█████|█████▌        ▐█████|██▛▀▘         ▐█████|▀  ▄▟▌        ▐█████|▄████▌        ▐█████|▜█████▖      ▗█████▛| ▜██████▄▄▄▄██████▛ |  ▀██████████████▀  |    ▝▀▜██████▛▀▘    ' }
+            elseif ([Console]::WindowHeight -ge 24 -and [Console]::WindowWidth -ge 68) { '▟██▖      ▗██▙|████      ████|█▛▀▘      ████|▗▄▟█      ████|▜███▖    ▗███▛| ▜██████████▛ |  ▝▀▜████▛▀▘  ' }
+            else { '▟█▌    ▐█▙|█▀     ▐██|▄██    ▐██|▜██▄▄▄▄██▛| ▝▜████▛▘ ' }
+        $lines = $mark.Split('|'); $offset = [int][Math]::Floor(($lines.Length-3)/2)
+        $lines[$offset] += "    ${accent}Union MCP${reset}   $version"
+        $lines[$offset+1] += "    $title  ${dim}/${reset}  Windows x64"
+        $lines[$offset+2] += "    $root"
+        foreach ($line in $lines) { "   $line" }
     }
     function ShowMenu($info,$state) {
+        if ($plain -or $readonlyInput) { return MenuLoop $info $state }
+        try { $cursor = [Console]::CursorVisible } catch { return MenuLoop $info $state }
+        try { [Console]::CursorVisible = $false; MenuLoop $info $state } finally { [Console]::CursorVisible = $cursor }
+    }
+    function MenuLoop($info,$state) {
         $labels = (InstallText 'Open dashboard|Check for updates|Check and repair|Uninstall|Exit' '開啟控制台|檢查與更新|檢查與修復|解除安裝|離開' '打开控制台|检查与更新|检查与修复|卸载|退出' 'ダッシュボードを開く|更新を確認|点検と修復|アンインストール|終了').Split('|')
         $tips = @(
             (InstallText 'Open on this PC. Keep stopped channels off.' '開啟本機控制台。停用的通道維持關閉。' '打开本机控制台。已停用的通道保持关闭。' '停止中のチャンネルは起動しません。')
@@ -107,16 +112,13 @@
         $title,$actions,$impact = (InstallText 'Maintenance|Actions|Before you continue' '維護中心|選擇操作|操作說明' '维护中心|选择操作|操作说明' 'メンテナンス|操作を選択|操作の説明').Split('|')
         $update = InstallText 'Update required' '須先更新' '需先更新' '更新が必要'
         $keys,$select = (InstallText 'Move|Select' '移動|確認' '移动|确认' '移動|決定').Split('|')
-        $pos,$ids = [int]$menuResult.Position,'12340'
-        if (!$plain) { Clear-Host }
+        $pos,$ids = [int]$menuResult.Position,'12340'; if (!$plain) { Clear-Host }
         while ($true) {
             $w,$h = if ($plain) { 0,0 } else { [Console]::WindowWidth,[Console]::WindowHeight }
-            $wide = $w -ge 96 -and $h -ge 18
-            $room = $h -ge 24 -and $w -ge 64
+            $wide,$room = ($w -ge 96 -and $h -ge 18),($h -ge 25 -and $w -ge 64)
             $small = !$plain -and ($h -lt 16 -or $w -lt 56)
             $rule = "   $dim" + ('─' * [Math]::Max(1,[Math]::Min(108,$w-7))) + $reset
-            $locked = $info.legacy -and $pos -in 2,3
-            $tip = if ($locked) { "$warn!  $update$reset" } else { $tips[$pos] }
+            $tip = if ($info.legacy -and $pos -in 2,3) { "$accent!  $update$reset" } else { $tips[$pos] }
             $detail = @("$accent$($labels[$pos])$reset",'','','',''); $detail[2-[int]$room]=$tip
             $frame = @(
                 if ($small) { "  ${accent}Union MCP${reset}  v$($info.version)" } else { Banner $title "v$($info.version)" }
@@ -127,8 +129,7 @@
                 if ($wide) { "   $actions" + (' ' * (33-($actions -replace '[^ -~]','  ').Length)) + $impact }
                 if ($room) { '' }
                 for ($i=0; $i -lt $labels.Count; $i++) {
-                    $label = $labels[$i]
-                    $pad = ' ' * [Math]::Max(1,23-($label -replace '[^ -~]','  ').Length)
+                    $label = $labels[$i]; $pad = ' ' * [Math]::Max(1,23-($label -replace '[^ -~]','  ').Length)
                     $item = "$($ids[$i])   $label$pad"
                     $line = if (!$plain -and $pos -eq $i) { "   $highlight > $item$reset" } else { "      $item" }
                     if ($wide) { $line += "${dim}│${reset}  $($detail[$i])" }
@@ -361,7 +362,7 @@
                 if ($opt -notin @('','1','2')) { continue }
                 $action = 'uninstall'
                 if ($opt -eq '2') {
-                    Write-Host $dataDir -ForegroundColor Yellow
+                    Write-Host "$accent!  $dataDir$reset"
                     if ((Read-Host (InstallText 'Cannot be undone. Type DELETE to erase' '不可復原。輸入 DELETE 才會清除' '无法恢复。输入 DELETE 确认清除' '元に戻せません。消去するには DELETE と入力')) -cne 'DELETE') { continue }
                     $action = 'erase'
                 }
