@@ -101,6 +101,7 @@
 .act-lane .time-track{overflow:clip}
 .act-lane .event:focus-visible{outline-offset:-2px}
 .act-strip{position:absolute;inset:0}
+.act-preview{position:absolute;inset:0;pointer-events:none;overflow:visible;font:600 10px system-ui}
 .act-strip [data-running]::after{
   content:"";position:absolute;top:0;bottom:0;left:calc(100% - 4px);
   width:var(--active-tail,0px);background:inherit;border-radius:0 5px 5px 0

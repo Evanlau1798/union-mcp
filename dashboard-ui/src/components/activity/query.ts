@@ -46,13 +46,17 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
   const stopped=paused||reading||!!paging||!!cluster||!!selected;
   const frozen=stopped&&!!data&&!stale;
   const [attempt,retry]=useState(0);
-  function resetList(){
+  function resetList(panning=false){
+    // Reuse the visible rows and their ResizeObserver during a continuous
+    // pan. A list away from the top still needs a fresh scroll position.
+    if(!panning||visit.listScroll||reading||paging||cluster)reset(n=>n+1);
     group(null);readHistory(false);visit.listScroll=0;
-    reset(n=>n+1);changed(false);fail('');load(true);
+    changed(false);fail('');load(true);
   }
-  function latest(){
-    resetList();hold(false);setPaging(undefined);retry(n=>n+1);
+  function resume(panning=false){
+    resetList(panning);hold(false);setPaging(undefined);retry(n=>n+1);
   }
+  function latest(){resume();}
   function update(part:Partial<Criteria>){
     latest();setFilter(old=>({...old,...part}));
   }
@@ -67,7 +71,7 @@ export function useQuery(snapshot:OverviewSnapshot,connected:boolean,onUnauthori
     else if(!viewport)setRanges(ranges.slice(0,-1));
   }
   function adjust(next:Range){
-    latest();setViewport(next);
+    resume(true);setViewport(next);
   }
   function page(back=false){
     if(back&&paging?.stack.length===1&&!paused){latest();return;}

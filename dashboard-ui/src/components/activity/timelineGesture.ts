@@ -9,6 +9,7 @@ type Gesture={
   update:(range:Range)=>void;
   motion:(mode:'drag'|'coast'|null)=>void;
   pull:(amount:number)=>void;
+  braking:()=>boolean;
 };
 
 // The time under the initial midpoint follows the fingers. Always measure
@@ -99,7 +100,7 @@ export function timelineGesture(node:HTMLElement,actions:Gesture){
     active=false;
   }
   function down(e:PointerEvent){
-    if(!points.size)suppress=!!glide;
+    if(!points.size)suppress=!!glide||actions.braking();
     stopGlide();
     if(e.button!==0||e.defaultPrevented||!(e.target instanceof Element)||!e.target.closest('.act-plot'))return;
     if(points.size){

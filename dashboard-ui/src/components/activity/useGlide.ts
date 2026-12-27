@@ -1,6 +1,12 @@
 import {useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import type {Range} from './query';
 
+export type WheelMotion={
+  duration:number;
+  direction:number;
+  position?:()=>Range;
+};
+
 export function reduced(){
   return document.documentElement.dataset.reduced==='true'||matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -40,7 +46,7 @@ export function edgeSpring(node:HTMLElement){
 
 // Project the whole strip on the compositor. Never regroup all events for
 // each animation frame. A new gesture starts at the current visual position.
-export function useGlide(chart:RefObject<HTMLDivElement|null>,target:Range|undefined,active:boolean){
+export function useGlide(chart:RefObject<HTMLDivElement|null>,target:Range|undefined,active:boolean,wheel:RefObject<WheelMotion>){
   const last=useRef<Range>(undefined);
   const [moving,setMoving]=useState(false);
   const from=target?.from,to=target?.to;
@@ -59,12 +65,23 @@ export function useGlide(chart:RefObject<HTMLDivElement|null>,target:Range|undef
       return;
     }
     const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+    const motion=wheel.current;
+    const inertia=motion.duration>155&&scale===1;
     const animations=Array.from(layers,layer=>layer.animate([
       {transform:`translateX(${100*x}%) scaleX(${scale})`},
       {transform:'translateX(0%) scaleX(1)'},
-    ],{id:'activity-glide',duration:155,easing:'cubic-bezier(.2,.75,.35,1)'}));
+    ],{id:'activity-glide',duration:inertia?motion.duration:155,
+      easing:inertia?'cubic-bezier(.19,.68,.32,1)':'cubic-bezier(.2,.75,.35,1)'}));
+    const position=()=>{
+      const progress=animations[0].effect?.getComputedTiming().progress??1;
+      const ratio=(1-progress)*scale+progress;
+      const left=from-(1-progress)*x*(to-from)/ratio;
+      return {from:Math.round(left),to:Math.round(left+(to-from)/ratio)};
+    };
+    if(inertia)motion.position=position;
     setMoving(true);
     const stop=()=>{
+      motion.position=undefined;
       animations[0].oncancel=null;
       for(const animation of animations)animation.cancel();
       setMoving(false);
@@ -73,15 +90,13 @@ export function useGlide(chart:RefObject<HTMLDivElement|null>,target:Range|undef
     animations[0].oncancel=stop;
     reduce.addEventListener('change',stop);
     return ()=>{
-      const progress=animations[0].effect?.getComputedTiming().progress??1;
-      const ratio=(1-progress)*scale+progress;
-      const left=from-(1-progress)*x*(to-from)/ratio;
-      last.current={from:left,to:left+(to-from)/ratio};
+      last.current=position();
+      motion.position=undefined;
       reduce.removeEventListener('change',stop);
       animations[0].onfinish=null;
       animations[0].oncancel=null;
       for(const animation of animations)animation.cancel();
     };
-  },[chart,from,to,active]);
+  },[chart,from,to,active,wheel]);
   return moving;
 }

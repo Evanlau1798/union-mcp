@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import type {Query,Range} from './query';
-import {edgeSpring} from './useGlide';
+import {edgeSpring,type WheelMotion} from './useGlide';
 import {timelineGesture} from './timelineGesture';
 
 const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n));
@@ -42,12 +42,13 @@ export function useTimeline(q:Query){
   const latest=useRef(q);
   const lastSent=useRef(-Infinity);
   const [pan]=useState(panCurve);
+  const wheelMotion=useRef<WheelMotion>({duration:0,direction:0});
   useLayoutEffect(()=>{
     const old=latest.current;
     latest.current=q;
     // A gesture can span several query commits. Only navigation or an
     // independent change of filters, pause state, etc. should interrupt it.
-    if(q.turn!==old.turn||q.paused!==old.paused){
+    if(q.turn!==old.turn||q.paused!==old.paused||q.viewport!==old.viewport){
       if(!sent.current||q.viewport!==sent.current||q.paused)interrupt.current?.();
       sent.current=undefined;
     }
@@ -95,8 +96,20 @@ export function useTimeline(q:Query){
     function current(){
       return pending??latest.current.viewport??latest.current.data?.range;
     }
+    // The compositor keeps travelling between notches. A grab, reversal or
+    // change of input must start at the visible time, not the destination.
+    function brake(){
+      const wheel=wheelMotion.current;
+      const visible=wheel.position?.();
+      // Consume once. More input can arrive before React commits the stop.
+      wheel.position=undefined;
+      wheel.duration=wheel.direction=0;
+      if(visible)queue(visible);
+    }
     const gesture=timelineGesture(node,{
+      braking:()=>!!wheelMotion.current.position,
       read(){
+        brake();
         const range=current();
         const {data,custom,paused}=latest.current;
         if(!range||!data)return;
@@ -111,11 +124,14 @@ export function useTimeline(q:Query){
       },
       pull:amount=>edge.current?.pull(amount),
     });
-    interrupt.current=()=>{gesture.reset();clear();};
-    function move(steps:number,anchor:number|null,pressure=1){
+    interrupt.current=()=>{wheelMotion.current={duration:0,direction:0};gesture.reset();clear();};
+    function move(steps:number,anchor:number|null,pressure=1,duration=0){
+      if(gesture.busy())return;
+      const wheel=wheelMotion.current;
+      if(!duration||wheel.direction!==Math.sign(steps))brake();
       const {data}=latest.current;
       const base=current();
-      if(!data||!base||gesture.busy())return;
+      if(!data||!base)return;
       if(anchor===null&&steps<0){
         const live=!pending&&!latest.current.custom&&!latest.current.paused;
         const gap=live?0:Math.max(0,data.timestamp+1-base.to);
@@ -125,6 +141,8 @@ export function useTimeline(q:Query){
       }else edge.current?.stop();
       const next=shift(base,steps,anchor,data.timestamp);
       if(next.from===base.from&&next.to===base.to)return;
+      wheel.direction=Math.sign(steps);
+      wheel.duration=duration;
       queue(next);
     }
     function wheel(e:WheelEvent){
@@ -133,16 +151,23 @@ export function useTimeline(q:Query){
       if(!(target instanceof Element))return;
       // Channel names remain a native vertical scroll area for long lists.
       if(target.closest('.act-lanes')&&!target.closest('.time-track'))return;
-      const track=target.closest('.time-track,.act-bins')??node!.querySelector('.time-track,.act-bins')??node!;
-      const rect=track.getBoundingClientRect();
       const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?-e.deltaX:e.altKey?e.deltaY:-e.deltaY;
-      if(!rect.width||!delta)return;
+      if(!delta)return;
+      // Only zoom needs geometry. The bins themselves move during a glide.
+      const rect=e.altKey?(target.closest('.time-track')??node!.querySelector('.act-ruler,.time-track')??node!).getBoundingClientRect():null;
+      if(rect&&!rect.width)return;
       e.preventDefault();
       const unit=e.deltaMode===1?3:e.deltaMode===2?1:100;
       const steps=clamp(delta/unit,-4,4);
       const adjusted=pan(e.altKey?0:steps,e.timeStamp);
-      if(e.altKey)move(steps,clamp((e.clientX-rect.left)/rect.width,0,1));
-      else move(adjusted,null,steps/adjusted);
+      if(rect)move(steps,clamp((e.clientX-rect.left)/rect.width,0,1));
+      else{
+        // Preserve one notch's exact range. Let more of a quick burst travel
+        // after release without generating synthetic wheel events or reads.
+        const notch=e.deltaMode===1||(!e.deltaMode&&!e.deltaX&&(delta%100===0||delta%120===0));
+        const duration=notch?Math.round(180+320*adjusted/steps):0;
+        move(adjusted,null,steps/adjusted,duration);
+      }
     }
     function key(e:KeyboardEvent){
       if(e.target!==node||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -160,11 +185,12 @@ export function useTimeline(q:Query){
     return ()=>{
       interrupt.current=undefined;
       sent.current=undefined;
+      wheelMotion.current={duration:0,direction:0};
       gesture.dispose();
       clear();
       node.removeEventListener('wheel',wheel);
       node.removeEventListener('keydown',key);
     };
   },[enabled]);
-  return {chart,preview,motion};
+  return {chart,preview,motion,wheelMotion};
 }

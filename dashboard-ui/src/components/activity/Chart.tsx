@@ -22,6 +22,24 @@ function project(bin:Range,axis:Range){
   return {left:left+'%',width:`max(0px, calc(${right-left}% - 2px))`};
 }
 
+// During navigation events are not actionable until the requested snapshot
+// arrives. Batch their rounded bars by color instead of laying out hundreds
+// of disabled buttons on each input. Idle buttons retain the real labels.
+function previewBars(groups:ReturnType<typeof timelineGroups<Activity>>,width:number,color:(rows:Activity[])=>string){
+  const paths=new Map<string,string>();
+  const labels=[];
+  for(const {left,width:w,lane,events} of groups){
+    const x=left-width,y=lane*18+2,fill=color(events);
+    const path=`M${x+5} ${y}h${w-10}q5 0 5 5v5q0 5 -5 5h-${w-10}q-5 0 -5 -5v-5q0 -5 5 -5Z`;
+    paths.set(fill,(paths.get(fill)??'')+path);
+    if(events.length>1)labels.push(<text key={events[0].request_id} x={x+w/2} y={y+11}>{events.length}</text>);
+  }
+  return <svg aria-hidden="true" className="act-preview" width="100%" height="100%">
+    {Array.from(paths,([fill,d])=><path key={fill} fill={fill} d={d}/>)}
+    <g fill="white" textAnchor="middle">{labels}</g>
+  </svg>;
+}
+
 function Lane({
   events,
   sources,
@@ -48,6 +66,8 @@ function Lane({
   const ref = useRef<HTMLDivElement>(null),
     [width, setWidth] = useState(300);
   const strip=useStrip(live,from,to,width);
+  const color=(rows:Activity[])=>rows.some(failed)?'#ee534d':queued.has(rows[0].request_id)?'#d98816':
+    rows[0].status==='running'?'#17a478':channelColor(ch);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     observer.observe(ref.current!);
@@ -56,10 +76,11 @@ function Lane({
   return (
     <div ref={ref} className="time-track">
       <div ref={strip} className="act-strip">
-      {timelineGroups(events, updating?from-(to-from):from, updating?to+(to-from):to, updating?3*width:width).map(({ left, width:barWidth, lane, events }) => {
+      {updating?previewBars(timelineGroups(events,from-(to-from),to+(to-from),3*width),width,color):
+      timelineGroups(events,from,to,width).map(({ left, width:barWidth, lane, events }) => {
         const item = events[0],
           multi = events.length > 1;
-        const label = updating ? undefined : multi
+        const label = multi
           ? events.length + t(' 筆活動')
           : (workEnabled && item.bot_id ? botLabel(item.bot_id,sources) + ' · ' : '') + toolLabel(item) + ' · ' + formatTime(item.started_at) + ' · ' +
             (queued.has(item.request_id) ? t('排隊中') : item.duration_ms === null ? requestStatus[item.status].label : activityDuration(item.duration_ms));
@@ -69,15 +90,13 @@ function Lane({
             title={label}
             aria-label={label}
             className="event"
-            disabled={updating}
             data-running={events.some(r=>r.status==='running')||undefined}
             onClick={() => (multi ? group(events) : pick(item))}
             style={{
-              left:updating?left-width:left,
+              left,
               width:barWidth,
               top: lane * 18 + 2,
-              backgroundColor: events.some(failed) ? '#ee534d' : queued.has(item.request_id) ? '#d98816' :
-                item.status === 'running' ? '#17a478' : channelColor(ch),
+              backgroundColor:color(events),
             }}
           >
             {multi ? events.length : ''}
@@ -92,11 +111,11 @@ function Lane({
 
 export function Chart({q,names,sources}:{q:Query;names:Map<string,ChannelView>;sources:Map<string,string>}){
   const {inspect}=useNavigation();
-  const {chart,preview,motion}=useTimeline(q);
+  const {chart,preview,motion,wheelMotion}=useTimeline(q);
   const {data}=q;
   const buffer=useChartBuffer(q);
   const target=preview??(!q.error?q.viewport:undefined)??data?.range;
-  const moving=useGlide(chart,target,!motion&&!!(preview||q.viewport)&&!q.hidden&&!q.error);
+  const moving=useGlide(chart,target,!motion&&!!(preview||q.viewport)&&!q.hidden&&!q.error,wheelMotion);
   if(!data?.range)return null;
   const axis=target??data.range;
   const {events,bins,density}=drawing(data,buffer,axis);
