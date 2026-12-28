@@ -10,6 +10,10 @@ const tag=(s:string)=>createHash('sha256').update(s).digest('hex').slice(0,12);
 export function installTiming(db:DatabaseSync){
   if(!timingEnabled())return;
   db.exec(`
+    CREATE TABLE IF NOT EXISTS work_handshakes(
+      seq INTEGER PRIMARY KEY,actor TEXT REFERENCES agents(id) ON DELETE CASCADE,
+      receiver TEXT,generation INTEGER,confirmed INTEGER,method TEXT,started INTEGER,finished INTEGER,status INTEGER);
+    CREATE INDEX IF NOT EXISTS work_handshake_actor ON work_handshakes(actor,seq);
     CREATE TABLE IF NOT EXISTS work_pickups(
       actor TEXT,msg INTEGER,started INTEGER,retrieved INTEGER,path TEXT,generation INTEGER,receiver TEXT,calls INTEGER,
       PRIMARY KEY(actor,msg),FOREIGN KEY(msg,actor) REFERENCES delivery ON DELETE CASCADE);
@@ -23,6 +27,17 @@ export function installTiming(db:DatabaseSync){
     CREATE INDEX IF NOT EXISTS timing_by_bot ON work_transmissions(actor,attempt);
     CREATE INDEX IF NOT EXISTS timing_recent ON delivery(actor,msg DESC);
   `);
+}
+
+// Keep the request timeline, not an inferred session pair. A connector may initialize concurrently.
+export function recordHandshake(db:DatabaseSync,actor:string,id:string,generation:number,confirmed:boolean,method:string,started:number,status:number){
+  if(!timingEnabled()||!db.isOpen||!['server/discover','initialize'].includes(method))return;
+  try{
+    db.prepare('INSERT INTO work_handshakes(actor,receiver,generation,confirmed,method,started,finished,status) VALUES(?,?,?,?,?,?,?,?)')
+      .run(actor,tag(id),generation,Number(confirmed),method,started,Date.now(),status);
+    db.prepare(`DELETE FROM work_handshakes WHERE actor=? AND seq<=(
+      SELECT seq FROM work_handshakes WHERE actor=? ORDER BY seq DESC LIMIT 1 OFFSET 64)`).run(actor,actor);
+  }catch{/* Diagnostics must not affect MCP requests. */}
 }
 
 export type Pickup={path:'open'|'open_wait'|'wait'|'reply_wait'|'get',started:number};
@@ -102,7 +117,9 @@ function readTiming(db:DatabaseSync,actor:string){
     LEFT JOIN work_handling h USING(msg,actor) LEFT JOIN work_pickups p USING(msg,actor)
     LEFT JOIN work_wake_decisions q USING(msg,actor)
     WHERE d.actor=? AND ((d.state!='cancelled' AND m.state!='cancelled') OR m.sender_id='automation') ORDER BY d.msg DESC LIMIT 50`).all(actor);
-  return {actor:tag(actor),coverage:coverage(waits),waits:waits.map(({room,receiver,...wait})=>({...wait,connection:receiver?String(receiver).slice(0,12):null,room:room===null?null:tag(String(room))})),
+  const handshakes=db.prepare(`SELECT receiver,generation,confirmed,method,started,finished,status
+    FROM work_handshakes WHERE actor=? ORDER BY seq`).all(actor);
+  return {actor:tag(actor),handshakes,coverage:coverage(waits),waits:waits.map(({room,receiver,...wait})=>({...wait,connection:receiver?String(receiver).slice(0,12):null,room:room===null?null:tag(String(room))})),
     deliveries:rows.map(({room_id,uncertain,receiver,...row})=>{
     const run=scheduled?db.prepare(`SELECT r.id,r.rule_id,r.scheduled_at,r.queued_at,r.completed_at,r.reason,r.state
       FROM automation_origins o JOIN automation_runs r ON o.run_id=r.id WHERE o.msg=? AND o.actor=?`).get(row.msg,actor):null;

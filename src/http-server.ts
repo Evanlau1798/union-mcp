@@ -1,3 +1,4 @@
+import { recordHandshake,timingEnabled } from './work-timing.js';
 import { channel } from 'node:diagnostics_channel';
 import { join } from 'node:path';
 import { bindLegacyOwner,botRequest,connectionIssue,paired,connections } from './work-connections.js';
@@ -99,6 +100,11 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         }
         actor=bot.actor;
         guard=()=>bot.confirmed&&paired(events.db,bot.actor,id,bot.generation);
+        const method=body?.method;
+        if(timingEnabled()&&(method==='server/discover'||method==='initialize')){
+          const start=Date.now();
+          outgoing.once('finish',()=>recordHandshake(events.db,bot.actor,id,bot.generation,bot.confirmed,method,start,outgoing.statusCode));
+        }
         if(bot.confirmed){
           let child=bots.get(id);
           if(child&&child.bot?.generation!==bot.generation){

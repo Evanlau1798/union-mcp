@@ -8,6 +8,9 @@ export function initConnections(db:DatabaseSync) {
     actor TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
     id TEXT UNIQUE NOT NULL,origin TEXT NOT NULL,proof TEXT UNIQUE,
     requested_at INTEGER,paired_at INTEGER,last_seen INTEGER);
+    CREATE TABLE IF NOT EXISTS work_away_choice(
+      actor TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+      selected INTEGER NOT NULL,revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS work_channel_only(
       actor TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE);
     CREATE TABLE IF NOT EXISTS work_claims(

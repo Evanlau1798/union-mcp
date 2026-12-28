@@ -210,6 +210,8 @@ export class WorkStore extends WorkDevelopment {
       this.run('INSERT INTO agents(id,name,platform,parent_id,secret,scope) VALUES(?,?,?,?,?,?)',id,clean(i.name||platform,80),platform,parent,hash(token),task);
       if(origin){
         reserveInbox(this.db,id,origin);
+        if(/^muse(\.ai)?$/i.test(platform.trim()))
+          this.run('INSERT INTO work_away_choice VALUES(?,1,0)',id);
         return {agent_id:id};
       }
       return {agent_id:id,token};

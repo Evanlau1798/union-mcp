@@ -1,5 +1,5 @@
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {readJsonBody,sendJson} from './dashboard-http.js';
 import {check,str,num,type Row} from './work-data.js';
 import type {WorkStore} from './work-store.js';
@@ -72,6 +72,17 @@ export function directReceivers({db}:WorkStore) {
   }));
 }
 
+// This preference cannot start a listener, grant a device or change an existing subscription.
+export function awayChoice(db:WorkStore["db"],actor:string){
+  const link=db.prepare(`SELECT c.id,i.generation,a.platform,x.selected,x.revision FROM work_connections c
+    JOIN agents a ON a.id=c.actor LEFT JOIN work_identity i ON c.id=i.id
+    LEFT JOIN work_away_choice x ON x.actor=a.id
+    WHERE c.actor=? AND NOT a.archived AND c.paired_at IS NOT NULL`).get(actor);
+  if(!link||!/^muse(\.ai)?$/i.test(String(link.platform).trim()))return;
+  return {selected:!!link.selected,revision:createHash('sha256')
+    .update(JSON.stringify([actor,link.id,link.generation,link.revision])).digest('hex')};
+}
+
 export async function workSettings(store:WorkStore,path:string,req:IncomingMessage,res:ServerResponse,local:boolean,confirm:(b:unknown)=>boolean,selected?:string){
   const db=store.db;
   if(path==='/api/work/preferences'&&['GET','PUT'].includes(req.method!)){
@@ -92,6 +103,22 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
     }
     sendJson(res,200,{...preferences(db),local});
     return true;
+  }
+  if(path==='/api/work/away'&&req.method==='POST'){
+    const input=await readJsonBody(req) as Row;
+    check(input&&typeof input.selected==='boolean'&&Object.keys(input).length===3);
+    const actor=str(input.agent_id);
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      const current=awayChoice(db,actor);
+      if(!current||current.revision!==input.revision){
+        sendJson(res,409,{code:'STALE_INBOX'});return true;
+      }
+      db.prepare(`INSERT INTO work_away_choice VALUES(?,?,1) ON CONFLICT(actor)
+        DO UPDATE SET selected=excluded.selected,revision=revision+1`).run(actor,Number(input.selected));
+      db.exec('UPDATE config SET rev=rev+1; COMMIT');
+      sendJson(res,200,awayChoice(db,actor));return true;
+    }finally{if(db.isTransaction)db.exec('ROLLBACK')}
   }
   if(path!=='/api/work/events')return false;
   install(db);
@@ -123,6 +150,7 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
     }else if(i.action==='pair_device'||i.action==='revoke_device'){
       check(local);
       ticket=changeDevice(db,actor,i.action==='pair_device',listener);
+      if(i.action==='revoke_device')db.prepare('UPDATE work_away_choice SET selected=0,revision=revision+1 WHERE actor=?').run(actor);
     }else if(i.action==='arm'||i.action==='disarm'){
       check(local);
       ticket=changeWake(db,actor,i.action==='arm',listener);
@@ -183,7 +211,7 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
         (available&&remindWake(db,agent_id,msg,true)));
       return {...row,can_remind};
     });
-    return {agent_id,name:r.name,manual_ticket:!!r.manual_ticket&&state.paired,...state,pending_inbox:store.hasPendingMessage(agent_id),
+    return {agent_id,name:r.name,away:awayChoice(db,agent_id),manual_ticket:!!r.manual_ticket&&state.paired,...state,pending_inbox:store.hasPendingMessage(agent_id),
       dm_archived:!!room?.archived,can_test:can_test||!!(available&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
       waiting_until:r.waiting_until,last_read_at:r.last_read_at,last_retrieved_at:r.last_retrieved_at,
       active:!!active_events.length,active_events,...history,logs};

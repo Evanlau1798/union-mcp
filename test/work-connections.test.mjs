@@ -63,7 +63,7 @@ test('Access verifies the connector before discovery, isolates contexts, and che
   const file=join(root,'work.sqlite');
 
   const prior=process.env;
-  process.env={...prior,UNION_MCP_WORK_DB:file,UNION_MCP_WORK_ROOT:root};
+  process.env={...prior,UNION_MCP_WORK_DB:file,UNION_MCP_WORK_ROOT:root,UNION_MCP_WORK_TIMING:'1'};
 
   const store=new WorkStore(file);
   const socket=createServer().listen(0,'127.0.0.1');
@@ -128,6 +128,9 @@ test('Access verifies the connector before discovery, isolates contexts, and che
   assert.ok(enroll({action:'create'}));
   const address=()=>connections(store.db).find(c=>c.agent_id===fresh.agent_id);
   const endpoint=address().url;
+  const initParams={protocolVersion:'2025-06-18',clientInfo:{name:'not-in-metrics',version:'1.0'},capabilities:{}};
+  await rpc(endpoint,'scanner','server/discover');
+  await rpc(endpoint,'scanner','initialize',initParams);
   const scan=await rpc(endpoint,'scanner','tools/list');
   assert.equal(address().status,'pending','discovery must not link the first scanner');
   assert.ok(JSON.stringify(scan.tools.find(t=>t.name==='context').inputSchema).includes('claim'));
@@ -147,6 +150,20 @@ test('Access verifies the connector before discovery, isolates contexts, and che
   assert.ok(enroll({action:'confirm',url:endpoint,claim_id:address().claim.id}));
   assert.ok((await rpc(endpoint,'verified','tools/call',open)).structuredContent.context_id);
   assert.equal(await rpc(endpoint,'scanner','tools/call',open),403);
+  const {timingReport}=await import('../dist/work-timing.js');
+  const getTiming=()=>timingReport(store.db,fresh.agent_id).handshakes;
+  await rpc(endpoint,'verified','server/discover');
+  await rpc(endpoint,'scanner','initialize');
+  const initialized=await rpc(endpoint,'verified','initialize',initParams);
+  assert.ok(initialized.protocolVersion);
+  const log=getTiming();
+  assert.deepEqual(log.map(x=>x.method),['server/discover','initialize','server/discover','initialize']);
+  assert.deepEqual(log.map(x=>x.confirmed),[0,0,1,1]);
+  assert.equal(log[1].status,200);
+  assert.ok(log[1].finished>=log[0].started);
+  const report=JSON.stringify(log);
+  for(const word of ['not-in-metrics',new URL(endpoint).pathname.split('/')[2],fresh.agent_id,'verified'])
+    assert.ok(!report.includes(word));
   assert.ok(enroll({action:'revoke',url:endpoint}));
   assert.equal(await rpc(endpoint,'verified','tools/call',claim),403);
   let context_id;

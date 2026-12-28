@@ -1,3 +1,4 @@
+import { configureWake } from './dashboard-cloudflare-wake.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
 import { compensateCloudflare, cfProvisionError, type ProvisionStage } from './dashboard-cloudflare-cleanup.js';
@@ -413,6 +414,7 @@ export async function serveCloudflare(
   boundPort: number,
   local: boolean,
   afterMutate: () => void,
+  host?: Parameters<typeof configureWake>[1]["host"],
 ) {
   if (!auth.isActive(session)) {
     sendJson(res, 401, { code: 'UNAUTHORIZED', message: 'Authentication required.' });
@@ -444,6 +446,14 @@ export async function serveCloudflare(
     }
     if (method === 'POST') {
       const body = await readJsonBody(req);
+      if (pathname === '/api/cloudflare/wake' && host) {
+        try {
+          sendJson(res,200,await mutate(()=>configureWake(body,{
+            session,active:()=>auth.isActive(session),channels,port:boundPort,host,tokens:tokenStore
+          })));
+        } finally { afterMutate(); }
+        return;
+      }
       if (pathname === '/api/cloudflare/inspect') {
         sendJson(res, 200, await inspectCloudflare(body, fetch, tokenStore, store));
         return;
