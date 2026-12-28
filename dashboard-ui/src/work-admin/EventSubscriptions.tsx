@@ -1,4 +1,5 @@
 import { DotsBoost, boostLocalHint } from './DotsBoost';
+import { DotsInstructions } from './DotsInstructions';
 import { MuseChannel } from './MuseChannel';
 import { MusePermission } from '@/components/MusePermission';
 import { inboxLabel as text } from './inboxWords';
@@ -324,7 +325,8 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
       </details>
       {!muse && <p role="status" className="muted text-sm">{say('subscribed')} · {active.map(eventName).join(resolved === 'en' ? ', ' : '、') || '0'}</p>}
       {muse && <MuseWake data={data} subscription={subscription} dirty={dirty} post={post} />}
-      {usable && enabled && !muse && <p>{text('already')}</p>}
+      {usable && enabled && !muse && !isDots(platform) && <p>{text('already')}</p>}
+      {usable && isDots(platform) && <DotsInstructions item={subscription} />}
       {data.local && isDots(platform) && <DotsBoost key={id} item={subscription} post={post} disabled={!usable} />}
       {usable && !muse && <MonitoringOptions muse={enabled}>
         <p>{isDots(platform) ? say('start')
