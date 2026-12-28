@@ -2,7 +2,7 @@ import {installTiming,timingEnabled,receiverTag} from './work-timing.js';
 import {initConnections} from './work-inbox-schema.js';
 import {installRoomAvatars,attachRoomAvatars} from './work-room-avatar.js';
 import {installReceipts,attachReceipts} from './work-receipts.js';
-import {discussion,installDiscussion} from './work-discussion.js';
+import {discussion,installDiscussion,groupState} from './work-discussion.js';
 import {ignoredReason,inboxPageMax,inboxWaitMax} from './work-mcp-contracts.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {allowsDepth,groupBots} from './work-sharing.js';
@@ -271,7 +271,7 @@ export class WorkData {
     const id=String(room.id);
     return !!this.get(`SELECT 1 FROM members m LEFT JOIN agents a ON a.id=m.actor
       WHERE m.room=? AND m.actor!=? AND (NOT a.archived OR (m.actor='user' AND ?='group'))`,id,actor,String(room.kind))
-      &&allowsDepth(this.db,this.nextDepth(id,message));
+      &&allowsDepth(this.db,this.nextDepth(id,message),id);
   }
   deliveryView(actor:string,input:Row,get:boolean,receiver?:Receiver){
     const id=get?input.message_id:input.inbox_message_id,after=get?input.after:input.inbox_after;
@@ -318,7 +318,7 @@ export class WorkData {
       .map(r=>{
         const members=this.all('SELECT actor FROM members WHERE room=?',String(r.id)).map(a=>a.actor);
         const orphaned=this.orphanedDM(r,members);
-        return {...r,pinned:!!r.pinned,archived:!!r.archived||orphaned,members,...(orphaned?{orphaned:true}:{})};
+        return {...r,...(actor==='user'&&r.kind==='group'?groupState(this.db,String(r.id)):{}),pinned:!!r.pinned,archived:!!r.archived||orphaned,members,...(orphaned?{orphaned:true}:{})};
       });
     if(actor==='user')attachRoomAvatars(this.db,rooms);
     const tasks=this.all('SELECT * FROM tasks WHERE '+this.visible(actor)+' ORDER BY created_at DESC',...params);

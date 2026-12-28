@@ -1,6 +1,6 @@
 import {reserveInbox} from './work-inbox-schema.js';
 import { removeAgent, removeChat } from './work-delete.js';
-import {routeDiscussion} from './work-discussion.js';
+import {routeDiscussion,controlGroup} from './work-discussion.js';
 import {attachmentImage,initAttachments,bindAttachments,readAttachment} from './work-attachments.js';
 import {canReadFile,initSharing,readChat,linkMessage,allowsDepth,groupBots,findRoom,share,listShares,enqueue,mail} from './work-sharing.js';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -150,7 +150,7 @@ export class WorkStore extends WorkDevelopment {
     if(reply)check(parent&&parent.state!=='cancelled');
     const recipients=broadcast?groupBots(this.db,room).map(a=>String(a.id)).filter(id=>id!==actor):targets;
     const depth=actor==='user'?0:this.nextDepth(room,parent);
-    if(kind==='message'&&(broadcast||targets.some(a=>a!=='user')))check(allowsDepth(this.db,depth),'Waiting for human input.');
+    if(kind==='message'&&(broadcast||targets.some(a=>a!=='user')))check(allowsDepth(this.db,depth,room),'Waiting for human input.');
     const id=Number(this.run('INSERT INTO messages(room_id,sender_id,text,kind,task_id,reply_to,mentions,created_at,state,image_id,depth) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
       room,actor,clean(text),kind,task,reply,JSON.stringify(targets),Date.now(),'stored',image,depth).lastInsertRowid);
     for(const a of recipients)this.run('INSERT INTO delivery VALUES(?,?,?)',id,a,'stored');
@@ -179,6 +179,10 @@ export class WorkStore extends WorkDevelopment {
       return result;
     }
     if(action==='authorize'){check(!user&&i.tool&&i.digest);return {authorized:true}}
+    if(action==='group_limit'||action==='stop_group'){
+      check(user);
+      return controlGroup(this.db,this.room(actor,str(i.room_id)),i);
+    }
     if(action==='settings'){
       check(user&&typeof i.ask==='boolean');
       this.run('UPDATE config SET ask=?',Number(i.ask));
@@ -288,6 +292,7 @@ export class WorkStore extends WorkDevelopment {
         this.active(id);
         this.run('INSERT INTO members(room,actor) VALUES(?,?)',room,id);
       }
+      if(!peer&&i.use_default_limit===true)this.run('INSERT INTO group_limits SELECT ?,max_chain FROM work_preferences WHERE id=1',room);
       if(i.avatar!==undefined)setRoomAvatar(this.db,actor,{room_id:room,avatar:i.avatar});
       return {room_id:room};
     }

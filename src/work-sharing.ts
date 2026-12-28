@@ -10,6 +10,7 @@ export function initSharing(db:DatabaseSync){
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_shares(source TEXT,target TEXT,PRIMARY KEY(source,target));
     CREATE TABLE IF NOT EXISTS work_pins(room TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS group_limits(room TEXT PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE, value INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS work_preferences(id INTEGER PRIMARY KEY,default_access TEXT,max_chain INTEGER);
     INSERT OR IGNORE INTO work_preferences VALUES(1,'project',10);
     CREATE TABLE IF NOT EXISTS work_event_preferences(actor TEXT PRIMARY KEY,events TEXT);
@@ -32,8 +33,11 @@ export function preferences(db:DatabaseSync){
   return db.prepare('SELECT default_access,max_chain FROM work_preferences WHERE id=1').get()!;
 }
 
-export function allowsDepth(db:DatabaseSync,depth:number){
-  const limit=Number(preferences(db).max_chain);
+export function roomLimit(db:DatabaseSync,room:string){
+  return Number(db.prepare('SELECT value FROM group_limits WHERE room=?').get(room)?.value??preferences(db).max_chain);
+}
+export function allowsDepth(db:DatabaseSync,depth:number,room?:string){
+  const limit=room?roomLimit(db,room):Number(preferences(db).max_chain);
   return limit===0||depth<=limit;
 }
 
@@ -122,7 +126,7 @@ function readPage(db:DatabaseSync,actor:string,i:Row,localRoom?:string){
 
 export function enqueue(db:DatabaseSync,id:number,targets:string[]){
   const m=db.prepare('SELECT * FROM messages WHERE id=?').get(id)!;
-  if(m.kind==='message'&&!allowsDepth(db,Number(m.depth)))return;
+  if(m.kind==='message'&&!allowsDepth(db,Number(m.depth),String(m.room_id)))return;
   const room=String(m.room_id),dm=db.prepare('SELECT kind FROM rooms WHERE id=?').get(room)?.kind==='dm';
   const send=db.prepare('INSERT OR IGNORE INTO work_notifications(actor,msg,kind,room,created) VALUES(?,?,?,?,?)');
   const insert=(actor:string,kind:string)=>send.run(actor,id,'work.'+kind,room,Date.now());

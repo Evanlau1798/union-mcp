@@ -53,6 +53,7 @@ export function RoomEditor({ edit, agents, reload, close, change, enter }: {
         const changed = existing && (members.length !== existing.members.filter(id => id !== 'user').length ||
           members.some(id => !existing.members.includes(id)));
         void save({ action:existing ? 'edit_room' : 'room', room_id:existing?.id, name:name.trim(),
+          ...(!existing&&group&&{use_default_limit:true}),
           ...(group && avatar !== (existing?.avatar ?? '') && { avatar }),
           members:group && (!existing || changed) ? members : undefined });
       }}>

@@ -123,7 +123,7 @@ export function DeliveryDetails({message,room,names,agents,close}:{
     <GlassDialogContent>
       <GlassDialogTitle>{w('交付詳情')} · #{message.id}</GlassDialogTitle>
       <div className="grid min-w-0 gap-2 overflow-auto overscroll-contain text-sm wrap-anywhere" data-glass-skip="">
-        {discussion && <p className="font-medium">{w('討論輪次')} {discussion.turn}/{discussion.total}</p>}
+        {discussion && <p className="font-medium">{w('討論輪次')} {discussion.turn}/{discussion.total || '∞'}</p>}
         {!actors.length ? <p>{w('無收件紀錄')}</p> : !needed ? null : failed ? <div role="alert">
           {w('無法載入通知紀錄')}
           <button type="button" className="wk-link" onClick={() => {fail(false);reload(n=>n+1);}}>{w('重新載入')}</button>

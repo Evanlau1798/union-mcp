@@ -9,6 +9,8 @@ export type Agent = {
   last_seen: number; wake_at: number | null; interval_min: number; until: number | null;
 };
 export type Room = {
+  max_chain?: number;
+  round?: {root_id:number; used:number; total:number; expires_at:number};
   orphaned?: boolean;
   avatar?: string;
   pinned?: boolean;

@@ -102,7 +102,7 @@ export function Receipts({ receipts, group, names, open, discussion }: {
     const actor = discussion?.actor ?? states[0].actor;
     const milestone = states[0]?.milestone;
     const summary = <span role="status">
-      {discussion && <>{w('討論輪次')} {discussion.turn}/{discussion.total} · {w('收件者')} </>}
+      {discussion && <>{!end&&!replies?w('等待輪次').replace('{n}',String(discussion.turn)):w('討論輪次')+' '+discussion.turn+'/'+(discussion.total||'∞')} · {w('收件者')} </>}
       <bdi>{names.get(actor) || actor}</bdi> · {end ? (milestone ? milestone+' · ' : '')+end : states[0]?.label ?? w('無收件紀錄')}
     </span>;
     return open ? details(summary) : <span className="wk-receipts">{summary}</span>;

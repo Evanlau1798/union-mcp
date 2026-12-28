@@ -81,8 +81,14 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
       const mode=input.default_access,n=num(input.max_chain);
       check(mode==='project'||mode==='full');
       check(n===0 ? input.confirm_unlimited===true : [1,3,5,10,20,50].includes(n));
-      db.prepare('UPDATE work_preferences SET default_access=?,max_chain=? WHERE id=1').run(mode,n);
-      db.exec('UPDATE config SET rev=rev+1');
+      db.exec('BEGIN IMMEDIATE');
+      try{
+        // Older groups have no explicit row. Snapshot their old default before changing it.
+        db.prepare(`INSERT OR IGNORE INTO group_limits SELECT rooms.id,max_chain FROM rooms,work_preferences
+          WHERE kind='group' AND work_preferences.id=1 AND max_chain<>?`).run(n);
+        db.prepare('UPDATE work_preferences SET default_access=?,max_chain=? WHERE id=1').run(mode,n);
+        db.exec('UPDATE config SET rev=rev+1; COMMIT');
+      }catch(error){db.exec('ROLLBACK');throw error}
     }
     sendJson(res,200,{...preferences(db),local});
     return true;

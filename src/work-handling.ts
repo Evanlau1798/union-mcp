@@ -211,8 +211,13 @@ export function standby(db:DatabaseSync,actor:string,room?:string){
     AND m.sender_id!='automation' AND NOT EXISTS(
       SELECT 1 FROM messages original WHERE original.id=m.reply_to AND original.sender_id='automation')
     AND ${enabled('a.actor','a.room')} ${probes} ${mail}
+    AND m.created_at>$since
+    AND NOT EXISTS(SELECT 1 FROM work_discussion t JOIN group_rounds g ON g.root=t.root
+      WHERE t.msg IN (m.id,m.reply_to) AND NOT EXISTS(
+        SELECT 1 FROM work_discussion latest WHERE latest.root=t.root AND latest.expires>$clock
+        AND latest.msg=(SELECT id FROM messages WHERE room_id=m.room_id AND kind='message' ORDER BY id DESC LIMIT 1)))
     AND (m.sender_id=$actor OR EXISTS(SELECT 1 FROM delivery d WHERE d.actor=$actor AND d.msg=m.id
-      AND d.state!='cancelled'))`).get({actor,room:room??null})?.last;
+      AND d.state!='cancelled'))`).get({actor,room:room??null,since:now-600000,clock:now})?.last;
   const active_until=last==null?null:Number(last)+600000;
   return {active_until,wait_ms:Math.max(0,Math.min(20000,Number(active_until)-now))};
 }

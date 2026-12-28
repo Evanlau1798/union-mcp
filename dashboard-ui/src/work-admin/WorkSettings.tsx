@@ -1,3 +1,4 @@
+import { w as chat } from '../work/words';
 import { isolatedPreview } from '@/features';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError, request } from '@/api';
@@ -131,10 +132,10 @@ function Controls({initial}:{initial:Preferences}){
         onValueChange={value => { if (value === 'project' || value === 'full') setAccess(value); }}
         options={[{ value: 'project', label: d('專案內可寫') }, { value: 'full', label: d('完整存取') }]} />
       <p role="status" className={full ? 'text-sm text-red-700 dark:text-red-300' : 'muted text-xs'}>{accessNote}</p>
-      <GlassSelect label={w('Bot 連續回覆上限')} tempo="quick" disabled={!local}
+      <GlassSelect label={w('Bot 連續回覆上限')+' · '+chat('新群組預設')} tempo="quick" disabled={!local}
         value={validLimit ? String(chain) : null} placeholder={String(chain)}
         onValueChange={value => { if (value) setChain(Number(value)); }}
-        options={replyLimits.map(n => ({ value: String(n), label: n ? String(n) : w('無限制') }))} />
+        options={replyLimits.map(n => ({ value: String(n), label: n===1?chat('僅回覆使用者'):n ? String(n) : w('無限制') }))} />
       <p role="status" className={unlimited ? 'text-sm text-red-700 dark:text-red-300' : 'muted text-xs'}>{limitNote}</p>
     </div>
     {local && (access !== saved.default_access || chain !== saved.max_chain) &&

@@ -39,9 +39,9 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   }, [reply]);
 
   const mentions=[...new Set(picker.hits.map(h=>h.id))];
-  const participants=agents.filter(a=>room.members.includes(a.id)&&!a.archived&&!a.scope&&a.id!=='codex');
+  const participants=agents.filter(a=>room.members.includes(a.id)&&!a.archived&&!a.scope&&a.id!=='codex'&&a.id!=='user');
   const pair=mentions.length?mentions:participants.map(a=>a.id);
-  const discuss=room.kind==='group'&&pair.length===2&&pair.every(id=>participants.some(a=>a.id===id))
+  const discuss=room.max_chain!=null&&room.max_chain!==1&&picker.message.length<=2000&&room.kind==='group'&&pair.length===2&&pair.every(id=>participants.some(a=>a.id===id))
     &&!draft.reply&&!draft.files?.length&&!draft.links?.length&&!/union:\/\/session\//i.test(picker.message);
 
   function sent(source:Draft | undefined) {
@@ -52,21 +52,6 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     if (picker.box.current) onSent();
   }
 
-  // A discussion can start without a saved draft. It never uploads files or shares sessions.
-  async function startDiscussion(topic:string) {
-    if (!discuss || sending || picker.composing.current || !picker.box.current) return false;
-    const source = session.get(key) as Draft | undefined;
-    if (source !== draft && (source || draft.text)) return false;
-    setSending(true);
-    try {
-      const result = await change({action:'send',room_id:room.id,text:topic,discussion:true,mentions:pair});
-      if (result) sent(source);
-      return !!result;
-    } finally {
-      setSending(false);
-    }
-  }
-
   async function send() {
     if (sending || picker.composing.current || !ready) return;
     setSending(true);
@@ -75,7 +60,8 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
       const attachments=await files.upload();
       if (!attachments || session.get(key)!==draft) return;
       const result=await change({action:'send',room_id:room.id,text:picker.message.trim()?picker.message:'',
-        attachments,mentions,reply_to:draft.reply?.id});
+        attachments,mentions:discuss?pair:mentions,reply_to:draft.reply?.id,
+        ...(discuss && {auto_turns:room.max_chain})});
       if (result) sent(draft);
     } finally {
       setSending(false);
@@ -90,10 +76,10 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
   const bots=picker.bots;
   return <ChatBox {...files.drop} tools={<>
     {files.button}
-    {discuss && <Discussion key={pair.join(':')} room={room.id} pair={pair} names={botNames(agents)}
-      initial={draft.text} disabled={sending} start={startDiscussion}/>}
+    {room.kind==='group'&&room.max_chain!=null&&<Discussion key={room.id} room={room} disabled={sending}
+      pair={discuss?pair:[]} names={botNames(agents)} change={change}/>}
     <span className="grow"/>
-    {bots && <>
+    {bots && !room.round && <>
       <span className="chat-bots max-sm:sr-only" title={bots}>{w('成員')} · {bots}</span>
       <span aria-hidden="true" title={bots} className="flex shrink-0 items-center gap-1 text-xs text-(--muted) sm:hidden [&_.wk-avatar]:size-6">
         {picker.members.slice(0,2).map(a => <Avatar key={a.id} agent={a}/>)}
