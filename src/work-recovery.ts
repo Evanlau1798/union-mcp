@@ -92,6 +92,8 @@ export function mute(db:DatabaseSync,actor:string,room:string,silent:boolean){
   db.exec('BEGIN IMMEDIATE');
   try{
     db.prepare('INSERT OR IGNORE INTO work_silent VALUES(?,?)').run(actor,room);
+    if(!room&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='work_wake'").get())
+      db.prepare("DELETE FROM work_wake WHERE actor=? AND subscription LIKE 'wss:dots:%'").run(actor);
     for(const table of ['work_notifications','work_recovery','work_wake_pending']){
       if(db.prepare('SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=?').get(table))
         db.prepare(`DELETE FROM ${table} WHERE actor=? AND (?='' OR room=?)`).run(actor,room,room);

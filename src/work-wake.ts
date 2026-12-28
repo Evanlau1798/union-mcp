@@ -1,3 +1,4 @@
+import {boostId,boostSupported} from './dots-boost.js';
 import {attestSender,decide,checkOutbox} from './scheduler/wake.js';
 import {beginAttempt} from './work-timing.js';
 import { randomBytes,randomUUID } from 'node:crypto';
@@ -35,6 +36,11 @@ function setup(db:DatabaseSync) {
       actor TEXT REFERENCES work_wake(actor) ON DELETE CASCADE,
       msg INTEGER REFERENCES messages(id) ON DELETE CASCADE, kind TEXT, room TEXT, created INTEGER,
       attempts INTEGER DEFAULT 0, due INTEGER DEFAULT 0, reminder INTEGER DEFAULT 0, PRIMARY KEY(actor,msg));
+    CREATE TRIGGER IF NOT EXISTS work_boost_replaced AFTER UPDATE OF generation ON work_identity
+      WHEN new.generation IS NOT old.generation BEGIN
+      DELETE FROM work_wake WHERE actor=(SELECT actor FROM work_connections WHERE id=old.id)
+        AND subscription LIKE 'wss:dots:%';
+    END;
     CREATE TRIGGER IF NOT EXISTS work_wake_queue AFTER INSERT ON work_notifications
       WHEN new.kind IN ('work.direct_message','work.mentioned') BEGIN
       INSERT OR IGNORE INTO work_wake_pending(actor,msg,kind,room,created)
@@ -147,14 +153,15 @@ export async function readyWake(db:DatabaseSync,actor?:string) {
     probe.on('error',()=>resolve(false)).end();
   });
   const current=workSource(db,actor).wake;
-  return ok&&current?.origin===config.origin&&current.port===config.port&&current.publicUrl===config.publicUrl?config:undefined;
+  return ok&&current?.origin===config.origin&&current.port===config.port&&current.publicUrl===config.publicUrl
+    ?{...config,boost:String(row.instance).endsWith('.boost1')}:undefined;
 }
 
 export function wakeState(db:DatabaseSync,actor:string,source=workSource(db,actor)) {
   setup(db);
   const now=Date.now();
   const {origin,wake}=source;
-  const row=db.prepare(`SELECT c.paired_at,w.expires,w.live,w.kinds FROM work_connections c
+  const row=db.prepare(`SELECT c.paired_at,w.expires,w.live,w.kinds,w.subscription FROM work_connections c
     LEFT JOIN work_wake w ON w.actor=c.actor AND w.origin=? AND w.expires>? WHERE c.actor=? AND c.origin=?`)
     .get(wake?.origin??'',now,actor,origin??'');
   const device=db.prepare(`SELECT d.paired_at,d.deadline FROM work_wake_devices d
@@ -164,7 +171,7 @@ export function wakeState(db:DatabaseSync,actor:string,source=workSource(db,acto
     ...(device.paired_at?{paired_at:Number(device.paired_at)}:{expires_at:Number(device.deadline)}),
     connected:Number(row?.live)>now
   }}:{}),...(row?.expires&&row.paired_at?{wake:{
-    expires_at:Number(row.expires),connected:Number(row.live)>now,events:JSON.parse(String(row.kinds)) as string[]
+    ...(boostId(row.subscription)?{boost:true,boost_id:String(row.subscription)}:{}),expires_at:Number(row.expires),connected:Number(row.live)>now,events:JSON.parse(String(row.kinds)) as string[]
   }}:{})};
 }
 
@@ -181,16 +188,21 @@ export function changeWake(db:DatabaseSync,actor:string,arm:boolean,config:Liste
     return {};
   }
   check(config);
-  const key='uwake_'+randomBytes(32).toString('hex'),expires=Date.now()+3600000;
-  // Renew an active temporary grant in place so ON DELETE CASCADE cannot discard its leases.
-  const renewed=db.prepare(`UPDATE work_wake SET digest=?,expires=?,live=0,
-    kinds=(SELECT json_group_array(value) FROM (${selected}) WHERE value IN (?,?))
-    FROM work_connections c LEFT JOIN work_event_preferences p ON p.actor=c.actor
-    WHERE work_wake.actor=c.actor AND c.actor=? AND c.paired_at IS NOT NULL AND c.origin=?
-    AND work_wake.origin=? AND work_wake.expires>? AND c.actor NOT IN (SELECT actor FROM work_wake_devices)`)
-    .run(hash(key),expires,direct,mention,actor,config.publicUrl,config.origin,Date.now());
-  if(!renewed.changes)grant(db,actor,config,hash(key),expires);
-  return {wake_instruction:instruction(config.url,key,expires)};
+  db.exec('BEGIN IMMEDIATE');
+  try{
+    check(!boostActive(db,actor));
+    const key='uwake_'+randomBytes(32).toString('hex'),expires=Date.now()+3600000;
+    // Renew an active temporary grant in place so ON DELETE CASCADE cannot discard its leases.
+    const renewed=db.prepare(`UPDATE work_wake SET digest=?,expires=?,live=0,
+      kinds=(SELECT json_group_array(value) FROM (${selected}) WHERE value IN (?,?))
+      FROM work_connections c LEFT JOIN work_event_preferences p ON p.actor=c.actor
+      WHERE work_wake.actor=c.actor AND c.actor=? AND c.paired_at IS NOT NULL AND c.origin=?
+      AND work_wake.origin=? AND work_wake.expires>? AND c.actor NOT IN (SELECT actor FROM work_wake_devices)`)
+      .run(hash(key),expires,direct,mention,actor,config.publicUrl,config.origin,Date.now());
+    if(!renewed.changes)grant(db,actor,config,hash(key),expires);
+    db.exec('COMMIT');
+    return {wake_instruction:instruction(config.url,key,expires)};
+  }finally{if(db.isTransaction)db.exec('ROLLBACK')}
 }
 
 function grant(db:DatabaseSync,actor:string,config:NonNullable<Listener>,digest:string|null,expires:number){
@@ -201,6 +213,10 @@ function grant(db:DatabaseSync,actor:string,config:NonNullable<Listener>,digest:
       SELECT 1 FROM (${selected}) WHERE value IN (?,?))`)
     .run(digest,config.origin,'wss:'+randomUUID(),expires,direct,mention,actor,config.publicUrl,direct,mention);
   check(saved.changes===1);
+}
+
+function boostActive(db:DatabaseSync,actor:string){
+  return !!db.prepare("SELECT 1 FROM work_wake WHERE actor=? AND subscription LIKE 'wss:dots:%' AND expires>?").get(actor,Date.now());
 }
 
 export function changeDevice(db:DatabaseSync,actor:string,arm:boolean,config:Listener):{wake_instruction?:string}{
@@ -214,6 +230,7 @@ export function changeDevice(db:DatabaseSync,actor:string,arm:boolean,config:Lis
   const deadline=Date.now()+300000;
   db.exec('BEGIN IMMEDIATE');
   try{
+    check(!boostActive(db,actor));
     grant(db,actor,config,null,0);
     db.prepare('INSERT INTO work_wake_devices(actor,id,code,deadline) VALUES(?,?,?,?)')
       .run(actor,id,hash(code),deadline);
@@ -263,7 +280,7 @@ export async function startWake(db:DatabaseSync) {
   if(!config)return;
   setup(db);
   checkOutbox(db);
-  const instance=hash(config.publicUrl)+'.'+randomUUID();
+  const instance=hash(config.publicUrl)+'.'+randomUUID()+(boostSupported()?'.boost1':'');
   const server=createServer({headersTimeout:8000,requestTimeout:10000,maxHeaderSize:8192},(req,res)=>{
     if(req.method==='HEAD'&&req.url==='/ready'&&req.headers.host==='127.0.0.1:'+config.port)
       res.writeHead(204,{'x-work-listener':instance}).end();
@@ -328,6 +345,7 @@ export async function startWake(db:DatabaseSync) {
             ws.send(JSON.stringify({message_id:row.msg}));
             db.prepare("UPDATE work_wake_decisions SET state='sent',decided=? WHERE lease=? AND state='sending'").run(time,token);
             beginAttempt(db,String(actor),Number(row.msg),'socket',time);
+            if(boostId(row.subscription))db.prepare('DELETE FROM work_wake WHERE actor=? AND subscription=?').run(actor,row.subscription);
             ws.close(1000);
           }else release?.();
           db.exec('COMMIT');

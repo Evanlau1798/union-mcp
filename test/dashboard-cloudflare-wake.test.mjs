@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {createServer} from 'node:net';
+import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {serveCloudflare} from '../dist/dashboard-cloudflare.js';
@@ -8,10 +10,14 @@ import {claimInbox} from './work-event-fixture.mjs';
 const tunnel='f70a00ad-059a-4dff-bd04-25b72e6f9127',target=tunnel+'.cfargotunnel.com';
 const host='mcp.example.org',origin='https://'+host,notify='notify.example.org';
 const account='a'.repeat(32),zone='b'.repeat(32),app='c'.repeat(32);
-const exact={hostname:notify,path:'^/event$',service:'http://127.0.0.1:59273'};
 const pass={service:'http_status:404'},api='/api/cloudflare/wake';
 
 async function lab(t){
+  const probe=createServer().listen(0,'127.0.0.1');
+  await once(probe,'listening');
+  const port=probe.address().port;
+  await new Promise(resolve=>probe.close(resolve));
+  const exact={hostname:notify,path:'^/event$',service:'http://127.0.0.1:'+port};
   const {db,user}=await fixture(t);
   const {agent_id}=await user('pair',{name:'Muse',platform:'Muse',origin});
   const url=origin+'/bots/'+db.prepare('SELECT id FROM work_connections WHERE actor=?').get(agent_id).id+'/mcp';
@@ -19,14 +25,14 @@ async function lab(t){
   const cfg={public_url:origin,port:29888,issuer:'https://team.cloudflareaccess.com',audience:'aud'};
   const channel={name:'Both',channel_id:'cf',created_at:100,kind:'http_cloudflare',managed:true,config:cfg,
     service_names:['server','tunnel'],service_statuses:['server','tunnel'].map(name=>({name,running:true}))};
-  const state={cfg,channel,session:{},active:true,writes:[],dns:[],ready:true,
+  const state={exact,cfg,channel,session:{},active:true,writes:[],dns:[],ready:true,
     apps:[{id:app,type:'self_hosted',domain:host,aud:'aud'}],
     config:{ingress:[{hostname:host,service:'http://127.0.0.1:29888',originRequest:{httpHostHeader:host}},exact,pass],
       'warp-routing':{enabled:false}},version:4};
   const channels={getConfiguration:()=>({...cfg}),listChannelViews:async()=>({channels:[channel]}),
     async updateChannel(_,patch){state.writes.push('local');Object.assign(cfg,patch)},
     async controlChannelServices(_,action){state.writes.push(action)}};
-  const input={channel_id:'cf',created_at:100,origin,agent_id,wake_origin:'wss://'+notify,wake_port:59273,action:'preview'};
+  const input={channel_id:'cf',created_at:100,origin,agent_id,wake_origin:'wss://'+notify,wake_port:port,action:'preview'};
   const tokenStore={resolveToken:async()=>({token:'private-test-token',fromSaved:false})};
   t.mock.method(globalThis,'fetch',async(url,{method,body})=>{
     const {pathname,searchParams}=new URL(url);
@@ -97,7 +103,7 @@ for(const which of ['version','port','intent','stopped','expired','host','access
     const {run,approve,state,db,agent_id}=await lab(t);
     const approval=await approve();
     if(which==='version')state.version++;
-    if(which==='port')approval.wake_port=59274;
+    if(which==='port')approval.wake_port=approval.wake_port===59274?59273:59274;
     if(which==='intent')db.prepare('UPDATE work_away_choice SET selected=0 WHERE actor=?').run(agent_id);
     if(which==='stopped')state.channel.service_statuses[0].running=false;
     if(which==='expired')t.mock.method(Date,'now',()=>Number.MAX_SAFE_INTEGER);
@@ -193,7 +199,7 @@ for(const issue of ['none','lost','stale','revoked','no consent','failed DNS','t
     const {status,out}=await run(apply);
     if(issue==='none'||issue==='lost'){
       assert.equal(status,200,JSON.stringify(out));
-      assert.deepEqual(state.config,{...before,ingress:[before.ingress[0],exact,pass]});
+      assert.deepEqual(state.config,{...before,ingress:[before.ingress[0],state.exact,pass]});
       assert.deepEqual(state.writes,['local','restart','PUT','POST']);
       assert.equal(state.dns.length,1);
       const backup=db.prepare('SELECT encrypted FROM work_route_backups').get();

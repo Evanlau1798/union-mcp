@@ -58,7 +58,7 @@ export function DeliverySummary({ item, compact }: { item: Subscription; compact
     {last > 0 && <span>{w('上次查收')} · {new Date(last).toLocaleString(resolved)}</span>}
     {replied > 0 && <span>{say('latest')} · {new Date(replied).toLocaleString(resolved)}</span>}
     {item.device && <span>{w('裝置')} · {w(item.device.connected ? '連線中' : item.device.paired_at ? '離線' : '等待配對')}</span>}
-    {!item.device && item.wake && <span>WSS · {w(item.wake.connected ? '連線中' : '等待 Muse 連線')}</span>}
+    {!item.device && item.wake && !item.wake.boost_id && <span>WSS · {w(item.wake.connected ? '連線中' : '等待 Muse 連線')}</span>}
     {!compact && !inactive && !item.device && !item.wake && !item.active_events.length && <span>{w(item.events.length ? '等待訂閱' : '未啟用')}</span>}
     {latest && <span>{w('最近投遞')} · {state(latest)}</span>}
     {!!item.delayed && <strong className="text-amber-800 dark:text-amber-300">{w('已延遲')} · {item.delayed}</strong>}

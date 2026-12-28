@@ -1,3 +1,4 @@
+import {boostId,boostReady,isDots} from '../dots-boost.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { available,coordinating } from '../work-handling.js';
 
@@ -73,7 +74,7 @@ export function decide(db:DatabaseSync,item:Item,lease:string,dispatch=false,res
   if(!db.isTransaction)throw Error('Wake selection requires a write transaction');
   const {actor,msg,room,created,route,subscription,recovery}=item;
   const now=Date.now();
-  const row=db.prepare(`SELECT q.*,a.platform,rd.retrieved_at,rd.acknowledged_at,rd.read_at,rd.replied_at,d.state AS delivery,h.uncertain,h.tools,
+  const row=db.prepare(`SELECT q.*,a.platform,rd.retrieved_at,rd.acknowledged_at,rd.read_at,rd.replied_at,d.state AS delivery,h.uncertain,h.tools,h.progress_at,h.resumed_at,
     EXISTS(SELECT 1 FROM work_event_logs l WHERE l.actor=q.actor AND l.msg=q.msg AND l.read_at IS NOT NULL) AS picked
     FROM work_wake_decisions q JOIN work_connections c ON c.actor=q.actor AND c.id=q.connection AND c.paired_at IS NOT NULL
     JOIN work_identity i ON i.id=c.id AND i.generation=q.generation
@@ -82,6 +83,7 @@ export function decide(db:DatabaseSync,item:Item,lease:string,dispatch=false,res
     LEFT JOIN work_reads rd ON rd.actor=q.actor AND rd.msg=q.msg
     LEFT JOIN work_handling h ON h.actor=q.actor AND h.msg=q.msg
     WHERE q.actor=? AND q.msg=?`).get(room,actor,msg);
+  if(!row&&route==='socket'&&boostId(subscription))return 'skip';
   if(!row)return coordinating()||db.prepare('SELECT 1 FROM work_wake_decisions WHERE actor=? AND msg=?')
     .get(actor,msg)?'wait':'send';
   if(['refused','unknown','stopped','failed'].includes(String(row.state)))return 'skip';
@@ -91,12 +93,34 @@ export function decide(db:DatabaseSync,item:Item,lease:string,dispatch=false,res
       AND a.connection=? AND a.generation=? AND (a.route='socket' OR EXISTS(
         SELECT 1 FROM work_event_links s WHERE s.id=a.subscription AND s.version=a.epoch))`)
       .get(actor,subscription,route,row.connection,row.generation)))return 'skip';
+  const dots=isDots(String(row.platform));
+  const boost=route==='socket'&&boostId(subscription);
+  const fallback=route==='webhook'&&boostId(row.subscription)&&row.state==='sent';
+  const fresh=!automatic&&!recovery&&dots&&now<created+1500&&row.delivery==='stored'&&row.read_at==null;
+  const ready=fresh&&(!row.subscription||boost)&&boostReady(db,actor,msg,now);
+  if(boost&&(!ready||row.subscription&&row.subscription!==subscription))return 'skip';
+  if(!row.subscription&&route==='webhook'&&ready)return 'wait';
+  // Progress proves the MCP result reached a worker. Only idle recovery may
+  // notify it again. Recheck even after the native route has been reserved.
+  if(dots&&route==='webhook'&&!recovery&&(row.progress_at!=null||row.resumed_at!=null))return 'skip';
+  // Recovery entries have already passed the separate inactivity and progress checks.
+  if(fallback&&!recovery){
+    if(row.acknowledged_at!=null||row.replied_at!=null||row.delivery!=='stored'||row.uncertain||row.tools)return 'skip';
+    // A completed socket send is not a receipt. Keep the original native cursor
+    // until confirmation, even if the listener or this process disappears.
+    if(now<Number(row.decided)+20000||row.retrieved_at!=null&&
+      now<Math.min(Number(row.decided)+28000,Number(row.retrieved_at)+8000))return 'wait';
+  }
+  // A lost MCP result may have set retrieved_at, but never acknowledged_at.
+  // Preserve that distinction across the reservation and final dispatch.
+  const unconfirmed=dots&&route==='webhook'&&row.delivery==='stored'&&row.acknowledged_at==null&&
+    row.retrieved_at!=null&&(fallback||row.route==='webhook'&&row.subscription===subscription);
   const done=row.replied_at!=null||row.delivery==='cancelled'||row.uncertain||row.tools||
-    (!recovery&&(row.read_at!=null||row.picked||row.delivery!=null&&row.delivery!=='stored'));
-  const bound=row.subscription!=null;
+    (!recovery&&!unconfirmed&&(row.read_at!=null||row.picked||row.delivery!=null&&row.delivery!=='stored'));
+  const bound=row.subscription!=null&&!fallback;
   const wait=!done&&now<created+500&&covered(db,actor,msg,room,now);
-  const choice=done?'skip':wait?'wait':bound?row.route:preferred(db,item,now,String(row.platform));
-  if(!coordinating()&&!bound){
+  const choice=done?'skip':wait?'wait':fallback||boost?route:bound?row.route:preferred(db,item,now,String(row.platform));
+  if(!coordinating()&&!bound&&!boost&&!fallback){
     db.prepare(`UPDATE work_wake_decisions SET route=?,state='observed',decided=?
       WHERE actor=? AND msg=? AND state='queued'`).run(choice,now,actor,msg);
     // Only coalesce the default Dots webhook path. Explicit observation remains a rollback switch.
@@ -131,7 +155,7 @@ export function decide(db:DatabaseSync,item:Item,lease:string,dispatch=false,res
   }
   if(done||bound&&(row.subscription!==subscription||row.route!==route))return 'skip';
   if(wait||choice!==route)return 'wait';
-  if(!recovery&&['accepted','sent'].includes(String(row.state)))return 'skip';
+  if(!recovery&&!fallback&&['accepted','sent'].includes(String(row.state)))return 'skip';
   // Only the worker holding the lease may unwind a reservation, and only
   // before a write. Restoring a retry keeps it bound to its original transport.
   reserve?.(()=>db.prepare(`UPDATE work_wake_decisions SET route=?,subscription=?,state=?,decided=?,lease=?

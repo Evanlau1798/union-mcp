@@ -1,3 +1,4 @@
+import { DotsBoost, boostLocalHint } from './DotsBoost';
 import { MuseChannel } from './MuseChannel';
 import { MusePermission } from '@/components/MusePermission';
 import { inboxLabel as text } from './inboxWords';
@@ -29,7 +30,7 @@ export type Subscription = {
   waiting_until?: number | null; last_read_at?: number | null; last_retrieved_at?: number | null;
   agent_id: string; name: string; events: string[]; active_events: string[]; expires_at: number | null;
   away?: {selected:boolean; revision:string};
-  manual_ticket?: boolean; pending_inbox?: boolean; paired: boolean; wake?: { expires_at: number; connected: boolean; events?: string[] };
+  boost?: string[]; manual_ticket?: boolean; pending_inbox?: boolean; paired: boolean; wake?: { boost_id?: string; expires_at: number; connected: boolean; events?: string[] };
   rooms: { id: string; name: string; muted: boolean }[]; paused: boolean; delayed: number;
   device?: { paired_at?: number; expires_at?: number; connected: boolean };
   ttl_ms?: number;
@@ -324,6 +325,7 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
       {!muse && <p role="status" className="muted text-sm">{say('subscribed')} · {active.map(eventName).join(resolved === 'en' ? ', ' : '、') || '0'}</p>}
       {muse && <MuseWake data={data} subscription={subscription} dirty={dirty} post={post} />}
       {usable && enabled && !muse && <p>{text('already')}</p>}
+      {data.local && isDots(platform) && <DotsBoost key={id} item={subscription} post={post} disabled={!usable} />}
       {usable && !muse && <MonitoringOptions muse={enabled}>
         <p>{isDots(platform) ? say('start')
           : w('若支援 MCP Events，請在「訊息接收」設定監控。無法自動喚醒時，請在開啟對話後查收 Work 未讀訊息。')}</p>
@@ -405,7 +407,7 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
         </details>}
       </details>
     </section>
-    {!data.local && !(muse && subscription.away && !subscription.device && !wake) && <p className="muted">{t('請在主機上進行此操作。')}</p>}
+    {!data.local && !(muse && subscription.away && !subscription.device && !wake) && <p className="muted">{isDots(platform) && active.length ? boostLocalHint(resolved) : t('請在主機上進行此操作。')}</p>}
     {feedback}
   </>;
 }

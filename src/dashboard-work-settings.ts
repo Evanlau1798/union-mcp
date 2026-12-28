@@ -1,3 +1,4 @@
+import {armBoost,boostId,boostKinds,isDots} from './dots-boost.js';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {readJsonBody,sendJson} from './dashboard-http.js';
@@ -151,6 +152,12 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
       check(local);
       ticket=changeDevice(db,actor,i.action==='pair_device',listener);
       if(i.action==='revoke_device')db.prepare('UPDATE work_away_choice SET selected=0,revision=revision+1 WHERE actor=?').run(actor);
+    }else if(i.action==='stop_boost'){
+      check(local&&boostId(i.boost_id)&&db.prepare('DELETE FROM work_wake WHERE actor=? AND subscription=?')
+        .run(actor,str(i.boost_id)).changes===1);
+    }else if(i.action==='boost'){
+      check(local&&listener?.boost);
+      ticket=armBoost(db,actor,listener);
     }else if(i.action==='arm'||i.action==='disarm'){
       check(local);
       ticket=changeWake(db,actor,i.action==='arm',listener);
@@ -186,7 +193,7 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
     }
   }else if(req.method!=='GET')return false;
   const source=workSource(db,target);
-  const subscriptions=db.prepare(`SELECT a.id,a.name,p.events,w.until waiting_until,
+  const subscriptions=db.prepare(`SELECT a.id,a.name,a.platform,p.events,w.until waiting_until,
     ${allowsTicket} manual_ticket,
     rd.last_read_at,rd.last_retrieved_at
     FROM agents a LEFT JOIN work_event_preferences p ON p.actor=a.id
@@ -211,7 +218,9 @@ export async function workSettings(store:WorkStore,path:string,req:IncomingMessa
         (available&&remindWake(db,agent_id,msg,true)));
       return {...row,can_remind};
     });
-    return {agent_id,name:r.name,away:awayChoice(db,agent_id),manual_ticket:!!r.manual_ticket&&state.paired,...state,pending_inbox:store.hasPendingMessage(agent_id),
+    const boost=local&&available&&listener?.boost&&isDots(String(r.platform))
+      ?boostKinds(db,agent_id):undefined;
+    return {agent_id,name:r.name,boost,away:awayChoice(db,agent_id),manual_ticket:!!r.manual_ticket&&state.paired,...state,pending_inbox:store.hasPendingMessage(agent_id),
       dm_archived:!!room?.archived,can_test:can_test||!!(available&&!room?.archived&&state.wake?.connected&&state.wake.events.includes(events[1])),events:r.events==null?events.slice(0,4):JSON.parse(String(r.events)),
       waiting_until:r.waiting_until,last_read_at:r.last_read_at,last_retrieved_at:r.last_retrieved_at,
       active:!!active_events.length,active_events,...history,logs};
