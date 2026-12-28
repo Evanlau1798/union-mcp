@@ -25,6 +25,7 @@ export class ApiError extends Error {
     public readonly issues?: ValidationIssue[],
     public readonly diagnostic?: string,
     public readonly offsets?: string[],
+    public readonly cloudflarePermission?: string,
   ) {
     super(message);
   }
@@ -124,6 +125,7 @@ export async function request<T>(url: string, init: RequestInit = {}): Promise<T
   if (!response.ok) {
     const { message, issues } = formatApiErrorMessage(data, response.status);
     const retryAfterMs = typeof data.retry_after_ms === 'number' ? data.retry_after_ms : undefined;
+    const permission = (data.details as {permission?:unknown}|undefined)?.permission;
     throw new ApiError(
       response.status,
       typeof data.code === 'string' ? data.code : 'REQUEST_FAILED',
@@ -132,6 +134,7 @@ export async function request<T>(url: string, init: RequestInit = {}): Promise<T
       issues,
       typeof data.message === 'string' ? data.message : undefined,
       Array.isArray(data.offsets)&&data.offsets.every(v=>typeof v==='string'&&/^[+-]\d\d:\d\d$/.test(v)) ? data.offsets : undefined,
+      typeof permission === 'string' ? permission : undefined,
     );
   }
   return data as T;

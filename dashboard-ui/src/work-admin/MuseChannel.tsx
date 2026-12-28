@@ -1,3 +1,4 @@
+import { CLOUDFLARE_TOKEN_TEMPLATE_URL } from '@/onboarding/cfAutoWords';
 import { CopyButton } from '@/components/CopyButton';
 import { useEffect, useContext, useRef, useState } from 'react';
 import { ApiError, request } from '@/api';
@@ -8,6 +9,12 @@ import { channelText } from '@/components/channelCopy';
 import { GlassButton } from '@/components/liquid-glass';
 import { chip } from './AgentForms';
 import { pairText as say } from './pairCopy';
+
+const scopes = new Map([
+  ['zone_read','Zone · Read'], ['dns_read','DNS · Read'], ['dns_write','DNS · Edit'],
+  ['tunnel_read','Cloudflare Tunnel · Read'], ['tunnel_write','Cloudflare Tunnel · Edit'],
+  ['team_read','Access: Organizations · Read'], ['access_read','Access: Apps and Policies · Read'],
+]);
 
 // Only the server can verify the managed zone. Never offer the inferred
 // sibling for manual use or copying before a successful Cloudflare check.
@@ -26,13 +33,14 @@ function previewOrigin(origin?:string) {
 export function MuseChannel({ origin, agent, disabled, saved }: { origin?: string; agent:string; disabled:boolean; saved:()=>void }) {
   const [route, setRoute] = useState<{host:string;port:number}>();
   const review = useRef<HTMLDivElement>(null);
-  const [plan, setPlan] = useState<{ticket:string;needs_dns:boolean;url:string;agents:string[];name:string;port:number}>();
-  const [done, finish] = useState(false);
+  const [plan, setPlan] = useState<{ticket:string;needs_route:boolean;needs_dns:boolean;url:string;agents:string[];name:string;port:number}>();
+  const [done, finish] = useState<false | 'auto' | 'manual'>(false);
   const { channels, edit } = useContext(AvailableChannels);
   const candidate = previewOrigin(origin);
   const [expanded, expand] = useState(!candidate);
   const [wake, setWake] = useState(emptyWake);
   const [error, report] = useState('');
+  const [keyHelp, showKeyHelp] = useState(false);
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const restore = useRef(false);
@@ -78,31 +86,35 @@ export function MuseChannel({ origin, agent, disabled, saved }: { origin?: strin
     pending.current=true;
     setSaving(true);
     report('');
+    showKeyHelp(false);
     setRoute(undefined);
     try {
       const result = await request<NonNullable<typeof plan> | {needs_route:true;host:string;port:number}>('/api/cloudflare/wake',{
         method:'POST',signal:AbortSignal.timeout(120000),body:JSON.stringify({
-          ...fields,...action,origin,agent_id:agent,created_at:channel.created_at,channel_id:channel.channel_id,
+          ...fields,...action,merge:true,origin,agent_id:agent,created_at:channel.created_at,channel_id:channel.channel_id,
         }),
       });
-      if (apply) {finish(true);saved();}
+      if (apply) {finish('auto');saved();}
       else {
         setWake({...wake,origin:address});
         expand(false);
-        if ('needs_route' in result) setRoute(result);
+        if ('host' in result) setRoute(result);
         else setPlan(result);
       }
     } catch (e) {
       const code=e instanceof ApiError?e.code:'';
       setPlan(undefined);
-      report(say(code==='PREVIEW_ONLY'?'noChanges':['CF_UNAUTHORIZED','CF_FORBIDDEN','CF_TOKEN_EXPIRED','CF_TOKEN_MISSING'].includes(code)
-        ? 'cfDenied' : apply && (!code || code==='CF_CLEANUP_INCOMPLETE') ? 'cfUnknown' : 'cfCheck'));
+      const permission = e instanceof ApiError && scopes.get(e.cloudflarePermission??'');
+      if (['CF_UNAUTHORIZED','CF_FORBIDDEN','CF_TOKEN_EXPIRED','CF_TOKEN_MISSING'].includes(code)) {
+        showKeyHelp(true);
+        report(code!=='CF_FORBIDDEN'?say('cfKey'):permission?say('cfScope')+' '+permission:say('cfDenied'));
+      } else report(say(code==='PREVIEW_ONLY'?'noChanges':apply && (!code || code==='CF_CLEANUP_INCOMPLETE')?'cfUnknown':'cfCheck'));
     } finally {
       pending.current=false;
       setSaving(false);
     }
   }
-  if (done) return <p role="status">{say('receiverWaiting')}</p>;
+  if (done) return <p role="status">{say(done==='auto'?'routeReady':'receiverWaiting')}</p>;
   return <div ref={container} className="grid min-w-0 gap-2">
     <p><bdi>{channel.name}</bdi> · {origin}</p>
     {!expanded && !plan && <>
@@ -123,9 +135,14 @@ export function MuseChannel({ origin, agent, disabled, saved }: { origin?: strin
       <CopyButton label="Service" value={'http://127.0.0.1:'+route.port}/>
     </div>}
     {plan && <div className="grid gap-2" role="group" aria-label={say('cfApprove')}>
-      <p>{say('cfImpact')} {say(plan.needs_dns?'addDns':'existingDns')}</p>
-      <code>{plan.url} → 127.0.0.1:{plan.port}</code>
+      <p>{say('cfImpact')}</p>
       <p>{plan.name} · {plan.agents.join(' / ')}</p>
+      {plan.needs_route && <p>{say('cfMerge')}</p>}
+      <code>{plan.url}</code>
+      <details><summary>{say('routeDetails')}</summary>
+        <p>{say(plan.needs_dns?'addDns':'existingDns')}</p>
+        <code>/event → 127.0.0.1:{plan.port}</code>
+      </details>
       <div className="flex flex-wrap justify-end gap-2">
         <GlassButton {...chip} type="button" className="chip min-h-11! min-w-16!" disabled={saving} onClick={() => {restore.current=true;setPlan(undefined);}}>{t('取消')}</GlassButton>
         <GlassButton {...chip} type="button" className="chip primary min-h-11! h-auto! whitespace-normal!" disabled={saving || disabled}
@@ -133,10 +150,11 @@ export function MuseChannel({ origin, agent, disabled, saved }: { origin?: strin
       </div>
     </div>}
     {error && <p role="alert">{error}</p>}
+    {error && keyHelp && <a className="underline" href={CLOUDFLARE_TOKEN_TEMPLATE_URL} target="_blank" rel="noreferrer">{say('cfCreate')} ↗</a>}
     </div>
     {!candidate && <p className="muted text-xs">{say('manualOnly')}</p>}
     {candidate && !plan && <GlassButton {...chip} type="button" disabled={saving || disabled} aria-expanded={expanded}
-      className="chip link justify-self-start" onClick={() => {setRoute(undefined);report('');expand(!expanded);}}>{say('manualWake')}</GlassButton>}
+      className="chip link justify-self-start" onClick={() => {setRoute(undefined);showKeyHelp(false);report('');expand(!expanded);}}>{say('manualWake')}</GlassButton>}
     {expanded && <form className="grid min-w-0 gap-2" onSubmit={event => {
       event.preventDefault();
       event.stopPropagation();
@@ -154,7 +172,7 @@ export function MuseChannel({ origin, agent, disabled, saved }: { origin?: strin
       if (!settings) return;
       pending.current = true;
       setSaving(true);
-      try { await edit(channel.channel_id, settings); finish(true); saved(); }
+      try { await edit(channel.channel_id, settings); finish('manual'); saved(); }
       catch { report(t('修改通道失敗')); }
       finally { pending.current = false; setSaving(false); }
     }}>{say('ownRoute')}</GlassButton>

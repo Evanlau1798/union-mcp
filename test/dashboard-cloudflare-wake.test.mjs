@@ -47,10 +47,13 @@ async function lab(t){
     }
     if(pathname.endsWith('/'+tunnel))return reply({id:tunnel,account_tag:account,config_src:'cloudflare',deleted_at:null});
     if(pathname.endsWith('/configurations')){
+      if(state.readDenied)return Response.json({success:false},{status:403});
       if(method==='PUT'){
-        state.config.ingress.unshift({hostname:'concurrent.example.org',service:'http_status:404'});
-        state.version++;
+        if(state.rejectPut)return Response.json({success:false},{status:403});
+        if(!state.allowPut)state.config.ingress.unshift({hostname:'concurrent.example.org',service:'http_status:404'});
+        if(!state.allowPut)state.version++;
         state.config=JSON.parse(body).config;state.version++;
+        if(state.drift)state.config.ingress.unshift({hostname:'later.example.org',service:'http_status:404'});
         if(state.drop)throw Error('lost');
       }
       return reply({config:state.config,version:state.version});
@@ -106,6 +109,27 @@ for(const which of ['version','port','intent','stopped','expired','host','access
     assert.deepEqual(state.writes,[]);
   });
 }
+test('Cloudflare Access uses application UUIDs but rejects malformed IDs',async t=>{
+  const {state,run}=await lab(t);
+  state.apps[0].id='b0d22f52-9bc2-44af-ac24-ca83e9f6b9da';
+  assert.ok((await run()).out.ticket);
+  state.apps[0].id='b0d22f52-9bc2-44af-ac24-ca83e9f6b9dz';
+  assert.equal((await run()).status,409);
+});
+test('merge stays manual with unrelated services or custom origin options',async t=>{
+  const {state,run}=await lab(t);
+  state.config.ingress.splice(1,1);
+  assert.equal((await run({merge:true})).out.ticket,undefined);
+  delete state.config.ingress[0].originRequest;
+  state.config.ingress.unshift({hostname:'other.example.org',service:'http_status:404'});
+  assert.equal((await run({merge:true})).out.ticket,undefined);
+});
+test('request without a management grant reports the missing scope',async t=>{
+  const {state,run}=await lab(t);
+  state.readDenied=true;
+  const {out}=await run();
+  assert.equal(out.details.permission,'tunnel_read');
+});
 test('missing ingress never risks overwriting another administrator in the read-to-PUT window',async t=>{
   const {state,run}=await lab(t);
   state.config.ingress.splice(1,1);
@@ -139,5 +163,53 @@ for(const which of ['dnsFailure','race','listener']){
     assert.equal(state.config.ingress.length,3);
     if(which!=='race')assert.equal(state.cfg.wake_port,null);
     else assert.equal(res.out.code,'CF_CLEANUP_INCOMPLETE');
+  });
+}
+async function automatic(t){
+  const {run,state,db}=await lab(t);
+  state.config.ingress.splice(1,1);
+  delete state.config.ingress[0].originRequest;
+  state.allowPut=true;
+  const before=structuredClone(state.config);
+  const {status,out}=await run({merge:true});
+  assert.equal(status,200);
+  assert.equal(out.needs_route,true);
+  assert.ok(out.ticket);
+  assert.deepEqual(state.writes,[]);
+  const apply={action:'apply',ticket:out.ticket,confirm:true,merge:true};
+  return {run,apply,before,state,db};
+}
+for(const issue of ['none','lost','stale','revoked','no consent','failed DNS','tunnel denied','concurrent change','ambiguous result']){
+  test('explicit Cloudflare route merge: '+issue,async t=>{
+    const {run,apply,before,state,db}=await automatic(t);
+    if(issue==='lost')state.drop=true;
+    if(issue==='stale')state.version++;
+    if(issue==='revoked')state.active=false;
+    if(issue==='no consent')delete apply.merge;
+    if(issue==='failed DNS')state.dnsFailure=true;
+    if(issue==='tunnel denied')state.rejectPut=true;
+    if(issue==='concurrent change')state.drift=true;
+    if(issue==='ambiguous result')state.allowPut=false;
+    const {status,out}=await run(apply);
+    if(issue==='none'||issue==='lost'){
+      assert.equal(status,200,JSON.stringify(out));
+      assert.deepEqual(state.config,{...before,ingress:[before.ingress[0],exact,pass]});
+      assert.deepEqual(state.writes,['local','restart','PUT','POST']);
+      assert.equal(state.dns.length,1);
+      const backup=db.prepare('SELECT encrypted FROM work_route_backups').get();
+      assert.ok(backup.encrypted.length&&!Buffer.from(backup.encrypted).includes(Buffer.from(host)));
+      assert.equal((await run(apply)).status,409);
+    }else if(['stale','revoked','no consent'].includes(issue)){
+      assert.ok(status>=400);assert.deepEqual(state.writes,[]);
+    }else if(issue==='concurrent change'||issue==='ambiguous result'){
+      assert.equal(out.code,'CF_CLEANUP_INCOMPLETE');
+      assert.equal(state.writes.filter(x=>x==='PUT').length,1);
+      assert.ok(!state.writes.includes('POST'));
+    }else{
+      assert.equal(status,403);
+      assert.equal(out.details.permission,issue==='failed DNS'?'dns_write':'tunnel_write');
+      assert.deepEqual(state.config,before);
+      assert.equal(state.cfg.wake_port,null);
+    }
   });
 }

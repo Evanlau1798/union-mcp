@@ -5,12 +5,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { DatabaseSync } from 'node:sqlite';
 import * as z from 'zod/v4';
 import type { DashboardChannelManager } from './dashboard-channels.js';
-import { cfCall,withResolvedToken,type CloudflareTokenStore } from './dashboard-cloudflare-token.js';
+import { dpapi } from './dashboard-media.js';
+import { CloudflareDiagnostic,cfCall,withResolvedToken,type CloudflareTokenStore } from './dashboard-cloudflare-token.js';
 import { awayChoice } from './dashboard-work-settings.js';
 import { wakeEndpoint,readyWake } from './work-wake.js';
 import { UnionError } from './errors.js';
 
 const common={
+  merge:z.literal(true).optional(),
   channel_id:z.string().min(1).max(128),created_at:z.number().int(),agent_id:z.string().min(1).max(128),
   origin:z.string().max(260),wake_origin:z.string().max(260),wake_port:z.number().int().min(1024).max(65535)
 };
@@ -64,13 +66,33 @@ async function local(input:Input,op:Operation){
   return {choice,cfg,agents,name:channel.name,endpoint};
 }
 
+async function scoped<T>(permission:string,run:()=>Promise<T>) {
+  try {return await run()}
+  catch(e){
+    if(e instanceof CloudflareDiagnostic && e.code==='CF_FORBIDDEN')
+      throw new CloudflareDiagnostic(e.code,e.message,{...e.details,permission});
+    throw e;
+  }
+}
+
+async function backup(db:DatabaseSync,route:string,before:Snapshot){
+  const data=Buffer.from(JSON.stringify({route,before}));
+  if(data.length>5000)unsafe();
+  const encrypted=await dpapi(data,'Protect');
+  db.exec('CREATE TABLE IF NOT EXISTS work_route_backups (tunnel TEXT PRIMARY KEY, saved INTEGER, encrypted BLOB NOT NULL)');
+  db.prepare('INSERT OR REPLACE INTO work_route_backups VALUES(?,?,?)').run(digest(route),Date.now(),encrypted);
+}
+
 async function inspect(input:Input,state:Awaited<ReturnType<typeof local>>,token:string){
   const {cfg,endpoint}=state;
   const host=new URL(input.origin).hostname;
   const suffix=host.split('.').slice(1).join('.');
   // Only automate unambiguous sibling hosts on the same managed zone.
   if(!suffix.includes('.')||endpoint.host.split('.').slice(1).join('.')!==suffix)return unsafe();
-  const get=<T>(path:string)=>cfCall<T>(fetch,token,'GET',path);
+  const get=<T>(path:string)=>scoped(
+    path.startsWith('/zones?')?'zone_read':path.includes('/dns_records')?'dns_read':
+    path.includes('/access/organizations')?'team_read':path.includes('/access/apps')?'access_read':'tunnel_read',
+    ()=>cfCall<T>(fetch,token,'GET',path));
   const zones=await get<(Row&{account:{id:string}})[]>('/zones?name='+encodeURIComponent(suffix));
   const zone=zones[0];
   if(zones.length!==1||zone?.name!==suffix||zone.status!=='active')return conflict();
@@ -103,8 +125,8 @@ async function inspect(input:Input,state:Awaited<ReturnType<typeof local>>,token
     !rules.some(r=>r.hostname===host&&!r.path&&r.service==='http://127.0.0.1:'+cfg.port))return unsafe();
   const origin=before.config.originRequest as Row|undefined;
   if(origin?.httpHostHeader||origin?.access)return unsafe();
-  // The shared Tunnel API replaces the entire configuration. There is no
-  // conditional write. Verify the owner's exact route and never PUT the Tunnel.
+  // PUT replaces the whole configuration. Only offer it for a simple dedicated
+  // MCP ingress plus a closed fallback. Other layouts keep the manual route.
   const found=rules.filter(r=>String(r.hostname).toLowerCase()===endpoint.host);
   const rule=found[0];
   if(found.length&&(found.length!==1||rule?.path!=='^/event$'||
@@ -112,7 +134,11 @@ async function inspect(input:Input,state:Awaited<ReturnType<typeof local>>,token
   const lookup=()=>records(endpoint.host);
   const dnsRows=await lookup();
   if(!Array.isArray(dnsRows)||dnsRows.length&&(!rule||!matchesRecord(dnsRows,endpoint.host,target)))return unsafe();
-  return {read,route,before,dns,lookup,target,app:hex(matches[0].id),needsRoute:!rule,needsDNS:!dnsRows.length};
+  const app=matches[0]!;
+  const mergeable=rules.length===2 && Object.keys(before.config).every(k=>['ingress','warp-routing','originRequest'].includes(k)) &&
+    Object.keys(origin??{}).length===0 && Object.keys(rules[0]!.originRequest??{}).length===0 &&
+    Object.keys(rules[0]!).every(k=>['hostname','service','originRequest'].includes(k));
+  return {read,route,before,dns,lookup,target,mergeable,app:typeof app.id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(app.id)?app.id:hex(app.id),needsRoute:!rule,needsDNS:!dnsRows.length};
 }
 
 function matchesRecord(rows:Row[],host:string,target:string){
@@ -134,16 +160,16 @@ export async function configureWake(body:unknown,op:Operation){
   return withResolvedToken(undefined,op.tokens,async token=>{
     const remote=await inspect(input,first,token);
     const {before,route,target,dns,read,lookup,needsRoute,needsDNS}=remote;
-    const signature=digest([channel_id,agent_id,input.created_at,first,route,target,dns,before,remote.app,needsDNS]);
+    const signature=digest([channel_id,agent_id,input.created_at,first,route,target,dns,before,remote.app,needsDNS,input.merge]);
     if(!valid())return conflict();
-    if(needsRoute){
+    if(needsRoute&&(!input.merge||!remote.mergeable)){
       if(input.action!=='preview')return conflict();
       return {needs_route:true,host:endpoint.host,port:endpoint.port};
     }
     if(input.action==='preview'){
       const ticket=randomBytes(24).toString('hex');
       approvals.set(op.session,{ticket,signature,expires:Date.now()+180000});
-      return {ticket,agents,name,needs_dns:needsDNS,url:endpoint.url,port:endpoint.port};
+      return {ticket,agents,name,needs_route:needsRoute,needs_dns:needsDNS,url:endpoint.url,port:endpoint.port};
     }
     if(approval?.signature!==signature||!equal(first,await local(input,op))||!valid())return conflict();
     const listener=async()=>{
@@ -153,7 +179,14 @@ export async function configureWake(body:unknown,op:Operation){
     const guard=()=>{
       if(!valid()||!equal(awayChoice(db,agent_id),first.choice))conflict();
     };
-    let saved=false,dnsAttempted=false;
+    let saved=false,dnsAttempted=false,putAttempted=false;
+    const next=needsRoute?{...before.config,ingress:[before.config.ingress[0],
+      {hostname:endpoint.host,path:'^/event$',service:'http://127.0.0.1:'+endpoint.port},
+      {service:'http_status:404'}]}:before.config;
+    const matches=(s:Snapshot)=>equal(s.config,next)&&s.version===before.version+(needsRoute?1:0);
+    const put=(config:Row)=>scoped('tunnel_write',()=>cfCall<Snapshot>(fetch,token,'PUT',route,{config}));
+    if(needsRoute)await backup(db,route,before);
+    guard();
     const restart=()=>op.channels.controlChannelServices(channel_id,'restart');
     try{
       await op.channels.updateChannel(channel_id,{wake_origin:endpoint.origin,wake_port:endpoint.port});
@@ -165,18 +198,44 @@ export async function configureWake(body:unknown,op:Operation){
       if(!equal([route,target,dns,before,remote.app,needsDNS],[current.route,current.target,current.dns,current.before,current.app,current.needsDNS]))conflict();
       if(!await listener()||!equal(await read(),before))conflict();
       guard();
-      if(needsDNS){
-        dnsAttempted=true;
-        try{await cfCall(fetch,token,'POST',dns,{type:'CNAME',name:endpoint.host,content:target,proxied:true,ttl:1})}
-        catch{/* Never repeat a write after losing its response. */}
+      if(needsRoute){
+        putAttempted=true;
+        let failure;
+        try{await put(next)}catch(e){failure=e}
+        const observed=await read();
+        if(!matches(observed)){
+          if(equal(observed,before)&&failure instanceof UnionError&&['CF_FORBIDDEN','CF_UNAUTHORIZED'].includes(failure.code)){
+            putAttempted=false;throw failure;
+          }
+          incomplete();
+        }
       }
-      if(!matchesRecord(await lookup(),endpoint.host,target)||!equal(await read(),before)||!await listener())conflict();
+      if(needsDNS){
+        if((await lookup()).length||!await listener()||!matches(await read()))conflict();
+        guard();
+        dnsAttempted=true;
+        try{await scoped('dns_write',()=>cfCall(fetch,token,'POST',dns,{type:'CNAME',name:endpoint.host,content:target,proxied:true,ttl:1}))}
+        catch(e){
+          if(!matchesRecord(await lookup(),endpoint.host,target)){
+            if(e instanceof UnionError&&['CF_FORBIDDEN','CF_UNAUTHORIZED'].includes(e.code))dnsAttempted=false;
+            throw e;
+          }
+        }
+      }
+      if(!matchesRecord(await lookup(),endpoint.host,target)||!matches(await read())||!await listener())conflict();
       return {configured:true};
     }catch(error){
       // If the route might still exist, leave its authenticated listener bound. Never delete
       // DNS records or overwrite edits we cannot prove belong to this request.
       try{
-        if(dnsAttempted&&(await lookup()).length!==0)incomplete();
+        if(dnsAttempted && (putAttempted || (await lookup()).length!==0))incomplete();
+        if(putAttempted){
+          if(error instanceof UnionError&&error.code==='CF_CLEANUP_INCOMPLETE')incomplete();
+          if((await lookup()).length||!matches(await read()))incomplete();
+          await put(before.config);
+          const restored=await read();
+          if(restored.version!==before.version+2||!equal(restored.config,before.config))incomplete();
+        }
         if(saved){
           const cfg=op.channels.getConfiguration(channel_id);
           if(cfg.public_url!==input.origin||cfg.wake_origin!==endpoint.origin||cfg.wake_port!==endpoint.port)incomplete();
