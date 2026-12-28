@@ -6,8 +6,6 @@
 }
 .chat-box .wk-compose > .wk-tools { gap:6px; min-width:0; align-items:center; flex-wrap:nowrap; }
 .chat-box .wk-icon { flex:none; }
-/* Browsers also match :focus-visible on pointer-focused textareas. */
-.chat-box textarea[data-pointer-focus]:focus { outline:none; }
 .chat-box textarea::placeholder { color:var(--muted); }
 .chat-box .wk-compose :is(textarea,.wk-mirror) { padding:8px 10px; }
 .chat-box .wk-editor textarea,.chat-box .wk-compose > textarea {

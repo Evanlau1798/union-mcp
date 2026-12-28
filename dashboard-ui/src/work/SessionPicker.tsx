@@ -175,9 +175,8 @@ export function usePicker(draft:Draft,save:(patch:Pick<Draft,'text'|'mentions'|'
           {[...new Set([...links,...raw])].map(id=><span key={id} className="chat-chip" title={'union://session/'+id}>
             <LinkLabel id={id}/>
             {links.includes(id)&&<button type="button" aria-label={c('移除')+' · '+id.slice(0,8)} disabled={disabled}
-              onClick={e=>{
+              onClick={()=>{
                 save({text:draft.text,links:links.filter(x=>x!==id)});
-                box.current?.toggleAttribute('data-pointer-focus',e.detail>0);
                 box.current?.focus();
               }}>×</button>}
           </span>)}

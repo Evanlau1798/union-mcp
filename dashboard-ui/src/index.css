@@ -98,6 +98,16 @@ main { padding-top: var(--nav-offset); }
 @media (min-width: 768px) and (max-width: 920px) {
   header nav [role="radiogroup"] [role="radio"] { min-width: 44px; padding-inline: 6px; }
 }
+/* Suppress only focus decoration. Keep validation, selection and forced colours. */
+@media (forced-colors: none) {
+  html:not([data-key-focus]) :is(input,textarea,select,[contenteditable=true],[role=combobox]):focus,
+  html:not([data-key-focus]) [data-glass-host]:has(> input:focus) {
+    outline: none !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+  }
+  html:not([data-key-focus]) .act-wheels [data-reel] input:focus { box-shadow:none }
+}
 button:focus-visible, summary:focus-visible, [data-glass-host]:has(> input:focus-visible) {
   outline: 2px solid #3285ff;
   outline-offset: 2px;

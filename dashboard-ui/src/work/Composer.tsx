@@ -68,7 +68,6 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
       requestAnimationFrame(()=>{
         const box=picker.box.current;
         if (!box || document.activeElement!==document.body && !box.closest('.chat-box')?.contains(document.activeElement)) return;
-        box.toggleAttribute('data-pointer-focus',document.documentElement.hasAttribute('data-work-touch'));
         box.focus({preventScroll:true});
       });
     }
