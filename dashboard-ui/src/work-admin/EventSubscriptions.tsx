@@ -3,7 +3,7 @@ import { MusePermission } from '@/components/MusePermission';
 import { inboxLabel as text } from './inboxWords';
 import { pairText as say } from './pairCopy';
 import { botNames } from '@/work/data';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CopyButton, isMuse, useCatalog, type BotProps } from './BotConnection';
 import { t, useLanguage } from '@/i18n';
 import { GlassButton, GlassSelect, Switch } from '@/components/liquid-glass';
@@ -28,6 +28,7 @@ type Test = {
 export type Subscription = {
   waiting_until?: number | null; last_read_at?: number | null; last_retrieved_at?: number | null;
   agent_id: string; name: string; events: string[]; active_events: string[]; expires_at: number | null;
+  away?: {selected:boolean; revision:string};
   manual_ticket?: boolean; pending_inbox?: boolean; paired: boolean; wake?: { expires_at: number; connected: boolean; events?: string[] };
   rooms: { id: string; name: string; muted: boolean }[]; paused: boolean; delayed: number;
   device?: { paired_at?: number; expires_at?: number; connected: boolean };
@@ -49,6 +50,20 @@ function MuseWake({ data, subscription, dirty, post }: {
   const { resolved } = useLanguage();
   const [grant, setGrant] = useState<{ until: number; text?: string; failed?: boolean }>();
   const [expired, setExpired] = useState<number>();
+  const [busy, saving] = useState(false);
+  const [routeSaved, setRouteSaved] = useState(false);
+  const receipt = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (routeSaved && document.activeElement === document.body) receipt.current?.focus();
+  }, [routeSaved]);
+  const choiceGroup = useRef<HTMLDivElement>(null);
+  const restore = useRef(false);
+  useEffect(() => {
+    if (busy || !restore.current) return;
+    restore.current = false;
+    if (document.activeElement === document.body)
+      choiceGroup.current?.querySelector<HTMLElement>('[role=switch]')?.focus({preventScroll:true});
+  }, [busy]);
   const device = subscription?.device;
   const until = device ? device.expires_at : subscription?.wake?.expires_at;
   const live = until != null && until !== expired && until > Date.now();
@@ -92,19 +107,33 @@ function MuseWake({ data, subscription, dirty, post }: {
     if (dirty || subscription?.paused || !subscription?.events.length) return null;
     return <p>{w('請勾選「私訊」或「群組訊息」，再儲存訂閱。')}</p>;
   }
-  return <section aria-label={w('雲端事件接收')} className="bot-wake grid min-w-0 gap-2 wrap-anywhere" data-glass-skip="">
+  const away = !device && !live && !subscription?.paused && subscription?.away;
+  const choice = away && subscription && <div ref={choiceGroup} data-away="" className="settings-group">
+    <Switch controlled label={say('away')} description={(away.selected ? say('awayPending')+' · ' : '')+say('awayHint')} labelSide="left"
+      checked={away.selected} disabled={busy} onChange={async selected => {
+        restore.current = true;
+        saving(true);
+        try { await post({action:'away',agent_id:subscription.agent_id,revision:away.revision,selected}); }
+        finally { saving(false); }
+      }} />
+  </div>;
+  if (away && (!away.selected || !data.local)) return <>
+    {choice}<p role="status">{say(away.selected ? 'needsHost' : 'later')}</p>
+  </>;
+  return <>{choice}<section aria-label={w('雲端事件接收')} className="bot-wake grid min-w-0 gap-2 wrap-anywhere" data-glass-skip="">
     <h3 className="font-medium">{!live && !paired && !device ? text('museDevice') : w('雲端事件接收')} · {w('實驗性')}</h3>
-    {!paired && <p>{!data.wake_url && data.local ? text('museSetup') : text('notificationPurpose')}</p>}
+    {routeSaved && <p ref={receipt} tabIndex={-1} role="status">{t('已儲存。')}</p>}
+    {!paired && !away && <p>{!data.wake_url && data.local ? text('museSetup') : text('notificationPurpose')}</p>}
     {configured && !paired && !connected && <MusePermission url={data.wake_url} receiver />}
-    <p role="status" className="muted text-[13px]">{paired
+    {(!away || configured) && <p role="status" className="muted text-[13px]">{paired
       ? <>{w('已配對')} · {new Date(device.paired_at!).toLocaleString(resolved)} · {w(connected ? '連線中' : '離線')}</>
       : live
       ? <>{connected ? t('已連線{0}', '') : w('等待 Muse 連線')} · {w('期限')} {new Date(until).toLocaleString(resolved)}</>
       : w(until ? '已到期' : '尚未授權')}
       {instruction && !instruction.text && <> · {w('已複製')}</>}
-    </p>
+    </p>}
     {data.local && <>
-      {!data.wake_url ? <MuseChannel key={data.setup_origin} origin={data.setup_origin}/>
+      {!data.wake_url ? <MuseChannel key={data.setup_origin} origin={data.setup_origin} agent={subscription!.agent_id} disabled={busy} saved={() => setRouteSaved(true)}/>
         : !subscription?.paired ? <p>{w('請先在「連線配對」確認配對。')}</p>
         : subscription.paused ? null
         : !ready ? <p>{w('請勾選「私訊」或「群組訊息」，再儲存訂閱。')}</p>
@@ -121,7 +150,7 @@ function MuseWake({ data, subscription, dirty, post }: {
           onClick={() => arm('pair_device')}>{w('配對裝置')}</GlassButton>}
         {ready && instruction?.text && <CopyButton compact onCopy={copy} label={w(device ? '複製配對指令' : '複製收件指令')} />}
         {(live || paired) && subscription && <GlassButton {...chip} className="chip danger"
-          onClick={() => void post({ action: device ? 'revoke_device' : 'disarm', agent_id: subscription.agent_id })}>
+          onClick={() => { if (window.confirm(say('cancelDevice'))) void post({ action: device ? 'revoke_device' : 'disarm', agent_id: subscription.agent_id }); }}>
           {w(device ? '撤銷裝置配對' : '撤銷收件授權')}
         </GlassButton>}
       </div>
@@ -131,7 +160,7 @@ function MuseWake({ data, subscription, dirty, post }: {
         <GlassButton {...chip} onClick={() => arm('arm')}>{w('產生收件授權')}</GlassButton>
       </details>}
     </>}
-  </section>;
+  </section></>;
 }
 
 function MonitoringOptions({ muse, children }: { muse: boolean; children: React.ReactNode }) {
@@ -262,7 +291,7 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
     {subscription && <DeliverySummary item={subscription} compact />}
     <section aria-label={w('事件訂閱')} className="grid min-w-0 grid-cols-1 gap-3">
       <details className="bot-preferences min-w-0" open={!saved.length || subscription?.paused || dirty || undefined}>
-        <summary className="font-medium">{usable ? text('receive',selectedNames) : say('preferences') + ' · ' + selected.length}</summary>
+        <summary className="font-medium">{usable ? say('granted') + ' · ' + selectedNames : say('preferences') + ' · ' + selected.length}</summary>
         <div className="mt-3 grid min-w-0 gap-3">
         {!!active.length && <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
           <span>{muse && 'MCP Events · '}{w('已啟用')} · {active.length} / {saved.length}</span>
@@ -292,6 +321,7 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
           </div>}
         </div>
       </details>
+      {!muse && <p role="status" className="muted text-sm">{say('subscribed')} · {active.map(eventName).join(resolved === 'en' ? ', ' : '、') || '0'}</p>}
       {muse && <MuseWake data={data} subscription={subscription} dirty={dirty} post={post} />}
       {usable && enabled && !muse && <p>{text('already')}</p>}
       {usable && !muse && <MonitoringOptions muse={enabled}>
@@ -375,7 +405,7 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
         </details>}
       </details>
     </section>
-    {!data.local && <p className="muted">{t('請在主機上進行此操作。')}</p>}
+    {!data.local && !(muse && subscription.away && !subscription.device && !wake) && <p className="muted">{t('請在主機上進行此操作。')}</p>}
     {feedback}
   </>;
 }

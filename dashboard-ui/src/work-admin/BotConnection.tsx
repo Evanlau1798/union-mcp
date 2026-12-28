@@ -56,8 +56,11 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
       }
     }
     void read();
-    const timer = setInterval(() => { if (!document.hidden) void read(); }, interval);
+    const visible = () => { if (!document.hidden) void read(); };
+    const timer = setInterval(visible, interval);
+    document.addEventListener('visibilitychange', visible);
     return () => {
+      document.removeEventListener('visibilitychange', visible);
       clearInterval(timer);
       reading.current?.abort();
       reading.current = null;
@@ -70,6 +73,14 @@ export function useCatalog<T>(path: string, setBusy: BotProps['setBusy'], interv
     report('');
     setBusy(true);
     try {
+      if (body.action === 'away') {
+        const { agent_id, revision, selected } = body;
+        await request('/api/work/away', { method: 'POST', signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({ agent_id, revision, selected }) });
+        const value = await request<T>(path, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        setSnapshot({path, value});
+        return value;
+      }
       const result = await request<T>(path, {
         method: 'POST', signal: AbortSignal.timeout(15000), body: JSON.stringify(body),
       });
@@ -116,7 +127,6 @@ function Setup({ platform: p, stage }: { platform: string; stage: 'channel' | 'l
     w('在 ChatGPT 網頁新增自訂 MCP 伺服器，貼上此 Bot 的完整網址。在同一表單的進階 OAuth 設定，從 DCR 切到手動設定用戶端，複製專屬回呼網址。'),
     say('callback'),
     w('回到原表單，切回 DCR 再建立並授權外掛。'),
-    say('dotsConnect'),
   ] : chapter === 'muse' ? [
     say('museConnect'),
     w('Muse Web 沒有獨立的網址欄。取得使用者明確授權後，僅在自己的 Muse 私人連接器設定對話提供此 Bot 不含密碼的 HTTPS 網址。勿公開網址或傳送任何憑證。'),
@@ -251,6 +261,11 @@ export function BotConnection({ id, platform, setBusy, preferred, receive, manua
             </div>}
             {!blocked && connection.status === 'pending' && !connection.claim?.id && !connection.claim?.discovered_at &&
               <p>{say(isDots(platform) ? 'dotsConnect' : isMuse(platform) ? 'museConnect' : 'confirm')}</p>}
+            {connection.status === 'pending' && isDots(platform) && <details>
+              <summary>{say('dotsHelp')}</summary>
+              <p className="mt-2">{say('dotsRetry')}</p>
+              <a className="text-(--accent) underline" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">{say('openChatGPT')} ↗</a>
+            </details>}
             {connection.status === 'paired' && !recovery && !blocked && <>
               <p>{text('next')}</p>
               <GlassButton {...chip} className="chip primary justify-self-start" onClick={receive}>{say('receive')}</GlassButton>

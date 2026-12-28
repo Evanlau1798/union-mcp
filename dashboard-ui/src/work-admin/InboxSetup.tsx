@@ -45,6 +45,7 @@ function Capability({channel,usable}: {channel: ChannelView; usable: boolean}) {
   return <>
     {usable && <p role="status">{text('support')} · {text('away')}{' '}{text('depends')}</p>}
     <details><summary>{text('capabilities')}</summary>
+    <p className="my-2">{pairText('routeInfo')}</p>
     <dl className="grid min-w-0 grid-cols-1 gap-2 rounded-2xl bg-(--wash) p-3 text-sm">
       {[[text('tool'), verified ? verified + ' · ' + text('ready') : text(usable ? 'continuePair' : 'unknown')],
         [text('who'), text(usable ? 'support' : unavailable)],
@@ -106,6 +107,9 @@ export function InboxSetup({ data, change, selectCreated, resume }: {
           : <ChannelRecovery key={current.channel_id} channel={current} />)}
         {current.config.work_restart_required === true && !channelProblem(current) && <p role="status">{text('notReady')}</p>}
       </>}
+      {!route && <details><summary>{pairText('routeHelp')}</summary>
+        <p className="mt-2">{pairText('tunnelSteps')}</p>
+      </details>}
       {!list.length ? <p>{text('none')}</p> : !route && !current?.config.work_restart_required &&
         (!current || !protectedChannel(current)) && <p className="muted">{text(ready.length ? 'compatible' : candidates.length ? 'checkExisting' : 'needRoute')}</p>}
       {route && <GlassButton {...chip} className="chip primary max-w-full min-w-0 justify-self-end"
