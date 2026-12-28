@@ -73,7 +73,7 @@ export function decide(db:DatabaseSync,item:Item,lease:string,dispatch=false,res
   if(!db.isTransaction)throw Error('Wake selection requires a write transaction');
   const {actor,msg,room,created,route,subscription,recovery}=item;
   const now=Date.now();
-  const row=db.prepare(`SELECT q.*,a.platform,rd.read_at,rd.replied_at,d.state AS delivery,h.uncertain,h.tools,
+  const row=db.prepare(`SELECT q.*,a.platform,rd.retrieved_at,rd.acknowledged_at,rd.read_at,rd.replied_at,d.state AS delivery,h.uncertain,h.tools,
     EXISTS(SELECT 1 FROM work_event_logs l WHERE l.actor=q.actor AND l.msg=q.msg AND l.read_at IS NOT NULL) AS picked
     FROM work_wake_decisions q JOIN work_connections c ON c.actor=q.actor AND c.id=q.connection AND c.paired_at IS NOT NULL
     JOIN work_identity i ON i.id=c.id AND i.generation=q.generation
@@ -99,6 +99,16 @@ export function decide(db:DatabaseSync,item:Item,lease:string,dispatch=false,res
   if(!coordinating()&&!bound){
     db.prepare(`UPDATE work_wake_decisions SET route=?,state='observed',decided=?
       WHERE actor=? AND msg=? AND state='queued'`).run(choice,now,actor,msg);
+    // Only coalesce the default Dots webhook path. Explicit observation remains a rollback switch.
+    // The MCP response may be lost after retrieval. Keep the cursor until client confirmation.
+    if(!process.env.UNION_MCP_WAKE_COORDINATION&&!recovery&&route==='webhook'&&
+      /^(?:ChatGPT )?Dots$/i.test(String(row.platform))&&row.delivery!=null&&
+      db.prepare('SELECT 1 FROM work_event_links WHERE id=? AND actor=? AND verified>0 AND expires>?')
+        .get(subscription,actor,now)){
+      if(row.acknowledged_at!=null||row.replied_at!=null)return 'skip';
+      if(row.retrieved_at!=null&&now<Math.min(created+8000,Number(row.retrieved_at)+8000))return 'wait';
+      if(wait)return 'wait';
+    }
     return 'send';
   }
   if(coordinating()&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='work_mail_pending'").get()){
