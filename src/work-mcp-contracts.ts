@@ -91,7 +91,7 @@ export const workTools = {
       z.strictObject({ context_id, action: z.literal('image'), image_id: id }),
       z.strictObject({ ...change, action: z.literal('send'), room_id: id, text, mentions: members.optional(),
         reply_to: sequence.optional(), ack_reply: z.boolean().optional().describe('Mark reply_to read atomically with one reply per delivery to you. Retry with the same operation_id. Omit for follow-ups.'),
-        reply_wait_ms: sequence.min(1).max(20000).optional().describe('Only for an authorized main inbox reply with ack_reply=true. The reply is sent immediately, before waiting.'),
+        reply_wait_ms: sequence.min(1).max(20000).optional().describe('Only when offered for an authorized main inbox or chat_only reply with ack_reply=true. The reply is published immediately. Handle result.inbox before waiting again.'),
         task_id: id.optional(), image }),
     ]),
   },

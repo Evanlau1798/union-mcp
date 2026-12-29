@@ -87,7 +87,7 @@ export function acceptChat(chat:ChatScope,page:Row) {
 }
 
 export function checkChat(chat:ChatScope, input:Row) {
-  if((chat.automated||chat.direct)&&(input.reply_wait_ms!==undefined||input.action==='wait'&&!chat.session))chatDenied();
+  if((chat.automated||chat.direct&&!chat.session)&&(input.reply_wait_ms!==undefined||input.action==='wait'))chatDenied();
   if (!chat.room) chatDenied();
   if (input.action==='wait' && chat.resumeUntil!==undefined && input.after===chat.after &&
       input.standby_until===undefined && Number(input.wait_ms)>0 && Number(input.wait_ms)<=20000) return;
@@ -102,10 +102,12 @@ export function checkChat(chat:ChatScope, input:Row) {
     chatDenied();
 }
 
-export function chatPage(page:Row,opening:boolean):Row {
+export function chatPage(page:Row,opening:boolean,chat:ChatScope):Row {
   const {messages,delivery,reply_wait_ms,active_until}=page;
+  const remaining=chat.session?chat.session.until-Date.now():0;
   return {
     ...(opening?{me:page.me}:{}),messages,
     ...(delivery?{delivery,reply_wait_ms,active_until}:{}),
+    ...(delivery&&chat.canReply&&remaining>0?{reply_wait_ms:Math.min(remaining,20000),active_until:chat.session?.until}:{}),
   };
 }

@@ -5,6 +5,14 @@ import {randomUUID} from 'node:crypto';
 import {fixture} from './work-handling-fixture.mjs';
 import {setReplyWaiting} from '../dist/work-connections.js';
 import {botContextSchema} from '../dist/contracts.js';
+import {workTools} from '../dist/work-mcp-contracts.js';
+import {toJSONSchema} from 'zod/v4';
+
+test('message schema explains the offered wait for a bounded chat_only reply',()=>{
+  const send=toJSONSchema(workTools.message.schema).anyOf.find(x=>x.properties.action.const==='send');
+  assert.equal(send.properties.reply_wait_ms.maximum,20000);
+  assert.match(send.properties.reply_wait_ms.description,/chat_only/);
+});
 
 const auto={chat_only:true,inbox_wait_ms:5,inbox_standby_ms:90000};
 const denied=e=>['WORK_DENIED','WORK_AUTH','INVALID_ARGUMENT'].includes(e.code);
@@ -106,4 +114,44 @@ test('delivery during first wait supports one next window and stops when the use
   const next=await send();
   assert.equal((await pending).standby_ended,true);
   assert.equal((await open({chat_only:true,inbox_message_id:next})).work.messages[0].id,next);
+});
+
+test('a bounded session can arm the next wait as it publishes without an extra model turn',async t=>{
+  const {open,db,actor,url,send,host,reply,advance,group}=await fixture(t);
+  setReplyWaiting(db,actor,url,true);
+  const {context_id:c,work}=await open(auto);
+  const first=await send();
+  const page=await wait(host,c,work.standby);
+  assert.equal(page.reply_wait_ms,20000);
+  const op={reply_wait_ms:1200,operation_id:randomUUID()};
+  const sending=reply(c,first,op);
+  await new Promise(r=>setTimeout(r,50));
+  assert.equal(db.prepare("SELECT count(*) n FROM messages WHERE reply_to=?").get(first).n,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM work_waiting WHERE actor=?").get(actor).n,1);
+  await send({room_id:group.room_id});
+  const second=await send();
+  const receipt=await sending;
+  assert.deepEqual(receipt.inbox.messages.map(m=>m.id),[second]);
+  assert.equal((await reply(c,first,op)).inbox,undefined);
+  advance(85000);
+  const next=await reply(c,second,{reply_wait_ms:5});
+  assert.equal(next.inbox.standby.wait_ms,5000);
+  assert.equal(next.inbox.standby.active_until,work.standby.active_until);
+  advance(5100);
+  assert.equal((await wait(host,c,next.inbox.standby)).standby_ended,true);
+});
+
+test('an old session grant cannot be replaced by cycling consent before a combined reply',async t=>{
+  const {open,db,actor,url,send,host,reply}=await fixture(t);
+  setReplyWaiting(db,actor,url,true);
+  const {context_id:c,work}=await open(auto);
+  const first=await send();
+  await wait(host,c,work.standby);
+  setReplyWaiting(db,actor,url,false);
+  setReplyWaiting(db,actor,url,true);
+  const result=await reply(c,first,{reply_wait_ms:5});
+  assert(result.message_id);
+  assert.equal(result.inbox,undefined);
+  assert.equal(result.standby,undefined);
+  assert.equal(db.prepare("SELECT count(*) n FROM work_wait_segments WHERE source='reply'").get().n,0);
 });

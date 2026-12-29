@@ -189,7 +189,7 @@ export class WorkMcp {
       take(db,actor,receiver.owner,ids);
       this.received(actor,page,pickup,receiver);
       db.exec('COMMIT');
-      if(receiver.chat)return chatPage(page,!!ready);
+      if(receiver.chat)return chatPage(page,!!ready,receiver.chat);
       if(ready)return page;
       const {me,tasks,...result}=page;
       return result;
@@ -376,21 +376,22 @@ export class WorkMcp {
     // Finishing or transferring a task must never broaden avatar permissions in this context.
     binding.avatarTaskId ??= binding.taskId;
     const chat=binding.receiver?.chat;
-    if(input.action==='send'&&chat?.session&&chat.canReply&&input.reply_to===chat.after&&result.message_id){
-      chat.canReply=false;
-      chat.lastReply={id:chat.after,op:input.operation_id};
-      return {...result,...offerStandby(chat,this.canWait(actor,chat.grant,chat.session.until,chat))};
-    }
     if (input.action === 'send' && input.ack_reply && result.message_id &&
-        binding.receiver?.catchUp && !binding.receiver.chat?.automated && !binding.receiver.task && !binding.taskId) {
-      const window = standby(this.store.db, actor, binding.receiver.chat?.room);
+        binding.receiver && (binding.receiver.catchUp||chat?.session) && !chat?.automated && !binding.receiver.task && !binding.taskId) {
+      if(chat?.session){
+        if(result.replayed||!chat.canReply||input.reply_to!==chat.after)return result;
+        chat.canReply=false;
+        chat.lastReply={id:chat.after,op:input.operation_id};
+        if(!input.reply_wait_ms)return {...result,...offerStandby(chat,this.canWait(actor,chat.grant,chat.session.until,chat))};
+      }
+      const window = chat?.session?{active_until:chat.session.until,wait_ms:20000}:standby(this.store.db, actor, chat?.room);
       if (window.wait_ms > 0) {
         const wait = input.reply_wait_ms;
         if (result.replayed) return result;
         if (wait && !input.task_id && !input.image && input.reply_to){
-          const offered=binding.receiver.chat ? binding.receiver.chat.grant : binding.replyGrant;
+          const offered=chat ? chat.grant : binding.replyGrant;
           if(!offered || offered!==this.links?.replyWaitGrant(this.store.db,actor))return result;
-          if(binding.receiver.chat) binding.receiver.chat.lastReply={id:input.reply_to,op:input.operation_id};
+          if(chat&&!chat.session)chat.lastReply={id:input.reply_to,op:input.operation_id};
           const inbox=await this.wait(context,binding,started,{after:0,wait_ms:Math.min(wait,window.wait_ms)},signal,
             Number(result.message_id),Number(window.active_until));
           if (inbox.standby_ended) return result;
