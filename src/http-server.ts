@@ -7,7 +7,7 @@ import { sha256 } from './documents.js';
 import { createServer as createHttpServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
+import { createMcpHandler, isLegacyRequest, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { accessKeys, accessOwner, authorized, connectorProof, type HttpConfig } from './http-access.js';
 import { openWorkEvents } from './work-events.js';
 import { startWake } from './work-wake.js';
@@ -17,6 +17,8 @@ import { type HostObserver } from './host-observer.js';
 import { createHost, createServer } from './server-runtime.js';
 
 const rpc=channel('union-mcp.bot-rpc');
+const maxRequestBodySize = 8 * 1024 * 1024;
+type HttpExchange = { close(): Promise<void> };
 export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: HostObserver) {
   const loadKeys = accessKeys(config);
   const events = workEnabled() ? openWorkEvents(accessOwner(config)) : undefined;
@@ -41,11 +43,11 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
       }
     }catch{ /* Retry after the current database writer completes. */ }
   },2000).unref();
-  const active = new Map<AbortController, WebStandardStreamableHTTPServerTransport | undefined>();
+  const active = new Map<AbortController, HttpExchange | undefined>();
   let closing: Promise<void> | undefined;
   const server = createHttpServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (incoming, outgoing) => {
     if (closing) { outgoing.writeHead(503).end(); return; }
-    let connection: WebStandardStreamableHTTPServerTransport | undefined;
+    let connection: HttpExchange | undefined;
     const abort = new AbortController();
     active.set(abort, undefined);
     observer?.setHttpInFlight(active.size);
@@ -67,12 +69,12 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
       const pieces: Buffer[] = [];
       for await (const chunk of incoming.iterator({ destroyOnReturn: false })) {
         size += chunk.length;
-        if (size > 8 * 1024 * 1024) { outgoing.writeHead(413).end(); incoming.resume(); return; }
+        if (size > maxRequestBodySize) { outgoing.writeHead(413).end(); incoming.resume(); return; }
         pieces.push(chunk);
       }
       if (abort.signal.aborted) return;
       const headers = new Headers();
-      for (const key of ['accept', 'content-type', 'mcp-protocol-version']) {
+      for (const key of ['accept', 'content-type', 'mcp-protocol-version', 'mcp-method', 'mcp-name']) {
         if (typeof incoming.headers[key] === 'string') headers.set(key, incoming.headers[key]);
       }
       let body;
@@ -121,19 +123,38 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
           target=child;
         }
       }
-      connection = new WebStandardStreamableHTTPServerTransport({
-        sessionIdGenerator: undefined, enableJsonResponse: body?.params?._meta?.progressToken === undefined,
-        maxRequestBodySize: 8 * 1024 * 1024,
-      });
-      active.set(abort, connection);
-      const mcp = createServer(target,abort.signal,!!actor,claim);
-      events?.register(mcp,abort.signal,actor,guard);
-      await mcp.connect(connection);
-      if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}
       const request = new Request(config.public_url + incoming.url, {
         method: 'POST', headers, signal: abort.signal,
       });
-      const response = await connection.handleRequest(request, { parsedBody: body });
+      const legacy = await isLegacyRequest(request, body, { maxRequestBodySize });
+      if (abort.signal.aborted) return;
+      if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}
+      const factory = () => {
+        abort.signal.throwIfAborted();
+        if (target.bot && guard && !guard()) throw new Error('Bot connection revoked');
+        const mcp = createServer(target,abort.signal,!!actor,claim);
+        events?.register(mcp,abort.signal,actor,guard);
+        return mcp;
+      };
+      const progress = body?.params?._meta?.progressToken !== undefined;
+      let response: Response;
+      if (legacy) {
+        // Keep the established stateless JSON/SSE behavior for 2025 clients.
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          sessionIdGenerator: undefined, enableJsonResponse: !progress, maxRequestBodySize,
+        });
+        connection = transport;
+        active.set(abort, connection);
+        await factory().connect(transport);
+        if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}
+        response = await transport.handleRequest(request, { parsedBody: body });
+      } else {
+        const handler = createMcpHandler(factory, { legacy: 'reject', maxRequestBodySize,
+          responseMode: progress ? 'sse' : 'auto' });
+        connection = handler;
+        active.set(abort, connection);
+        response = await handler.fetch(request, { parsedBody: body });
+      }
       if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       if (response.body) await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), outgoing);

@@ -1,0 +1,144 @@
+import './enable-work.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { once, EventEmitter } from 'node:events';
+import { createServer } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
+import https from 'node:https';
+import dns from 'node:dns/promises';
+import { PROTOCOL_VERSION_META_KEY, CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/client';
+import { changeConnection, connections, issueClaim } from '../dist/work-connections.js';
+import { serveHttp } from '../dist/http-server.js';
+import { createHost } from '../dist/server-runtime.js';
+import { WorkStore } from '../dist/work-store.js';
+import { activeEvents } from '../dist/work-events.js';
+
+for (const modern of [false, true]) test(`Bot pairing, events, long wait and revocation over HTTP (${modern})`, { timeout: 20000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'http-work-protocol-'));
+  const previous = process.env;
+  process.env = { ...previous, UNION_MCP_WORK_DB: join(root, 'work.sqlite'), UNION_MCP_WORK_ROOT: root };
+  const store = new WorkStore(process.env.UNION_MCP_WORK_DB);
+  const socket = createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const port = socket.address().port;
+  await new Promise(resolve => socket.close(resolve));
+  const origin = 'https://fixture.example.invalid';
+  const config = { port, public_url: origin, issuer: 'https://fixture.cloudflareaccess.com',
+    audience: 'test', allowed_email: 'owner@example.invalid', state_directory: join(root, 'state') };
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const fetchOriginal = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, config.issuer + '/cdn-cgi/access/certs');
+    return Response.json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'test' }] });
+  });
+  const jwt = client => {
+    const enc = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const body = enc({ alg: 'RS256', kid: 'test' }) + '.' + enc({ iss: config.issuer, aud: config.audience,
+      email: config.allowed_email, exp: Date.now() / 1000 + 600, oauth: { client_id: client, client_redirect_uri: 'https://callback.example.invalid' } });
+    return body + '.' + sign('RSA-SHA256', Buffer.from(body), privateKey).toString('base64url');
+  };
+  const received = [];
+  t.mock.method(dns, 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+  t.mock.method(https, 'request', (_, respond) => {
+    const req = new EventEmitter();
+    req.end = bytes => {
+      const data = JSON.parse(bytes);
+      if (data.eventId) received.push(data.data);
+      const res = Readable.from([Buffer.from(JSON.stringify({ challenge: data.challenge }))]);
+      res.statusCode = 200;
+      respond(res);
+    };
+    return req;
+  });
+  const host = createHost({ stateDirectory: config.state_directory });
+  const service = await serveHttp(host, config);
+  t.after(async () => {
+    await service.close(); await host.shutdown(); store.close(); process.env = previous;
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const user = (action, data) => store.call('user', { ...data, action, operation_id: randomUUID() });
+  const { agent_id } = await user('pair', { name: 'Synthetic Bot' });
+  const { room_id } = await user('room', { peer_id: agent_id });
+  const act = fields => changeConnection(store.db, origin, { agent_id, ...fields });
+  assert.ok(act({ action: 'create' }));
+  const { url } = connections(store.db)[0];
+  const rpc = async (method, params = {}, { client = 'paired', signal, headers = {}, endpoint = url } = {}) => {
+    const res = await fetchOriginal(endpoint.replace(origin, `http://127.0.0.1:${port}`), {
+      method: 'POST', signal, headers: { 'cf-access-jwt-assertion': jwt(client), 'content-type': 'application/json',
+        accept: 'application/json, text/event-stream', ...(modern ? { 'mcp-protocol-version': '2026-07-28', 'mcp-method': method,
+          ...(method === 'tools/call' ? { 'mcp-name': params.name } : {}) } : {}), ...headers },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: modern ? { ...params, _meta: {
+        [PROTOCOL_VERSION_META_KEY]: '2026-07-28', [CLIENT_CAPABILITIES_META_KEY]: {} } } : params }),
+    });
+    if (res.status === 403) return res.status;
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.equal(res.headers.get('mcp-session-id'), null);
+    const body = await res.json();
+    assert.ok(body.result, JSON.stringify(body.error));
+    return body.result;
+  };
+  const tool = (name, args, options) => rpc('tools/call', { name, arguments: args }, options);
+  const open = { action: 'open', task: 'Check inbox', inbox_after: 0 };
+  const sub = { name: 'work.direct_message', arguments: {}, delivery: { mode: 'webhook',
+    url: 'https://callback.example.invalid/events', secret: 'whsec_' + randomBytes(32).toString('base64') } };
+  const discovery = modern ? await rpc('server/discover') : await rpc('initialize', {
+    protocolVersion: '2025-06-18', clientInfo: { name: 'fixture', version: '1' }, capabilities: {},
+  });
+  assert.ok(discovery.capabilities.events);
+  assert.ok((await rpc('tools/list')).tools.some(x => x.name === 'inbox'));
+  assert.ok((await rpc('events/list')).events.some(x => x.name === sub.name));
+  assert.equal(await tool('context', open), 403);
+  assert.equal(await rpc('events/subscribe', sub), 403);
+  assert.equal(await tool('context', open, { headers: { host: 'wrong.example.invalid' } }), 403);
+  const { code, id } = issueClaim(store.db, origin, agent_id, url);
+  assert.equal((await tool('context', { action: 'claim', code })).structuredContent.claimed, true);
+  assert.ok(act({ action: 'confirm', url, claim_id: id }));
+  assert.equal(await tool('context', open, { client: 'other' }), 403);
+  const subscription = await rpc('events/subscribe', sub);
+  assert.ok(subscription.id);
+  assert.equal((await rpc('events/subscribe', sub)).id, subscription.id);
+  assert.deepEqual(activeEvents(store.db, agent_id), [sub.name]);
+  const cancellation = new AbortController();
+  const cancelled = Promise.withResolvers(), released = Promise.withResolvers();
+  const original = WorkStore.prototype.wait;
+  t.mock.method(WorkStore.prototype, 'wait', async function (...args) {
+    cancelled.resolve();
+    try { return await original.apply(this, args); }
+    finally { released.resolve(); }
+  });
+  const interrupted = tool('context', { ...open, inbox_wait_ms: 10000 }, { signal: cancellation.signal });
+  await Promise.race([cancelled.promise, delay(3000).then(() => { throw Error('cancelled wait never entered'); })]);
+  cancellation.abort();
+  await assert.rejects(interrupted, { name: 'AbortError' });
+  await Promise.race([released.promise, delay(3000).then(() => { throw Error('cancelled wait did not release'); })]);
+  const { promise: entered, resolve: start } = Promise.withResolvers();
+  t.mock.method(WorkStore.prototype, 'wait', function (...args) { start(); return original.apply(this, args); });
+  const pending = tool('context', { ...open, inbox_wait_ms: 10000 });
+  await Promise.race([entered, delay(3000).then(() => { throw Error('inbox wait never entered'); })]);
+  const { message_id } = await user('send', { room_id, text: 'Synthetic delivery' });
+  const packet = (await pending).structuredContent;
+  assert.equal(packet.work.messages[0].id, message_id);
+  for (let i = 0; i < 50 && !received.length; i++) await delay(100);
+  assert.deepEqual(received, [{ room_id, message_id }]);
+  const reply = await tool('message', { action: 'send', context_id: packet.context_id, room_id, reply_to: message_id,
+    text: 'Synthetic reply', ack_reply: true, operation_id: randomUUID() });
+  assert.ok(reply.structuredContent.message_id);
+  assert.ok(store.db.prepare('SELECT replied_at FROM work_reads WHERE actor=? AND msg=?').get(agent_id, message_id).replied_at);
+  const stop = { ...sub, delivery: { mode: 'webhook', url: sub.delivery.url } };
+  await rpc('events/unsubscribe', stop);
+  assert.deepEqual(activeEvents(store.db, agent_id), []);
+  await rpc('events/subscribe', sub);
+  const second = Promise.withResolvers();
+  t.mock.method(WorkStore.prototype, 'wait', function (...args) { second.resolve(); return original.apply(this, args); });
+  const revoked = tool('context', { ...open, inbox_after: message_id, inbox_wait_ms: 10000 });
+  await Promise.race([second.promise, delay(3000).then(() => { throw Error('second wait never entered'); })]);
+  assert.ok(act({ action: 'revoke', url }));
+  assert.equal(await revoked, 403);
+  assert.equal(await tool('context', open), 403);
+  assert.deepEqual(activeEvents(store.db, agent_id), []);
+});

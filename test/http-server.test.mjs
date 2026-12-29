@@ -83,12 +83,15 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
     }
     assert.fail('configured HTTP entry must listen and reject missing Access assertions; ' + stderr);
   }
-  async function connect(jwt = token()) {
-    const client = new Client({ name: 'union-http-acceptance', version: '1.0.0' });
+  async function connect(jwt = token(), mode = 'legacy') {
+    const client = new Client({ name: 'union-http-acceptance', version: '1.0.0' }, { versionNegotiation: { mode } });
     t.after(() => client.close());
-    await client.connect(new StreamableHTTPClientTransport(new URL(url), {
+    const transport = new StreamableHTTPClientTransport(new URL(url), {
       requestInit: { headers: { 'Cf-Access-Jwt-Assertion': jwt } },
-    }));
+    });
+    await client.connect(transport);
+    if (mode === 'auto') assert.equal(transport.protocolVersion, '2026-07-28');
+    else assert.match(transport.protocolVersion, /^2025-/);
     return client;
   }
   start(); await ready();
@@ -111,11 +114,13 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
   });
 
   const a = await connect(), b = await connect(token({ aud: 'union-audience', email: 'OWNER@example.invalid' }));
+  const modern = await connect(token(), 'auto');
   const stdio = new Client({ name: 'union-stdio-parity', version: '1.0.0' });
   t.after(() => stdio.close());
   await stdio.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'dist/server.js')],
     cwd: root, env: { UNION_MCP_TELEMETRY: 'off', UNION_MCP_STATE_DIR: path.join(dir, 'stdio-state') }, stderr: 'pipe' }));
   assert.deepEqual(await a.listTools(), await stdio.listTools(), 'HTTP cannot replace or narrow the public catalog');
+  assert.deepEqual((await modern.listTools()).tools, (await a.listTools()).tools);
   assert.equal(a.getInstructions(), stdio.getInstructions());
   assert.equal((await a.listTools()).tools.length, 22);
   assert.equal((await fetch(new URL('/bots/'+'a'.repeat(48)+'/mcp',url),{method:'POST'})).status,404);
@@ -123,6 +128,7 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
   const images = (await a.listResources()).resources;
   assert.ok(images.some(item => item.uri.startsWith('ui://union-mcp/')));
   const viewer = (await a.readResource({ uri: images[0].uri })).contents[0];
+  assert.deepEqual((await modern.readResource({ uri: images[0].uri })).contents, [viewer]);
   assert.match(viewer.text, /tool-result/);
   assert.deepEqual(viewer._meta.ui.csp, { connectDomains: [], resourceDomains: ['data:'] });
 
@@ -144,10 +150,13 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
 
   const large = '中'.repeat(1800000);
   const largePath = path.join(dir, 'large.txt');
-  data(await a.callTool({ name: 'write', arguments: {
+  data(await modern.callTool({ name: 'write', arguments: {
     context_id: ca.context_id, operation_id: 'http-large-write', path: largePath, content: large,
   } }));
   assert.equal(await readFile(largePath, 'utf8'), large, 'the HTTP body limit must also reach the SDK transport');
+  const modernHeaders = { 'Cf-Access-Jwt-Assertion': token(), 'mcp-protocol-version': '2026-07-28',
+    'mcp-method': 'tools/call', 'mcp-name': 'write', 'content-type': 'application/json' };
+  assert.equal((await fetch(url, { method: 'POST', headers: modernHeaders, body: 'x'.repeat(8 * 1024 * 1024 + 1) })).status, 413);
 
   await documents(a, ca.context_id, ['guide:native-exec']);
   const run = { context_id: ca.context_id, operation_id: 'http-concurrent-run', execution: { kind: 'program',
@@ -160,7 +169,7 @@ test('the packaged entry serves all tools over authenticated HTTP with durable s
   assert.equal(runSettled, false, 'another chat must progress during an active native request');
   const receipt = data(await running);
   assert.equal(receipt.status, 'completed');
-  await a.close(); await b.close();
+  await a.close(); await b.close(); await modern.close();
   await stop(); start(); await ready();
   const recovered = await connect();
   const old = await recovered.callTool({ name: 'context', arguments: { action: 'status', context_id: ca.context_id } });
