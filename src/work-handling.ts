@@ -162,7 +162,7 @@ export function returnUnused(db:DatabaseSync,actor:string,owner:string,connectio
 export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:number,exact:boolean,limit:number,requested=false){
   const {owner,task,catchUp,chat}=receiver;
   const textOnly=chat?`AND m.kind='message' AND m.task_id IS NULL AND m.image_id IS NULL
-    ${chat.direct?"AND m.sender_id='user' AND r.kind='dm'":''}
+    ${chat.direct||receiver.continuation&&chat.offer?.humanDm?"AND m.sender_id='user' AND r.kind='dm'":''}
     AND NOT EXISTS(SELECT 1 FROM work_attachments f WHERE f.msg=m.id)
     AND ($exact OR (m.room_id=$room AND m.id>$last)) AND ${currentTurn('m','$now')}` : '';
   const live=receiver.continuation||chat?.direct?undefined:{actor:'d.actor',clock:'$now'};

@@ -142,6 +142,51 @@ for (const modern of [false, true]) test(`Bot pairing, events, long wait and rev
   assert.ok(continued.message_id);
   assert.deepEqual(continued.inbox.messages,[]);
   assert.equal(continued.inbox.standby.after,0);
+  // The same event may use the paired text-only exact context. Check both the SDK's
+  // structured result and the text that a connector can give to its model.
+  const payload=result=>{
+    assert.ok(!result.isError,JSON.stringify(result.structuredContent));
+    const body=JSON.parse(result.content[0].text);
+    assert.deepEqual(body,result.structuredContent);
+    return body;
+  };
+  const {message_id:chatId}=await user('send',{room_id,text:'An ordinary chat event'});
+  for(let i=0;i<50&&!received.some(x=>x.message_id===chatId);i++)await delay(100);
+  assert.ok(received.some(x=>x.message_id===chatId&&x.room_id===room_id));
+  const chat=payload(await tool('context',{action:'open',task:open.task,inbox_message_id:chatId,chat_only:true}));
+  assert.equal(chat.chat_only,true);
+  assert.equal(chat.work.messages[0].id,chatId);
+  assert.equal(chat.work.reply_next.tool,'message');
+  assert.deepEqual(chat.work.reply_next.arguments,{action:'send',room_id,reply_to:chatId,ack_reply:true,reply_wait_ms:20000});
+  assert.match(chat.next_action,/user enabled continued waiting/i);
+  assert.match(chat.next_action,/work\.reply_next\.arguments/);
+  const {message_id:followup}=await user('send',{room_id,text:'Exact same-room follow-up'});
+  const sendChat=async(args,waiting=true)=>{
+    const {reply_wait_ms,...rest}=args;
+    return payload(await tool('message',{...rest,...(waiting?{reply_wait_ms:1}:{}),context_id:chat.context_id,
+      text:'Synthetic chat reply',operation_id:randomUUID()}));
+  };
+  const follow=await sendChat(chat.work.reply_next.arguments);
+  assert.deepEqual(follow.inbox.messages.map(x=>x.id),[followup]);
+  assert.deepEqual(follow.inbox.reply_next.arguments,{action:'send',room_id,reply_to:followup,ack_reply:true,reply_wait_ms:20000});
+  assert.match(follow.next_action,/inbox\.reply_next\.arguments/);
+  assert.match(follow.next_action,/result\.inbox.*task_close/);
+  const idle=await sendChat(follow.inbox.reply_next.arguments);
+  assert.deepEqual(idle.inbox.messages,[]);
+  assert.equal(idle.inbox.standby.after,followup);
+  assert.equal(idle.inbox.standby.active_until,follow.inbox.active_until);
+  assert.match(idle.next_action,/inbox\.wait.*inbox\.standby/);
+  const {message_id:resumedId}=await user('send',{room_id,text:'After the empty wait'});
+  const resumed=payload(await tool('inbox',{context_id:chat.context_id,action:'wait',after:idle.inbox.standby.after,wait_ms:1}));
+  assert.deepEqual(resumed.messages.map(x=>x.id),[resumedId]);
+  assert.deepEqual(resumed.reply_next.arguments,{action:'send',room_id,reply_to:resumedId,ack_reply:true,reply_wait_ms:20000});
+  assert.match(resumed.next_action,/reply_next\.arguments/);
+  const plain=await sendChat(resumed.reply_next.arguments,false);
+  assert.equal(plain.inbox,undefined);
+  assert.equal(plain.standby,undefined);
+  assert.equal(plain.next_action,undefined);
+  assert.ok(!JSON.stringify([chat,follow,idle,resumed]).includes(url),'never expose the connector URL');
+  await tool('task_close',{context_id:chat.context_id});
   const stop = { ...sub, delivery: { mode: 'webhook', url: sub.delivery.url } };
   await rpc('events/unsubscribe', stop);
   assert.deepEqual(activeEvents(store.db, agent_id), []);

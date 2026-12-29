@@ -286,9 +286,9 @@ export class WorkData {
     check(actor!=='user'&&limit>0&&(!exact||bound>0&&after===undefined&&input.limit===undefined));
     const {cursor,...page}=this.pending(actor,bound,exact,limit,receiver,get);
     if(receiver?.chat){
-      // The first exact delivery selects the room. Never use account-wide activity in this context.
+      // An exact reply gets its deadline from the claimed message, not room activity.
       const room=receiver.chat.room??page.messages[0]?.room_id;
-      return {me:actor,tasks:[],...page,...(typeof room==='string'?standby(this.db,actor,room):{})};
+      return {me:actor,tasks:[],...page,...(receiver.chat.direct&&typeof room==='string'?standby(this.db,actor,room):{active_until:null})};
     }
     const linked=!get&&exact&&receiver?.exact&&receiver.catchUp?page.messages[0]?.task_id:null;
     const task=receiver?.task??(typeof linked==='string'?linked:null);

@@ -1,6 +1,6 @@
 import {recordPickup,type Pickup} from './work-timing.js';
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
-import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, openChat, offerChatReply, offerStandby } from './work-chat-scope.js';
+import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, openChat, offerChatReply, offerStandby, takeChatReply } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
 import type { ContextRequest, ToolName } from './contracts.js';
 import { sha256 } from './documents.js';
@@ -11,8 +11,8 @@ import type { ScheduleRequest, WorkRequest } from './work-mcp-contracts.js';
 import type { WorkStore } from './work-store.js';
 import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
-import { recordInboxExit, returnUnused, standby, take, toolStarted, toolFinished, type Receiver } from './work-handling.js';
-import {isConversationMessage,mainWaitUntil,offerMainReply,offerMainStandby,takeMainReply,takeMainResume,type MainWait,type ReplyOffer} from './work-main-standby.js';
+import { recordInboxExit, returnUnused, take, toolStarted, toolFinished, type Receiver } from './work-handling.js';
+import {mainWaitUntil,offerMainReply,offerMainStandby,replyInboxResult,takeMainReply,takeMainResume,type MainWait,type ReplyOffer} from './work-main-standby.js';
 
 export type WorkBinding = {
   actor: string; token: string; taskId?: string; connection?: string; generation?: number;
@@ -183,7 +183,7 @@ export class WorkMcp {
       if (page.messages.length && !receiver.task && receiver.connection && !receiver.chat?.automated && !receiver.chat?.direct) {
         const grant=this.links?.replyWaitGrant(db,actor);
         if(!receiver.chat)offerMainReply(db,binding,page,grant,!!permitted);
-        else if(grant&&receiver.chat.canReply&&isConversationMessage(db,receiver.chat.after))offerChatReply(db,actor,receiver.chat,page,grant);
+        else offerChatReply(db,actor,receiver.chat,page,grant);
       }
       const ids=page.messages.map(m=>Number(m.id));
       take(db,actor,receiver.owner,ids);
@@ -258,7 +258,7 @@ export class WorkMcp {
     }
     if(binding.receiver){
       let opened!:Row;
-      const work=this.collect(binding,{inbox_after,inbox_message_id},{started,path:inbox_wait_ms?'open_wait':'open'},signal,page=>{
+      const work:Row=this.collect(binding,{inbox_after,inbox_message_id},{started,path:inbox_wait_ms?'open_wait':'open'},signal,page=>{
         if(permitted&&!permitted())chatDenied();
         if (binding.receiver?.chat) {
           opened=this.state.context({...request,cwd:process.cwd()},binding);
@@ -271,7 +271,7 @@ export class WorkMcp {
         opened=this.state.context(request,binding);
       });
       if (bot) this.links!.recordFirstOpen(this.store.db,bot.id,generation);
-      if (binding.receiver.chat) return {...opened,work};
+      if (binding.receiver.chat) return {...opened,...(work.reply_next?{next_action:work.next_action}:{}),work};
       const work_hint = this.store.hint(actor,binding.receiver.task);
       return inboxResult(opened,work,work_hint);
     }
@@ -380,21 +380,13 @@ export class WorkMcp {
         this.state.contexts.get(context.id)===context && !chat?.automated) {
       const db=this.store.db,grant=this.links?.replyWaitGrant(db,actor);
       const main=chat?undefined:takeMainReply(binding,input),mainUntil=main?mainWaitUntil(db,binding,main,grant):0;
+      const until=chat?takeChatReply(chat,input,grant):main?.until;
       if(signal?.aborted||main&&!mainUntil)return result;
-      if(chat?.session){
-        chat.canReply=false;
-        chat.lastReply={id:chat.after,op:input.operation_id};
-        if(!input.reply_wait_ms)return {...result,...offerStandby(chat,this.waitUntil(actor,chat.grant,chat.session.until,chat)>0)};
-      }
+      if(chat?.session&&!input.reply_wait_ms)return {...result,...offerStandby(chat,this.waitUntil(actor,chat.grant,chat.session.until,chat)>0)};
       if(main&&!input.reply_wait_ms)return {...result,...offerMainStandby(binding,main,0,mainUntil)};
-      if(input.reply_wait_ms&&(main||chat?.grant&&chat.grant===grant)){
-        if(chat&&!chat.session)chat.lastReply={id:chat.after,op:input.operation_id};
-        const until=main?.until??chat?.session?.until??chat?.discussion?.until??standby(db,actor,chat?.room).active_until??undefined;
-        const inbox=await this.wait(context,binding,started,{after:0,wait_ms:input.reply_wait_ms},signal,Number(result.message_id),until,main);
-        if(inbox.standby_ended)return result;
-        return {...result,inbox,...(Array.isArray(inbox.messages)&&inbox.messages.length?{
-          next_action:'Read inbox.messages and matching delivery in this context before task_close. Never resend the previous reply.',
-        }:{})};
+      if(input.reply_wait_ms&&until!==undefined){
+        const inbox=await this.wait(context,binding,started,{after:chat?.after??0,wait_ms:input.reply_wait_ms},signal,Number(result.message_id),until,main);
+        return replyInboxResult(result,inbox,!!chat&&!chat.session);
       }
     }
     return result;
@@ -449,9 +441,7 @@ export class WorkMcp {
     if(active_until>now){
       const wait_ms=Math.min(20000,active_until-now);
       if(main)return {...page,active_until,wait_ms,...offerMainStandby(binding,main,Number(input.after),active_until)};
-      if(chat?.session)return {...page,...offerStandby(chat,true)};
-      if(chat)chat.resumeUntil=active_until;
-      return {...page,standby:{action:'wait',after:chat?.after??input.after,active_until,wait_ms}};
+      if(chat)return {...page,...offerStandby(chat,true,active_until)};
     }
     return page;
   }

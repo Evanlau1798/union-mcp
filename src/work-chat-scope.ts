@@ -1,5 +1,5 @@
 import { UnionError } from './errors.js';
-import { discussionWaitUntil } from './work-discussion.js';
+import { isConversationMessage, replyNext, replyNextAction, replyOffer, replySourceUntil, replyStandbyAction, type ReplyOffer } from './work-main-standby.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Receiver } from './work-handling.js';
 import type { ContextRequest } from './contracts.js';
@@ -12,7 +12,7 @@ export type ChatScope = {
   session?:{floor:number;until:number};
   automated?:boolean;room?: string; after: number; canReply: boolean;
   lastReply?: {id:number; op:string};
-  discussion?: {root:number;until:number};
+  offer?: ReplyOffer;
   resumeUntil?: number;
   grant?: string;
 };
@@ -64,27 +64,41 @@ export function roomAllowsWait(db:DatabaseSync,actor:string,room?:string){
 }
 
 export function chatWaitUntil(db:DatabaseSync,actor:string,chat:ChatScope,until:number){
-  return chat.room&&roomAllowsWait(db,actor,chat.room)?discussionWaitUntil(db,chat.room,until,chat.discussion?.root):0;
+  if(chat.session)return roomAllowsWait(db,actor,chat.room)?until:0;
+  const offer=chat.offer;
+  return offer&&offer.id===chat.after&&offer.room===chat.room?Math.min(until,replySourceUntil(db,actor,offer)):0;
 }
 
-export function offerChatReply(db:DatabaseSync,actor:string,chat:ChatScope,page:Row,grant:string){
-  const active_until=chat.discussion?chatWaitUntil(db,actor,chat,chat.discussion.until):Number(page.active_until??0);
+export function offerChatReply(db:DatabaseSync,actor:string,chat:ChatScope,page:Row,grant?:string){
+  if(!grant||chat.grant&&chat.grant!==grant||!chat.canReply||!isConversationMessage(db,chat.after))return;
+  const offer=replyOffer((page.messages as Row[])[0]!,page.delivery as Row);
+  const active_until=replySourceUntil(db,actor,offer);
   const reply_wait_ms=Math.min(20000,active_until-Date.now());
   if(reply_wait_ms>0){
-    chat.grant=grant;
+    chat.grant??=grant;
+    chat.offer=offer;
     Object.assign(page,{active_until,reply_wait_ms});
+    if(offer.humanDm)page.reply_next=replyNext(offer,reply_wait_ms);
   }
+}
+
+// A normal exact reply can only start a wait by using its one offered window.
+export function takeChatReply(chat:ChatScope,input:{operation_id:string;reply_wait_ms?:number},grant?:string){
+  chat.canReply=false;
+  chat.lastReply={id:chat.after,op:input.operation_id};
+  if(!chat.session&&(!input.reply_wait_ms||!grant||chat.grant!==grant))delete chat.offer;
+  return grant&&chat.grant===grant?(chat.session?.until??chat.offer?.until):undefined;
 }
 
 // An empty wait and a published reply are the only points at which the client
 // may resume. Never advance the original lower bound across a gap between calls.
-export function offerStandby(chat:ChatScope,allowed:boolean){
-  const until=chat.session?.until,now=Date.now();
+export function offerStandby(chat:ChatScope,allowed:boolean,until=chat.session?.until){
+  const now=Date.now();
   if(!until||!allowed||until<=now)return {standby_ended:true};
   chat.resumeUntil=until;
   return {
     standby:{action:'wait',after:chat.after,active_until:until,wait_ms:Math.min(20000,until-now)},
-    next_action:'If still authorized, resume inbox.wait in this context with standby.after and standby.wait_ms. Stop at the original deadline, on a safety hold, cancellation, error or missing offer. Never reopen or replay a reply.',
+    next_action:chat.session?'If still authorized, resume inbox.wait in this context with standby.after and standby.wait_ms. Stop at the original deadline, on a safety hold, cancellation, error or missing offer. Never reopen or replay a reply.':replyStandbyAction(),
   };
 }
 
@@ -97,8 +111,7 @@ export function acceptChat(chat:ChatScope,page:Row) {
       (chat.room!==undefined && chat.room!==message.room_id)) chatDenied();
   chat.room=message.room_id;
   chat.after=message.id;
-  const turn=route.discussion as {root_id:number}|undefined;
-  chat.discussion=turn&&{root:turn.root_id,until:Number(message.created_at)+600000};
+  delete chat.offer;
   chat.canReply=route.reply_allowed===true && route.addressed!==false;
   route.reply_allowed=chat.canReply;
 }
@@ -120,11 +133,12 @@ export function checkChat(chat:ChatScope, input:Row) {
 }
 
 export function chatPage(page:Row,opening:boolean,chat:ChatScope):Row {
-  const {messages,delivery,reply_wait_ms,active_until}=page;
+  const {messages,delivery,reply_wait_ms,active_until,reply_next}=page;
   const remaining=chat.session?chat.session.until-Date.now():0;
   return {
-    ...(opening?{me:page.me}:{}),messages,
-    ...(delivery?{delivery,reply_wait_ms,active_until}:{}),
+    ...(opening?{me:page.me}:{}),
+    ...(reply_next?{next_action:replyNextAction(opening?'work.reply_next':'reply_next'),reply_next}:{}),messages,
+    ...(delivery?{delivery,reply_wait_ms,active_until:chat.direct||reply_wait_ms?active_until:null}:{}),
     ...(delivery&&chat.canReply&&remaining>0?{reply_wait_ms:Math.min(remaining,20000),active_until:chat.session?.until}:{}),
   };
 }
