@@ -44,6 +44,18 @@ export function useBefore(until?: number | null) {
   return until != null && until > Date.now();
 }
 
+// Delivery order may change while the failed verification is still the last evidence.
+export function uncollectedTest(item:Subscription){
+  const test=item.test;
+  if(test?.status!=='timeout'||(item.last_retrieved_at??0)>=test.expires_at)return false;
+  const rows=item.logs.filter(row=>row.message_id===test.message_id);
+  const accepted=rows.some(row=>row.transport==='webhook'&&row.ack_at!=null&&
+    row.http_status!=null&&row.http_status>=200&&row.http_status<300);
+  return accepted&&rows.every(row=>row.read_at==null&&row.reply_at==null&&
+    !['retrieved','acknowledged','processing','replied','ignored','cancelled','blocked'].includes(row.status))&&
+    !item.logs.some(row=>(row.read_at??0)>=test.expires_at||(row.reply_at??0)>=test.expires_at);
+}
+
 export function DeliverySummary({ item, compact }: { item: Subscription; compact?: boolean }) {
   const { resolved } = useLanguage();
   const waiting = useBefore(item.waiting_until);
@@ -51,10 +63,11 @@ export function DeliverySummary({ item, compact }: { item: Subscription; compact
   const inactive = item.paired && !item.wake && !item.device && !receiving && !waiting;
   const last = Math.max(item.last_retrieved_at ?? 0, ...item.logs.map(l => l.read_at ?? 0));
   const latest = item.logs[0];
+  const missed = uncollectedTest(item);
   const replied = Math.max(0, ...item.logs.map(l => l.reply_at ?? 0));
   return <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
     {item.paused && <strong>{w('通知已暫停')}</strong>}
-    {!item.paused && <strong>{inactive ? text('off') : w(waiting ? '等待收件中' : receiving ? '可接收事件' : '收件尚未確認')}</strong>}
+    {!item.paused && <strong>{inactive ? text('off') : w(missed ? '收件尚未確認' : waiting ? '等待收件中' : receiving ? '可接收事件' : '收件尚未確認')}</strong>}
     {last > 0 && <span>{w('上次查收')} · {new Date(last).toLocaleString(resolved)}</span>}
     {replied > 0 && <span>{say('latest')} · {new Date(replied).toLocaleString(resolved)}</span>}
     {item.device && <span>{w('裝置')} · {w(item.device.connected ? '連線中' : item.device.paired_at ? '離線' : '等待配對')}</span>}

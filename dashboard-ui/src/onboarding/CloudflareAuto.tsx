@@ -4,6 +4,7 @@ import { api, ApiError } from '@/api';
 import { t } from '@/i18n';
 import type { ChannelView } from '@/types';
 import { GlassButton, GlassInput, GlassSelect, Switch } from '@/components/liquid-glass';
+import {GrantPeriod} from '@/components/CloudflareGrant';
 import type { Clients } from '@/components/ChannelClients';
 import { defaultSubdomain, suggestion, type CfDraft, type Platform } from './flow';
 import { label } from './words';
@@ -176,6 +177,7 @@ export function CloudflareConfigStep({
   onFooterChange: (footer?: CfAutoFooter) => void;
 }) {
   const [chosenClient,setChosenClient]=useState('');
+  const [grantDays,setGrantDays]=useState(14);
   const [loading, setLoading] = useState(true);
   const [provisioning, setProvisioning] = useState(false);
   const [data, setData] = useState<InspectData | null>(null);
@@ -283,6 +285,7 @@ export function CloudflareConfigStep({
         account_id: account.id,
         zone_id: zone.id,
         subdomain: cleanSub,
+        grant_days:grantDays,
         allowed_email: cleanEmail,
         port: portCheck.port,
         name: channelName.trim() || defaultName,
@@ -441,6 +444,7 @@ export function CloudflareConfigStep({
               {clients.found===null&&<p role="alert">{cfLabel('clientUnknown')} <button type="button" className="setup-link" onClick={clients.refresh}>{label('reload')}</button></p>}
               <details>
                 <summary>{label('advanced')}</summary>
+                <GrantPeriod days={grantDays} set={setGrantDays} disabled={busy}/>
                 <label className="grid gap-1">{t('cloudflared 執行檔路徑')}<GlassInput value={chosenClient} disabled={busy} onValueChange={setChosenClient} clearLabel={t('清除')} /></label>
                 <div className="grid min-w-0 gap-2.5 pt-1">
                   <div className="grid min-w-0 gap-1">

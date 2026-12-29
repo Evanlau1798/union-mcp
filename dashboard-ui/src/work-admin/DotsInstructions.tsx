@@ -1,4 +1,6 @@
 import { useLanguage } from '@/i18n';
+import {SignInReminder} from '@/components/CloudflareGrant';
+import {uncollectedTest} from './Delivery';
 import { CopyButton } from '@/components/CopyButton';
 import type { Subscription } from './EventSubscriptions';
 import { w } from './labels';
@@ -48,10 +50,7 @@ export function DotsInstructions({ item }: {item: Subscription}) {
   const { resolved } = useLanguage();
   const l = (key: keyof typeof copy) => copy[key][{'zh-TW':0, en:1, 'zh-CN':2, ja:3}[resolved]];
   const test = item.test;
-  const rows = test?.status === 'timeout' ? item.logs.filter(row => row.message_id === test.message_id) : [];
-  const noPickup = rows.some(row => row.transport === 'webhook' && row.ack_at != null &&
-    row.http_status != null && row.http_status >= 200 && row.http_status < 300) &&
-    rows.every(row => row.read_at == null && row.reply_at == null && !['retrieved','acknowledged','processing','replied','ignored','cancelled','blocked'].includes(row.status));
+  const noPickup = uncollectedTest(item);
   const dm = item.active_events.includes('work.direct_message') && item.events.includes('work.direct_message') && !item.dm_archived;
   const value = [
     l('scope'),
@@ -62,6 +61,7 @@ export function DotsInstructions({ item }: {item: Subscription}) {
   ].join('\n');
   return <>
     {noPickup && <p role="status" className="text-sm wrap-anywhere">#{test?.message_id} · {l('notice')}</p>}
+    {(dm||noPickup)&&<SignInReminder key={item.agent_id} id={item.agent_id} missed={noPickup}/>}
     {dm && <details className="min-w-0 rounded-2xl bg-(--wash) p-3">
       <summary className="font-medium">{l('title')}</summary>
       <div className="mt-2 grid min-w-0 gap-3 text-sm wrap-anywhere">

@@ -1,4 +1,5 @@
 import { configureWake } from './dashboard-cloudflare-wake.js';
+import {grantDays,grantFor,manageGrant} from './dashboard-cloudflare-grant.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as z from 'zod/v4';
 import { compensateCloudflare, cfProvisionError, type ProvisionStage } from './dashboard-cloudflare-cleanup.js';
@@ -10,9 +11,7 @@ import { SLUG_PATTERN } from './dashboard-channel-contracts.js';
 import type { TelemetryStore } from './telemetry-store.js';
 import { validTunnelCredential } from './tunnel-credential.js';
 import {
-  cfCall, withResolvedToken, confirmedCallbacks, provisionedCallbacks, updateCallback,
-  cfRequest,
-  cfTokenSchema,
+  cfCall, withResolvedToken, confirmedCallbacks, provisionedCallbacks, updateCallback, cfRequest, cfTokenSchema,
   inferSuggestedEmail,
   oauthConfig,
   platformDefaultRedirectUris,
@@ -44,6 +43,7 @@ const inspectSchema = z.object({ api_token: cfTokenSchema.optional() }).strict()
 const saveTokenSchema = z.object({ api_token: cfTokenSchema }).strict();
 
 const provisionSchema = z.object({
+  grant_days:grantDays,
   api_token: cfTokenSchema.optional(),
   account_id: z.string().regex(HEX32),
   zone_id: z.string().regex(HEX32),
@@ -197,6 +197,7 @@ export async function provisionCloudflare(
     let stage:ProvisionStage='access_app';
     try {
       const initialUris = platformDefaultRedirectUris(input.onboarding_platform);
+      const managed=(uris:string[])=>({...oauthConfig(undefined,uris),grant:grantFor(input.grant_days)});
       appliedUris = initialUris;
       const baseApp = {
         name: `Union MCP (${hostname})`.slice(0, 120),
@@ -207,7 +208,7 @@ export async function provisionCloudflare(
       let appResult: { id?: string; aud?: string };
       const firstTry = await cfRequest<{ id?: string; aud?: string }>(
         fetchImpl, token, 'POST', `/accounts/${input.account_id}/access/apps`,
-        { ...baseApp, oauth_configuration: oauthConfig(undefined, initialUris) },
+        { ...baseApp, oauth_configuration: managed(initialUris) },
       );
       if (firstTry.status === 401||firstTry.status === 403) throw cfHttpError(firstTry.status,firstTry.data);
       if (firstTry.status >= 200 && firstTry.status < 300 && firstTry.data.success === true && firstTry.data.result?.id) {
@@ -230,7 +231,7 @@ export async function provisionCloudflare(
         let applied = false;
         for (const uris of candidates) {
           const confirmed=await updateCallback(fetchImpl,token,`/accounts/${input.account_id}/access/apps/${appId}`,fetched,
-            appId,uris,sanitizeAppForPut(fetched,oauthConfig(undefined,uris)),true);
+            appId,uris,sanitizeAppForPut(fetched,managed(uris)),true);
           if(confirmed===null)continue;
           appliedUris=uris;
           applied=true;
@@ -446,6 +447,11 @@ export async function serveCloudflare(
     }
     if (method === 'POST') {
       const body = await readJsonBody(req);
+      if(pathname==='/api/cloudflare/grant'){
+        sendJson(res,200,await mutate(()=>manageGrant(body,{channel:id=>store.getChannel(id),config:id=>channels.getConfiguration(id),
+          active:()=>auth.isActive(session),tokenStore})));
+        return;
+      }
       if (pathname === '/api/cloudflare/wake' && host) {
         try {
           sendJson(res,200,await mutate(()=>configureWake(body,{

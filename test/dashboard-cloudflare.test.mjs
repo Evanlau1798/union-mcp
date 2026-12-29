@@ -272,6 +272,7 @@ test('provisionCloudflare creates Access + Owner Allow FIRST, then Tunnel, Ingre
   ]);
   const appCall = cf.calls.find(c => c.method === 'POST' && c.path.endsWith('/access/apps'));
   assert.equal(appCall.body.oauth_configuration.enabled, true);
+  assert.deepEqual(appCall.body.oauth_configuration.grant,{session_duration:'336h',access_token_lifetime:'15m'});
   assert.equal(appCall.body.oauth_configuration.dynamic_client_registration.allow_any_on_localhost, false);
   assert.equal(appCall.body.oauth_configuration.dynamic_client_registration.allow_any_on_loopback, false);
   const policyCall = cf.calls.find(c => c.method === 'POST' && c.path.endsWith('/policies'));
@@ -379,13 +380,14 @@ test('provisionCloudflare falls back to PUT for Managed OAuth when POST rejects 
   const res = await provisionCloudflare(
     {
       api_token: API_TOKEN, account_id: ACCOUNT_ID, zone_id: ZONE_ID, subdomain: 'fallback',
-      allowed_email: 'owner@example.com', port: 28565, name: 'Fallback',
+      allowed_email: 'owner@example.com', port: 28565, name: 'Fallback',grant_days:7,
       autostart: false, start_immediately: false, cloudflared_executable: cfExe,
     },
     { channels: manager, boundPort: 55905, fetchImpl: cf.fetchImpl },
   );
   assert.equal(res.cloudflare.hostname, 'fallback.example.com');
   const putCall = cf.calls.find(c => c.method === 'PUT' && c.path.endsWith(`/access/apps/${APP_ID}`));
+  assert.deepEqual(putCall.body.oauth_configuration.grant,{session_duration:'168h',access_token_lifetime:'15m'});
   assert.ok(putCall);
   assert.equal('id' in putCall.body, false);
   assert.equal('aud' in putCall.body, false);

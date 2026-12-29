@@ -1,4 +1,5 @@
 import { t } from '@/i18n';
+import {CloudflareGrant} from './CloudflareGrant';
 import { label as onboarding } from '@/onboarding/words';
 import { extractCloudflareTunnelToken, normalizeCloudflareTunnelToken, validTunnelCredential } from '../../../src/tunnel-credential';
 import { onboardingPreview, workEnabled } from '@/features';
@@ -75,15 +76,16 @@ export function ChannelEditor({
     ...channel.config.monitoring,
   }));
   const [dirty, mark] = useState(false);
+  const [grantOpen,showGrant]=useState(false),[grantBusy,lockGrant]=useState(false);
   const [discard] = useState(() => createConfirm());
   const dismiss = async (fn?: () => void) => {
-    if (!saving && !clients.installing && (!dirty || (await discard()))) {
+    if (!grantBusy && !saving && !clients.installing && (!dirty || (await discard()))) {
       onClose(fn);
     }
   };
   const { guard } = useNavigation();
   useEffect(() => {
-    if(!dirty&&!saving&&!clients.installing)return;
+    if(!dirty&&!saving&&!grantBusy&&!clients.installing)return;
     const protect=()=>{if(!clients.installing)void dismiss();};
     guard.current=protect;
     return ()=>{if(guard.current===protect)guard.current=null;};
@@ -120,7 +122,7 @@ export function ChannelEditor({
   const repairHistory = initial?.history_choice_required === true;
   const history = providers.antigravity_enabled;
   const save = async () => {
-    if (saving || clients.installing || !initial) return;
+    if (saving || grantBusy || (grantOpen&&!dirty) || clients.installing || !initial) return;
     const patch: Record<string, unknown> = { monitoring: monitor };
     if (workEnabled && http && channel.managed) {
       const settings = wakeFields(wake, fields.public_url, fields.port);
@@ -272,6 +274,9 @@ export function ChannelEditor({
                 <summary>{t('連線資訊')}</summary>
                 {info}
               </details>
+              {http && channel.managed && initial && !onboardingPreview && ['localhost','127.0.0.1'].includes(location.hostname) &&
+                <CloudflareGrant key={channel.channel_id+':'+channel.created_at} channel={channel} dirty={dirty}
+                  busy={saving||clients.installing||grantBusy} lock={lockGrant} opened={showGrant}/>}
               {channel.managed && initial && (
                 <details className="space-y-3">
                   <summary>{t('服務設定')}</summary>
@@ -348,10 +353,10 @@ export function ChannelEditor({
               )}
             </div>
             <GlassDialogFooter className="mx-0!">
-              <GlassDialogClose disabled={saving}>{t('取消')}</GlassDialogClose>
-              <GlassDialogClose variant="solid" type="submit" disabled={saving || clients.installing || !initial}>
+              <GlassDialogClose disabled={saving||grantBusy}>{grantOpen&&!dirty?t('關閉'):t('取消')}</GlassDialogClose>
+              {(!grantOpen||dirty)&&<GlassDialogClose variant="solid" type="submit" disabled={saving || grantBusy || clients.installing || !initial}>
                 {saving ? t('儲存中…') : t('確認儲存')}
-              </GlassDialogClose>
+              </GlassDialogClose>}
             </GlassDialogFooter>
           </form>
         </GlassDialogContent>
