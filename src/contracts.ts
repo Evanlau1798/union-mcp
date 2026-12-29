@@ -25,6 +25,7 @@ const contextSchema = z.union([
   openContext,
   openContext.extend({ mode: z.literal('work'), work_token: id.describe('Private Work pairing token.'),
     inbox_wait_ms: z.int().min(1).max(55000).optional().describe('With inbox_after, wait for pending mail. With chat_only instead, wait once for the next new user DM. Stay below the client timeout.'),
+    inbox_standby_ms: z.int().min(1).max(600000).optional().describe('Only for explicitly authorized chat_only DM standby with inbox_wait_ms. Total window, never extended. Follow each returned standby with inbox.wait in this context until it stops.'),
     chat_only: z.literal(true).optional().describe('Paired Bot only. Use either inbox_message_id for one addressed message or inbox_wait_ms alone for one new user DM. Text and replies only. No computer tools.'),
     inbox_message_id: z.int().positive().optional().describe('Fetch this pending delivery only. Use the message_id from a Work event.'),
     inbox_after: z.int().nonnegative().optional().describe('Check pending deliveries on open instead of loading conversation history. Start at 0. Returns work.messages and work.cursor without acknowledging deliveries.'),
