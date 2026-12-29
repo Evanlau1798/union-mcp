@@ -11,6 +11,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { check, hash } from './work-data.js';
 import { dpapi } from './dashboard-media.js';
 import { post, verifyCallback, type Target } from './work-events-webhook.js';
+import { withoutWakeTest } from './work-wake-test.js';
 import { eventAgent, authorizedEvent, allowsTicket, descriptions, eligible, install, membership, names, selected } from './work-events-monitor.js';
 export { activeEvents } from './work-events-monitor.js';
 const events = Object.entries(descriptions).map(([name, description]) => ({
@@ -94,6 +95,7 @@ const next = `coalesce((SELECT n.id FROM work_notifications n
   JOIN messages msg ON msg.id=n.msg AND msg.room_id=n.room AND msg.state!='cancelled'
   WHERE n.actor=s.actor AND n.kind=s.kind AND n.id>s.position AND (s.room IS NULL OR n.room=s.room)
   AND ${enabled('n.actor','n.room')} AND ${currentTurn('msg','$clock')}
+  AND ${withoutWakeTest('msg',true,{actor:'n.actor',clock:'$clock'})}
   ORDER BY n.id LIMIT 1),(${recoveryNext}))`;
 
 export class WorkEvents {
@@ -248,7 +250,9 @@ export class WorkEvents {
       AND s.owner=? AND s.due<=? AND notification IS NOT NULL
         AND (s.ticket NOT LIKE 'auto:%' OR NOT EXISTS(
           SELECT 1 FROM work_event_logs l JOIN delivery d ON d.actor=l.actor AND d.msg=l.msg
+          JOIN messages recent ON recent.id=l.msg
           WHERE l.actor=s.actor AND l.subscription=s.id AND l.ack_at>? AND l.reply_at IS NULL AND d.state='stored'
+          AND ${withoutWakeTest('recent',true,{actor:'l.actor',clock:'$clock'})}
         ))
       ORDER BY s.due,notification LIMIT 4`)
       .all({clock:now},now, this.owner, now,now-15000);

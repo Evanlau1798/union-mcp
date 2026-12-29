@@ -2,6 +2,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {connections} from './work-connections.js';
 import {install,activeAgent} from './work-events-monitor.js';
 import {currentTurn,enabled,handlingJoins} from './work-handling.js';
+import {withoutWakeTest} from './work-wake-test.js';
 
 export const day=86400000;
 const installed=new WeakSet<DatabaseSync>();
@@ -124,6 +125,7 @@ export const eligible=`FROM work_mail_pending q
   WHERE q.actor=$actor AND q.created>$now-86400000 AND ${enabled('q.actor','q.room')}
   AND rd.replied_at IS NULL
   AND ${currentTurn('m','$now')}
+  AND ${withoutWakeTest('m',true)}
   AND (m.kind='message' OR (ht.agent_id=q.actor AND ht.status IN ('queued','running','waiting')
     AND NOT EXISTS(SELECT 1 FROM messages stop WHERE stop.task_id=ht.id AND stop.kind='stop' AND stop.state!='cancelled')))
   AND ((q.kind='unread' AND rd.read_at IS NULL AND d.state='stored')

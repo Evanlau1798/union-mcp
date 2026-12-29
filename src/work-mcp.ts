@@ -1,6 +1,6 @@
 import {recordPickup,type Pickup} from './work-timing.js';
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
-import { acceptChat, chatDenied, chatPage, checkChat, openChat, offerStandby, roomAllowsWait } from './work-chat-scope.js';
+import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, openChat, offerChatReply, offerStandby } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
 import type { ContextRequest, ToolName } from './contracts.js';
 import { sha256 } from './documents.js';
@@ -12,10 +12,11 @@ import type { WorkStore } from './work-store.js';
 import { recordRetrieval } from './work-receipts.js';
 import { recordEventRead } from './work-events-monitor.js';
 import { recordInboxExit, returnUnused, standby, take, toolStarted, toolFinished, type Receiver } from './work-handling.js';
+import {isConversationMessage,mainWaitUntil,offerMainReply,offerMainStandby,takeMainReply,takeMainResume,type MainWait,type ReplyOffer} from './work-main-standby.js';
 
 export type WorkBinding = {
   actor: string; token: string; taskId?: string; connection?: string; generation?: number;
-  replyGrant?: string | null; replyUntil?: number;
+  mainWait?: MainWait;
   deliveryRoom?: string; avatarTaskId?: string; receiver?: Receiver; acted?: boolean;
 };
 function receiverFor({connection,generation}:WorkBinding):Receiver {
@@ -166,7 +167,7 @@ export class WorkMcp {
       signal?.throwIfAborted();
       const actor=this.authenticate(binding);
       if(permitted && !permitted()) return {standby_ended:true};
-      const page=store.deliveryView(actor,input,!ready,receiver);
+      const page=store.deliveryView(actor,input,!ready,permitted?{...receiver,continuation:true}:receiver);
       if(receiver.task && !page.tasks.some(t=>t.id===receiver.task)) throw authError();
       // An exact task notification narrows subsequent waits even without an explicit work_task_id.
       const linked=page.messages[0]?.task_id;
@@ -179,11 +180,10 @@ export class WorkMcp {
       }
       if (receiver.chat) acceptChat(receiver.chat,page);
       ready?.(page);
-      if (!receiver.chat?.automated && !receiver.chat?.direct && !receiver.task && receiver.connection && 'wait_ms' in page && Number(page.wait_ms)>0) {
+      if (page.messages.length && !receiver.task && receiver.connection && !receiver.chat?.automated && !receiver.chat?.direct) {
         const grant=this.links?.replyWaitGrant(db,actor);
-        if (receiver.chat) receiver.chat.grant=grant;
-        else if (binding.replyGrant===undefined) binding.replyGrant=grant??null;
-        if (grant && (receiver.chat || binding.replyGrant===grant)) Object.assign(page,{reply_wait_ms:page.wait_ms});
+        if(!receiver.chat)offerMainReply(db,binding,page,grant,!!permitted);
+        else if(grant&&receiver.chat.canReply&&isConversationMessage(db,receiver.chat.after))offerChatReply(db,actor,receiver.chat,page,grant);
       }
       const ids=page.messages.map(m=>Number(m.id));
       take(db,actor,receiver.owner,ids);
@@ -236,7 +236,7 @@ export class WorkMcp {
     if(request.chat_only)inbox_after=openChat(this.store.db,actor,binding.receiver!,request,started,
       inbox_standby_ms?this.links?.replyWaitGrant(this.store.db,actor):undefined);
     const chat=binding.receiver?.chat;
-    const permitted=chat?.session?()=>this.canWait(actor,chat.grant,chat.session?.until,chat):undefined;
+    const permitted=chat?.session?()=>this.waitUntil(actor,chat.grant,chat.session?.until,chat)>0:undefined;
     if (inbox_wait_ms !== undefined) {
       if (inbox_after === undefined || inbox_message_id !== undefined)
         throw new UnionError('INVALID_ARGUMENT', 'Use inbox_wait_ms with inbox_after only.');
@@ -352,7 +352,7 @@ export class WorkMcp {
     if (input.action === 'room_avatar' && binding.deliveryRoom !== undefined && input.room_id !== binding.deliveryRoom) {
       throw new UnionError('INVALID_ARGUMENT', 'Use the group of the requested delivery.');
     }
-    const result = await this.boundCall(binding, input.action === 'room_avatar' && binding.avatarTaskId
+    const {replayed,...result} = await this.boundCall(binding, input.action === 'room_avatar' && binding.avatarTaskId
       ? { ...input, task_id: binding.avatarTaskId } : input, signal);
     if (binding.connection !== undefined) this.authenticate(binding);
     if (input.action === 'read_chat' || input.action === 'snapshot') {
@@ -376,44 +376,39 @@ export class WorkMcp {
     // Finishing or transferring a task must never broaden avatar permissions in this context.
     binding.avatarTaskId ??= binding.taskId;
     const chat=binding.receiver?.chat;
-    if (input.action === 'send' && input.ack_reply && result.message_id &&
-        binding.receiver && (binding.receiver.catchUp||chat?.session) && !chat?.automated && !binding.receiver.task && !binding.taskId) {
+    if (input.action==='send' && input.ack_reply && result.message_id && !replayed &&
+        this.state.contexts.get(context.id)===context && !chat?.automated) {
+      const db=this.store.db,grant=this.links?.replyWaitGrant(db,actor);
+      const main=chat?undefined:takeMainReply(binding,input),mainUntil=main?mainWaitUntil(db,binding,main,grant):0;
+      if(signal?.aborted||main&&!mainUntil)return result;
       if(chat?.session){
-        if(result.replayed||!chat.canReply||input.reply_to!==chat.after)return result;
         chat.canReply=false;
         chat.lastReply={id:chat.after,op:input.operation_id};
-        if(!input.reply_wait_ms)return {...result,...offerStandby(chat,this.canWait(actor,chat.grant,chat.session.until,chat))};
+        if(!input.reply_wait_ms)return {...result,...offerStandby(chat,this.waitUntil(actor,chat.grant,chat.session.until,chat)>0)};
       }
-      const window = chat?.session?{active_until:chat.session.until,wait_ms:20000}:standby(this.store.db, actor, chat?.room);
-      if (window.wait_ms > 0) {
-        const wait = input.reply_wait_ms;
-        if (result.replayed) return result;
-        if (wait && !input.task_id && !input.image && input.reply_to){
-          const offered=chat ? chat.grant : binding.replyGrant;
-          if(!offered || offered!==this.links?.replyWaitGrant(this.store.db,actor))return result;
-          if(chat&&!chat.session)chat.lastReply={id:input.reply_to,op:input.operation_id};
-          const inbox=await this.wait(context,binding,started,{after:0,wait_ms:Math.min(wait,window.wait_ms)},signal,
-            Number(result.message_id),Number(window.active_until));
-          if (inbox.standby_ended) return result;
-          if (!Array.isArray(inbox.messages) || !inbox.messages.length) return {...result,inbox};
-          return {...result,next_action:'Read inbox.messages and matching delivery rules in this context before task_close. Do not reopen the inbox or resend the previous reply.',inbox};
-        }
-        if (binding.receiver.chat) return result;
-        return { ...result, standby: { action: 'wait', after: 0, ...window } };
+      if(main&&!input.reply_wait_ms)return {...result,...offerMainStandby(binding,main,0,mainUntil)};
+      if(input.reply_wait_ms&&(main||chat?.grant&&chat.grant===grant)){
+        if(chat&&!chat.session)chat.lastReply={id:chat.after,op:input.operation_id};
+        const until=main?.until??chat?.session?.until??chat?.discussion?.until??standby(db,actor,chat?.room).active_until??undefined;
+        const inbox=await this.wait(context,binding,started,{after:0,wait_ms:input.reply_wait_ms},signal,Number(result.message_id),until,main);
+        if(inbox.standby_ended)return result;
+        return {...result,inbox,...(Array.isArray(inbox.messages)&&inbox.messages.length?{
+          next_action:'Read inbox.messages and matching delivery in this context before task_close. Never resend the previous reply.',
+        }:{})};
       }
     }
     return result;
   }
 
-  private canWait(actor:string,expected?:string|null,until?:number,chat?:Receiver['chat']){
+  private waitUntil(actor:string,expected?:string|null,until?:number,chat?:Receiver['chat']){
     const db=this.store!.db;
-    if(!expected||!until||Date.now()>=until||expected!==this.links?.replyWaitGrant(db,actor))return false;
-    if(!chat)return !db.prepare("SELECT 1 FROM work_silent WHERE actor=? AND room=''").get(actor);
-    return roomAllowsWait(db,actor,chat.room);
+    if(!expected||!until||Date.now()>=until||expected!==this.links?.replyWaitGrant(db,actor))return 0;
+    if(chat)return chatWaitUntil(db,actor,chat,until);
+    return db.prepare("SELECT 1 FROM work_silent WHERE actor=? AND room=''").get(actor)?0:until;
   }
 
   private async wait(context:ContextState,binding:WorkBinding,started:number,input:Row,signal?:AbortSignal,replyId?:number,
-    until=binding.receiver?.chat?.resumeUntil):Promise<Row>{
+    until=binding.receiver?.chat?.resumeUntil,main?:ReplyOffer):Promise<Row>{
     const checkContext=()=>{
       if (signal?.aborted) throw new UnionError('WORK_CANCELLED', 'Inbox wait cancelled.');
       if (!this.store || this.path !== process.env.UNION_MCP_WORK_DB) throw disabled();
@@ -426,35 +421,37 @@ export class WorkMcp {
     };
     const receiver=binding.receiver??=receiverFor(binding);
     const chat=receiver.chat;
-    // The paired main inbox also supports clients without chat_only. Keep its
-    // reply wait bound to the original consent even across an off/on cycle.
-    if(!chat && replyId===undefined && input.standby_until===undefined)until=binding.replyUntil;
-    const expected=chat ? chat.grant : binding.replyGrant;
+    if(!chat&&binding.mainWait&&replyId===undefined&&input.standby_until===undefined){
+      const db=this.store!.db,resume=takeMainResume(db,binding,this.links?.replyWaitGrant(db,binding.actor));
+      if(resume===null)return {messages:[],standby_ended:true};
+      main=resume;
+      until=main?.until;
+    }
     const gated=until!==undefined||!!chat||replyId!==undefined;
     // Consume the continuation before yielding. A cancelled or concurrent wait cannot claim its successor.
     if(chat)delete chat.resumeUntil;
-    const permitted=()=>this.canWait(binding.actor,expected,until,chat);
+    const activeUntil=()=>main?mainWaitUntil(this.store!.db,binding,main,this.links?.replyWaitGrant(this.store!.db,binding.actor)):
+      this.waitUntil(binding.actor,chat?.grant,until,chat);
+    const permitted=()=>activeUntil()>Date.now();
     if(gated){
-      if(!until||!permitted())return {messages:[],standby_ended:true};
+      const remaining=activeUntil()-Date.now();
+      if(remaining<=0)return {messages:[],standby_ended:true};
       if(chat?.session)input={...input,after:Math.max(Number(input.after),chat.session.floor)};
-      input={...input,wait_ms:Math.max(0,Math.min(Number(input.wait_ms),20000,until-Date.now()))};
+      input={...input,wait_ms:Math.max(0,Math.min(Number(input.wait_ms),20000,remaining))};
     }
-    const result=await this.store!.wait(binding.actor,input,signal,guard,receiver,gated?
+    const result=await this.store!.wait(binding.actor,input,signal,guard,gated?{...receiver,continuation:true}:receiver,gated?
       {source:replyId?'reply':'wait',replyId,permitted}:undefined).finally(guard);
     if(result.standby_ended||result.already_waiting)return result;
     // task_close can run between the promise's finally callback and this continuation.
     checkContext();
     const page=this.collect(binding,input,{started,path:replyId?'reply_wait':'wait'},signal,undefined,gated?permitted:undefined);
-    const now=Date.now();
-    if(gated && expected && until && Array.isArray(page.messages)){
-      if(page.messages.length){
-        if(!chat)delete binding.replyUntil;
-      }else if(until>now){
-        if(chat?.session)return {...page,...offerStandby(chat,permitted())};
-        if(chat)chat.resumeUntil=until;
-        else binding.replyUntil=until;
-        return {...page,standby:{action:'wait',after:chat?.after??input.after,active_until:until,wait_ms:Math.min(20000,until-now)}};
-      }
+    const active_until=gated&&Array.isArray(page.messages)&&!page.messages.length?activeUntil():0,now=Date.now();
+    if(active_until>now){
+      const wait_ms=Math.min(20000,active_until-now);
+      if(main)return {...page,active_until,wait_ms,...offerMainStandby(binding,main,Number(input.after),active_until)};
+      if(chat?.session)return {...page,...offerStandby(chat,true)};
+      if(chat)chat.resumeUntil=active_until;
+      return {...page,standby:{action:'wait',after:chat?.after??input.after,active_until,wait_ms}};
     }
     return page;
   }

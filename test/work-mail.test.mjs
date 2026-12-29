@@ -111,6 +111,17 @@ test('unsubscribed Bot batches new deliveries from first arrival, skips historic
   await tick();
   assert.equal(sent.length,1);
 });
+test('email backup skips event verification messages and still sends ordinary mail',async t=>{
+  const {store,agent_id,room_id,enable,advance,post,tick,sent}=await setup(t);
+  await enable();
+  const text='Union MCP · Wake test. Reply to this message within 120 seconds with only this code: 012345abcdef';
+  store.sendWakeTest(agent_id,room_id,text);
+  advance(120000);
+  const message=await post();
+  advance(60000);
+  await tick();
+  assert.deepEqual(sent.map(n=>n.message_id),[message]);
+});
 test('verification rejects invalid recipients, tampering, expiry, replay and unconfirmed results',async t=>{
   const {db,input,change,sent,advance,route,verify,call,agent_id,room_id}=await setup(t);
   for(const to of ['x@example.com\r\nBcc:a@example.com','a@b.c,other@b.c','invalid'])

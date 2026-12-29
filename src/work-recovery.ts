@@ -1,5 +1,6 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {currentTurn,enabled,handling,handlingJoins,markReminder,reminderDue} from './work-handling.js';
+import {hasWakeTests,withoutWakeTest} from './work-wake-test.js';
 export {enabled};
 
 type Row=Record<string,unknown>;
@@ -109,8 +110,9 @@ export function wakeAllowed(db:DatabaseSync,actor:string,msg:number,now:number){
     LEFT JOIN work_reads rd ON rd.actor=d.actor AND rd.msg=d.msg
     WHERE d.actor=? AND d.msg=? AND d.state IN ('stored','read','adopted') AND NOT r.archived AND m.state!='cancelled'
     AND NOT EXISTS(SELECT 1 FROM work_wake_decisions q WHERE q.actor=d.actor AND q.msg=d.msg AND q.state IN ('refused','unknown','stopped','failed'))
-    AND m.created_at>? AND rd.replied_at IS NULL AND ${currentTurn('m','?')}
-    AND ${enabled('d.actor','m.room_id')}`).get(actor,msg,now-86400000,now);
+    AND m.created_at>? AND rd.replied_at IS NULL AND ${currentTurn('m','$now')}
+    AND ${withoutWakeTest('m',hasWakeTests(db),{actor:'d.actor',clock:'$now'})}
+    AND ${enabled('d.actor','m.room_id')}`).get({now},actor,msg,now-86400000);
   return !!row&&(row.read_at==null?row.state==='stored':handling(db,actor,msg,now).resume);
 }
 
@@ -125,6 +127,7 @@ export const recoveryNext=`SELECT -q.msg FROM work_recovery q
     AND q.source<=s.position AND (s.room IS NULL OR s.room=q.room)
     AND q.created>$clock-86400000 AND ${enabled('q.actor','q.room')}
     AND rd.replied_at IS NULL AND ${currentTurn('m','$clock')}
+    AND ${withoutWakeTest('m',true,{actor:'q.actor',clock:'$clock'})}
     AND ((s.ticket LIKE 'auto:%' AND d.state='stored' AND q.due<=$clock AND rd.read_at IS NULL
         AND (q.manual=1 OR q.notified=0 OR (q.reminders<2 AND q.created>$clock-1800000)))
       OR (q.read_reminded=0 AND ${reminderDue('$clock')}))

@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { mute, wakeAllowed } from '../dist/work-recovery.js';
+import {setReplyWaiting} from '../dist/work-connections.js';
 import { fixture } from './work-handling-fixture.mjs';
 
 test('four simultaneous wake paths share one owner per recipient, including plain replies',async t=>{
-  const {send,open,reply,db,create,host,other,group,actor}=await fixture(t);
+  const {send,open,reply,db,create,host,other,group,actor,url}=await fixture(t);
+  assert(setReplyWaiting(db,actor,url,true));
   const id=await send({...group,mentions:[actor,other.agent_id]});
   const hosts=[host,create(),create(),create()];
   const results=await Promise.all(hosts.map((server,i)=>open(i%2?{inbox_after:0}:{inbox_message_id:id},server)));
@@ -17,7 +19,7 @@ test('four simultaneous wake paths share one owner per recipient, including plai
   const op={...group,operation_id:randomUUID()};
   const sent=await reply(results[winner].context_id,id,op,hosts[winner]);
   assert.deepEqual(sent.standby,{action:'wait',after:0,wait_ms:20000,active_until:Date.now()+600000});
-  assert.deepEqual(await reply(results[winner].context_id,id,op,hosts[winner]),sent);
+  assert.deepEqual(await reply(results[winner].context_id,id,op,hosts[winner]),{message_id:sent.message_id,image_id:null});
   await assert.rejects(reply(results[winner].context_id,id,{...group,ack_reply:false},hosts[winner]));
   const peer=await open({work_token:other.token,inbox_message_id:id},host,null);
   assert.equal((await reply(peer.context_id,id,group)).standby,undefined);
@@ -418,7 +420,8 @@ for(const exact of [true,false])test(`task receiver stays isolated (exact=${exac
 });
 
 test('system wake challenges and their replies do not extend the active window',async t=>{
-  const {open,send,advance,actor,room_id,db,host,reply}=await fixture(t);
+  const {open,send,advance,actor,room_id,db,host,reply,url}=await fixture(t);
+  assert(setReplyWaiting(db,actor,url,true));
   const earlier=await send(),id=await send();
   const {context_id}=await open({inbox_message_id:id});
   const {standby}=await reply(context_id,id);

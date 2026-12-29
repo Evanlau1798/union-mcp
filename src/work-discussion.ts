@@ -4,6 +4,7 @@ import {allowsDepth,roomLimit} from './work-sharing.js';
 
 const legacyTotal=6;
 const idle=15*60000;
+const latestMessage="(SELECT id FROM messages WHERE room_id=? AND kind='message' ORDER BY id DESC LIMIT 1)";
 export function installDiscussion(db:DatabaseSync){
   db.exec(`
     CREATE TABLE IF NOT EXISTS work_discussion(
@@ -32,8 +33,7 @@ export function groupState(db:DatabaseSync,room:string){
   const max_chain=roomLimit(db,room);
   const row=db.prepare(`SELECT d.root root_id,d.turn-1 used,d.expires expires_at,coalesce(g.lim,?) total
     FROM work_discussion d LEFT JOIN group_rounds g ON g.root=d.root
-    WHERE d.msg=(SELECT id FROM messages WHERE room_id=? AND kind='message' ORDER BY id DESC LIMIT 1)
-      AND d.expires>?`).get(legacyTotal,room,Date.now());
+    WHERE d.msg=${latestMessage} AND d.expires>?`).get(legacyTotal,room,Date.now());
   return {max_chain,...(row?{round:row}:{})};
 }
 
@@ -79,11 +79,26 @@ export function discussion(db:DatabaseSync,room:string,msg:number,actor:string){
     JOIN messages topic ON topic.id=d.root WHERE d.msg=? AND topic.room_id=?`).get(msg,room);
   if(!row)return;
   const turn=Number(row.turn),total=Number(row.lim??legacyTotal);
-  if((total>0&&turn>total)||row.actor!==actor||Number(row.expires)<=Date.now()||
-    (row.lim==null?!allowsDepth(db,total-1,room):roomLimit(db,room)!==total)||
+  if(row.actor!==actor||Number(row.expires)<=Date.now()||!turnWithinLimit(db,room,row)||
     db.prepare("SELECT 1 FROM messages WHERE room_id=? AND kind='message' AND id>? LIMIT 1").get(room,msg)||
     !eligible(db,room,actor,String(row.peer)))return null;
   return {automatic:row.lim!=null,view:{root_id:row.root,turn,total,topic:row.text},peer:String(row.peer),expires:Number(row.expires)};
+}
+
+// Waiting follows the original discussion even when its latest turn belongs to the peer.
+export function discussionWaitUntil(db:DatabaseSync,room:string,until:number,root?:number){
+  const now=Date.now();
+  if(until<=now)return 0;
+  if(root===undefined)return until;
+  const turn=db.prepare(`SELECT d.turn,d.actor,d.peer,d.expires,g.lim FROM work_discussion d
+    LEFT JOIN group_rounds g ON g.root=d.root WHERE d.msg=${latestMessage} AND d.root=? AND d.expires>?`).get(room,root,now);
+  if(!turn||!turnWithinLimit(db,room,turn)||!eligible(db,room,String(turn.actor),String(turn.peer)))return 0;
+  return Math.min(until,Number(turn.expires));
+}
+
+function turnWithinLimit(db:DatabaseSync,room:string,row:Row){
+  const total=Number(row.lim??legacyTotal);
+  return (total<=0||Number(row.turn)<=total)&&(row.lim==null?allowsDepth(db,total-1,room):roomLimit(db,room)===total);
 }
 
 function eligible(db:DatabaseSync,room:string,a:string,b:string){

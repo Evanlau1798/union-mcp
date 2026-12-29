@@ -1,4 +1,5 @@
 import { UnionError } from './errors.js';
+import { discussionWaitUntil } from './work-discussion.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Receiver } from './work-handling.js';
 import type { ContextRequest } from './contracts.js';
@@ -11,6 +12,7 @@ export type ChatScope = {
   session?:{floor:number;until:number};
   automated?:boolean;room?: string; after: number; canReply: boolean;
   lastReply?: {id:number; op:string};
+  discussion?: {root:number;until:number};
   resumeUntil?: number;
   grant?: string;
 };
@@ -61,6 +63,19 @@ export function roomAllowsWait(db:DatabaseSync,actor:string,room?:string){
     .get(actor,room);
 }
 
+export function chatWaitUntil(db:DatabaseSync,actor:string,chat:ChatScope,until:number){
+  return chat.room&&roomAllowsWait(db,actor,chat.room)?discussionWaitUntil(db,chat.room,until,chat.discussion?.root):0;
+}
+
+export function offerChatReply(db:DatabaseSync,actor:string,chat:ChatScope,page:Row,grant:string){
+  const active_until=chat.discussion?chatWaitUntil(db,actor,chat,chat.discussion.until):Number(page.active_until??0);
+  const reply_wait_ms=Math.min(20000,active_until-Date.now());
+  if(reply_wait_ms>0){
+    chat.grant=grant;
+    Object.assign(page,{active_until,reply_wait_ms});
+  }
+}
+
 // An empty wait and a published reply are the only points at which the client
 // may resume. Never advance the original lower bound across a gap between calls.
 export function offerStandby(chat:ChatScope,allowed:boolean){
@@ -82,6 +97,8 @@ export function acceptChat(chat:ChatScope,page:Row) {
       (chat.room!==undefined && chat.room!==message.room_id)) chatDenied();
   chat.room=message.room_id;
   chat.after=message.id;
+  const turn=route.discussion as {root_id:number}|undefined;
+  chat.discussion=turn&&{root:turn.root_id,until:Number(message.created_at)+600000};
   chat.canReply=route.reply_allowed===true && route.addressed!==false;
   route.reply_allowed=chat.canReply;
 }

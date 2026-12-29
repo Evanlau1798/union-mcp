@@ -2,10 +2,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { ChatScope } from './work-chat-scope.js';
 import type { Row } from './work-data.js';
 import { UnionError } from './errors.js';
+import {hasWakeTests,withoutWakeTest} from './work-wake-test.js';
 
 export type Receiver={
   owner:string;chat?:ChatScope;task?:string;catchUp:boolean;exact?:boolean;jobs?:Set<string>;
   connection?:string;generation?:number;
+  continuation?:boolean;
 };
 
 export const coordinating=()=>process.env.UNION_MCP_WAKE_COORDINATION==='enforce';
@@ -163,6 +165,8 @@ export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:n
     ${chat.direct?"AND m.sender_id='user' AND r.kind='dm'":''}
     AND NOT EXISTS(SELECT 1 FROM work_attachments f WHERE f.msg=m.id)
     AND ($exact OR (m.room_id=$room AND m.id>$last)) AND ${currentTurn('m','$now')}` : '';
+  const live=receiver.continuation||chat?.direct?undefined:{actor:'d.actor',clock:'$now'};
+  const tests=withoutWakeTest('m',hasWakeTests(db),live);
   // A scheduled poll cannot verify receipt of an email. Leave the test for its exact-ID reader.
   const rows=db.prepare(`SELECT m.* FROM delivery d JOIN messages m ON m.id=d.msg JOIN rooms r ON r.id=m.room_id
     JOIN members a ON a.actor=d.actor AND a.room=r.id ${handlingJoins}
@@ -175,7 +179,7 @@ export function available(db:DatabaseSync,actor:string,receiver:Receiver,bound:n
     AND ${eligible} AND ($task IS NULL OR m.task_id=$task) ${textOnly}
     AND (c.owner IS NULL OR ($exact AND c.connection=$connection AND c.generation=$generation AND $task IS NULL))
     AND (CASE WHEN $exact THEN d.msg=$bound ELSE (d.msg>$bound OR ($back AND h.owner IS NOT $owner))
-      AND NOT EXISTS (SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${currentTurn('m','$now')} END)
+      AND NOT EXISTS (SELECT 1 FROM work_mail_tests WHERE msg=d.msg) AND ${tests} AND ${currentTurn('m','$now')} END)
     AND ((d.state='stored' AND (h.owner=$owner OR (h.owner IS NULL AND ${idle})
       OR ($requested AND ${idle} AND h.progress_at IS NULL AND h.resumed_at IS NULL AND h.worker_pid IS NULL
         AND c.owner IS NOT NULL))) OR
@@ -200,18 +204,23 @@ export function take(db:DatabaseSync,actor:string,owner:string,ids:number[]){
   for(const id of ids)update.run(owner,now,now,actor,id,now);
 }
 
+export function withoutMailTest(db:DatabaseSync){
+  const legacy=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_mail_routes'").get();
+  return `NOT EXISTS(SELECT 1 FROM work_mail_tests WHERE msg IN (m.id,m.reply_to))${legacy?
+    ' AND NOT EXISTS(SELECT 1 FROM work_mail_routes WHERE test_msg IN (m.id,m.reply_to))':''}`;
+}
+
 export function standby(db:DatabaseSync,actor:string,room?:string){
   const now=Date.now();
-  const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
-  const probes=exists.get('work_event_tests')?'AND NOT EXISTS (SELECT 1 FROM work_event_tests WHERE msg IN (m.id,m.reply_to))':'';
-  const mail=exists.get('work_mail_routes')?'AND NOT EXISTS (SELECT 1 FROM work_mail_routes WHERE test_msg IN (m.id,m.reply_to))':'';
   const last=db.prepare(`SELECT max(m.created_at) last FROM messages m
     JOIN rooms r ON r.id=m.room_id AND NOT r.archived
     JOIN members a ON a.room=r.id AND a.actor=$actor
     WHERE ($room IS NULL OR r.id=$room) AND m.kind='message' AND m.state!='cancelled'
     AND m.sender_id!='automation' AND NOT EXISTS(
       SELECT 1 FROM messages original WHERE original.id=m.reply_to AND original.sender_id='automation')
-    AND ${enabled('a.actor','a.room')} ${probes} ${mail}
+    AND ${enabled('a.actor','a.room')} AND ${withoutWakeTest('m',hasWakeTests(db))}
+    AND ${withoutMailTest(db)}
+    AND NOT EXISTS(SELECT 1 FROM work_scheduled_mail WHERE msg IN (m.id,m.reply_to))
     AND m.created_at>$since
     AND NOT EXISTS(SELECT 1 FROM work_discussion t JOIN group_rounds g ON g.root=t.root
       WHERE t.msg IN (m.id,m.reply_to) AND NOT EXISTS(
