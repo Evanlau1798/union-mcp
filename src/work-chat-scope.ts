@@ -1,14 +1,28 @@
 import { UnionError } from './errors.js';
+import type { DatabaseSync } from 'node:sqlite';
 
 type Row = Record<string, unknown>;
 
 // This is a capability of one context, never a change to the paired account.
 export type ChatScope = {
+  direct?:boolean;
   automated?:boolean;room?: string; after: number; canReply: boolean;
   lastReply?: {id:number; op:string};
   resumeUntil?: number;
   grant?: string;
 };
+
+// No caller-supplied room or cursor. Old deliveries remain available to their normal readers.
+export function directStandby(db:DatabaseSync,actor:string) {
+  const row=db.prepare(`SELECT id,(SELECT coalesce(max(id),0) FROM messages) AS boundary
+    FROM rooms r WHERE dm=? AND kind='dm' AND NOT archived
+      AND (SELECT count(*) FROM members WHERE room=r.id)=2
+      AND EXISTS (SELECT 1 FROM members WHERE room=r.id AND actor='user')
+      AND EXISTS (SELECT 1 FROM members WHERE room=r.id AND actor=?)`).get([actor,'user'].sort().join(':'),actor);
+  if(!row) chatDenied();
+  const chat:ChatScope={direct:true,room:String(row.id),after:0,canReply:false};
+  return {chat,boundary:Number(row.boundary)};
+}
 
 export function chatDenied(): never {
   throw new UnionError('WORK_DENIED', 'Only acknowledge or reply to the current text, or use an offered same-room wait.');
@@ -28,7 +42,7 @@ export function acceptChat(chat:ChatScope,page:Row) {
 }
 
 export function checkChat(chat:ChatScope, input:Row) {
-  if(chat.automated&&(input.action==='wait'||input.reply_wait_ms!==undefined))chatDenied();
+  if((chat.automated||chat.direct)&&(input.action==='wait'||input.reply_wait_ms!==undefined))chatDenied();
   if (!chat.room || !chat.after) chatDenied();
   if (input.action==='wait' && chat.resumeUntil!==undefined && input.after===chat.after &&
       input.standby_until===undefined && Number(input.wait_ms)>0 && Number(input.wait_ms)<=20000) return;

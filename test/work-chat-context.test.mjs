@@ -12,6 +12,64 @@ import {botContextSchema} from '../dist/contracts.js';
 const denied=error=>['WORK_DENIED','WORK_AUTH','INVALID_ARGUMENT'].includes(error.code);
 const chat=id=>({inbox_message_id:id,chat_only:true});
 
+const direct={chat_only:true,inbox_wait_ms:2500};
+async function awaiting(db,actor){
+  for(let i=0;i<100;i++){
+    if(db.prepare('SELECT 1 FROM work_waiting WHERE actor=?').get(actor))return;
+    await delay(10);
+  }
+  assert.fail('no live wait');
+}
+
+test('direct standby claims only the next user text in this paired DM and closes after one reply',async t=>{
+  const {open,send,reply,db,actor,host,room_id,group,url}=await fixture(t);
+  assert(setReplyWaiting(db,actor,url,true));
+  const old=await send();
+  const next=open(direct);
+  await awaiting(db,actor);
+  const elsewhere=await send({room_id:group.room_id});
+  const first=await send(),second=await send();
+  const {context_id,work,chat_only}=await next;
+  assert.equal(chat_only,true);
+  assert.deepEqual(work.messages.map(m=>m.id),[first]);
+  assert.equal(work.delivery.room_id,room_id);
+  assert.equal(work.reply_wait_ms,undefined);
+  await assert.rejects(host.call('read',{context_id,source:{kind:'file',path:'package.json'}}),denied);
+  await assert.rejects(reply(context_id,old),denied);
+  await assert.rejects(reply(context_id,first,{reply_wait_ms:20}),denied);
+  assert.ok((await reply(context_id,first)).message_id);
+  await assert.rejects(reply(context_id,second),denied);
+  for(const id of [old,elsewhere,second])assert.equal((await open(chat(id))).work.messages[0].id,id);
+});
+
+test('direct standby cannot reuse a cursor, leak a hint on conflict or continue after timeout',async t=>{
+  const {open,send,db,actor,reply,host}=await fixture(t);
+  const old=await send();
+  await assert.rejects(open({...direct,inbox_after:0}),denied);
+  const next=open({...direct,inbox_wait_ms:400});
+  await awaiting(db,actor);
+  const conflict=await open(direct);
+  assert.equal(conflict.work.already_waiting,true);
+  assert.equal(conflict.work_hint,undefined);
+  const empty=await next;
+  assert.deepEqual(empty.work.messages,[]);
+  const id=await send();
+  for(const {context_id} of [empty,conflict]){
+    await assert.rejects(reply(context_id,id),denied);
+    await assert.rejects(host.work.call({context_id,action:'ack',state:'read',message_id:old,operation_id:randomUUID()}),denied);
+  }
+  assert.equal((await open(chat(old))).work.messages[0].id,old);
+});
+
+test('direct standby releases the lease when the paired identity is revoked',async t=>{
+  const {open,db,actor,url}=await fixture(t);
+  const next=open(direct);
+  await awaiting(db,actor);
+  assert(changeConnection(db,'https://union.example.invalid',{agent_id:actor,action:'revoke',url},true));
+  await assert.rejects(next,denied);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_waiting WHERE actor=?').get(actor).n,0);
+});
+
 test('the paired chat option returns the one addressed text delivery without exposing the computer',async t=>{
   const {send,open,group,room_id,host,actor,reply}=await fixture(t);
   const unrelated=await send({room_id:group.room_id,text:'not part of the DM'});

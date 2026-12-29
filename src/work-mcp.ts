@@ -1,6 +1,6 @@
 import {recordPickup,type Pickup} from './work-timing.js';
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
-import { acceptChat, chatDenied, chatPage, checkChat } from './work-chat-scope.js';
+import { acceptChat, chatDenied, chatPage, checkChat, directStandby } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
 import type { ContextRequest, ToolName } from './contracts.js';
 import { sha256 } from './documents.js';
@@ -179,7 +179,7 @@ export class WorkMcp {
       }
       if (receiver.chat) acceptChat(receiver.chat,page);
       ready?.(page);
-      if (!receiver.chat?.automated && !receiver.task && receiver.connection && 'wait_ms' in page && Number(page.wait_ms)>0) {
+      if (!receiver.chat?.automated && !receiver.chat?.direct && !receiver.task && receiver.connection && 'wait_ms' in page && Number(page.wait_ms)>0) {
         const grant=this.links?.replyWaitGrant(db,actor);
         if (receiver.chat) receiver.chat.grant=grant;
         else if (binding.replyGrant===undefined) binding.replyGrant=grant??null;
@@ -228,15 +228,20 @@ export class WorkMcp {
     const scope=this.store.taskScope(actor);
     if(scope&&request.work_task_id&&scope!==request.work_task_id)throw authError();
     const { inbox_message_id, inbox_wait_ms } = request;
-    const inbox_after=request.inbox_after??(scope&&inbox_message_id===undefined?0:undefined);
+    let inbox_after=request.inbox_after??(scope&&inbox_message_id===undefined?0:undefined);
     const binding: WorkBinding = { actor, token, connection, generation };
-    if(inbox_after!==undefined||inbox_message_id!==undefined)
+    if(inbox_after!==undefined||inbox_message_id!==undefined||request.chat_only)
       binding.receiver={...receiverFor(binding),task:scope??request.work_task_id,exact:inbox_message_id!==undefined};
     if (request.chat_only) {
-      if (!bot || scope || !binding.receiver || inbox_message_id===undefined || inbox_after!==undefined ||
-          inbox_wait_ms!==undefined || request.work_task_id || request.targets || request.for_tools || request.include_guides)
+      if (!bot || scope || !binding.receiver || inbox_after!==undefined || (inbox_message_id===undefined)===(inbox_wait_ms===undefined) ||
+          request.work_task_id || request.targets || request.for_tools || request.include_guides)
         chatDenied();
-      binding.receiver.chat={after:0,canReply:false};
+      if(inbox_wait_ms!==undefined){
+        const {chat,boundary}=directStandby(this.store.db,actor);
+        binding.receiver.chat=chat;
+        binding.receiver.catchUp=false;
+        inbox_after=boundary;
+      }else binding.receiver.chat={after:0,canReply:false};
     }
     if (inbox_wait_ms !== undefined) {
       if (inbox_after === undefined || inbox_message_id !== undefined)
@@ -244,6 +249,11 @@ export class WorkMcp {
       const validate = () => this.authenticate({ token, actor, connection, generation });
       const poll=await this.store.wait(actor, { after: inbox_after, wait_ms: inbox_wait_ms }, signal, bot ? validate : undefined,binding.receiver,{source:'open'});
       validate();
+      if(binding.receiver?.chat?.direct && !(poll.messages as Row[]).length){
+        signal?.throwIfAborted();
+        const context=this.state.context({...request,cwd:process.cwd()},binding);
+        return {...context,work:{me:actor,messages:[],already_waiting:poll.already_waiting}};
+      }
       if (poll.already_waiting) {
         signal?.throwIfAborted();
         const work_hint=this.store.hint(actor);
