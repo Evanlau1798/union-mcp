@@ -1,6 +1,6 @@
 import {recordPickup,type Pickup} from './work-timing.js';
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
-import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, idleChatComplete, openChat, offerChatReply, offerStandby, takeChatReply } from './work-chat-scope.js';
+import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, idleChatComplete, openChat, offerChatReply, offerStandby, takeChatReply, yieldIdleChat } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
 import type { ContextRequest, ToolName } from './contracts.js';
 import { sha256 } from './documents.js';
@@ -431,15 +431,22 @@ export class WorkMcp {
       if(chat?.session)input={...input,after:Math.max(Number(input.after),chat.session.floor)};
       input={...input,wait_ms:Math.max(0,Math.min(Number(input.wait_ms),20000,remaining))};
     }
+    let nextNativeCheck=0;
+    const yieldIfIdle=chat?.offer&&!chat.session?(atDeadline:boolean)=>{
+      const now=performance.now();
+      if(!atDeadline&&now<nextNativeCheck)return false;
+      nextNativeCheck=now+1000;
+      return yieldIdleChat(this.store!.db,binding.actor,chat,receiver);
+    }:undefined;
     const result=await this.store!.wait(binding.actor,input,signal,guard,gated?{...receiver,continuation:true}:receiver,gated?
-      {source:replyId?'reply':'wait',replyId,permitted}:undefined).finally(guard);
+      {source:replyId?'reply':'wait',replyId,permitted,yieldIfIdle}:undefined).finally(guard);
     if(result.standby_ended||result.already_waiting)return result;
     // task_close can run between the promise's finally callback and this continuation.
     checkContext();
     const page=this.collect(binding,input,{started,path:replyId?'reply_wait':'wait'},signal,undefined,gated?permitted:undefined);
     const active_until=gated&&Array.isArray(page.messages)&&!page.messages.length?activeUntil():0,now=Date.now();
     if(active_until>now){
-      if(chat&&idleChatComplete(this.store!.db,binding.actor,chat,receiver,replyId===undefined))
+      if(chat&&idleChatComplete(this.store!.db,binding.actor,chat,replyId===undefined))
         return {messages:[],standby_ended:true};
       const wait_ms=Math.min(20000,active_until-now);
       if(main)return {...page,active_until,wait_ms,...offerMainStandby(binding,main,Number(input.after),active_until)};

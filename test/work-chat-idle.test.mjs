@@ -3,6 +3,7 @@ import {EventEmitter} from 'node:events';
 import {Readable} from 'node:stream';
 import dns from 'node:dns/promises';
 import https from 'node:https';
+import {setTimeout as delay} from 'node:timers/promises';
 import test from 'node:test';
 import {fixture} from './work-handling-fixture.mjs';
 import {setReplyWaiting} from '../dist/work-connections.js';
@@ -19,6 +20,7 @@ async function setup(t,{platform='ChatGPT Dots',native=true}={}) {
     f.db.prepare(`INSERT INTO work_event_links(actor,kind,owner,ticket,expires,id,sealed,verified,position)
       VALUES(?,'work.direct_message','user','auto:fixture',?,'fixture',zeroblob(8),?,0)`)
       .run(f.actor,Date.now()+3600000,Date.now());
+    f.db.exec("INSERT INTO work_event_callback_digests VALUES('fixture','same-host')");
   }
   return f;
 }
@@ -50,6 +52,7 @@ function mentionSubscription(f){
   f.db.prepare(`INSERT INTO work_event_links(actor,kind,owner,ticket,expires,id,sealed,verified,position)
     VALUES(?,'work.mentioned','user','auto:mention',?,'mention',zeroblob(8),?,0)`)
     .run(f.actor,Date.now()+3600000,Date.now());
+  f.db.exec("INSERT INTO work_event_callback_digests VALUES('mention','same-host')");
 }
 
 function webhookAck(f,id,subscription){
@@ -85,7 +88,9 @@ test('an acknowledged later group mention ends the combined idle DM wait without
   mentionSubscription(f);
   const {id,context_id}=await openNativeDM(f);
   const group=await mention(f),before=groupState(f,group);
-  const result=await f.reply(context_id,id,{reply_wait_ms:1});
+  const start=performance.now();
+  const result=await f.reply(context_id,id,{reply_wait_ms:2500});
+  assert.ok(performance.now()-start<1250,'an existing ACK ends the empty wait at its first check');
   assert.equal(result.inbox,undefined,'use the existing finished reply shape');
   assert.equal(result.next_action,undefined);
   assert.deepEqual(f.db.prepare('SELECT source,outcome FROM work_wait_segments WHERE actor=?').all(f.actor)
@@ -95,7 +100,7 @@ test('an acknowledged later group mention ends the combined idle DM wait without
   assert.equal(f.db.prepare('SELECT count(*) n FROM messages WHERE reply_to=?').get(id).n,1);
 });
 
-test('two actual native subscriptions with mocked transport ACK the burst before the exact DM pickup',async t=>{
+test('two actual native subscriptions split the burst at exact DM pickup, then yield the empty wait',async t=>{
   const f=await setup(t,{native:false}),calls=[];
   t.mock.method(dns,'lookup',async()=>[{address:'8.8.8.8',family:4}]);
   t.mock.method(https,'request',(_,respond)=>{
@@ -117,18 +122,50 @@ test('two actual native subscriptions with mocked transport ACK the burst before
   f.advance(3417);
   const group=await f.send({room_id:f.group.room_id,mentions:[f.actor],text:'separate group request'});
   await service.deliver();
+  assert.deepEqual(calls,[id]);
+  const {context_id,work}=await f.open({chat_only:true,inbox_message_id:id});
+  assert.deepEqual(work.messages.map(m=>m.id),[id]);
+  await service.deliver();
   assert.deepEqual(calls,[id,group]);
   const before=groupState(f,group);
   assert.equal(before.logs[0].http_status,200);
   assert.equal(before.logs[0].read_at,null);
-  const {context_id,work}=await f.open({chat_only:true,inbox_message_id:id});
-  assert.deepEqual(work.messages.map(m=>m.id),[id]);
   const result=await f.reply(context_id,id,{reply_wait_ms:1});
   assert.equal(result.inbox,undefined);
   assert.equal(result.next_action,undefined);
   await assert.rejects(automatic(f,context_id,id),{code:'WORK_DENIED'});
   assert.deepEqual(groupState(f,group),before);
   assert.deepEqual(calls,[id,group]);
+});
+
+test('an ACK arriving during the wait can end that empty wait at a later checkpoint',async t=>{
+  const f=await setup(t);
+  mentionSubscription(f);
+  const {id,context_id}=await openNativeDM(f);
+  const start=performance.now(),waiting=f.reply(context_id,id,{reply_wait_ms:3500});
+  await delay(100);
+  const group=await mention(f),before=groupState(f,group);
+  const result=await waiting;
+  assert.ok(performance.now()-start<2500,'do not consume the full wait after a later ACK');
+  assert.equal(result.inbox,undefined);
+  assert.deepEqual(groupState(f,group),before);
+});
+
+test('a native group mention reply can yield an empty wait to an acknowledged new DM',async t=>{
+  const f=await setup(t);
+  mentionSubscription(f);
+  const id=await mention(f);
+  const {context_id}=await f.open({chat_only:true,inbox_message_id:id});
+  f.advance(3417);
+  const dm=await f.send();
+  webhookAck(f,dm,'fixture');
+  const before=f.db.prepare('SELECT * FROM work_event_logs WHERE msg=?').all(dm);
+  const start=performance.now();
+  const result=await f.reply(context_id,id,{room_id:f.group.room_id,reply_wait_ms:2500});
+  assert.ok(performance.now()-start<1250);
+  assert.equal(result.inbox,undefined);
+  assert.equal(result.next_action,undefined);
+  assert.deepEqual(f.db.prepare('SELECT * FROM work_event_logs WHERE msg=?').all(dm),before);
 });
 
 test('a later acknowledged group mention ends an extra empty wait with the usual standby end shape',async t=>{
@@ -157,7 +194,8 @@ test('a same-room delivery takes priority over an acknowledged later group menti
   assert.deepEqual(groupState(f,group),before);
 });
 
-for(const mode of ['unacknowledged','failed','unverified','expired','retrying','disabled preference','unsubscribed',
+for(const mode of ['unacknowledged','failed','unverified','expired','retrying','disabled preference','unsubscribed','different hostname',
+  'reminder in flight','manual recovery source',
   'different owner','different account','old generation','old connection','old message','muted','cancelled','read',
   'retrieved','taken','event read','stopped','left group','archived','wrong room','not a mention','not user','manual ticket',
   'manual source','other platform','no direct subscription']){
@@ -175,7 +213,11 @@ for(const mode of ['unacknowledged','failed','unverified','expired','retrying','
     if(mode==='retrying')update("UPDATE work_event_links SET attempts=1 WHERE id='mention'");
     if(mode==='disabled preference')update("INSERT OR REPLACE INTO work_event_preferences(actor,events) VALUES(?,'[\"work.direct_message\"]')",f.actor);
     if(mode==='unsubscribed')update("DELETE FROM work_event_links WHERE id='mention'");
+    if(mode==='reminder in flight')update("UPDATE work_event_logs SET sent_at=ack_at+1 WHERE msg=?",group);
+    if(mode==='manual recovery source')update(`INSERT OR REPLACE INTO work_recovery(actor,msg,room,kind,created,reminders)
+      VALUES(?,?,?,'work.direct_message',?,1)`,f.actor,id,f.room_id,Date.now());
     if(mode==='different owner')update("UPDATE work_event_links SET owner='another-account' WHERE id='mention'");
+    if(mode==='different hostname')update("UPDATE work_event_callback_digests SET digest='other-host' WHERE id='mention'");
     if(mode==='different account')update("UPDATE work_identity SET account='another-account'");
     if(mode==='old generation')update('UPDATE work_wake_decisions SET generation=generation+1 WHERE actor=? AND msg=?',f.actor,group);
     if(mode==='old connection')update("UPDATE work_wake_decisions SET connection='former-connection' WHERE actor=? AND msg=?",f.actor,group);

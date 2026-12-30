@@ -1,7 +1,7 @@
 import { UnionError } from './errors.js';
 import { isDots } from './dots-boost.js';
 import { eligible } from './work-events-monitor.js';
-import { currentTurn, enabled } from './work-handling.js';
+import { anotherNativeWake } from './work-dots-native.js';
 import { isConversationMessage, replyNext, replyNextAction, replyOffer, replySourceUntil, replyStandbyAction, type ReplyOffer } from './work-main-standby.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Receiver } from './work-handling.js';
@@ -106,55 +106,28 @@ export function offerStandby(chat:ChatScope,allowed:boolean,until=chat.session?.
   };
 }
 
+export function yieldIdleChat(db:DatabaseSync,actor:string,chat:ChatScope,receiver:Receiver){
+  const offer=chat.offer;
+  return !!offer&&!chat.session&&!chat.direct&&!chat.automated&&anotherNativeWake(db,actor,offer.room,offer.id,receiver);
+}
+
 // Count only extra, empty inbox calls. The combined reply is already paid for.
-// A healthy native DM route may also yield its optional continuation to a later
-// acknowledged native mention, without changing the original wait deadline.
-export function idleChatComplete(db:DatabaseSync,actor:string,chat:ChatScope,receiver:Receiver,extra:boolean){
+export function idleChatComplete(db:DatabaseSync,actor:string,chat:ChatScope,extra:boolean){
   if(chat.session||!chat.offer?.humanDm)return false;
   if(extra)chat.emptyWaits=(chat.emptyWaits??0)+1;
-  if(!isDots(String(db.prepare('SELECT platform FROM agents WHERE id=?').get(actor)?.platform)))return false;
+  if((chat.emptyWaits??0)<3||!isDots(String(db.prepare('SELECT platform FROM agents WHERE id=?').get(actor)?.platform)))return false;
   if(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name IN ('work_event_links','work_event_logs')").get()?.n!==2)return false;
   // A terminal error resets the retry counter too. Ignore unsent notifications
   // (the waiting reader may have collected them before any webhook was needed).
   const now=Date.now();
-  const route=db.prepare(`WITH native AS (
-    SELECT s.id,s.owner,s.kind,s.room,s.expires ${eligible} AND s.actor=$actor
-      AND s.kind IN ('work.direct_message','work.mentioned')
+  const route=db.prepare(`SELECT 1 ${eligible} AND s.actor=$actor
+      AND s.kind='work.direct_message' AND (s.room IS NULL OR s.room=$room) AND s.expires>$until
       AND s.ticket LIKE 'auto:%' AND s.verified>0 AND s.owner IS NOT NULL
       AND s.sealed IS NOT NULL AND s.position IS NOT NULL AND s.attempts=0 AND s.due<=$now
       AND COALESCE((SELECT l.ack_at IS NOT NULL FROM work_event_logs l
         WHERE l.actor=s.actor AND l.subscription=s.id AND (l.sent_at IS NOT NULL OR l.error IS NOT NULL)
         ORDER BY l.created DESC,l.rowid DESC LIMIT 1),1)
-    ) SELECT 1 FROM native dm WHERE dm.kind='work.direct_message'
-      AND (dm.room IS NULL OR dm.room=$room) AND dm.expires>$until
-      AND ($complete OR EXISTS (
-        SELECT 1 FROM work_event_logs original
-        JOIN work_wake_decisions origin ON origin.actor=original.actor AND origin.msg=original.msg
-        JOIN work_identity i ON i.id=origin.connection AND i.generation=origin.generation AND i.account=dm.owner
-        JOIN native s ON s.kind='work.mentioned' AND s.owner=dm.owner
-        JOIN work_event_logs l ON l.actor=original.actor AND l.subscription=s.id AND l.kind=s.kind
-        JOIN work_wake_decisions q ON q.actor=l.actor AND q.msg=l.msg
-        JOIN delivery d ON d.actor=l.actor AND d.msg=l.msg AND d.state='stored'
-        JOIN messages m ON m.id=l.msg AND m.room_id=l.room
-        JOIN rooms r ON r.id=m.room_id AND r.kind='group' AND NOT r.archived
-        JOIN members b ON b.actor=d.actor AND b.room=r.id
-        WHERE original.actor=$actor AND original.msg=$id AND original.subscription=dm.id
-          AND original.kind=dm.kind AND original.room=$room AND original.sent_at IS NOT NULL
-          AND original.ack_at IS NOT NULL AND original.http_status BETWEEN 200 AND 299 AND original.error IS NULL
-          AND origin.connection=$connection AND origin.generation=$generation AND origin.route='webhook'
-          AND origin.state IN ('observed','accepted') AND (origin.subscription IS NULL OR origin.subscription=dm.id)
-          AND q.connection=origin.connection AND q.generation=origin.generation AND q.route='webhook'
-          AND q.state IN ('observed','accepted') AND (q.subscription IS NULL OR q.subscription=s.id)
-          AND (s.room IS NULL OR s.room=l.room) AND l.room!=$room AND l.msg>$id
-          AND l.sent_at IS NOT NULL AND l.ack_at IS NOT NULL AND l.http_status BETWEEN 200 AND 299
-          AND l.error IS NULL AND l.retry_at IS NULL AND l.read_at IS NULL AND l.reply_at IS NULL
-          AND m.sender_id='user' AND m.kind='message' AND m.state!='cancelled'
-          AND EXISTS(SELECT 1 FROM json_each(m.mentions) WHERE value=d.actor)
-          AND ${enabled('d.actor','m.room_id')} AND ${currentTurn('m','$now')}
-          AND NOT EXISTS(SELECT 1 FROM work_reads rd WHERE rd.actor=d.actor AND rd.msg=d.msg)
-          AND NOT EXISTS(SELECT 1 FROM work_handling h WHERE h.actor=d.actor AND h.msg=d.msg)
-      )) LIMIT 1`).get({actor,room:chat.offer.room,id:chat.offer.id,until:chat.offer.until,now,
-        connection:receiver.connection??null,generation:receiver.generation??0,complete:Number((chat.emptyWaits??0)>=3)},now);
+    LIMIT 1`).get({actor,room:chat.offer.room,until:chat.offer.until,now},now);
   return !!route;
 }
 

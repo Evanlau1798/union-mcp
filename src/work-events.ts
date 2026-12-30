@@ -2,7 +2,7 @@ import {attestSender,decide,outcome,coordinating,checkOutbox} from './scheduler/
 import {beginAttempt,finishAttempt} from './work-timing.js';
 import { ProtocolError, type McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import {currentTurn} from './work-handling.js';
 import {advanceRecovery,enabled,recoveryNext,unwatch} from './work-recovery.js';
 import {mail} from './work-sharing.js';
@@ -12,6 +12,7 @@ import { check, hash } from './work-data.js';
 import { dpapi } from './dashboard-media.js';
 import { post, verifyCallback, type Target } from './work-events-webhook.js';
 import { withoutWakeTest } from './work-wake-test.js';
+import { adjacentWakeBlocked, adjacentWakeMs, installNativeWakeCheck } from './work-dots-native.js';
 import { eventAgent, authorizedEvent, allowsTicket, descriptions, eligible, install, membership, names, selected } from './work-events-monitor.js';
 export { activeEvents } from './work-events-monitor.js';
 const events = Object.entries(descriptions).map(([name, description]) => ({
@@ -99,8 +100,13 @@ const next = `coalesce((SELECT n.id FROM work_notifications n
   ORDER BY n.id LIMIT 1),(${recoveryNext}))`;
 
 export class WorkEvents {
+  private dueNotifications?: StatementSync;
   private binding = new Map<string, ReturnType<WorkEvents['bind']>>();
-  constructor(private db: DatabaseSync, private owner: string) { install(db); checkOutbox(db); }
+  constructor(private db: DatabaseSync, private owner: string) {
+    install(db);
+    checkOutbox(db);
+    installNativeWakeCheck(db);
+  }
   private async decode(id: string, sealed: Uint8Array): Promise<Target> {
     const clear = await dpapi(Buffer.from(sealed), 'Unprotect');
     try {
@@ -246,16 +252,16 @@ export class WorkEvents {
     const now = Date.now();
     this.db.prepare('DELETE FROM work_event_links WHERE expires<=?').run(now);
     // Some clients coalesce simultaneous wakes. Give the current turn time to acknowledge before sending another.
-    const rows = this.db.prepare(`SELECT s.*, (${next}) AS notification ${eligible}
+    const query = this.dueNotifications ??= this.db.prepare(`SELECT s.*, (${next}) AS notification ${eligible}
       AND s.owner=? AND s.due<=? AND notification IS NOT NULL
         AND (s.ticket NOT LIKE 'auto:%' OR NOT EXISTS(
           SELECT 1 FROM work_event_logs l JOIN delivery d ON d.actor=l.actor AND d.msg=l.msg
           JOIN messages recent ON recent.id=l.msg
           WHERE l.actor=s.actor AND l.subscription=s.id AND l.ack_at>? AND l.reply_at IS NULL AND d.state='stored'
           AND ${withoutWakeTest('recent',true,{actor:'l.actor',clock:'$clock'})}
-        ))
-      ORDER BY s.due,notification LIMIT 4`)
-      .all({clock:now},now, this.owner, now,now-15000);
+        )) AND NOT (${adjacentWakeBlocked('notification')})
+      ORDER BY s.due,notification LIMIT 4`);
+    const rows = query.all({clock:now},now, this.owner, now,now-adjacentWakeMs);
     let revisit=Infinity;
     await Promise.all(rows.map(async row => {
       const lease = randomUUID(), id = String(row.id), notification = Number(row.notification);
@@ -277,7 +283,11 @@ export class WorkEvents {
       const select=(dispatch=false)=>{
         this.db.exec('BEGIN IMMEDIATE');
         try{
-          const decision=allowed()?decide(this.db,delivery,lease,dispatch,dispatch?undefined:undo=>release=undo):'wait';
+          const held=dispatch&&notification>0&&this.db.prepare(`SELECT 1 FROM work_event_links s
+            JOIN agents a ON a.id=s.actor LEFT JOIN work_event_preferences p ON p.actor=s.actor
+            WHERE s.lease=? AND ${adjacentWakeBlocked('$notification')}`)
+            .get({clock:Date.now(),notification},lease);
+          const decision=!held&&allowed()?decide(this.db,delivery,lease,dispatch,dispatch?undefined:undo=>release=undo):'wait';
           if(decision!=='send'){
             cancelled=true;
             const cutoff=delivery.created+500;

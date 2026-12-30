@@ -183,7 +183,7 @@ export class WorkData {
     return {message_id:id};
   }
   async wait(actor:string,input:Row,signal?:AbortSignal,guard?:()=>void,receiver?:Receiver,
-    trace:{source:'wait'|'open'|'reply';replyId?:number;permitted?:()=>boolean}={source:'wait'}):Promise<Row>{
+    trace:{source:'wait'|'open'|'reply';replyId?:number;permitted?:()=>boolean;yieldIfIdle?:(atDeadline:boolean)=>boolean}={source:'wait'}):Promise<Row>{
     const duration=num(input.wait_ms??0,actor==='user'?30000:inboxWaitMax);
     const deadline=performance.now()+duration;
     const until=input.standby_until===undefined?undefined:num(input.standby_until,8640000000000000);
@@ -231,6 +231,10 @@ export class WorkData {
             if(until!==undefined&&(agent?.until!==until||agent.interval_min||!agent.wake_at||Number(agent.wake_at)>Date.now()||Date.now()>=until))
               return {messages:[],cursor:after,standby_ended:true};
             const out=this.pending(actor,after,false,undefined,receiver);
+            if(!out.messages.length&&trace.yieldIfIdle?.(remaining<=0)){
+              outcome='idle';
+              return {messages:[],standby_ended:true};
+            }
             if(out.messages.length||remaining<=0){
               outcome=out.messages.length?'available':'idle';
               return out;
