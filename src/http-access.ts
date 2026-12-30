@@ -53,17 +53,20 @@ export async function authorized(token: unknown, config: HttpConfig, loadKeys: (
   } catch { return false; }
 }
 
-export function accessKeys(config: HttpConfig): () => Promise<AccessKey[]> {
-  let keys: Promise<AccessKey[]> | undefined, expires = 0;
-  return () => {
+export function accessKeys(config: HttpConfig) {
+  const ttl = 60_000;
+  let keys: Promise<AccessKey[]> | undefined, expires = 0, prefetchAfter = 0, speculative = false;
+  const load = (prefetch = false) => {
     if (!keys || expires <= Date.now()) {
-      expires = Date.now() + 60_000;
+      expires = Infinity; // Share a pending request until it settles.
+      speculative = prefetch;
       keys = fetch(config.issuer + '/cdn-cgi/access/certs', { redirect: 'error', signal: AbortSignal.timeout(5000) })
         .then(async response => {
           if (!response.ok) throw Error('Access keys unavailable');
           const body = await response.json() as { keys?: AccessKey[] };
           if (!Array.isArray(body.keys)) throw Error('Invalid Access keys');
-          expires = Date.now() + 60_000;
+          expires = Date.now() + ttl;
+          speculative = false;
           return body.keys;
         }).catch(error => {
           keys = undefined;
@@ -72,4 +75,16 @@ export function accessKeys(config: HttpConfig): () => Promise<AccessKey[]> {
     }
     return keys;
   };
+  return Object.assign(() => {
+    const current = load();
+    // An RPC that joined a failed prefetch still gets its normal verification fetch.
+    return speculative ? current.catch(() => load()) : current;
+  }, {
+    prefetch() {
+      const now = Date.now();
+      if (now < prefetchAfter || (keys && now < expires)) return;
+      prefetchAfter = now + ttl;
+      void load(true).catch(() => {});
+    },
+  });
 }

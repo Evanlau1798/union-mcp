@@ -241,7 +241,7 @@ export class WorkEvents {
     return { id, refreshBefore: new Date(expires).toISOString(), cursor: null, truncated: false };
   }
 
-  async deliver(signal?: AbortSignal) {
+  async deliver(signal?: AbortSignal, onWakeAcknowledged?: () => void) {
     if (signal?.aborted) return;
     const now = Date.now();
     this.db.prepare('DELETE FROM work_event_links WHERE expires<=?').run(now);
@@ -337,9 +337,22 @@ export class WorkEvents {
       const finished = Date.now(), ack = status >= 200 && status < 300;
       const retry = !(coordinating()&&dispatched&&!status) && attempts < 5 && (!status || status === 408 || status === 429 || status >= 500)
         ? finished + 2000 * 2 ** attempts : null;
+      let wakeAcknowledged = false;
       this.db.exec('BEGIN IMMEDIATE');
       try {
         if (this.db.prepare('SELECT 1 FROM work_event_links WHERE lease=?').get(lease)) {
+          if (onWakeAcknowledged && ack && dispatched && notification > 0 && String(row.ticket).startsWith('auto:') &&
+              (row.kind === 'work.direct_message' || row.kind === 'work.mentioned')) {
+            // Recheck eligibility and the original connector generation while holding the lease.
+            try {
+              wakeAcknowledged = allowed() && !!this.db.prepare(`SELECT 1 FROM work_wake_decisions q
+                JOIN work_connections c ON c.actor=q.actor AND c.id=q.connection AND c.paired_at IS NOT NULL
+                JOIN work_identity i ON i.id=c.id AND i.generation=q.generation
+                JOIN delivery d USING(actor,msg)
+                WHERE q.actor=? AND q.msg=? AND d.state!='cancelled'
+                AND q.state NOT IN ('stopped','refused','unknown','failed')`).get(row.actor, item.msg);
+            } catch { /* Optional prefetch. */ }
+          }
           outcome(this.db,lease,status,retry!=null,dispatched);
           this.db.prepare(`UPDATE work_event_logs SET ack_at=?,http_status=?,error=?,attempts=?,retry_at=?
             WHERE actor=? AND msg=? AND subscription=?`)
@@ -360,12 +373,15 @@ export class WorkEvents {
         }
         this.db.exec('COMMIT');
       } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+      if (wakeAcknowledged && !signal?.aborted) {
+        try { onWakeAcknowledged?.(); } catch { /* The receipt is already committed. */ }
+      }
     }));
     return Math.max(1,Math.min(1000,revisit-Date.now()));
   }
 }
 
-export function openWorkEvents(owner: string) {
+export function openWorkEvents(owner: string, onWakeAcknowledged?: () => void) {
   const path = process.env.UNION_MCP_WORK_DB;
   if (!path?.trim()) return;
   const store = new WorkStore(path);
@@ -396,7 +412,7 @@ export function openWorkEvents(owner: string) {
     running=true;
     advanced();
     let delay=1000;
-    try { delay=await service.deliver(stop.signal)??delay; }
+    try { delay=await service.deliver(stop.signal,onWakeAcknowledged)??delay; }
     catch { if (!stop.signal.aborted) console.error('union-mcp: Work event dispatch unavailable.'); }
     running=false;
     if (!stop.signal.aborted) timer = setTimeout(poll, queued?0:delay).unref();

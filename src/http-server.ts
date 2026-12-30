@@ -21,7 +21,10 @@ const maxRequestBodySize = 8 * 1024 * 1024;
 type HttpExchange = { close(): Promise<void> };
 export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: HostObserver) {
   const loadKeys = accessKeys(config);
-  const events = workEnabled() ? openWorkEvents(accessOwner(config)) : undefined;
+  let closing: Promise<void> | undefined;
+  const events = workEnabled() ? openWorkEvents(accessOwner(config), () => {
+    if (!closing) loadKeys.prefetch();
+  }) : undefined;
   if(events){
     connections(events.db);
     const legacy=events.db.prepare(`SELECT id FROM work_connections LEFT JOIN work_identity USING(id)
@@ -44,7 +47,6 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
     }catch{ /* Retry after the current database writer completes. */ }
   },2000).unref();
   const active = new Map<AbortController, HttpExchange | undefined>();
-  let closing: Promise<void> | undefined;
   const server = createHttpServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (incoming, outgoing) => {
     if (closing) { outgoing.writeHead(503).end(); return; }
     let connection: HttpExchange | undefined;
