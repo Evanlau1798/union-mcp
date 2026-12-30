@@ -99,7 +99,12 @@ export function anotherNativeWake(db: DatabaseSync, actor: string, room: string,
       AND original.kind=source.kind AND original.room=$room AND (source.room IS NULL OR source.room=$room)
       AND ${addressed('incoming','inbox','source.kind','c.actor')}
       AND ${accepted('original')} AND ${belongs('own','source')}
-      AND l.room!=$room AND l.msg>$id AND (peer.room IS NULL OR peer.room=l.room)
+      AND l.room!=$room AND (peer.room IS NULL OR peer.room=l.room)
+      -- After a bounded hold the newer event can be picked up first. Yield
+      -- only to its nearby predecessor, never to old backlog or retries.
+      AND (l.msg>$id OR (l.msg<$id AND original.attempts=1 AND l.attempts=1
+        AND l.created BETWEEN original.created-${adjacentWakeMs} AND original.created
+        AND original.sent_at>=original.created+${adjacentWakeMs} AND l.ack_at<=original.sent_at))
       AND ${accepted('l')} AND ${belongs('q','peer')} AND ${unclaimed} AND ${currentTurn('m','$clock')}
     LIMIT 1`).get({actor,room,id,clock:now,connection:receiver.connection,generation:receiver.generation??0},now);
 }

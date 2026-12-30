@@ -80,7 +80,8 @@ function groupState(f,id){
   const rows=table=>f.db.prepare(`SELECT * FROM ${table} WHERE msg=? ORDER BY actor`).all(id);
   return {delivery:rows('delivery'),reads:rows('work_reads'),handling:rows('work_handling'),
     notifications:rows('work_notifications'),logs:rows('work_event_logs'),decisions:rows('work_wake_decisions'),
-    recovery:rows('work_recovery'),messages:f.db.prepare('SELECT * FROM messages WHERE room_id=? ORDER BY id').all(f.group.room_id)};
+    recovery:rows('work_recovery'),messages:f.db.prepare(
+      'SELECT * FROM messages WHERE room_id=(SELECT room_id FROM messages WHERE id=?) ORDER BY id').all(id)};
 }
 
 test('an acknowledged later group mention ends the combined idle DM wait without taking or resending it',async t=>{
@@ -182,6 +183,37 @@ test('a later acknowledged group mention ends an extra empty wait with the usual
   await assert.rejects(automatic(f,context_id,id),{code:'WORK_DENIED'});
   assert.deepEqual(groupState(f,group),before);
 });
+
+for (const situation of ['mention first','DM first','old history','no hold','first retried','first read','earlier cancelled','same room ready']) {
+  test('opposite wake after the dispatch deadline: '+situation,async t=>{
+    const f=await setup(t);
+    mentionSubscription(f);
+    const direct=situation==='DM first';
+    const sendMention=()=>f.send({room_id:f.group.room_id,mentions:[f.actor],text:'group task'});
+    const first=direct?await f.send():await sendMention();
+    f.advance(386);
+    webhookAck(f,first,direct?'fixture':'mention');
+    f.advance((situation==='old history'?20000:3406)-386);
+    const second=direct?await sendMention():await f.send();
+    f.advance(situation==='no hold'?200:15546);
+    webhookAck(f,second,direct?'mention':'fixture');
+    f.advance(55000);
+    if(situation==='first retried')f.db.prepare('UPDATE work_event_logs SET attempts=2 WHERE msg=?').run(first);
+    if(situation==='first read')f.db.prepare("UPDATE delivery SET state='read' WHERE msg=? AND actor=?").run(first,f.actor);
+    if(situation==='earlier cancelled')f.db.prepare("UPDATE messages SET state='cancelled' WHERE id=?").run(first);
+    const {context_id}=await f.open({chat_only:true,inbox_message_id:second});
+    const follow=situation==='same room ready'?await f.send():undefined;
+    const before=groupState(f,first);
+    const result=await f.reply(context_id,second,{reply_wait_ms:1,...(direct?{room_id:f.group.room_id}:{})});
+    if(follow)assert.equal(result.inbox.messages[0].id,follow);
+    else if(situation==='mention first'||direct) {
+      assert.equal(result.inbox?.standby,undefined,'a recent earlier delivery must not get stranded behind a same-room wait');
+      assert.equal(result.inbox,undefined);
+      await assert.rejects(automatic(f,context_id,second),{code:'WORK_DENIED'});
+    }else assert(result.inbox.standby);
+    assert.deepEqual(groupState(f,first),before);
+  });
+}
 
 test('a same-room delivery takes priority over an acknowledged later group mention',async t=>{
   const f=await setup(t);
