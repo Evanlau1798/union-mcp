@@ -439,7 +439,7 @@ export class WorkMcp {
     const page=this.collect(binding,input,{started,path:replyId?'reply_wait':'wait'},signal,undefined,gated?permitted:undefined);
     const active_until=gated&&Array.isArray(page.messages)&&!page.messages.length?activeUntil():0,now=Date.now();
     if(active_until>now){
-      if(chat&&replyId===undefined&&idleChatComplete(this.store!.db,binding.actor,chat))
+      if(chat&&idleChatComplete(this.store!.db,binding.actor,chat,receiver,replyId===undefined))
         return {messages:[],standby_ended:true};
       const wait_ms=Math.min(20000,active_until-now);
       if(main)return {...page,active_until,wait_ms,...offerMainStandby(binding,main,Number(input.after),active_until)};

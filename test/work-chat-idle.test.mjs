@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
+import {Readable} from 'node:stream';
+import dns from 'node:dns/promises';
+import https from 'node:https';
 import test from 'node:test';
 import {fixture} from './work-handling-fixture.mjs';
 import {setReplyWaiting} from '../dist/work-connections.js';
 import {install} from '../dist/work-events-monitor.js';
+import {WorkEvents} from '../dist/work-events.js';
+import {params} from './work-webhook-fixture.mjs';
 
 async function setup(t,{platform='ChatGPT Dots',native=true}={}) {
   const f=await fixture(t);
@@ -11,7 +17,7 @@ async function setup(t,{platform='ChatGPT Dots',native=true}={}) {
   if(native){
     install(f.db);
     f.db.prepare(`INSERT INTO work_event_links(actor,kind,owner,ticket,expires,id,sealed,verified,position)
-      VALUES(?,'work.direct_message','access','auto:fixture',?,'fixture',zeroblob(8),?,0)`)
+      VALUES(?,'work.direct_message','user','auto:fixture',?,'fixture',zeroblob(8),?,0)`)
       .run(f.actor,Date.now()+3600000,Date.now());
   }
   return f;
@@ -39,6 +45,185 @@ function ended(page){
   assert.deepEqual(page.messages,[]);
   for(const k of ['standby','next_action','wait_ms','active_until','reply_next'])assert.equal(page[k],undefined,k);
 }
+
+function mentionSubscription(f){
+  f.db.prepare(`INSERT INTO work_event_links(actor,kind,owner,ticket,expires,id,sealed,verified,position)
+    VALUES(?,'work.mentioned','user','auto:mention',?,'mention',zeroblob(8),?,0)`)
+    .run(f.actor,Date.now()+3600000,Date.now());
+}
+
+function webhookAck(f,id,subscription){
+  assert.equal(f.db.prepare(`UPDATE work_event_logs SET sent_at=?,ack_at=?,http_status=200,attempts=1
+    WHERE actor=? AND msg=? AND subscription=?`).run(Date.now(),Date.now(),f.actor,id,subscription).changes,1);
+  assert.equal(f.db.prepare(`UPDATE work_wake_decisions SET route='webhook',state='observed'
+    WHERE actor=? AND msg=?`).run(f.actor,id).changes,1);
+}
+
+async function mention(f){
+  f.advance(3417);
+  const id=await f.send({room_id:f.group.room_id,mentions:[f.actor],text:'separate group request'});
+  webhookAck(f,id,'mention');
+  return id;
+}
+
+async function openNativeDM(f){
+  const id=await f.send();
+  webhookAck(f,id,'fixture');
+  const {context_id}=await f.open({chat_only:true,inbox_message_id:id});
+  return {id,context_id};
+}
+
+function groupState(f,id){
+  const rows=table=>f.db.prepare(`SELECT * FROM ${table} WHERE msg=? ORDER BY actor`).all(id);
+  return {delivery:rows('delivery'),reads:rows('work_reads'),handling:rows('work_handling'),
+    notifications:rows('work_notifications'),logs:rows('work_event_logs'),decisions:rows('work_wake_decisions'),
+    recovery:rows('work_recovery'),messages:f.db.prepare('SELECT * FROM messages WHERE room_id=? ORDER BY id').all(f.group.room_id)};
+}
+
+test('an acknowledged later group mention ends the combined idle DM wait without taking or resending it',async t=>{
+  const f=await setup(t);
+  mentionSubscription(f);
+  const {id,context_id}=await openNativeDM(f);
+  const group=await mention(f),before=groupState(f,group);
+  const result=await f.reply(context_id,id,{reply_wait_ms:1});
+  assert.equal(result.inbox,undefined,'use the existing finished reply shape');
+  assert.equal(result.next_action,undefined);
+  assert.deepEqual(f.db.prepare('SELECT source,outcome FROM work_wait_segments WHERE actor=?').all(f.actor)
+    .map(({source,outcome})=>({source,outcome})),[{source:'reply',outcome:'idle'}]);
+  await assert.rejects(automatic(f,context_id,id),{code:'WORK_DENIED'});
+  assert.deepEqual(groupState(f,group),before);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM messages WHERE reply_to=?').get(id).n,1);
+});
+
+test('two actual native subscriptions with mocked transport ACK the burst before the exact DM pickup',async t=>{
+  const f=await setup(t,{native:false}),calls=[];
+  t.mock.method(dns,'lookup',async()=>[{address:'8.8.8.8',family:4}]);
+  t.mock.method(https,'request',(_,respond)=>{
+    const req=new EventEmitter();
+    req.end=bytes=>{
+      const body=JSON.parse(bytes);
+      if(body.eventId)calls.push(body.data.message_id);
+      const res=Readable.from([Buffer.from(JSON.stringify({challenge:body.challenge}))]);
+      res.statusCode=200;
+      respond(res);
+    };
+    return req;
+  });
+  const service=new WorkEvents(f.db,'user');
+  for(const kind of ['work.direct_message','work.mentioned'])
+    await service.request('events/subscribe',params(kind),undefined,f.actor);
+  const id=await f.send();
+  await service.deliver();
+  f.advance(3417);
+  const group=await f.send({room_id:f.group.room_id,mentions:[f.actor],text:'separate group request'});
+  await service.deliver();
+  assert.deepEqual(calls,[id,group]);
+  const before=groupState(f,group);
+  assert.equal(before.logs[0].http_status,200);
+  assert.equal(before.logs[0].read_at,null);
+  const {context_id,work}=await f.open({chat_only:true,inbox_message_id:id});
+  assert.deepEqual(work.messages.map(m=>m.id),[id]);
+  const result=await f.reply(context_id,id,{reply_wait_ms:1});
+  assert.equal(result.inbox,undefined);
+  assert.equal(result.next_action,undefined);
+  await assert.rejects(automatic(f,context_id,id),{code:'WORK_DENIED'});
+  assert.deepEqual(groupState(f,group),before);
+  assert.deepEqual(calls,[id,group]);
+});
+
+test('a later acknowledged group mention ends an extra empty wait with the usual standby end shape',async t=>{
+  const f=await setup(t);
+  mentionSubscription(f);
+  const {id,context_id}=await openNativeDM(f);
+  await reply(f,id,context_id);
+  const group=await mention(f);
+  f.db.prepare(`UPDATE work_wake_decisions SET state='accepted',subscription=CASE WHEN msg=? THEN 'mention' ELSE 'fixture' END
+    WHERE actor=? AND msg IN (?,?)`).run(group,f.actor,id,group);
+  const before=groupState(f,group);
+  const page=await automatic(f,context_id,id);
+  assert.deepEqual(page,{messages:[],standby_ended:true});
+  await assert.rejects(automatic(f,context_id,id),{code:'WORK_DENIED'});
+  assert.deepEqual(groupState(f,group),before);
+});
+
+test('a same-room delivery takes priority over an acknowledged later group mention',async t=>{
+  const f=await setup(t);
+  mentionSubscription(f);
+  const {id,context_id}=await openNativeDM(f);
+  const group=await mention(f),before=groupState(f,group);
+  const fresh=await f.send();
+  const result=await f.reply(context_id,id,{reply_wait_ms:1});
+  assert.deepEqual(result.inbox.messages.map(m=>m.id),[fresh]);
+  assert.deepEqual(groupState(f,group),before);
+});
+
+for(const mode of ['unacknowledged','failed','unverified','expired','retrying','disabled preference','unsubscribed',
+  'different owner','different account','old generation','old connection','old message','muted','cancelled','read',
+  'retrieved','taken','event read','stopped','left group','archived','wrong room','not a mention','not user','manual ticket',
+  'manual source','other platform','no direct subscription']){
+  test('group activity does not shorten optional waiting: '+mode,async t=>{
+    const f=await setup(t,{platform:mode==='other platform'?'Muse':'ChatGPT Dots'});
+    mentionSubscription(f);
+    const older=mode==='old message'?await mention(f):undefined;
+    const {id,context_id}=await openNativeDM(f);
+    const group=older??await mention(f);
+    const update=(sql,...args)=>f.db.prepare(sql).run(...args);
+    if(mode==='unacknowledged')update('UPDATE work_event_logs SET ack_at=NULL WHERE msg=?',group);
+    if(mode==='failed')update("UPDATE work_event_logs SET error='http',http_status=403 WHERE msg=?",group);
+    if(mode==='unverified')update("UPDATE work_event_links SET verified=NULL WHERE id='mention'");
+    if(mode==='expired')update("UPDATE work_event_links SET expires=? WHERE id='mention'",Date.now());
+    if(mode==='retrying')update("UPDATE work_event_links SET attempts=1 WHERE id='mention'");
+    if(mode==='disabled preference')update("INSERT OR REPLACE INTO work_event_preferences(actor,events) VALUES(?,'[\"work.direct_message\"]')",f.actor);
+    if(mode==='unsubscribed')update("DELETE FROM work_event_links WHERE id='mention'");
+    if(mode==='different owner')update("UPDATE work_event_links SET owner='another-account' WHERE id='mention'");
+    if(mode==='different account')update("UPDATE work_identity SET account='another-account'");
+    if(mode==='old generation')update('UPDATE work_wake_decisions SET generation=generation+1 WHERE actor=? AND msg=?',f.actor,group);
+    if(mode==='old connection')update("UPDATE work_wake_decisions SET connection='former-connection' WHERE actor=? AND msg=?",f.actor,group);
+    if(mode==='muted')update('INSERT INTO work_silent VALUES(?,?)',f.actor,f.group.room_id);
+    if(mode==='cancelled')update("UPDATE messages SET state='cancelled' WHERE id=?",group);
+    if(mode==='read')update("UPDATE delivery SET state='read' WHERE actor=? AND msg=?",f.actor,group);
+    if(mode==='retrieved')update('INSERT INTO work_reads(msg,actor,read_at,retrieved_at) VALUES(?,?,?,?)',group,f.actor,Date.now(),Date.now());
+    if(mode==='taken')update("INSERT INTO work_handling(msg,actor,owner) VALUES(?,?,'another-context')",group,f.actor);
+    if(mode==='event read')update('UPDATE work_event_logs SET read_at=? WHERE msg=?',Date.now(),group);
+    if(mode==='stopped')update("UPDATE work_wake_decisions SET state='stopped' WHERE actor=? AND msg=?",f.actor,group);
+    if(mode==='left group')update('DELETE FROM members WHERE actor=? AND room=?',f.actor,f.group.room_id);
+    if(mode==='archived')update('UPDATE rooms SET archived=1 WHERE id=?',f.group.room_id);
+    if(mode==='wrong room')update("UPDATE work_event_links SET room=? WHERE id='mention'",f.room_id);
+    if(mode==='not a mention')update("UPDATE messages SET mentions='[]' WHERE id=?",group);
+    if(mode==='not user')update('UPDATE messages SET sender_id=? WHERE id=?',f.other.agent_id,group);
+    if(mode==='manual ticket')update("UPDATE work_event_links SET ticket='manual' WHERE id='mention'");
+    if(mode==='manual source')update('UPDATE work_event_logs SET ack_at=NULL,sent_at=NULL,http_status=NULL WHERE msg=?',id);
+    if(mode==='no direct subscription')update("DELETE FROM work_event_links WHERE id='fixture'");
+    const before=groupState(f,group);
+    await reply(f,id,context_id);
+    assert((await automatic(f,context_id,id)).standby);
+    assert.deepEqual(groupState(f,group),before);
+  });
+}
+
+test('an explicit DM standby keeps waiting even with a native group ACK',async t=>{
+  const f=await setup(t);
+  mentionSubscription(f);
+  const {context_id,work}=await f.open({chat_only:true,inbox_wait_ms:1,inbox_standby_ms:60000});
+  const id=await f.send();
+  webhookAck(f,id,'fixture');
+  assert.equal((await automatic(f,context_id,work.standby.after)).messages[0].id,id);
+  const group=await mention(f),before=groupState(f,group);
+  await reply(f,id,context_id);
+  assert.equal((await automatic(f,context_id,id)).standby.active_until,work.standby.active_until);
+  assert.deepEqual(groupState(f,group),before);
+});
+
+test('a main inbox can still collect a newer native group delivery during its reply wait',async t=>{
+  const f=await setup(t);
+  mentionSubscription(f);
+  const id=await f.send();
+  webhookAck(f,id,'fixture');
+  const {context_id}=await f.open({inbox_message_id:id});
+  const group=await mention(f);
+  const result=await f.reply(context_id,id,{reply_wait_ms:1});
+  assert.deepEqual(result.inbox.messages.map(m=>m.id),[group]);
+});
 
 test('native Dots DM spends at most three further empty waits and leaves the next delivery for its event',async t=>{
   const f=await setup(t);
