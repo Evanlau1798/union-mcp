@@ -101,7 +101,7 @@ test('an acknowledged later group mention ends the combined idle DM wait without
   assert.equal(f.db.prepare('SELECT count(*) n FROM messages WHERE reply_to=?').get(id).n,1);
 });
 
-test('two actual native subscriptions split the burst at exact DM pickup, then yield the empty wait',async t=>{
+test('two actual native subscriptions release after HTTP ACK, then yield the empty wait without picking up the group',async t=>{
   const f=await setup(t,{native:false}),calls=[];
   t.mock.method(dns,'lookup',async()=>[{address:'8.8.8.8',family:4}]);
   t.mock.method(https,'request',(_,respond)=>{
@@ -123,7 +123,7 @@ test('two actual native subscriptions split the burst at exact DM pickup, then y
   f.advance(3417);
   const group=await f.send({room_id:f.group.room_id,mentions:[f.actor],text:'separate group request'});
   await service.deliver();
-  assert.deepEqual(calls,[id]);
+  assert.deepEqual(calls,[id,group]);
   const {context_id,work}=await f.open({chat_only:true,inbox_message_id:id});
   assert.deepEqual(work.messages.map(m=>m.id),[id]);
   await service.deliver();
@@ -184,8 +184,8 @@ test('a later acknowledged group mention ends an extra empty wait with the usual
   assert.deepEqual(groupState(f,group),before);
 });
 
-for (const situation of ['mention first','DM first','old history','no hold','first retried','first read','earlier cancelled','same room ready']) {
-  test('opposite wake after the dispatch deadline: '+situation,async t=>{
+for (const situation of ['mention first','DM first','old history','delayed second','overlapping ACK','first retried','second retried','first read','earlier cancelled','same room ready']) {
+  test('opposite wake after consecutive HTTP acknowledgements: '+situation,async t=>{
     const f=await setup(t);
     mentionSubscription(f);
     const direct=situation==='DM first';
@@ -193,12 +193,14 @@ for (const situation of ['mention first','DM first','old history','no hold','fir
     const first=direct?await f.send():await sendMention();
     f.advance(386);
     webhookAck(f,first,direct?'fixture':'mention');
-    f.advance((situation==='old history'?20000:3406)-386);
+    f.advance((situation==='old history'?20000:direct?3417:3406)-386);
     const second=direct?await sendMention():await f.send();
-    f.advance(situation==='no hold'?200:15546);
+    f.advance(situation==='delayed second'?15546:500);
     webhookAck(f,second,direct?'mention':'fixture');
+    if(situation==='overlapping ACK')f.db.prepare('UPDATE work_event_logs SET ack_at=? WHERE msg=?').run(Date.now()+1,first);
     f.advance(55000);
     if(situation==='first retried')f.db.prepare('UPDATE work_event_logs SET attempts=2 WHERE msg=?').run(first);
+    if(situation==='second retried')f.db.prepare('UPDATE work_event_logs SET attempts=2 WHERE msg=?').run(second);
     if(situation==='first read')f.db.prepare("UPDATE delivery SET state='read' WHERE msg=? AND actor=?").run(first,f.actor);
     if(situation==='earlier cancelled')f.db.prepare("UPDATE messages SET state='cancelled' WHERE id=?").run(first);
     const {context_id}=await f.open({chat_only:true,inbox_message_id:second});
@@ -206,7 +208,7 @@ for (const situation of ['mention first','DM first','old history','no hold','fir
     const before=groupState(f,first);
     const result=await f.reply(context_id,second,{reply_wait_ms:1,...(direct?{room_id:f.group.room_id}:{})});
     if(follow)assert.equal(result.inbox.messages[0].id,follow);
-    else if(situation==='mention first'||direct) {
+    else if(situation==='mention first'||direct||situation==='delayed second') {
       assert.equal(result.inbox?.standby,undefined,'a recent earlier delivery must not get stranded behind a same-room wait');
       assert.equal(result.inbox,undefined);
       await assert.rejects(automatic(f,context_id,second),{code:'WORK_DENIED'});
@@ -235,6 +237,7 @@ for(const mode of ['unacknowledged','failed','unverified','expired','retrying','
     const f=await setup(t,{platform:mode==='other platform'?'Muse':'ChatGPT Dots'});
     mentionSubscription(f);
     const older=mode==='old message'?await mention(f):undefined;
+    if(older)f.advance(20000);
     const {id,context_id}=await openNativeDM(f);
     const group=older??await mention(f);
     const update=(sql,...args)=>f.db.prepare(sql).run(...args);

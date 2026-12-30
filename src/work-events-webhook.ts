@@ -50,9 +50,11 @@ export function destination(raw: string) {
   return { url, host };
 }
 
+export const webhookTimeoutMs = 10000;
+
 export async function post(target: Target, payload: object, eventId: string, verify: boolean,
   allowed: () => boolean, parent?: AbortSignal): Promise<Reply> {
-  const timeout = AbortSignal.timeout(10000);
+  const timeout = AbortSignal.timeout(webhookTimeoutMs);
   const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
   try {
     const { url, host } = destination(target.url);

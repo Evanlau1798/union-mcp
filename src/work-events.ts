@@ -12,7 +12,7 @@ import { check, hash } from './work-data.js';
 import { dpapi } from './dashboard-media.js';
 import { post, verifyCallback, type Target } from './work-events-webhook.js';
 import { withoutWakeTest } from './work-wake-test.js';
-import { adjacentWakeBlocked, adjacentWakeMs, installNativeWakeCheck } from './work-dots-native.js';
+import { adjacentWakeBlocked, adjacentWakeMs, eventLeaseMs, installNativeWakeCheck, startNativeWake } from './work-dots-native.js';
 import { eventAgent, authorizedEvent, allowsTicket, descriptions, eligible, install, membership, names, selected } from './work-events-monitor.js';
 export { activeEvents } from './work-events-monitor.js';
 const events = Object.entries(descriptions).map(([name, description]) => ({
@@ -251,7 +251,7 @@ export class WorkEvents {
     if (signal?.aborted) return;
     const now = Date.now();
     this.db.prepare('DELETE FROM work_event_links WHERE expires<=?').run(now);
-    // Some clients coalesce simultaneous wakes. Give the current turn time to acknowledge before sending another.
+    // Preserve the same-subscription coalescing window for repeated events.
     const query = this.dueNotifications ??= this.db.prepare(`SELECT s.*, (${next}) AS notification ${eligible}
       AND s.owner=? AND s.due<=? AND notification IS NOT NULL
         AND (s.ticket NOT LIKE 'auto:%' OR NOT EXISTS(
@@ -269,7 +269,7 @@ export class WorkEvents {
       // Another HTTP worker may have advanced or refreshed the subscription since selection.
       if (!this.db.prepare(`UPDATE work_event_links SET lease=?,due=?,pending=?,attempts=?
         WHERE id=? AND version=? AND position=? AND due<=?`)
-        .run(lease, now + 45000, notification, attempts, id, row.version, row.position, now).changes) return;
+        .run(lease, now + eventLeaseMs, notification, attempts, id, row.version, row.position, now).changes) return;
       const allowed = () => !signal?.aborted && !!this.db.prepare(`SELECT 1 ${eligible}
         AND s.lease=? AND s.version=? AND s.owner=? AND s.due>$clock AND (${next})=?`)
         .get({clock:Date.now()},Date.now(), lease, row.version, this.owner, notification);
@@ -278,8 +278,10 @@ export class WorkEvents {
       if (!item) return;
       const delivery={actor:String(row.actor),msg:Number(item.msg),room:String(item.room),created:Number(item.created),
         subscription:id,route:'webhook' as const,recovery:notification<0};
-      let cancelled=false,dispatched=false;
+      let cancelled=false,dispatched=false,flight=false;
       let release:(()=>void)|undefined;
+      const log = [row.actor, item.msg, id];
+      let attempt:number|bigint|undefined;
       const select=(dispatch=false)=>{
         this.db.exec('BEGIN IMMEDIATE');
         try{
@@ -300,17 +302,21 @@ export class WorkEvents {
             this.db.prepare(`UPDATE work_event_links SET lease=NULL,due=?,position=max(position,?),
               pending=CASE WHEN ? THEN NULL ELSE pending END WHERE lease=?`)
               .run(notification<0?Date.now()+500:0,advance?notification:0,Number(advance),lease);
+          } else if(dispatch) {
+            const sent=Date.now();
+            flight=notification>0&&startNativeWake(this.db,lease,notification,sent);
+            this.db.prepare(`UPDATE work_event_logs SET sent_at=?,attempts=?,retry_at=NULL
+              WHERE actor=? AND msg=? AND subscription=?`).run(sent, attempts + 1, ...log);
+            attempt=beginAttempt(this.db,String(row.actor),Number(item.msg),'webhook',sent);
           }
           this.db.exec('COMMIT');
           return !cancelled;
         }finally{if(this.db.isTransaction)this.db.exec('ROLLBACK')}
       };
       if(!select())return;
-      const log = [row.actor, item.msg, id];
       // A notification queued before monitoring was installed has no history yet.
       this.db.prepare(`INSERT OR IGNORE INTO work_event_logs(actor,msg,subscription,kind,room,created)
         VALUES(?,?,?,?,?,?)`).run(row.actor,item.msg,id,item.kind,item.room,item.created);
-      let attempt:number|bigint|undefined;
       let status = 0, failure = 'decrypt';
       try {
         const target = await this.decode(id, row.sealed as Uint8Array);
@@ -329,10 +335,6 @@ export class WorkEvents {
           status = (await post(target, event, eventId, false, () => {
             if (!select(true)) return false;
             dispatched=true;
-            const sent=Date.now();
-            this.db.prepare(`UPDATE work_event_logs SET sent_at=?,attempts=?,retry_at=NULL
-              WHERE actor=? AND msg=? AND subscription=?`).run(sent, attempts + 1, ...log);
-            attempt=beginAttempt(this.db,String(row.actor),Number(item.msg),'webhook',sent);
             return true;
           }, signal)).status;
         } else return;
@@ -341,7 +343,10 @@ export class WorkEvents {
         const reason = data && typeof data === 'object' && 'reason' in data ? String(data.reason) : '';
         if (['dns_failed', 'timeout', 'invalid_url', 'connection_failed'].includes(reason)) failure = reason;
       } finally {
-        if(!dispatched&&this.db.isOpen&&(cancelled||!allowed()))release?.();
+        if (this.db.isOpen) {
+          if (flight) this.db.prepare('DELETE FROM work_event_http_flights WHERE lease=?').run(lease);
+          if (!dispatched && (cancelled || !allowed())) release?.();
+        }
       }
       if (cancelled||signal?.aborted) return;
       const finished = Date.now(), ack = status >= 200 && status < 300;
