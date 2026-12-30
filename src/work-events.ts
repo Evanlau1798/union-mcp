@@ -374,6 +374,17 @@ export function openWorkEvents(owner: string) {
   catch (error) { store.close(); throw error; }
   const stop = new AbortController();
   const key=store.db.location?.()??'';
+  // Dashboard writes in another process cannot emit into this runtime. Only
+  // check the tail row between full sweeps. AUTOINCREMENT survives pruning.
+  const tail=key?store.db.prepare('SELECT id FROM work_notifications ORDER BY id DESC LIMIT 1'):undefined;
+  let seen=0;
+  function advanced(){
+    try{
+      const id=Number(tail?.get()?.id??0);
+      if(id>seen){seen=id;return true}
+    }catch{/* A periodic sweep still handles any missed advance. */}
+    return false;
+  }
   let running=false,queued=false;
   function wake(){
     if(running){queued=true;return}
@@ -383,6 +394,7 @@ export function openWorkEvents(owner: string) {
   const poll = async () => {
     if (path !== process.env.UNION_MCP_WORK_DB) { stop.abort(); return; }
     running=true;
+    advanced();
     let delay=1000;
     try { delay=await service.deliver(stop.signal)??delay; }
     catch { if (!stop.signal.aborted) console.error('union-mcp: Work event dispatch unavailable.'); }
@@ -391,6 +403,8 @@ export function openWorkEvents(owner: string) {
     queued=false;
   };
   let timer = setTimeout(poll, 1000).unref();
+  const probe=tail?setInterval(()=>{if(advanced())wake()},150).unref():undefined;
+  stop.signal.addEventListener('abort',()=>clearInterval(probe),{once:true});
   mail.on(key,wake);
   return {
     db: store.db,

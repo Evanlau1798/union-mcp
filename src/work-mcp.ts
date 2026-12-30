@@ -1,6 +1,6 @@
 import {recordPickup,type Pickup} from './work-timing.js';
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
-import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, openChat, offerChatReply, offerStandby, takeChatReply } from './work-chat-scope.js';
+import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, idleChatComplete, openChat, offerChatReply, offerStandby, takeChatReply } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
 import type { ContextRequest, ToolName } from './contracts.js';
 import { sha256 } from './documents.js';
@@ -439,6 +439,8 @@ export class WorkMcp {
     const page=this.collect(binding,input,{started,path:replyId?'reply_wait':'wait'},signal,undefined,gated?permitted:undefined);
     const active_until=gated&&Array.isArray(page.messages)&&!page.messages.length?activeUntil():0,now=Date.now();
     if(active_until>now){
+      if(chat&&replyId===undefined&&idleChatComplete(this.store!.db,binding.actor,chat))
+        return {messages:[],standby_ended:true};
       const wait_ms=Math.min(20000,active_until-now);
       if(main)return {...page,active_until,wait_ms,...offerMainStandby(binding,main,Number(input.after),active_until)};
       if(chat)return {...page,...offerStandby(chat,true,active_until)};

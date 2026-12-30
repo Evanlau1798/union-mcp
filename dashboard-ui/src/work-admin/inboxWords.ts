@@ -70,6 +70,12 @@ const phrases = {
   recheck: ["若是你剛才在 {0} 送出的認領指令，請在五分鐘內確認。","If you just sent the prompt in {0}, confirm within five minutes.","如果是你刚刚在 {0} 发送的认领指令，请在五分钟内确认。","{0} で今送った指示なら、5 分以内に確認してください。"],
   pending: ["待處理訊息總數包含群組訊息。","The pending count includes group messages.","待处理消息总数包含群组消息。","未処理件数にはグループのメッセージも含まれます。"],
   wait: ["回覆後繼續等候","Keep listening after a reply","回复后继续等待","返信後も待ち受ける"],
+  dotsCost: [
+    "每次等候最多 20 秒，最長 10 分鐘，會消耗平台額度。若私訊通知可用，純文字私訊回覆後再等 3 次仍無新訊息，就改由通知喚醒。",
+    "Waiting uses quota, up to 20 seconds at a time for up to 10 minutes. For text-only DMs, Dots switches back to notifications when available after 3 more waits without a message.",
+    "每次等待最多 20 秒，最长 10 分钟，会消耗平台额度。若私信通知可用，纯文字私信回复后再等 3 次仍无新消息，就改由通知唤醒。",
+    "1 回 20 秒ずつ最長 10 分間待機し、利用枠を消費します。テキスト専用の DM では、返信後さらに 3 回待っても新着がなければ、利用可能な通知に切り替えます。"
+  ],
   cost: ["新對話後最多等候 10 分鐘，每次最多 20 秒。可縮短下一則回覆時間，但會消耗平台額度。","Listen in intervals of up to 20 seconds for 10 minutes after new activity. This may speed up replies and uses your platform quota.","新对话后最多等待 10 分钟，每次最多 20 秒。可缩短下一次回复时间，但会消耗平台额度。","新しい会話から 10 分間、最長 20 秒ずつ待ち受けます。返信が早まることがありますが、サービスの利用枠を消費します。"],
   notReady: ["通道尚未就緒，請先檢查通道設定。","Check this channel’s settings before continuing.","通道尚未就绪，请先检查通道设置。","接続の設定を確認してください。"],
   stale: ["認領碼已失效。請產生新碼再試一次。","This code is no longer valid. Get a new code and try again.","认领码已失效，请生成新码重试。","確認コードが無効です。新しいコードでやり直してください。"],

@@ -1,4 +1,6 @@
 import { UnionError } from './errors.js';
+import { isDots } from './dots-boost.js';
+import { eligible } from './work-events-monitor.js';
 import { isConversationMessage, replyNext, replyNextAction, replyOffer, replySourceUntil, replyStandbyAction, type ReplyOffer } from './work-main-standby.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Receiver } from './work-handling.js';
@@ -14,6 +16,7 @@ export type ChatScope = {
   lastReply?: {id:number; op:string};
   offer?: ReplyOffer;
   resumeUntil?: number;
+  emptyWaits?: number;
   grant?: string;
 };
 
@@ -102,6 +105,24 @@ export function offerStandby(chat:ChatScope,allowed:boolean,until=chat.session?.
   };
 }
 
+// Count only extra, empty inbox calls. The combined reply is already paid for.
+// A direct subscription cannot cover a group, a main inbox or a manual session.
+export function idleChatComplete(db:DatabaseSync,actor:string,chat:ChatScope){
+  if(chat.session||!chat.offer?.humanDm)return false;
+  chat.emptyWaits=(chat.emptyWaits??0)+1;
+  if(chat.emptyWaits<3||db.prepare("SELECT count(*) n FROM sqlite_master WHERE name IN ('work_event_links','work_event_logs')").get()?.n!==2)return false;
+  // A terminal error resets the retry counter too. Ignore unsent notifications
+  // (the waiting reader may have collected them before any webhook was needed).
+  const route=db.prepare(`SELECT a.platform ${eligible} AND s.actor=? AND s.kind='work.direct_message'
+    AND (s.room IS NULL OR s.room=?) AND s.ticket LIKE 'auto:%' AND s.verified>0
+    AND s.owner IS NOT NULL AND s.sealed IS NOT NULL AND s.position IS NOT NULL
+    AND s.attempts=0 AND s.due<=? AND COALESCE((
+      SELECT l.ack_at IS NOT NULL FROM work_event_logs l WHERE l.actor=s.actor AND l.subscription=s.id
+      AND (l.sent_at IS NOT NULL OR l.error IS NOT NULL) ORDER BY l.created DESC,l.rowid DESC LIMIT 1
+    ),1) LIMIT 1`).get(chat.offer.until,actor,chat.offer.room,Date.now());
+  return !!route&&isDots(String(route.platform));
+}
+
 export function acceptChat(chat:ChatScope,page:Row) {
   const message=(page.messages as Row[])[0];
   if (!message) return;
@@ -112,6 +133,7 @@ export function acceptChat(chat:ChatScope,page:Row) {
   chat.room=message.room_id;
   chat.after=message.id;
   delete chat.offer;
+  delete chat.emptyWaits;
   chat.canReply=route.reply_allowed===true && route.addressed!==false;
   route.reply_allowed=chat.canReply;
 }

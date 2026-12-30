@@ -401,7 +401,7 @@ export function EventSubscriptions({ id, platform, setBusy, onChange }: BotProps
         {(muse || isDots(platform)) && <details className="mt-2 bg-(--wash) p-3">
         <summary>{w('活躍對話與補查')}</summary>
         <div className="mt-2 grid gap-2">
-          <p>{w('最後一則對話後預先等待 10 分鐘。平台中斷時等待也會結束。')}</p>
+          <p>{isDots(platform) ? text('dotsCost') : w('最後一則對話後預先等待 10 分鐘。平台中斷時等待也會結束。')}</p>
           <p>{w('在「資料 → 喚醒設定」可選每 20 分鐘補查。先核對現有排程，設定後到平台確認。郵件備援可在「設定 → 工作區」啟用。')}</p>
           {subscription?.paired ? <CopyButton compact value={instructions([], platform, false)} label={w('複製收件設定')} />
             : <p>{w('請先在「連線配對」確認配對。')}</p>}

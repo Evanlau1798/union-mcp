@@ -275,7 +275,7 @@ export function BotConnection({ id, platform, setBusy, preferred, receive, manua
                 <p className="muted leading-relaxed">{say('trial')} {text('pending')}</p>
                 <CopyButton compact value={(isMuse(platform) ? say('museUse') + '\n' : '') + say('check')} label={say('tryNow')} className="justify-self-start" />
               </>}
-              <Switch controlled labelSide="left" size="sm" label={text('wait')} description={text('cost')}
+              <Switch controlled labelSide="left" size="sm" label={text('wait')} description={text(isDots(platform) ? 'dotsCost' : 'cost')}
                 checked={!!connection.reply_wait} onChange={enabled=>void post({action:'reply_wait',agent_id:id,
                   url:connection.url,generation:connection.generation,enabled})} />
               </div></details>
