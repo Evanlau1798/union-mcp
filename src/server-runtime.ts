@@ -6,6 +6,7 @@ import { UnionError } from './errors.js';
 import { UnionHost, type UnionHostOptions } from './host.js';
 import { imageResourceUri, imageToolNames, registerImageResource } from './image-ui.js';
 import { absolutePath } from './native.js';
+import { observeRpcTool, type BotRpcTiming } from './bot-rpc-timing.js';
 
 const skillSourcesSchema = z.array(z.object({
   source: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/).refine(value => value !== 'project'),
@@ -48,7 +49,7 @@ export function createHost(overrides: Pick<UnionHostOptions, 'owner' | 'stateDir
 
 const botCatalogCacheHint = { ttlMs: 30_000, cacheScope: 'private' } as const;
 
-export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCatalog=!!host.bot,claim?: (code:string)=>boolean): McpServer {
+export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCatalog=!!host.bot,claim?: (code:string)=>boolean, timing?: BotRpcTiming): McpServer {
   const tools = host.tools ?? toolDefinitions;
   const historyInstructions = tools.antigravity_list ? ' Antigravity persisted public history queries without app/session control,' : '';
   const updateInstructions = ' At context initialization inspect update_check. When an update is available, include an installation reminder in your final user-facing response after task_close. Do not install automatically; use the repository update script from an external terminal only after the user requests it.';
@@ -65,17 +66,7 @@ export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCa
   registerImageResource(server);
   for (const name of Object.keys(tools) as ToolName[]) {
     const definition = tools[name]!;
-    server.registerTool(name, {
-      description: botCatalog && name==='context' ? (
-        'action="open" starts a task for this connector. File tasks need cwd. For Ego add for_tools=["browser_use"] and read the returned guides. ' +
-        'A normal open returns only the pending count (work_hint). To handle messages add inbox_after=0, or inbox_message_id for a specific delivery. Reply in that same context before task_close. ' +
-        'With inbox_message_id, chat_only=true restricts this context to a text delivery and same-room replies. No computer tools, files or task assignments. ' +
-        'action="claim" uses a private pairing code to request a Bot connection. ' + verificationDescription
-      ) : definition.description,
-      inputSchema: botCatalog && name==='context' ? botContextSchema : definition.schema,
-      annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true },
-      ...(imageToolNames.has(name) ? { _meta: { ui: { resourceUri: imageResourceUri } } } : {}),
-    }, async (args: unknown, ctx: ServerContext): Promise<CallToolResult> => {
+    const invoke = async (args: unknown, ctx: ServerContext): Promise<CallToolResult> => {
       try {
         const progressToken = ctx.mcpReq._meta?.progressToken;
         if(botCatalog&&name==='context'&&(args as {action:string}).action==='claim'){
@@ -110,7 +101,18 @@ export function createServer(host: UnionHost, requestSignal?: AbortSignal, botCa
         if (!(error instanceof UnionError)) console.error('union-mcp:', error);
         return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data };
       }
-    });
+    };
+    server.registerTool(name, {
+      description: botCatalog && name==='context' ? (
+        'action="open" starts a task for this connector. File tasks need cwd. For Ego add for_tools=["browser_use"] and read the returned guides. ' +
+        'A normal open returns only the pending count (work_hint). To handle messages add inbox_after=0, or inbox_message_id for a specific delivery. Reply in that same context before task_close. ' +
+        'With inbox_message_id, chat_only=true restricts this context to a text delivery and same-room replies. No computer tools, files or task assignments. ' +
+        'action="claim" uses a private pairing code to request a Bot connection. ' + verificationDescription
+      ) : definition.description,
+      inputSchema: botCatalog && name==='context' ? botContextSchema : definition.schema,
+      annotations: { readOnlyHint: definition.readOnly, destructiveHint: definition.destructive, openWorldHint: 'openWorld' in definition ? definition.openWorld : true },
+      ...(imageToolNames.has(name) ? { _meta: { ui: { resourceUri: imageResourceUri } } } : {}),
+    }, timing?.identity ? (args: unknown, ctx: ServerContext) => observeRpcTool(timing, host.bot, () => invoke(args, ctx)) : invoke);
   }
   return server;
 }

@@ -1,5 +1,5 @@
 import { recordHandshake,timingEnabled } from './work-timing.js';
-import { channel } from 'node:diagnostics_channel';
+import { beginBotRpc, describeBotRpc, rpcArrival } from './bot-rpc-timing.js';
 import { join } from 'node:path';
 import { bindLegacyOwner,botRequest,connectionIssue,paired,connections } from './work-connections.js';
 import { readFileSync } from 'node:fs';
@@ -16,7 +16,6 @@ import { type UnionHost } from './host.js';
 import { type HostObserver } from './host-observer.js';
 import { createHost, createServer } from './server-runtime.js';
 
-const rpc=channel('union-mcp.bot-rpc');
 const maxRequestBodySize = 8 * 1024 * 1024;
 type HttpExchange = { close(): Promise<void> };
 export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: HostObserver) {
@@ -48,6 +47,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
   },2000).unref();
   const active = new Map<AbortController, HttpExchange | undefined>();
   const server = createHttpServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (incoming, outgoing) => {
+    const arrived = rpcArrival();
     if (closing) { outgoing.writeHead(503).end(); return; }
     let connection: HttpExchange | undefined;
     const abort = new AbortController();
@@ -57,6 +57,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
     try {
       const id=/^\/bots\/([a-f0-9]{48})\/mcp$/.exec(incoming.url??'')?.[1];
       if (incoming.url !== '/mcp' && !(id && events)) { outgoing.writeHead(404).end(); return; }
+      const timing = id && arrived !== undefined ? beginBotRpc(arrived, outgoing) : undefined;
       const validHost = [new URL(config.public_url).host, `127.0.0.1:${config.port}`].includes(incoming.headers.host ?? '');
       const origin = incoming.headers.origin;
       const denied=!validHost?'HOST_REJECTED':origin!==undefined&&origin!==config.public_url?'ORIGIN_REJECTED':
@@ -66,6 +67,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         if(id&&events)connectionIssue(events.db,id,denied);
         outgoing.writeHead(403).end(); return;
       }
+      if (timing) timing.access_verified = Date.now();
       if (incoming.method !== 'POST') { outgoing.writeHead(405, { Allow: 'POST' }).end(); return; }
       let size = 0;
       const pieces: Buffer[] = [];
@@ -87,6 +89,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         }));
         return;
       }
+      if (timing) timing.body_parsed = Date.now();
       let target=host, actor:string|undefined,guard:(()=>boolean)|undefined;
       let claim:((code:string)=>boolean)|undefined;
       if(id && events){
@@ -94,9 +97,14 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         const bot=botRequest(events.db,id,config.public_url,proof,owner);
         if(bot?.claimable&&body?.method==='tools/call'&&body.params?.name==='context'&&body.params?.arguments?.action==='claim')
           claim=code=>!!botRequest(events.db,id,config.public_url,proof,owner,code)?.claimed;
-        if(rpc.hasSubscribers){
-          const start=Date.now(), method=body?.method,tool=method==='tools/call'?body?.params?.name:undefined;
-          outgoing.once('finish',()=>rpc.publish({start,ms:Date.now()-start,actor:bot?.actor,method,tool,status:outgoing.statusCode}));
+        if(timing){
+          timing.start=Date.now();
+          timing.actor=bot?.actor;
+          describeBotRpc(timing,body?.method,body?.params?.name,host.tools);
+          if(bot?.confirmed){
+            timing.bot_verified=timing.start;
+            timing.identity={actor:bot.actor,id,generation:bot.generation};
+          }
         }
         if(!bot||(!bot.confirmed&&!claim&&!['initialize','notifications/initialized','server/discover','tools/list','events/list','ping'].includes(body?.method))){
           if(bot)connectionIssue(events.db,id,'PAIRING_REQUIRED');
@@ -134,7 +142,7 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
       const factory = () => {
         abort.signal.throwIfAborted();
         if (target.bot && guard && !guard()) throw new Error('Bot connection revoked');
-        const mcp = createServer(target,abort.signal,!!actor,claim);
+        const mcp = createServer(target,abort.signal,!!actor,claim,timing);
         events?.register(mcp,abort.signal,actor,guard);
         return mcp;
       };
@@ -149,14 +157,17 @@ export async function serveHttp(host: UnionHost, config: HttpConfig, observer?: 
         active.set(abort, connection);
         await factory().connect(transport);
         if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}
+        if (timing) timing.dispatched = Date.now();
         response = await transport.handleRequest(request, { parsedBody: body });
       } else {
         const handler = createMcpHandler(factory, { legacy: 'reject', maxRequestBodySize,
           responseMode: progress ? 'sse' : 'auto' });
         connection = handler;
         active.set(abort, connection);
+        if (timing) timing.dispatched = Date.now();
         response = await handler.fetch(request, { parsedBody: body });
       }
+      if (timing) timing.responded = Date.now();
       if(target.bot&&guard&&!guard()){outgoing.writeHead(403).end();return}
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       if (response.body) await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), outgoing);

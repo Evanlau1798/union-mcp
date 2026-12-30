@@ -1,4 +1,5 @@
 import {recordPickup,type Pickup} from './work-timing.js';
+import {recordRpcPickup} from './bot-rpc-timing.js';
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
 import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, idleChatComplete, openChat, offerChatReply, offerStandby, takeChatReply, yieldIdleChat } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
@@ -189,6 +190,7 @@ export class WorkMcp {
       take(db,actor,receiver.owner,ids);
       this.received(actor,page,pickup,receiver);
       db.exec('COMMIT');
+      recordRpcPickup(actor,ids,pickup,receiver.connection,receiver.generation);
       if(receiver.chat)return chatPage(page,!!ready,receiver.chat);
       if(ready)return page;
       const {me,tasks,...result}=page;
