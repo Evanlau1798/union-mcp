@@ -78,6 +78,7 @@ for (const modern of [false, true]) test(`Bot pairing, events, long wait and rev
     if (res.status === 403) return res.status;
     assert.equal(res.status, 200, await res.clone().text());
     assert.equal(res.headers.get('mcp-session-id'), null);
+    assert.equal(res.headers.get('cache-control'), null);
     const body = await res.json();
     assert.ok(body.result, JSON.stringify(body.error));
     return body.result;
@@ -86,21 +87,46 @@ for (const modern of [false, true]) test(`Bot pairing, events, long wait and rev
   const open = { action: 'open', task: 'Check inbox', inbox_after: 0 };
   const sub = { name: 'work.direct_message', arguments: {}, delivery: { mode: 'webhook',
     url: 'https://callback.example.invalid/events', secret: 'whsec_' + randomBytes(32).toString('base64') } };
-  const discovery = modern ? await rpc('server/discover') : await rpc('initialize', {
+  const discover = options => modern ? rpc('server/discover', {}, options) : rpc('initialize', {
     protocolVersion: '2025-06-18', clientInfo: { name: 'fixture', version: '1' }, capabilities: {},
-  });
+  }, options);
+  const list = options => rpc('tools/list', {}, options);
+  const assertHint = (result, ttlMs, cacheScope) => {
+    assert.deepEqual({ ttlMs: result.ttlMs, cacheScope: result.cacheScope }, { ttlMs, cacheScope });
+  };
+  const assertNoReuse = result => assertHint(result, modern ? 0 : undefined, modern ? 'private' : undefined);
+  const discovery = await discover();
+  const listing = await list();
   assert.ok(discovery.capabilities.events);
-  assert.ok((await rpc('tools/list')).tools.some(x => x.name === 'inbox'));
+  assert.ok(listing.tools.some(x => x.name === 'inbox'));
+  assertNoReuse(discovery);
+  assertNoReuse(listing);
+  const ordinary = { endpoint: origin + '/mcp' };
+  assertNoReuse(await discover(ordinary));
+  assertNoReuse(await list(ordinary));
   assert.ok((await rpc('events/list')).events.some(x => x.name === sub.name));
   assert.equal(await tool('context', open), 403);
   assert.equal(await rpc('events/subscribe', sub), 403);
   assert.equal(await tool('context', open, { headers: { host: 'wrong.example.invalid' } }), 403);
   const { code, id } = issueClaim(store.db, origin, agent_id, url);
   assert.equal((await tool('context', { action: 'claim', code })).structuredContent.claimed, true);
+  assertNoReuse(await discover());
+  assertNoReuse(await list());
   assert.ok(act({ action: 'confirm', url, claim_id: id }));
   assert.equal(await tool('context', open, { client: 'other' }), 403);
+  const confirmedDiscovery = await discover();
+  const confirmedListing = await list();
+  for (const result of [confirmedDiscovery, confirmedListing]) {
+    assertHint(result, modern ? 30000 : undefined, modern ? 'private' : undefined);
+  }
+  const withoutHint = ({ ttlMs, cacheScope, ...result }) => result;
+  assert.deepEqual(withoutHint(confirmedDiscovery), withoutHint(discovery));
+  assert.deepEqual(withoutHint(confirmedListing), withoutHint(listing));
+  assertNoReuse(await rpc('resources/list'));
+  assertHint(await rpc('events/list'), undefined, undefined);
   const subscription = await rpc('events/subscribe', sub);
   assert.ok(subscription.id);
+  assertHint(subscription, undefined, undefined);
   assert.equal((await rpc('events/subscribe', sub)).id, subscription.id);
   assert.deepEqual(activeEvents(store.db, agent_id), [sub.name]);
   const cancellation = new AbortController();
@@ -121,7 +147,9 @@ for (const modern of [false, true]) test(`Bot pairing, events, long wait and rev
   const pending = tool('context', { ...open, inbox_wait_ms: 10000 });
   await Promise.race([entered, delay(3000).then(() => { throw Error('inbox wait never entered'); })]);
   const { message_id } = await user('send', { room_id, text: 'Synthetic delivery' });
-  const packet = (await pending).structuredContent;
+  const delivery = await pending;
+  assertHint(delivery, undefined, undefined);
+  const packet = delivery.structuredContent;
   assert.equal(packet.work.messages[0].id, message_id);
   for (let i = 0; i < 50 && !received.length; i++) await delay(100);
   assert.deepEqual(received, [{ room_id, message_id }]);
@@ -197,6 +225,7 @@ for (const modern of [false, true]) test(`Bot pairing, events, long wait and rev
   await Promise.race([second.promise, delay(3000).then(() => { throw Error('second wait never entered'); })]);
   assert.ok(act({ action: 'revoke', url }));
   assert.equal(await revoked, 403);
-  assert.equal(await tool('context', open), 403);
+  // Reuse the prior list directly, without refreshing discovery or listing tools again.
+  assert.equal(await tool(confirmedListing.tools.find(x => x.name === 'context').name, open), 403);
   assert.deepEqual(activeEvents(store.db, agent_id), []);
 });
