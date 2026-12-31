@@ -14,7 +14,7 @@ export type ChatScope = {
   direct?:boolean;
   session?:{floor:number;until:number};
   automated?:boolean;room?: string; after: number; canReply: boolean;
-  lastReply?: {id:number; op:string};
+  lastReply?: {id:number; op:string; receipt:number};
   offer?: ReplyOffer;
   resumeUntil?: number;
   resumeWaitMs?: number;
@@ -89,22 +89,27 @@ export function offerChatReply(db:DatabaseSync,actor:string,chat:ChatScope,page:
 }
 
 // A normal exact reply can only start a wait by using its one offered window.
-export function takeChatReply(chat:ChatScope,input:{operation_id:string;reply_wait_ms?:number},grant?:string){
+export function takeChatReply(chat:ChatScope,input:{operation_id:string;reply_wait_ms?:number},receipt:number,grant?:string){
   chat.canReply=false;
-  chat.lastReply={id:chat.after,op:input.operation_id};
+  chat.lastReply={id:chat.after,op:input.operation_id,receipt};
   if(!chat.session&&(!input.reply_wait_ms||!grant||chat.grant!==grant))delete chat.offer;
   return grant&&chat.grant===grant?(chat.session?.until??chat.offer?.until):undefined;
 }
 
 // An empty wait and a published reply are the only points at which the client
 // may resume. Never advance the original lower bound across a gap between calls.
-export function offerStandby(chat:ChatScope,allowed:boolean,until=chat.session?.until,limit=20000){
+export function offerStandby(chat:ChatScope,allowed:boolean,until=chat.session?.until,limit=20000,context_id?:string){
   const now=Date.now();
   if(!until||!allowed||until<=now)return {standby_ended:true};
   chat.resumeUntil=until;
   chat.resumeWaitMs=Math.min(limit,until-now);
+  const standby={action:'wait',after:chat.after,active_until:until,wait_ms:chat.resumeWaitMs};
+  if(context_id&&!chat.session&&chat.offer?.humanDm)return {
+    standby,wait_next:{tool:'inbox',arguments:{context_id,action:'wait',after:standby.after,wait_ms:standby.wait_ms}},
+    next_action:replyStandbyAction('standby','wait_next'),
+  };
   return {
-    standby:{action:'wait',after:chat.after,active_until:until,wait_ms:chat.resumeWaitMs},
+    standby,
     next_action:chat.session?'If still authorized, resume inbox.wait in this context with standby.after and standby.wait_ms. Stop at the original deadline, on a safety hold, cancellation, error or missing offer. Never reopen or replay a reply.':replyStandbyAction(),
   };
 }
@@ -159,12 +164,24 @@ export function acceptChat(chat:ChatScope,page:Row) {
   route.reply_allowed=chat.canReply;
 }
 
-export function checkChat(chat:ChatScope, input:Row) {
+export function checkChat(chat:ChatScope, input:Row, nativeWaitAvailable:()=>boolean) {
   if((chat.automated||chat.direct&&!chat.session)&&(input.reply_wait_ms!==undefined||input.action==='wait'))chatDenied();
   if (!chat.room) chatDenied();
   // Keep legacy 20-second requests valid; the wait itself clamps the remaining allowance.
-  if (input.action==='wait' && chat.resumeUntil!==undefined && input.after===chat.after &&
-      input.standby_until===undefined && Number(input.wait_ms)>0 && Number(input.wait_ms)<=Math.max(20000,chat.resumeWaitMs??0)) return;
+  if (input.action==='wait') {
+    const {resumeUntil, resumeWaitMs=0, lastReply}=chat;
+    const ms=Number(input.wait_ms);
+    if (resumeUntil===undefined || !Number.isSafeInteger(ms) || ms<=0 || ms>Math.max(20000,resumeWaitMs)) chatDenied();
+    if (input.after===chat.after && input.standby_until===undefined) return;
+    // A client may echo the sent receipt or the advertised expiry. Neither is
+    // authority to move the receive cursor or to set a new deadline.
+    if (chat.session || chat.direct || !chat.offer?.humanDm || resumeWaitMs<=20000 || resumeUntil<=Date.now() ||
+        lastReply?.id!==chat.after || (input.after!==chat.after && input.after!==lastReply.receipt) ||
+        (input.standby_until!==undefined && input.standby_until!==resumeUntil) || !nativeWaitAvailable()) chatDenied();
+    input.after=chat.after;
+    delete input.standby_until;
+    return;
+  }
   if (!chat.after) chatDenied();
   if (input.action==='ack' && input.state==='read' && input.message_id===chat.after) return;
   // A reply may return the next delivery. The store still checks the digest of the

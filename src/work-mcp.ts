@@ -334,7 +334,7 @@ export class WorkMcp {
     const binding = context.work;
     if (!binding || !this.store) throw new UnionError('WORK_REQUIRED', 'Open a paired Work context first.');
     const actor = this.authenticate(binding);
-    if (binding.receiver?.chat) checkChat(binding.receiver.chat,input);
+    if (binding.receiver?.chat) checkChat(binding.receiver.chat,input,()=>idleChatLimit(this.store!.db,actor,binding.receiver!)>20000);
     let target: string | undefined;
     if (input.action === 'codex_start') {
       target = directoryPath(absolutePath(input.cwd, context.cwd));
@@ -382,7 +382,7 @@ export class WorkMcp {
         this.state.contexts.get(context.id)===context && !chat?.automated) {
       const db=this.store.db,grant=this.links?.replyWaitGrant(db,actor);
       const main=chat?undefined:takeMainReply(binding,input),mainUntil=main?mainWaitUntil(db,binding,main,grant):0;
-      const until=chat?takeChatReply(chat,input,grant):main?.until;
+      const until=chat?takeChatReply(chat,input,Number(result.message_id),grant):main?.until;
       if(signal?.aborted||main&&!mainUntil)return result;
       if(chat?.session&&!input.reply_wait_ms)return {...result,...offerStandby(chat,this.waitUntil(actor,chat.grant,chat.session.until,chat)>0)};
       if(main&&!input.reply_wait_ms)return {...result,...offerMainStandby(binding,main,0,mainUntil)};
@@ -456,7 +456,7 @@ export class WorkMcp {
       if(!limit)return {messages:[],standby_ended:true};
       const wait_ms=Math.min(20000,active_until-now);
       if(main)return {...page,active_until,wait_ms,...offerMainStandby(binding,main,Number(input.after),active_until)};
-      if(chat)return {...page,...offerStandby(chat,true,active_until,limit)};
+      if(chat)return {...page,...offerStandby(chat,true,active_until,limit,context.id)};
     }
     return page;
   }

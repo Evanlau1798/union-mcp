@@ -46,7 +46,8 @@ export function replyNext(offer:ReplyOffer,reply_wait_ms:number){
     next_action:replyNextAction()};
 }
 
-export function replyStandbyAction(path='standby'){
+export function replyStandbyAction(path='standby',nextPath?:string){
+  if(nextPath)return `Use inbox.wait once with ${nextPath}.arguments before ${path}.active_until. Keep ${path}.after as the receive cursor. The sent message_id is a receipt. Omit standby_until. Shorten wait_ms for timeouts (20000 or less if unsure). Require a fresh offer. Stop on cancellation, error or safety hold. Never reopen or replay.`;
   return `The user enabled continued waiting. Call inbox.wait once with this context_id, ${path}.after and at most ${path}.wait_ms before ${path}.active_until. Shorten for client, proxy or task timeouts; use 20000 ms or less if uncertain. Continue only with a fresh standby; stop on user request, safety hold, cancellation or error. Never reopen or replay.`;
 }
 
@@ -56,7 +57,7 @@ export function replyInboxResult(result:Row,inbox:Row,exactChat:boolean):Row{
   if(Array.isArray(inbox.messages)&&inbox.messages.length){
     next_action='Read inbox.messages and matching delivery in this context before task_close. Never resend the previous reply.';
     if(exactChat&&inbox.reply_next)next_action+=' '+replyNextAction('inbox.reply_next');
-  }else if(exactChat&&inbox.standby)next_action=replyStandbyAction('inbox.standby');
+  }else if(exactChat&&inbox.standby)next_action=replyStandbyAction('inbox.standby',inbox.wait_next?'inbox.wait_next':undefined);
   return {...result,...(next_action?{next_action}:{}),inbox};
 }
 
