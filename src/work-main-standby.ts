@@ -47,7 +47,7 @@ export function replyNext(offer:ReplyOffer,reply_wait_ms:number){
 }
 
 export function replyStandbyAction(path='standby'){
-  return `The user enabled continued waiting. Call inbox.wait once with this context_id, ${path}.after and ${path}.wait_ms before ${path}.active_until. Continue only with a fresh standby; stop on user request, safety hold, cancellation or error. Never reopen or replay.`;
+  return `The user enabled continued waiting. Call inbox.wait once with this context_id, ${path}.after and at most ${path}.wait_ms before ${path}.active_until. Shorten for client, proxy or task timeouts; use 20000 ms or less if uncertain. Continue only with a fresh standby; stop on user request, safety hold, cancellation or error. Never reopen or replay.`;
 }
 
 export function replyInboxResult(result:Row,inbox:Row,exactChat:boolean):Row{

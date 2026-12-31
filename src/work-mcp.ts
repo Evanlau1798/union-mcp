@@ -1,7 +1,7 @@
 import {recordPickup,type Pickup} from './work-timing.js';
 import {recordRpcPickup} from './bot-rpc-timing.js';
 import { redactCliArgs, redactCliString } from './telemetry-display-redact.js';
-import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, idleChatComplete, openChat, offerChatReply, offerStandby, takeChatReply, yieldIdleChat } from './work-chat-scope.js';
+import { acceptChat, chatDenied, chatPage, chatWaitUntil, checkChat, idleChatLimit, openChat, offerChatReply, offerStandby, takeChatReply, yieldIdleChat } from './work-chat-scope.js';
 import { randomUUID } from 'node:crypto';
 import type { ContextRequest, ToolName } from './contracts.js';
 import { sha256 } from './documents.js';
@@ -423,7 +423,7 @@ export class WorkMcp {
     }
     const gated=until!==undefined||!!chat||replyId!==undefined;
     // Consume the continuation before yielding. A cancelled or concurrent wait cannot claim its successor.
-    if(chat)delete chat.resumeUntil;
+    if(chat){delete chat.resumeUntil;delete chat.resumeWaitMs;}
     const activeUntil=()=>main?mainWaitUntil(this.store!.db,binding,main,this.links?.replyWaitGrant(this.store!.db,binding.actor)):
       this.waitUntil(binding.actor,chat?.grant,until,chat);
     const permitted=()=>activeUntil()>Date.now();
@@ -431,7 +431,11 @@ export class WorkMcp {
       const remaining=activeUntil()-Date.now();
       if(remaining<=0)return {messages:[],standby_ended:true};
       if(chat?.session)input={...input,after:Math.max(Number(input.after),chat.session.floor)};
-      input={...input,wait_ms:Math.max(0,Math.min(Number(input.wait_ms),20000,remaining))};
+      const limit=chat&&replyId===undefined?idleChatLimit(this.store!.db,binding.actor,receiver):20000;
+      // On restored fallback with no time left, still check for a same-room delivery unless another waiter holds the lease.
+      if(!limit&&this.store!.db.prepare('SELECT 1 FROM work_waiting WHERE actor=? AND until>?').get(binding.actor,Date.now()))
+        return {messages:[],cursor:input.after,already_waiting:true};
+      input={...input,wait_ms:Math.max(0,Math.min(Number(input.wait_ms),limit,remaining))};
     }
     let nextNativeCheck=0;
     const yieldIfIdle=chat?.offer&&!chat.session?(atDeadline:boolean)=>{
@@ -448,11 +452,11 @@ export class WorkMcp {
     const page=this.collect(binding,input,{started,path:replyId?'reply_wait':'wait'},signal,undefined,gated?permitted:undefined);
     const active_until=gated&&Array.isArray(page.messages)&&!page.messages.length?activeUntil():0,now=Date.now();
     if(active_until>now){
-      if(chat&&idleChatComplete(this.store!.db,binding.actor,chat,replyId===undefined))
-        return {messages:[],standby_ended:true};
+      const limit=chat?idleChatLimit(this.store!.db,binding.actor,receiver,replyId===undefined?Number(input.wait_ms):undefined):20000;
+      if(!limit)return {messages:[],standby_ended:true};
       const wait_ms=Math.min(20000,active_until-now);
       if(main)return {...page,active_until,wait_ms,...offerMainStandby(binding,main,Number(input.after),active_until)};
-      if(chat)return {...page,...offerStandby(chat,true,active_until)};
+      if(chat)return {...page,...offerStandby(chat,true,active_until,limit)};
     }
     return page;
   }

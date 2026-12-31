@@ -17,7 +17,9 @@ export type ChatScope = {
   lastReply?: {id:number; op:string};
   offer?: ReplyOffer;
   resumeUntil?: number;
+  resumeWaitMs?: number;
   emptyWaits?: number;
+  emptyWaitMs?: number;
   grant?: string;
 };
 
@@ -96,12 +98,13 @@ export function takeChatReply(chat:ChatScope,input:{operation_id:string;reply_wa
 
 // An empty wait and a published reply are the only points at which the client
 // may resume. Never advance the original lower bound across a gap between calls.
-export function offerStandby(chat:ChatScope,allowed:boolean,until=chat.session?.until){
+export function offerStandby(chat:ChatScope,allowed:boolean,until=chat.session?.until,limit=20000){
   const now=Date.now();
   if(!until||!allowed||until<=now)return {standby_ended:true};
   chat.resumeUntil=until;
+  chat.resumeWaitMs=Math.min(limit,until-now);
   return {
-    standby:{action:'wait',after:chat.after,active_until:until,wait_ms:Math.min(20000,until-now)},
+    standby:{action:'wait',after:chat.after,active_until:until,wait_ms:chat.resumeWaitMs},
     next_action:chat.session?'If still authorized, resume inbox.wait in this context with standby.after and standby.wait_ms. Stop at the original deadline, on a safety hold, cancellation, error or missing offer. Never reopen or replay a reply.':replyStandbyAction(),
   };
 }
@@ -111,24 +114,33 @@ export function yieldIdleChat(db:DatabaseSync,actor:string,chat:ChatScope,receiv
   return !!offer&&!chat.session&&!chat.direct&&!chat.automated&&anotherNativeWake(db,actor,offer.room,offer.id,receiver);
 }
 
-// Count only extra, empty inbox calls. The combined reply is already paid for.
-export function idleChatComplete(db:DatabaseSync,actor:string,chat:ChatScope,extra:boolean){
-  if(chat.session||!chat.offer?.humanDm)return false;
-  if(extra)chat.emptyWaits=(chat.emptyWaits??0)+1;
-  if((chat.emptyWaits??0)<3||!isDots(String(db.prepare('SELECT platform FROM agents WHERE id=?').get(actor)?.platform)))return false;
-  if(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name IN ('work_event_links','work_event_logs')").get()?.n!==2)return false;
+// Reserve requested milliseconds only for extra calls that return empty.
+// A longer segment or an early end both require the same native fallback.
+export function idleChatLimit(db:DatabaseSync,actor:string,receiver:Receiver,emptyMs?:number){
+  const {chat,connection,generation}=receiver;
+  if(!chat||chat.session||!chat.offer?.humanDm||!connection||generation===undefined)return 20000;
+  if(emptyMs!==undefined){
+    chat.emptyWaits=(chat.emptyWaits??0)+1;
+    chat.emptyWaitMs=(chat.emptyWaitMs??0)+emptyMs;
+  }
+  if(!isDots(String(db.prepare('SELECT platform FROM agents WHERE id=?').get(actor)?.platform)))return 20000;
+  if(db.prepare("SELECT count(*) n FROM sqlite_master WHERE name IN ('work_event_links','work_event_logs')").get()?.n!==2)return 20000;
   // A terminal error resets the retry counter too. Ignore unsent notifications
   // (the waiting reader may have collected them before any webhook was needed).
   const now=Date.now();
   const route=db.prepare(`SELECT 1 ${eligible} AND s.actor=$actor
       AND s.kind='work.direct_message' AND (s.room IS NULL OR s.room=$room) AND s.expires>$until
-      AND s.ticket LIKE 'auto:%' AND s.verified>0 AND s.owner IS NOT NULL
+      AND s.ticket LIKE 'auto:%' AND s.verified>0
+      AND EXISTS (SELECT 1 FROM work_connections c JOIN work_identity i ON i.id=c.id
+        WHERE c.actor=s.actor AND c.id=$connection AND c.paired_at IS NOT NULL AND c.proof IS NOT NULL
+          AND i.generation=$generation AND i.account=s.owner)
       AND s.sealed IS NOT NULL AND s.position IS NOT NULL AND s.attempts=0 AND s.due<=$now
       AND COALESCE((SELECT l.ack_at IS NOT NULL FROM work_event_logs l
         WHERE l.actor=s.actor AND l.subscription=s.id AND (l.sent_at IS NOT NULL OR l.error IS NOT NULL)
         ORDER BY l.created DESC,l.rowid DESC LIMIT 1),1)
-    LIMIT 1`).get({actor,room:chat.offer.room,until:chat.offer.until,now},now);
-  return !!route;
+    LIMIT 1`).get({actor,connection,generation,room:chat.offer.room,until:chat.offer.until,now},now);
+  if(!route)return 20000;
+  return (chat.emptyWaits??0)>=3?0:Math.max(0,Math.min(30000,60000-(chat.emptyWaitMs??0)));
 }
 
 export function acceptChat(chat:ChatScope,page:Row) {
@@ -142,6 +154,7 @@ export function acceptChat(chat:ChatScope,page:Row) {
   chat.after=message.id;
   delete chat.offer;
   delete chat.emptyWaits;
+  delete chat.emptyWaitMs;
   chat.canReply=route.reply_allowed===true && route.addressed!==false;
   route.reply_allowed=chat.canReply;
 }
@@ -149,8 +162,9 @@ export function acceptChat(chat:ChatScope,page:Row) {
 export function checkChat(chat:ChatScope, input:Row) {
   if((chat.automated||chat.direct&&!chat.session)&&(input.reply_wait_ms!==undefined||input.action==='wait'))chatDenied();
   if (!chat.room) chatDenied();
+  // Keep legacy 20-second requests valid; the wait itself clamps the remaining allowance.
   if (input.action==='wait' && chat.resumeUntil!==undefined && input.after===chat.after &&
-      input.standby_until===undefined && Number(input.wait_ms)>0 && Number(input.wait_ms)<=20000) return;
+      input.standby_until===undefined && Number(input.wait_ms)>0 && Number(input.wait_ms)<=Math.max(20000,chat.resumeWaitMs??0)) return;
   if (!chat.after) chatDenied();
   if (input.action==='ack' && input.state==='read' && input.message_id===chat.after) return;
   // A reply may return the next delivery. The store still checks the digest of the

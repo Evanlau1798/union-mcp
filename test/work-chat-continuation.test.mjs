@@ -7,6 +7,27 @@ import {fixture} from './work-handling-fixture.mjs';
 import {setReplyWaiting} from '../dist/work-connections.js';
 import {roomReceivers,directReceivers} from '../dist/dashboard-work-settings.js';
 import {managedWorkSource} from '../dist/work-wake.js';
+import {install} from '../dist/work-events-monitor.js';
+
+for(const change of ['old account','old subscription','current account','changed generation']){
+  test('long DM continuations require the currently paired Dots account: '+change,async t=>{
+    const {actor,db,send,url,open,reply,bot}=await fixture(t);
+    db.prepare("UPDATE agents SET platform='ChatGPT Dots' WHERE id=?").run(actor);
+    install(db);
+    db.prepare(`INSERT INTO work_event_links(actor,kind,owner,ticket,expires,id,sealed,verified,position)
+      VALUES(?,'work.direct_message','user','auto:test',?,'fixture',zeroblob(8),?,0)`)
+      .run(actor,Date.now()+3600000,Date.now());
+    assert(setReplyWaiting(db,actor,url,true));
+    const id=await send(),{context_id}=await open({chat_only:true,inbox_message_id:id});
+    if(change==='old account')db.prepare("UPDATE work_identity SET account='new-account' WHERE id=?").run(bot.id);
+    if(change==='old subscription')db.prepare("UPDATE work_event_links SET owner='old-account' WHERE actor=?").run(actor);
+    if(change==='changed generation')db.prepare('UPDATE work_identity SET generation=generation+1 WHERE id=?').run(bot.id);
+    const sent=reply(context_id,id,{reply_wait_ms:1});
+    if(change==='changed generation')return assert.rejects(sent,{code:'WORK_AUTH'});
+    const {standby}= (await sent).inbox;
+    assert.equal(standby.wait_ms,change==='current account'?30000:20000);
+  });
+}
 
 const accessDenied = {code:'WORK_DENIED'};
 test('only the room covered by a text wait advertises a waiting receiver',async t=>{

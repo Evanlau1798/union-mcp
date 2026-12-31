@@ -38,12 +38,12 @@ function automatic(f,context_id,after) {
 async function start(f) {
   const id=await f.send();
   const {context_id}=await f.open({chat_only:true,inbox_message_id:id});
-  await reply(f,id,context_id);
-  return {id,context_id,next:()=>automatic(f,context_id,id)};
+  const page=await reply(f,id,context_id);
+  return {id,context_id,page,next:()=>automatic(f,context_id,id)};
 }
 
 function ended(page){
-  assert.equal(page.standby_ended,true,'return to verified native delivery after three empty continuation calls');
+  assert.equal(page.standby_ended,true,'return to verified native delivery after exhausting the idle allowance');
   assert.deepEqual(page.messages,[]);
   for(const k of ['standby','next_action','wait_ms','active_until','reply_next'])assert.equal(page[k],undefined,k);
 }
@@ -178,7 +178,7 @@ test('a later acknowledged group mention ends an extra empty wait with the usual
   f.db.prepare(`UPDATE work_wake_decisions SET state='accepted',subscription=CASE WHEN msg=? THEN 'mention' ELSE 'fixture' END
     WHERE actor=? AND msg IN (?,?)`).run(group,f.actor,id,group);
   const before=groupState(f,group);
-  const page=await automatic(f,context_id,id);
+  const page=await f.host.work.call({context_id,action:'wait',after:id,wait_ms:30000});
   assert.deepEqual(page,{messages:[],standby_ended:true});
   await assert.rejects(automatic(f,context_id,id),{code:'WORK_DENIED'});
   assert.deepEqual(groupState(f,group),before);
@@ -339,7 +339,7 @@ for(const mode of ['other platform','no subscription','unverified','different ro
     if(mode==='retrying')f.db.exec('UPDATE work_event_links SET attempts=1');
     if(mode==='unsubscribed')f.db.exec('DELETE FROM work_event_links');
     if(mode==='disabled preference')f.db.prepare("INSERT OR REPLACE INTO work_event_preferences(actor,events) VALUES(?,'[]')").run(f.actor);
-    for(let i=0;i<2;i++)assert((await next()).standby);
+    for(let i=0;i<2;i++)assert.equal((await next()).standby.wait_ms,20000);
   });
 }
 
@@ -362,6 +362,8 @@ test('an explicitly requested same-room session keeps its original deadline',asy
   const f=await setup(t);
   const {context_id,work}=await f.open({chat_only:true,inbox_wait_ms:1,inbox_standby_ms:60000});
   const {after,active_until}=work.standby;
+  assert.equal(work.standby.wait_ms,20000);
+  await assert.rejects(f.host.work.call({context_id,action:'wait',after,wait_ms:30000}),{code:'WORK_DENIED'});
   for(let i=0;i<4;i++)assert.equal((await automatic(f,context_id,after)).standby.active_until,active_until);
 });
 
@@ -373,4 +375,126 @@ test('a DM subscription cannot end a main inbox that also covers other rooms',as
   for(let i=0;i<4;i++)assert((await automatic(f,context_id,0)).standby);
   const group=await f.send({room_id:f.group.room_id});
   assert.equal((await automatic(f,context_id,0)).messages[0].id,group);
+});
+
+// Exercise the actual delivery and completion path without sleeping for a minute.
+function quickWaits(t,f){
+  const store=f.host.work.store,wait=store.wait,durations=[];
+  t.mock.method(store,'wait',(actor,input,...args)=>{
+    durations.push(input.wait_ms);
+    return wait.call(store,actor,{...input,wait_ms:Math.min(1,input.wait_ms)},...args);
+  });
+  return durations;
+}
+
+for(const durations of [[30000,30000],[20000,30000,10000],[1234,20000,30000]]){
+  test('native Dots idle budget accepts shortened segments: '+durations.join('/'),async t=>{
+    const f=await setup(t),{context_id,id,page}=await start(f);
+    const actual=quickWaits(t,f),until=page.standby.active_until;
+    let remaining=60000,current=page;
+    for(const wait_ms of durations){
+      assert.deepEqual(current.standby,{action:'wait',after:id,active_until:until,wait_ms:Math.min(30000,remaining)});
+      await assert.rejects(f.host.work.call({context_id,action:'wait',after:id,wait_ms:30001}),{code:'WORK_DENIED'});
+      current=await f.host.call('inbox',{context_id,action:'wait',after:id,wait_ms});
+      remaining-=wait_ms;
+    }
+    ended(current);
+    assert.deepEqual(actual,durations);
+    await assert.rejects(automatic(f,context_id,id),{code:'WORK_DENIED'});
+  });
+}
+
+test('a fresh same-room message resets the budget and a real 30 second wait only leases its own room',async t=>{
+  const f=await setup(t),{context_id,id}=await start(f);
+  const actual=quickWaits(t,f);
+  const wait=(after,wait_ms)=>f.host.work.call({context_id,action:'wait',after,wait_ms});
+  assert.equal((await wait(id,30000)).standby.wait_ms,30000);
+  f.host.work.store.wait.mock.restore();
+  const controller=new AbortController();
+  const waiting=f.host.work.call({context_id,action:'wait',after:id,wait_ms:30000},controller.signal);
+  try{
+    const lease=f.db.prepare('SELECT until FROM work_waiting WHERE actor=?').get(f.actor);
+    assert.ok(lease.until-Date.now()>29000);
+    assert.equal(f.db.prepare('SELECT room FROM work_chat_waits WHERE actor=?').get(f.actor).room,f.room_id);
+    await assert.rejects(wait(id,30000),{code:'WORK_DENIED'});
+    const fresh=await f.send();
+    assert.equal((await waiting).messages[0].id,fresh);
+    assert.equal((await reply(f,fresh,context_id)).standby.wait_ms,30000);
+    assert.deepEqual(actual,[30000]);
+    quickWaits(t,f);
+    assert.equal((await wait(fresh,30000)).standby.wait_ms,30000);
+  }finally{controller.abort();await waiting.catch(()=>{});}
+});
+
+for(const concurrent of [false,true])test('restored native fallback observes the exhausted budget, concurrent waiter: '+concurrent,async t=>{
+  const f=await setup(t),{id,context_id,page}=await start(f);
+  assert.equal(page.standby.wait_ms,30000);
+  const actual=quickWaits(t,f),wait=wait_ms=>f.host.work.call({context_id,action:'wait',after:id,wait_ms});
+  assert.equal((await wait(30000)).standby.wait_ms,30000);
+  f.db.exec('UPDATE work_event_links SET attempts=1');
+  assert.equal((await wait(30000)).standby.wait_ms,20000);
+  await assert.rejects(wait(30000),{code:'WORK_DENIED'});
+  assert.equal((await wait(20000)).standby.wait_ms,20000);
+  f.db.exec('UPDATE work_event_links SET attempts=0');
+  if(concurrent)f.db.prepare('INSERT INTO work_waiting VALUES(?,?,?)').run(f.actor,'other-waiter',Date.now()+60000);
+  const result=await wait(20000);
+  if(concurrent)assert.deepEqual(result,{messages:[],cursor:id,already_waiting:true});else ended(result);
+  assert.deepEqual(actual,concurrent?[30000,20000,20000]:[30000,20000,20000,0]);
+});
+
+test('ordinary standby cannot request a longer segment even if a native subscription becomes available later',async t=>{
+  const f=await setup(t),{id,context_id,page}=await start(f);
+  const actual=quickWaits(t,f),wait=wait_ms=>f.host.work.call({context_id,action:'wait',after:id,wait_ms});
+  f.db.exec('UPDATE work_event_links SET attempts=1');
+  assert.equal((await wait(30000)).standby.wait_ms,20000);
+  f.db.exec('UPDATE work_event_links SET attempts=0');
+  await assert.rejects(wait(30000),{code:'WORK_DENIED'});
+  assert.equal((await wait(20000)).standby.wait_ms,20000);
+  assert.deepEqual(actual,[20000,20000]);
+  assert.equal(page.standby.wait_ms,30000);
+});
+
+test('the 30-second offer is still limited by the original deadline and revoked consent',async t=>{
+  const f=await setup(t),{id,context_id,page}=await start(f);
+  const actual=quickWaits(t,f),wait=wait_ms=>f.host.work.call({context_id,action:'wait',after:id,wait_ms});
+  f.advance(590000);
+  assert.equal((await wait(30000)).standby.wait_ms,10000);
+  assert.deepEqual(actual,[10000]);
+  assert.equal(page.standby.active_until,Date.now()+10000);
+  assert(setReplyWaiting(f.db,f.actor,f.url,false));
+  ended(await wait(10000));
+  assert.deepEqual(actual,[10000]);
+});
+
+test('a legacy 20-second request cannot exceed a remaining budget of 10 seconds',async t=>{
+  const f=await setup(t),{id,context_id}=await start(f);
+  const actual=quickWaits(t,f),wait=wait_ms=>f.host.work.call({context_id,action:'wait',after:id,wait_ms});
+  assert.equal((await wait(30000)).standby.wait_ms,30000);
+  assert.equal((await wait(20000)).standby.wait_ms,10000);
+  ended(await wait(20000));
+  assert.deepEqual(actual,[30000,20000,10000]);
+});
+
+test('restored native fallback still gives priority to a pending same-room delivery on an exhausted budget',async t=>{
+  const f=await setup(t),{id,context_id}=await start(f);
+  const actual=quickWaits(t,f),wait=wait_ms=>f.host.work.call({context_id,action:'wait',after:id,wait_ms});
+  f.db.exec('UPDATE work_event_links SET attempts=1');
+  for(let i=0;i<3;i++)assert.equal((await wait(20000)).standby.wait_ms,20000);
+  f.db.exec('UPDATE work_event_links SET attempts=0');
+  const fresh=await f.send();
+  assert.equal((await wait(20000)).messages[0].id,fresh);
+  assert.deepEqual(actual,[20000,20000,20000,0]);
+  assert.equal((await reply(f,fresh,context_id)).standby.wait_ms,30000);
+});
+
+test('revoked and renewed consent stops a live 30-second segment without claiming a waiting message',async t=>{
+  const f=await setup(t),{id,context_id}=await start(f);
+  const waiting=f.host.work.call({context_id,action:'wait',after:id,wait_ms:30000});
+  assert(setReplyWaiting(f.db,f.actor,f.url,false));
+  assert(setReplyWaiting(f.db,f.actor,f.url,true));
+  const fresh=await f.send();
+  assert.equal((await waiting).standby_ended,true);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM work_waiting').get().n,0);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM work_reads WHERE actor=? AND msg=?').get(f.actor,fresh).n,0);
+  await assert.rejects(automatic(f,context_id,id),{code:'WORK_DENIED'});
 });
