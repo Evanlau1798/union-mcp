@@ -121,7 +121,13 @@ const minutes = (n: number) => n + t(' 分鐘');
 const duration = (n: number) => ({ value: String(n), label: minutes(n) });
 const localTime = (ms: number) => new Date(ms).toLocaleString(languageState().resolved);
 
-function Wake({ agent, change }: { agent: Agent; change: Change }) {
+function Wake({ agent, change, openWake }: { agent: Agent; change: Change; openWake?: boolean }) {
+  const heading = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!openWake) return;
+    heading.current?.focus({preventScroll:true});
+    heading.current?.scrollIntoView({block:'nearest'});
+  }, [openWake]);
   const [mode, setMode] = useState('standby');
   const [wait, setWait] = useState('10');
   const [custom, setCustom] = useState('');
@@ -138,8 +144,8 @@ function Wake({ agent, change }: { agent: Agent; change: Change }) {
   const params = { action: 'wake', agent_id: agent.id };
 
   return (
-    <details className="rounded-2xl bg-(--wash) px-3 py-1">
-      <summary className="font-medium">{w('喚醒設定')}</summary>
+    <details open={openWake || undefined} className="rounded-2xl bg-(--wash) px-3 py-1">
+      <summary ref={heading} className="font-medium">{w('喚醒設定')}</summary>
       <form className="grid gap-3 py-2" onSubmit={e => {
         e.preventDefault();
         const now = Date.now();
@@ -147,6 +153,7 @@ function Wake({ agent, change }: { agent: Agent; change: Change }) {
         if (valid(later)) change({ ...params, wake_at: standby ? now : later,
           interval_min: recurring ? Number(repeat) : 0, until: standby ? later : recurring ? deadline : null });
       }}>
+        {openWake && <p className="muted text-xs">{w('限時待命讓此 Bot 在仍開啟的對話中於指定時間內主動收件。')}</p>}
         {agent.wake_at !== null && <p className="muted text-xs wrap-anywhere">
           {agent.until && !agent.interval_min ? w('限時待命') + ' · ' : null}{localTime(agent.wake_at)}
           {agent.interval_min > 0 && ' · ' + minutes(agent.interval_min)}
@@ -256,15 +263,17 @@ function Profile({ agent, change }: { agent: Agent; change: Change }) {
   );
 }
 
-export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: Agent[]; change: Change }) {
+export function AgentEditor({ agent, agents, change, openWake }: { agent: Agent; agents: Agent[]; change: Change; openWake?: boolean }) {
   const [rotate, setRotate] = useState(false);
   const [removing, setRemoving] = useState(false);
   if (agent.id === 'codex') return <Profile agent={agent} change={change} />;
   const parent = agents.find(a => a.id === agent.parent_id);
   const children = agents.filter(a => a.parent_id === agent.id);
   const archive = { action: 'archive_agent', agent_id: agent.id };
+  const wake = !agent.archived && <Wake agent={agent} change={change} openWake={openWake} />;
   return (
     <>
+      {openWake && wake}
       <div className="muted space-y-1 text-xs wrap-anywhere">
         <details><summary>Bot ID</summary><code className="select-all">{agent.id}</code></details>
         {agent.parent_id && <p>{w('上層 Bot')} · {parent ? option(parent).label : agent.parent_id}</p>}
@@ -302,7 +311,7 @@ export function AgentEditor({ agent, agents, change }: { agent: Agent; agents: A
           }}>{t('確認移除')}</GlassButton>
         </div>
       </div>}
-      {!agent.archived && <Wake agent={agent} change={change} />}
+      {!openWake && wake}
     </>
   );
 }

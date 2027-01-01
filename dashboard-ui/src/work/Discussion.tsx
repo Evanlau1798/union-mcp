@@ -2,11 +2,60 @@ import { useEffect, useRef, useState } from 'react';
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle } from '../components/liquid-glass/glass-dialog';
 import { CopyButton } from '../components/CopyButton';
 import { c } from './composerWords';
+import { receiptState, useDiscussionEnd } from './Delivery';
 import { ReceiverIssue, useUnconfirmedMembers } from './RoomDelivery';
 import { w } from './words';
-import type { Change, Room } from './data';
+import type { Change, Msg, Room } from './data';
 
 const limits=[1,3,5,10,20,50,0];
+
+function Countdown({until}:{until:number}){
+  const read=()=>Math.max(0,Math.ceil((until-Date.now())/1000));
+  const [seconds,update]=useState(read);
+  useEffect(()=>{
+    let timer:ReturnType<typeof setTimeout>;
+    function tick(){
+      clearTimeout(timer);
+      const left=until-Date.now();
+      update(read());
+      if(left>0&&!document.hidden)timer=setTimeout(tick,left%1000||1000);
+    }
+    tick();
+    document.addEventListener('visibilitychange',tick);
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',tick)};
+  },[until]);
+  const duration=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  return <span className="tabular-nums">{w('距逾時 {0}').replace('{0}',duration)}</span>;
+}
+
+function replied(message?:Msg){
+  const receipt=message?.receipts?.find(r=>r.actor===message.discussion?.actor);
+  return !!receipt&&receiptState(receipt).replied;
+}
+
+export function DiscussionProgress({room,recent,names}:{room:Room; recent:Msg[]; names:Map<string,string>}){
+  const [previous,last]=[recent.at(-2),recent.at(-1)];
+  const turn=last?.discussion;
+  const end=useDiscussionEnd(turn,replied(last));
+  const round=room.round;
+  const active=round&&round.expires_at>Date.now()&&!end;
+  const current=active&&turn?.expires_at===round.expires_at&&turn.turn===round.used+1&&turn.total===round.total?turn:undefined;
+  // The final reply has no assigned next turn. Require both its reply link and the final turn's receipt.
+  const final=previous?.discussion;
+  const capped=!active&&!end&&final&&final.total>0&&final.turn===final.total&&!final.closed&&!turn&&
+    last?.reply_to===previous?.id&&last?.sender_id===final.actor&&replied(previous)?final.total:undefined;
+  const count=active?round.used:end&&turn?turn.turn-1:capped;
+  if(count===undefined)return null;
+  const [before,after]=w('等待 {0} 回覆').split('{0}');
+  return <div className="flex flex-wrap gap-x-2 gap-y-0 px-2 pt-1 text-xs text-(--muted) wrap-anywhere">
+    <span role="status">
+      {active ? current ? <>{before}<bdi>{names.get(current.actor)||current.actor}</bdi>{after}</> : w('等待回覆')
+        : end ?? w('已達 {0} 次上限，討論結束').replace('{0}',String(capped))}
+      {' · '}{count===1?w('本次已回覆 1 次'):w('本次已回覆 {0} 次').replace('{0}',String(count))}
+    </span>
+    {active&&<Countdown key={round.expires_at} until={round.expires_at}/>}
+  </div>;
+}
 
 export function Discussion({room, pair, names, disabled, change}:{
   room:Room; pair:string[]; names:Map<string,string>; disabled:boolean; change:Change;
@@ -50,8 +99,7 @@ export function Discussion({room, pair, names, disabled, change}:{
   return <>
     <button ref={trigger} type="button" className="min-h-10 min-w-0 truncate rounded-full bg-(--wash) px-3 text-xs" disabled={busy||disabled}
       aria-haspopup="dialog" title={w('回覆上限')} onClick={()=>{fail(false);select(limit)}}>
-      {round ? <span className="tabular-nums">{w('已回覆')} {round.used} / {round.total || '∞'}</span>
-        : limit===1 ? label(limit) : <>{w(pair.length===2?'自動討論':'回覆上限')} · {limit||'∞'}</>} ▾
+      {limit===1 ? label(limit) : <>{w(pair.length===2?'自動討論':'回覆上限')} · {limit||'∞'}</>} ▾
     </button>
     {round && <button type="button" disabled={busy||disabled} onClick={event=>{
       returnFocus.current=event.detail===0;
@@ -72,7 +120,7 @@ export function Discussion({room, pair, names, disabled, change}:{
                   onChange={()=>{select(n);fail(false)}}/>{label(n)}
               </label>)}
             </fieldset>
-            {next===0&&<p role="alert" className="text-sm text-red-700 dark:text-red-300">{w('群組用量')} {w('保留上限')}</p>}
+            {next===0&&<p role="alert" className="text-sm text-red-700 dark:text-red-300">{w('群組用量')} {w('討論費用')} {w('保留上限')}</p>}
             {round&&next!==limit&&<p role="status" className="text-sm">{w('本輪結束')}</p>}
             {!!pending.length&&<section className="grid gap-1 text-sm">
               <strong>{w('未備妥')}</strong>

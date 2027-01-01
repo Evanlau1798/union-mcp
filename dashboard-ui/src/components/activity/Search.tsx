@@ -175,7 +175,7 @@ export function Search({q,snapshot}:{q:Query;snapshot:OverviewSnapshot}){
           {choices&&results.map((c,i)=><button type="button" key={c.name} role="option" id={id+'-'+i}
             tabIndex={-1} className="act-choice" aria-selected={i===index} onClick={()=>pick(c)}>{c.name}</button>)}
         </div>
-        {choices&&!results.length&&<p role="status" className="muted">{a('目前沒有符合的指令')}</p>}
+        {choices&&!results.length&&<p role="status" className="muted">{a('沒有相符的指令建議')}</p>}
         <div className="act-search-actions">
           <button className="act-link" onClick={()=>{q.range(all?q.liveLength:0);finish();}}>{all?a('回到即時'):a('查全部紀錄')}</button>
           {(f.search||selected.length>0||f.channelId)&&<button className="act-link" onClick={()=>{pending.current=null;update(clear(q.defaults.polls));finish();}}>{a('清除條件')}</button>}

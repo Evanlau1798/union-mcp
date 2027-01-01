@@ -13,7 +13,7 @@ import { useGlassAppearance } from './appearance'
 // Without WebGL2 it is a plain frosted list.
 
 import { Select, SelectContent, SelectItem, SelectLabel, SelectList, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 
 import type { GlassTempo } from './engine'
 import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './glass-popup'
@@ -29,13 +29,14 @@ export type GlassSelectProps = {
   onValueChange?: (value: string | null) => void
   placeholder?: string
   disabled?: boolean
+  triggerRef?: Ref<HTMLButtonElement>
   name?: string
   /** `quick`: it opens in 250 ms and shuts in 200 (Emil Kowalski's timings for a list that opens), the same motion played faster. Default: the page's tempo (`setGlassTempo`), else `default`, the time it was made with. */
   tempo?: GlassTempo
   className?: string
 }
 
-export function GlassSelect({ label, hideLabel = false, options, value, defaultValue, onValueChange, placeholder, disabled, name, tempo, className = '' }: GlassSelectProps) {
+export function GlassSelect({ label, hideLabel = false, options, value, defaultValue, onValueChange, placeholder, disabled, triggerRef, name, tempo, className = '' }: GlassSelectProps) {
   const appearance = useGlassAppearance()
   const popup = useGlassPopup({ matchWidth: true, tempo })
   const [selection, setSelection] = useState(defaultValue)
@@ -59,6 +60,7 @@ export function GlassSelect({ label, hideLabel = false, options, value, defaultV
       <div className={`flex min-w-0 flex-col gap-2 ${className}`}>
         <SelectLabel className={hideLabel ? 'sr-only' : 'text-sm font-medium text-neutral-900 dark:text-white'}>{label}</SelectLabel>
         <SelectTrigger
+          ref={triggerRef}
           data-glass-host=""
           data-glass-tone={appearance}
           className="flex h-10 w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-full border border-black/10 bg-white/60 pr-2.5 pl-3.5 text-[13px] font-medium text-neutral-900 outline-none select-none focus-visible:ring-2 focus-visible:ring-[#3291FF] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:bg-white/10 dark:text-white data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900"

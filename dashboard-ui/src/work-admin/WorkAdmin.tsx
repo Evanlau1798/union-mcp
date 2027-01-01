@@ -243,7 +243,8 @@ function Panel(props: Props & {
               <EventSubscriptions key={agent.id} id={agent.id} platform={agent.platform} setBusy={setBusy} onChange={onChange} />}
             <div hidden={section !== 'profile'} className="grid min-w-0 grid-cols-1 gap-3">
               <AgentStatus agent={agent} item={subscription} />
-              <AgentEditor key={agent.id} agent={agent} agents={data.agents} change={change} />
+              <AgentEditor key={agent.id} agent={agent} agents={data.agents} change={change}
+                openWake={target?.section === 'messages' && !eligible(agent)} />
             </div>
           </>}
         </fieldset>}

@@ -34,7 +34,7 @@ const copy={
   '對數刻度':['Log scale','对数刻度','対数目盛'],
   '篩選條件':['Filters','筛选条件','絞り込み'],
   '指令':['Commands','命令','コマンド'],
-  '目前沒有符合的指令':['No matching commands','当前没有匹配的命令','一致するコマンドはありません'],
+  '沒有相符的指令建議':['No matching command suggestions','没有匹配的命令建议','一致するコマンド候補はありません'],
   '最近使用的指令':['Recent commands','最近使用的命令','最近使ったコマンド'],
   '按 Tab 補全':['Tab to complete','按 Tab 补全','Tab で補完'],
   '移除條件':['Remove filter','移除条件','条件を解除'],

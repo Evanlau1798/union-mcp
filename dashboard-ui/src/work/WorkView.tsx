@@ -153,6 +153,7 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
   }, [location, details, inspecting]);
   const data = inbox.data;
   const room = data?.rooms.find(r => r.id === id);
+  const latestChat = !target && chat.data?.revision === data?.revision ? chat.data : data;
   const tasks = data?.tasks.filter(t => t.room_id === id) ?? [];
   const related = data?.tasks.filter(t => t.room_id === id || t.public_room_id === id) ?? [];
   const names = useMemo(()=>{
@@ -263,7 +264,9 @@ export const WorkView = /* @__PURE__ */ memo(function WorkView({ revision, onUna
           newer={!!target && data.messages.some(m=>m.room_id===room.id && m.id>target)}
           onReply={replyTo} onTools={m => inspect(m,false)}/>
         {room.archived ? <p className="wk-empty">{w('已封存')}</p> :
-          <Composer key={room.id} room={room} agents={data.agents} change={change} session={session}
+          <Composer key={room.id} room={room}
+            recent={latestChat?.messages.filter(m => m.room_id === room.id && m.kind === 'message').slice(-2) ?? []}
+            agents={data.agents} change={change} session={session}
             onSent={() => target ? latest() : follow.current?.()}
             reply={reply?.message.room_id === room.id && !(details && reply.afterBack) ? reply.message : undefined}
             resetReply={() => setReply(undefined)} onDraft={updateDrafts}/>}

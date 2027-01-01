@@ -5,17 +5,17 @@ import { ChatBox, SendButton } from './ChatBox';
 import { c } from './composerWords';
 import { botNames, type Agent, type Change, type Draft, type Msg, type Room, type Session } from './data';
 import { w } from './words';
-import { Discussion } from './Discussion';
+import { Discussion, DiscussionProgress } from './Discussion';
 import { Avatar } from '../work-admin/Avatar';
 
 export const primary = { material: 'tinted', size: 'sm', className: 'chip primary', pull: false } as const;
 export const chip = { ...primary, className: 'chip' } as const;
 
 type Props = {
-  room: Room; agents: Agent[]; session: Session; change: Change;
+  room: Room; recent: Msg[]; agents: Agent[]; session: Session; change: Change;
   reply?: Msg; resetReply: () => void; onDraft: () => void; onSent: () => void;
 };
-export function Composer({ room, agents, session, change, reply, resetReply, onDraft, onSent }: Props) {
+export function Composer({ room, recent, agents, session, change, reply, resetReply, onDraft, onSent }: Props) {
   const key = 'draft:' + room.id;
   const [draft, setDraft] = useState<Draft>(() => session.get(key) as Draft ?? { text:'' });
   const [sending,setSending]=useState(false);
@@ -73,10 +73,11 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     }
   }
   const bots=picker.bots;
+  const names=botNames(agents);
   return <ChatBox {...files.drop} tools={<>
     {files.button}
     {room.kind==='group'&&room.max_chain!=null&&<Discussion key={room.id} room={room} disabled={sending}
-      pair={discuss?pair:[]} names={botNames(agents)} change={change}/>}
+      pair={discuss?pair:[]} names={names} change={change}/>}
     <span className="grow"/>
     {bots && !room.round && <>
       <span className="chat-bots max-sm:sr-only" title={bots}>{w('成員')} · {bots}</span>
@@ -87,6 +88,7 @@ export function Composer({ room, agents, session, change, reply, resetReply, onD
     </>}
     <SendButton label={w('傳送')} disabled={sending||!ready} onClick={()=>send()}/>
   </>}>
+    {room.kind==='group'&&<DiscussionProgress room={room} recent={recent} names={names}/>}
     {draft.reply && <button className="wk-preview" disabled={sending} onClick={()=>save({reply:undefined})}>
       <span>{w('回覆')} · {draft.reply.text}</span> ×
     </button>}

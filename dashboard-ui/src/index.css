@@ -175,6 +175,7 @@ button:disabled {opacity:.55}
 .settings-group>:is(label,div)+* {border-top:1px solid var(--edge)}
 .settings-group>div:has([role=combobox]) {flex-direction:row}
 .settings-group [role=combobox] {width:8.25rem;max-width:52%}
+.settings-group .settings-language [role=combobox] {width:9.5rem;max-width:64%}
 .settings-group>div:has([role=switch]) {overflow:clip}
 .settings-group>div:has([role=combobox]) {padding-block:7px}
 .settings-group>div:has([role=switch]) label {flex:1;justify-content:center;min-height:30px}

@@ -325,6 +325,7 @@ const labels = {
   '無法確認操作結果': ['Could not confirm the outcome', '无法确认操作结果', '操作結果を確認できませんでした'],
   '無法再次顯示權杖，請重發。': ['This token cannot be shown again. Reissue it to continue.', '无法再次显示令牌，请重新签发。', 'トークンを再表示できません。再発行してください。'],
   '喚醒設定': ['Wake settings', '唤醒设置', '起動設定'],
+  '限時待命讓此 Bot 在仍開啟的對話中於指定時間內主動收件。': ['Timed standby lets this bot actively check for messages in an open chat until the timer runs out.', '限时待命让此 Bot 在仍打开的对话中于指定时间内主动收件。', '時間制限付き待機では、開いている会話で指定時間内にこの Bot がメッセージを取りに行きます。'],
   '限時待命': ['Timed standby', '限时待命', '時間指定待機'],
   '單次／週期喚醒': ['Once / Repeat', '单次／周期唤醒', '単発・定期起動'],
   '延遲喚醒': ['Wake after', '延迟唤醒', '起動までの時間'],

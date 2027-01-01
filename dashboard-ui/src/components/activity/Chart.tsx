@@ -40,6 +40,25 @@ function previewBars(groups:ReturnType<typeof timelineGroups<Activity>>,origin:n
   </svg>;
 }
 
+function touchCandidates(track:HTMLElement,x:number,y:number){
+  const bounds=track.getBoundingClientRect();
+  if(x<bounds.left||x>=bounds.right||y<bounds.top||y>=bounds.bottom)return [];
+  const nearby:string[]=[];
+  for(const button of track.querySelectorAll<HTMLButtonElement>('.event')){
+    const box=button.getBoundingClientRect();
+    if(box.right<=bounds.left||box.left>=bounds.right)continue;
+    const key=button.dataset.eventSeq??button.dataset.eventGroup!;
+    const dx=Math.max(box.left-x,x-box.right),dy=Math.max(box.top-y,y-box.bottom);
+    if(dx<=0&&dy<=0)return [key];
+    if(dx<=8&&dy<=8)nearby.push(key);
+  }
+  return nearby;
+}
+
+function isTouchTap(event:MouseEvent){
+  return event.detail!==0&&'pointerType' in event&&event.pointerType==='touch';
+}
+
 function Lane({
   clock,
   events,
@@ -69,6 +88,7 @@ function Lane({
 }) {
   const ref = useRef<HTMLDivElement>(null),
     [width, setWidth] = useState(300);
+  const touch=useRef<string[]>([]);
   const {strip,travel}=useStrip(clock,live,from,to,width);
   const previous=useRef<{from:number;to:number;width:number;filter:Query['filter'];groups:ReturnType<typeof timelineGroups<Activity>>}>(undefined);
   const last=previous.current;
@@ -86,7 +106,22 @@ function Lane({
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={ref} className="time-track">
+    <div ref={ref} className="time-track" onPointerDown={event=>{
+      if(event.isPrimary&&event.pointerType==='touch'){
+        touch.current=touchCandidates(event.currentTarget,event.clientX,event.clientY);
+      }
+    }} onClick={event=>{
+      if(!isTouchTap(event.nativeEvent))return;
+      const keys=touch.current;
+      touch.current=[];
+      if(!keys.length||!groups)return;
+      // Chromium can move a touch click onto a nearby button. Resolve the
+      // original coordinates, after the chart has suppressed any drag click.
+      const candidates=groups.filter(({events})=>keys.includes(events.map(item=>item.seq).join(' ')));
+      if(candidates.length!==keys.length)return;
+      const rows=candidates.flatMap(({events})=>events);
+      if(rows.length===1)pick(rows[0]);else group(rows);
+    }}>
       <div ref={strip} className="act-strip">
       {!groups?previewBars(timelineGroups(events,from-(to-from),to+(to-from),3*width),width-travel,color):
       groups.map(({ key, left, width:barWidth, lane, events }) => {
@@ -105,7 +140,9 @@ function Lane({
             data-event-seq={multi?undefined:item.seq}
             data-event-group={multi?events.map(event=>event.seq).join(' '):undefined}
             data-running={events.some(r=>r.status==='running')||undefined}
-            onClick={() => (multi ? group(events) : pick(item))}
+            onClick={event => {
+              if(!isTouchTap(event.nativeEvent))(multi ? group(events) : pick(item));
+            }}
             style={{
               left:left+travel,
               width:barWidth,

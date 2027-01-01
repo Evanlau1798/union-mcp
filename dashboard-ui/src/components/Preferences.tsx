@@ -1,5 +1,5 @@
 import { t, useLanguage, applyLanguage, languageState, type Language } from '@/i18n';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { api } from '@/api';
 import { readPreferences, display } from '@/preferences';
 import type { Policy } from '@/types';
@@ -17,6 +17,13 @@ import { toast } from './liquid-glass/glass-toast';
 export function Preferences({ initial, images, saveNote }: { initial?: Policy; images:boolean; saveNote:string }) {
   const current = useLanguage();
   const [savingLanguage, setSavingLanguage] = useState(false);
+  const languageTrigger = useRef<HTMLButtonElement>(null);
+  const restoreLanguageFocus = useRef(false);
+  useEffect(() => {
+    if (savingLanguage || !restoreLanguageFocus.current) return;
+    restoreLanguageFocus.current = false;
+    if (document.activeElement === document.body) languageTrigger.current?.focus({preventScroll:true});
+  }, [savingLanguage, current]);
   const languages: {value: Language; label: string}[] = [
     { value: 'system', label: t('跟隨系統') },
     { value: 'en', label: 'English' },
@@ -27,6 +34,7 @@ export function Preferences({ initial, images, saveNote }: { initial?: Policy; i
   async function chooseLanguage(value: string | null) {
     const choice = languages.find(item => item.value === value);
     if (!choice || savingLanguage || choice.value === current.language) return;
+    restoreLanguageFocus.current = true;
     setSavingLanguage(true);
     try {
       const saved = await api.language(choice.value);
@@ -139,8 +147,8 @@ export function Preferences({ initial, images, saveNote }: { initial?: Policy; i
         )}
       </> : <>
         <div className="panel settings-group">
-          <GlassSelect label={t('語言')} value={current.language} options={languages} tempo="quick"
-            disabled={savingLanguage} onValueChange={chooseLanguage} />
+          <GlassSelect className="settings-language" label={t('語言')} value={current.language} options={languages} tempo="quick"
+            disabled={savingLanguage} triggerRef={languageTrigger} onValueChange={chooseLanguage} />
           <label>
             {t('玻璃透明度')}
             <input type="range" min="0" max="100" value={prefs.glass} onChange={(e) => local({ glass: +e.target.value })} />
