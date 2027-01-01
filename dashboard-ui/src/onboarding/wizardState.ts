@@ -55,11 +55,23 @@ export function restoredSteps(draft: SetupDraft, channels: ChannelView[]) {
   return collision ? draft.trail.slice(0, at + 1) : draft.trail;
 }
 
+function resumableProgress(channel: ChannelView) {
+  const progress = loadChannelProgress(channel);
+  if (progress && Number.isFinite(progress.updatedAt) && matches(channel, progress.platform)) return progress;
+}
+
+export function pendingSetupPlatform(channel: ChannelView): Platform | undefined {
+  const progress = resumableProgress(channel);
+  if (progress && channel.setup_checks && !channel.setup_checks.some(check => check.platform === progress.platform)) {
+    return progress.platform;
+  }
+}
+
 export function rememberedPlatform(resume?: ChannelView): Platform | undefined {
   if (!resume) return;
   if (resume.kind === 'stdio_local') return 'desktop';
   if (resume.kind === 'stdio_openai_tunnel') return 'chatgpt';
-  const perChannel = loadChannelProgress(resume);
+  const perChannel = resumableProgress(resume);
   if (perChannel) return perChannel.platform;
   const stored = resume.config.onboarding_platform;
   if (typeof stored === 'string' && (platforms as readonly string[]).includes(stored)) return stored as Platform;
@@ -70,6 +82,12 @@ export function rememberedPlatform(resume?: ChannelView): Platform | undefined {
   if (/^muse(?:\s+\d+)?$/i.test(resume.name)) return 'muse';
   if (/^grok(?:\s+\d+)?$/i.test(resume.name)) return 'grok';
   if (/^gemini(?:\s+\d+)?$/i.test(resume.name)) return 'gemini';
+}
+
+export function channelAttachTrail(channel: ChannelView, platform: Platform, progressPage?: Page): Page[] {
+  if (platform === 'gemini' && channel.kind === 'http_cloudflare') return ['attach'];
+  const recheck = channel.setup_checks?.some(c => c.platform === platform);
+  return !nextChannelStep(channel) && !recheck && progressPage === 'check' ? ['attach', 'check'] : ['attach'];
 }
 
 export function initialWizardState(params: {
@@ -98,11 +116,10 @@ export function initialWizardState(params: {
   let trail: Page[] = ['platform'];
   if (initialDraft) {
     trail = persisted?.channel
-      ? (initialDraft.page === 'check' ? ['attach', 'check'] : ['attach'])
+      ? (initialDraft.page === 'check' && !(platform === 'gemini' && persisted.channel.kind === 'http_cloudflare') ? ['attach', 'check'] : ['attach'])
       : restoredSteps(initialDraft, channels);
   } else if (resume && resumedPlatform) {
-    const recheckResume = resume.setup_checks?.some(c => c.platform === resumedPlatform);
-    trail = !nextChannelStep(resume) && !recheckResume && channelProgress?.page === 'check' ? ['attach', 'check'] : ['attach'];
+    trail = channelAttachTrail(resume, resumedPlatform, channelProgress?.page);
   }
   return {
     platform,

@@ -86,7 +86,7 @@ export function CloudflareKeyStep({
           {cfLabel(reason === 'forbidden' ? 'errForbidden' : reason === 'expired' ? 'expiredBanner' : 'missingBanner')}
         </p>
       )}
-      <p className="muted text-[13.5px] leading-relaxed">{cfLabel('tokenUsage')}</p>
+      <p className="muted text-[13.5px] leading-relaxed">{cfLabel(onSkipManual ? 'callbackKeyUsage' : 'tokenUsage')}</p>
       <details className="text-sm">
         <summary className="cursor-pointer">{cfLabel('tokenDetails')}</summary>
         <p className="muted mt-2 leading-relaxed">{cfLabel('tokenNote')}</p>

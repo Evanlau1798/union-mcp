@@ -110,7 +110,7 @@ export function Choices({
           {reusable.map(c => {
             const step = nextChannelStep(c);
             const verified = c.setup_checks?.some(row => row.platform === platform);
-            const status = step ?? (verified ? label('pastCheck', title(platform)) : label('notVerified'));
+            const status = step ?? label(verified ? 'pastCheck' : 'platformNotVerified', title(platform));
             const destination = c.kind === 'http_cloudflare' ? c.config.public_url : names[c.kind];
             return <Choice key={c.channel_id} name={label(step ? 'continueChannel' : 'useExisting', c.name)}
               hint={c.name === destination ? status : destination + ' · ' + status}

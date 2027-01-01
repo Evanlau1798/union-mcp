@@ -76,11 +76,10 @@ PowerShell 安裝時，先檢查 https://union-mcp.evanlau1798.com/install 的�
 
 將 `https://mcp.example.com/mcp` 的主機名稱換成受保護的網域，用戶端使用包含 `/mcp` 的完整網址。
 
-1. 先完成「Cloudflare Tunnel」的設定，再到 Gemini 的「設定 → 已連結的應用程式」新增自訂應用程式。
-2. 輸入所選的完整網址，用 Access 允許的帳號登入並授權。在 Gemini 用自動模式開啟新對話，選取剛新增的應用程式，依「驗證與排錯」測試工具。
-3. 升級後，若 Gemini 提供同步選項，請重新同步工具結構。要換連線時，先讓新連線通過相同的測試，再移除舊連線。
-
-若 Gemini 顯示重新導向網址遭拒，請從 Gemini 複製完整的重新導向 URI，原樣貼到該應用程式的 Managed OAuth 允許清單，並保留 Access 的身分限制。
+1. 先完成「Cloudflare Tunnel」的設定，開啟 [Gemini 連接器](https://gemini.google.com/customize/connectors)，點「建立自訂應用程式」，貼上 MCP 伺服器網址。
+2. 按「繼續」前先展開「其他設定」，點「複製重新導向 URI」（或 URL）。使用 Managed OAuth 時，OAuth 用戶端 ID 和密鑰先留空。
+3. 將個人完整回呼網址貼回 Union 精靈並加入允許清單。也可手動在這個 Access 應用程式的 Managed OAuth → Allowed redirect URIs 新增，保留原有項目與身分限制。若已允許，可直接前往驗證。
+4. 回到 Gemini 按「繼續」，使用 Access 允許的帳號登入授權，再以自動模式開啟新對話，選取應用程式並驗證。升級後若有同步選項請重新同步工具結構，新連線通過相同測試後再移除舊連線。
 
 ## 驗證與排錯
 

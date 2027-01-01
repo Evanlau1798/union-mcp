@@ -76,11 +76,10 @@
 
 将 `https://mcp.example.com/mcp` 的主机名替换为受保护的域名，客户端使用包含 `/mcp` 的完整网址。
 
-1. 先按“Cloudflare Tunnel”一节完成配置。打开 Gemini 的“设置 → 已关联的应用”（Connected apps），添加自定义应用。
-2. 填入所选的完整 MCP 地址，使用指定的邮箱账号登录 Access 并授权。在“自动”（Auto）模式下新建对话，选中该应用，按“验证连接”一节检查工具。
-3. 升级后，如果 Gemini 提供同步选项，请重新同步工具定义。更换连接时，请先保留旧连接，等新连接通过同样的检查后再移除。
-
-如果 Gemini 提示重定向地址被拒绝，请点击“复制重定向 URI”（Copy redirect URI），将复制的地址原样添加到该应用的 Managed OAuth 回调地址白名单中。保留 Access 的身份限制。
+1. 先按“Cloudflare Tunnel”一节完成配置。打开 [Gemini 连接器](https://gemini.google.com/customize/connectors)，点击“创建自定义应用”，粘贴 MCP 服务器网址。
+2. 点击“继续”前先展开“其他设置”，点击“复制重定向 URI”（或 URL）。使用托管 OAuth 时，OAuth 客户端 ID 和密钥先留空。
+3. 将个人完整回调地址粘贴回 Union 向导并加入允许列表。也可手动在此 Access 应用的 Managed OAuth → Allowed redirect URIs 添加，保留已有条目和身份限制。若已允许，可直接前往验证。
+4. 返回 Gemini 点击“继续”，使用指定账号登录 Access 并授权，再以自动模式新建对话，选择此应用并验证工具。升级后若有同步选项，请重新同步工具定义，待新连接通过相同检查后再移除旧连接。
 
 ## 验证连接
 

@@ -72,9 +72,10 @@ In a private conversation with that recipient, select the dedicated connector an
 
 Replace the hostname in `https://mcp.example.com/mcp` with your protected hostname. Use the full URL in your client.
 
-Complete the Cloudflare section. In Gemini Settings → Connected apps add a custom app with the selected URL. Authorize the intended identity through Access. Start a new chat in Auto mode, select the app and verify tools. After upgrades refresh schemas where available. Keep the existing connector until a replacement passes the same checks.
-
-If Gemini reports a rejected redirect, use Copy redirect URI in Gemini. Add that exact callback to the application's Managed OAuth allowed list. Keep the Access identity policy.
+1. Complete the Cloudflare section. Open [Gemini Connectors](https://gemini.google.com/customize/connectors), choose **Create custom app**, and paste the MCP server URL.
+2. Before selecting **Continue**, expand **Additional settings** and use **Copy redirect URI** (or URL). With Managed OAuth, leave the client ID and secret blank.
+3. Paste the exact personal redirect URL into the Union wizard and add it to the allowlist. For manual setup, add it to this Access application's Managed OAuth → Allowed redirect URIs. Keep existing entries and the Access identity policy. If already allowed, proceed to verification.
+4. Return to Gemini, select **Continue**, and authorize the intended account. Start a new chat in Auto mode, select the app, and verify the tools. After upgrades refresh schemas where available. Keep the existing connector until a replacement passes the same checks.
 
 ## Verification and cleanup
 

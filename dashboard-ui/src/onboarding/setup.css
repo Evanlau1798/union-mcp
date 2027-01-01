@@ -207,6 +207,14 @@
   overflow-wrap: anywhere;
 }
 .setup-form > .setup-scroll { flex: 1 1 auto; }
+@media (max-width: 799px), (max-height: 559px) {
+  .setup-form > .setup-gemini-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .setup-gemini-footer > .setup-mobile-back { grid-column: 1 / -1; justify-self: start; }
+  .setup-form > .setup-gemini-footer > button { padding-inline: .625rem; }
+}
 @media (min-width: 800px) and (min-height: 560px) {
   .setup-dialog { width: min(49rem, calc(100vw - 3rem)) !important; }
   .setup-shell {

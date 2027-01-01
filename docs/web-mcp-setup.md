@@ -169,8 +169,8 @@ Before publishing any route, configure the Access protection in section 3.3.
    ```text
    https://mcp.example.com/mcp
    ```
-4. Click **Next** and complete the Cloudflare Access / OAuth sign-in flow in your browser using the authorized account.
-5. If OAuth registration fails, verify the exact callback and DCR settings in Access. Keep credentials out of chat.
+4. Before selecting **Continue**, expand **Additional settings** and use **Copy redirect URI** (or URL). With Managed OAuth/DCR, leave the OAuth client ID and secret blank.
+5. Paste the exact personal HTTPS redirect URL into the Union wizard and add it to the allowlist, or manually add it to this Access application's Managed OAuth → Allowed redirect URIs. Keep existing entries and the authorized identity policy. Return to Gemini, select **Continue**, and complete the OAuth sign-in with the authorized account. Keep credentials out of chat.
 6. Save the app (for example `Union MCP`), open its details page, wait for actions to finish loading, and check for the expected actions, including `run`, `browser_use`, and `computer_use`.
 
 ### 3.5 Using and Syncing Schemas in Gemini

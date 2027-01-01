@@ -384,9 +384,6 @@ export function platformDefaultRedirectUris(platform?: string): string[] {
       'https://chatgpt.com/connector/oauth/*',
     ];
   }
-  if (platform === 'gemini') {
-    return ['https://vertexaisearch.cloud.google.com/oauth-redirect'];
-  }
   return [];
 }
 

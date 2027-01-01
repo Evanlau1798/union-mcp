@@ -43,6 +43,29 @@ test('retry checks a confirmed callback first without repeating a successful wri
   assert.equal(writes,0);
 });
 
+test('Gemini adds only its personal callback, confirms it by readback and does not rewrite an already-allowed URI', async () => {
+  const personal = 'https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-000000000000000000000001';
+  const existing = ['https://keep.example.com/callback', 'https://chatgpt.com/connector/oauth/*'];
+  const expected = [...existing, personal];
+  let oauth = { enabled: true, dynamic_client_registration: { enabled: true, allowed_uris: existing } };
+  const methods = [];
+  const apply = () => addCloudflareRedirectUri({ ...input, redirect_uri: personal }, async (_, req) => {
+    methods.push(req.method);
+    if (req.method === 'PUT') {
+      oauth = JSON.parse(req.body).oauth_configuration;
+      assert.equal(oauth.enabled, true);
+      assert.equal(oauth.dynamic_client_registration.enabled, true);
+      assert.deepEqual(oauth.dynamic_client_registration.allowed_uris, expected);
+      return success(app); // Cloudflare omits the configuration, requiring a fresh readback.
+    }
+    return success({ ...app, oauth_configuration: oauth });
+  });
+  assert.deepEqual((await apply()).allowed_uris, expected);
+  assert.deepEqual(methods, ['GET', 'PUT', 'GET']);
+  assert.deepEqual((await apply()).allowed_uris, expected);
+  assert.deepEqual(methods, ['GET', 'PUT', 'GET', 'GET']);
+});
+
 for(const mode of ['lost','invalid','server','timeout','timeout-absent','changed','missing','wrong-initial']){
   test('fallback OAuth PUT checks before compensation: '+mode,async()=>{
     const {provisionCloudflare}=await import('../dist/dashboard-cloudflare.js');

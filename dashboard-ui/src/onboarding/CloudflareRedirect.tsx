@@ -1,5 +1,7 @@
-import { ApiError } from '@/api';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, ApiError, type CfTokenStatus } from '@/api';
 import { t } from '@/i18n';
+import type { ChannelView } from '@/types';
 import { GlassInput } from '@/components/liquid-glass';
 import { FieldLink } from '@/components/ChannelSetup';
 import { label } from './words';
@@ -31,7 +33,7 @@ export function isCfKeyAuthError(err: unknown): 'expired' | 'missing' | 'forbidd
 
 export function validRedirectUriInput(raw: string): boolean {
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.includes('*')) return false;
+  if (!trimmed || trimmed.length > 512 || trimmed.includes('*')) return false;
   try {
     const u = new URL(trimmed);
     const rawHost = u.hostname.toLowerCase();
@@ -44,40 +46,96 @@ export function validRedirectUriInput(raw: string): boolean {
   }
 }
 
+export function isMcpEndpoint(uri: string, publicUrl: unknown): boolean {
+  if (typeof publicUrl !== 'string') return false;
+  try {
+    const url = new URL(uri);
+    return url.origin === new URL(publicUrl).origin && /^\/mcp\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function callbackBinding(channel?: ChannelView) {
+  return channel && JSON.stringify([
+    channel.channel_id, channel.created_at, channel.config.public_url, channel.config.issuer, channel.config.audience,
+    channel.config.cf_account_id, channel.config.cf_access_app_id,
+  ]);
+}
+
+export function callbackHostname(publicUrl: unknown): string | undefined {
+  if (typeof publicUrl !== 'string') return undefined;
+  try { return new URL(publicUrl).hostname; }
+  catch { return undefined; }
+}
+
+export function useCallbackTokenStatus(enabled: boolean, ephemeralToken?: string) {
+  const [status, setStatus] = useState<CfTokenStatus>();
+  useEffect(() => {
+    setStatus(undefined);
+    if (!enabled || ephemeralToken) return;
+    let active = true;
+    void api.cfTokenStatus().then(result => {
+      if (active) setStatus(result);
+    }).catch(() => { /* Adding the callback can still check the key. */ });
+    return () => { active = false; };
+  }, [enabled, ephemeralToken]);
+  return {
+    configured: Boolean(ephemeralToken || status?.configured),
+    manual: !ephemeralToken && Boolean(status && ['missing', 'expired', 'invalid', 'forbidden'].includes(status.status)),
+  };
+}
+
 export function CloudflareRedirectHelper({
   uri,
   disabled,
   invalid,
+  gemini,
+  confirmed,
+  manualOpen,
+  feedback,
   onUriChange,
 }: {
   uri: string;
   disabled?: boolean;
   invalid?: boolean;
+  gemini?: boolean;
+  confirmed?: boolean;
+  manualOpen?: boolean;
+  feedback?: ReactNode;
   onUriChange: (next: string) => void;
 }) {
+  const geminiHint = confirmed ? cfLabel('geminiConfirmedHint') : uri.trim() ? cfLabel('geminiPendingHint') : label('geminiCallbackNote');
   return (
-    <div className="grid min-w-0 gap-2">
-      <label htmlFor="cf-auto-redirect" className="text-[13px] font-medium">{cfLabel('redirectTitle')}</label>
+    <div className={gemini ? 'grid min-w-0 gap-1' : 'grid min-w-0 gap-2'}>
+      <label htmlFor="cf-auto-redirect" className={gemini ? 'sr-only' : 'text-[13px] font-medium'}>{cfLabel(gemini ? 'geminiRedirectTitle' : 'redirectTitle')}</label>
+      {gemini && <p id="cf-redirect-hint">{geminiHint}</p>}
       <GlassInput
         id="cf-auto-redirect"
         size="lg"
         material="tinted"
         optics={{ shadow: 0 }}
-        className="w-full"
+        className="w-full min-w-0"
         clearLabel={t('清除')}
         spellCheck={false}
+        autoComplete="off"
+        inputMode="url"
         disabled={disabled}
         aria-invalid={invalid || undefined}
-        placeholder={cfLabel('redirectPlaceholder')}
+        aria-describedby={invalid ? 'setup-error' : 'cf-redirect-hint'}
+        placeholder={gemini ? 'https://…' : cfLabel('redirectPlaceholder')}
         value={uri}
         onValueChange={onUriChange}
       />
-      <p className="muted text-xs leading-relaxed">{cfLabel('redirectHint')}</p>
-      <details>
-        <summary>{cfLabel('manualCallback')}</summary>
-        <p>{label('exact')}</p>
-        <FieldLink field="audience" />
-      </details>
+      {feedback}
+      {!gemini && <>
+        <p id="cf-redirect-hint" className="muted text-xs leading-relaxed">{cfLabel('redirectHint')}</p>
+        <details open={manualOpen || undefined}>
+          <summary>{cfLabel('manualCallback')}</summary>
+          <p>{label('exact')}</p>
+          <FieldLink field="audience" />
+        </details>
+      </>}
     </div>
   );
 }

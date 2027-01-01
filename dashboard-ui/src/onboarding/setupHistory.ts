@@ -1,10 +1,29 @@
-import { useContext, useLayoutEffect, useState } from 'react';
-import { NavigationContext, type SetupLocation } from '@/navigation';
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { NavigationContext, type SetupFlow, type SetupLocation } from '@/navigation';
 import { makeDraft, initial, emptyCfDraft, type Page, type Platform, type Values, type CfDraft } from './flow';
 import { initialWizardState, restoredSteps } from './wizardState';
 import type { ChannelKind, ChannelView } from '@/types';
 
 type Options=Parameters<typeof initialWizardState>[0];
+
+export type CallbackReceipt = { key: string; uris: string[]; uri?: string };
+
+export function useGeminiCallbackReceipt(open: boolean, flow?: SetupFlow) {
+  // Browser navigation remounts each wizard step. The receipt belongs to the open dialog.
+  const scope = useMemo(() => ({ open, flow }), [open, flow]);
+  const active = useRef<typeof scope | undefined>(undefined);
+  const [saved, setSaved] = useState<{ scope: typeof scope; receipt: CallbackReceipt }>();
+  useLayoutEffect(() => {
+    active.current = scope;
+    setSaved(undefined);
+    return () => { active.current = undefined; };
+  }, [scope]);
+
+  function remember(receipt?: CallbackReceipt) {
+    if (open && active.current === scope) setSaved(receipt ? { scope, receipt } : undefined);
+  }
+  return [saved?.scope === scope ? saved.receipt : undefined, remember] as const;
+}
 
 function restore(step:SetupLocation|undefined, options:Options){
   const draft=step?.draft;

@@ -24,7 +24,7 @@ export function Launch({platform, configure}: { platform: Platform; configure?: 
     configure && platform === 'gemini' ? 'https://gemini.google.com/customize/connectors' : service[platform];
   if (!url) return null;
   const route = !configure ? undefined : platform === 'chatgpt' ? say('plugins') :
-    platform === 'grok' ? 'Connectors' : platform === 'gemini' ? 'Settings → Connectors' : undefined;
+    platform === 'grok' ? 'Connectors' : undefined;
   return <OfficialLink className="setup-link" url={url} route={route}>
     {configure && platform === 'chatgpt' ? say('plugins') :
       configure && platform === 'gemini' ? label('geminiConnectors') : label('open', title(platform))}
@@ -32,9 +32,9 @@ export function Launch({platform, configure}: { platform: Platform; configure?: 
 }
 
 export function PlatformSetup({
-  platform, channel, autoRedirect, onEnableAutoRedirect, confirmedUris,
+  platform, channel, autoRedirect, onEnableAutoRedirect, confirmedUris, manualOpen,
 }: {
-  platform: Platform; channel: ChannelView; confirmedUris?: string[]; autoRedirect?: ReactNode; onEnableAutoRedirect?: () => void;
+  platform: Platform; channel: ChannelView; confirmedUris?: string[]; autoRedirect?: ReactNode; onEnableAutoRedirect?: () => void; manualOpen?: boolean;
 }) {
   if (channel.kind === 'stdio_openai_tunnel') {
     const id = channel.config.tunnel_id;
@@ -111,25 +111,12 @@ export function PlatformSetup({
   }
   if (platform === 'gemini') {
     return <>
-      <Launch platform={platform} configure />
-      <ol className="setup-plugin-steps">
-        <li>
-          <p>{label('gemini')}</p>
-          <Transfer name={label('mcpServerUrl')} value={settings} />
-        </li>
-        <li><p>{label('geminiOAuthNote')}</p></li>
-        <li><p>{label('geminiCallbackNote')}</p></li>
-      </ol>
-      {autoRedirect ?? <details>
-        <summary>{label('callback')}</summary>
-        {onEnableAutoRedirect && (
-          <button type="button" className="setup-link mb-2 text-[13px]" onClick={onEnableAutoRedirect}>
-            {cfLabel('useApiCallback')} →
-          </button>
-        )}
-        <p>{label('exact')}</p>
-        <FieldLink field="audience" />
-      </details>}
+      <div className="grid min-w-0 gap-1">
+        <Launch platform={platform} configure />
+        <p>{label('gemini')}</p>
+        <CopyButton inlineFeedback value={settings} label={label('copyValue', label('mcpServerUrl'))} />
+      </div>
+      {autoRedirect}
     </>;
   }
   return <>
@@ -145,7 +132,7 @@ export function PlatformSetup({
       <Launch platform={platform} configure />
       <Transfer name="MCP URL" value={settings} />
     </>}
-    {autoRedirect ?? <details>
+    {autoRedirect ?? <details open={manualOpen || undefined}>
       <summary>{label('callback')}</summary>
       {onEnableAutoRedirect && (
         <button type="button" className="setup-link mb-2 text-[13px]" onClick={onEnableAutoRedirect}>

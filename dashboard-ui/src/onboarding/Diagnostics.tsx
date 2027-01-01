@@ -60,7 +60,7 @@ export function useDiagnostics(channel: ChannelView | undefined, enabled:boolean
     {outcome && canDiagnose && !healthy &&
       <button type="button" className="setup-link" onClick={retry}>{label('diagnose')}</button>}
   </div>:null;
-  return {block,pane,canDiagnose};
+  return {block,pane,canDiagnose,healthy};
 }
 
 export type Offer={id:string;local:boolean;configured?:boolean};

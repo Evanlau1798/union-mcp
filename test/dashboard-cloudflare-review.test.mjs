@@ -294,13 +294,10 @@ test('inspectCloudflare falls back to Cloudflare default account email name and 
   assert.equal(fromChannel.suggested_email, null); // Legacy channel without verified account ownership.
 });
 
-test('provisionCloudflare pre-registers ChatGPT and Gemini OAuth redirect URIs and falls back if wildcard rejected', async t => {
+test('provisionCloudflare only pre-registers ChatGPT callbacks; Gemini uses its exact personal callback', async t => {
   assert.deepEqual(platformDefaultRedirectUris('chatgpt'), [
     'https://chatgpt.com/connector_platform_oauth_redirect',
     'https://chatgpt.com/connector/oauth/*',
-  ]);
-  assert.deepEqual(platformDefaultRedirectUris('gemini'), [
-    'https://vertexaisearch.cloud.google.com/oauth-redirect',
   ]);
   assert.deepEqual(platformDefaultRedirectUris('muse'), []);
 
@@ -318,7 +315,13 @@ test('provisionCloudflare pre-registers ChatGPT and Gemini OAuth redirect URIs a
     if (method === 'POST' && u.pathname.endsWith('/access/apps')) {
       const uris = body?.oauth_configuration?.dynamic_client_registration?.allowed_uris ?? [];
       if (rejectWildcard && uris.some(item => item.includes('*'))) return cfJson(null, 400);
-      if (body?.oauth_configuration) postedOauth.push(uris);
+      if (body?.oauth_configuration) {
+        assert.equal(body.oauth_configuration.enabled, true);
+        assert.equal(body.oauth_configuration.dynamic_client_registration.enabled, true);
+        assert.equal(body.oauth_configuration.dynamic_client_registration.allow_any_on_localhost, false);
+        assert.equal(body.oauth_configuration.dynamic_client_registration.allow_any_on_loopback, false);
+        postedOauth.push(uris);
+      }
       createdDomain=body.domain;
       return cfJson({ id: APP_ID, aud: AUD_TAG, domain: body.domain, name: body.name, type: 'self_hosted' });
     }
@@ -339,29 +342,27 @@ test('provisionCloudflare pre-registers ChatGPT and Gemini OAuth redirect URIs a
     return cfJson(null, 404);
   };
 
-  await provisionCloudflare(
-    {
-      api_token: API_TOKEN, account_id: ACCOUNT_ID, zone_id: ZONE_ID, subdomain: 'union-mcp-chatgpt',
-      allowed_email: 'owner@example.com', port: 28581, name: 'ChatGPT CF',
-      onboarding_platform: 'chatgpt', autostart: false, start_immediately: false, cloudflared_executable: cfExe,
-    },
-    { channels: manager, store, boundPort: 55905, fetchImpl: makeFetch() },
-  );
+  const base = {
+    api_token: API_TOKEN, account_id: ACCOUNT_ID, zone_id: ZONE_ID,
+    allowed_email: 'owner@example.com', autostart: false, start_immediately: false, cloudflared_executable: cfExe,
+  };
+  const provision = (subdomain, port, name, onboarding_platform) => provisionCloudflare(
+    { ...base, subdomain, port, name, onboarding_platform }, { channels: manager, store, boundPort: 55905, fetchImpl: makeFetch() });
+  await provision('union-mcp-chatgpt', 28581, 'ChatGPT CF', 'chatgpt');
   assert.deepEqual(postedOauth.at(-1), [
     'https://chatgpt.com/connector_platform_oauth_redirect',
     'https://chatgpt.com/connector/oauth/*',
   ]);
 
   rejectWildcard = true;
-  await provisionCloudflare(
-    {
-      api_token: API_TOKEN, account_id: ACCOUNT_ID, zone_id: ZONE_ID, subdomain: 'union-mcp-chatgpt-2',
-      allowed_email: 'owner@example.com', port: 28591, name: 'ChatGPT CF 2',
-      onboarding_platform: 'chatgpt', autostart: false, start_immediately: false, cloudflared_executable: cfExe,
-    },
-    { channels: manager, store, boundPort: 55905, fetchImpl: makeFetch() },
-  );
+  await provision('union-mcp-chatgpt-2', 28591, 'ChatGPT CF 2', 'chatgpt');
   assert.deepEqual(postedOauth.at(-1), ['https://chatgpt.com/connector_platform_oauth_redirect']);
+
+  const gemini = await provision('union-mcp-gemini', 28601, 'Gemini CF', 'gemini');
+  assert.deepEqual(postedOauth.at(-1), []);
+  assert.deepEqual(gemini.cloudflare.preconfigured_redirect_uris, []);
+  assert.deepEqual(gemini.channel.config.cf_initial_redirect_uris, []);
+  assert.deepEqual(platformDefaultRedirectUris('gemini'), []);
 });
 
 test('UX60 scopes suggested email and partial Organization permissions to the selected account', async () => {

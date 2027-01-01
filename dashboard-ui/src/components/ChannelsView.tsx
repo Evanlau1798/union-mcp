@@ -1,6 +1,8 @@
 import {useNavigation} from '@/navigation';
 import { ChannelCheck } from '@/onboarding/ChannelCheck';
 import { label } from '@/onboarding/words';
+import { title } from '@/onboarding/flow';
+import { pendingSetupPlatform } from '@/onboarding/wizardState';
 import { ChannelCopy, canResumeSetup, channelHealth } from './ConnectionGuide';
 import { t } from '@/i18n';
 import { channelText as c } from './channelCopy';
@@ -126,6 +128,8 @@ export function ChannelList({
               const port = typeof ch.config.port === 'number' ? ch.config.port : null;
               const isBusy = busyChannel === ch.channel_id;
               const allServicesRunning = hasServices && runningServices >= ch.service_names.length;
+              const canResume = canManageChannels && canResumeSetup(ch);
+              const pendingPlatform = canResume ? pendingSetupPlatform(ch) : undefined;
 
               const metaParts: string[] = [badgeFor(ch)];
               if (ch.managed && usesExternalTunnel(ch)) {
@@ -176,9 +180,11 @@ export function ChannelList({
                   </div>
 
                   <div className="channel-actions flex min-w-0 flex-wrap items-center justify-end gap-2">
-                    {canManageChannels && canResumeSetup(ch) ? (
+                    {canResume ? (
                       <GlassButton size="sm" pull={false} material="tinted" className="chip link" aria-haspopup="dialog"
-                        onClick={() => onOpenAdd(ch)}>{label(ch.setup_checks?.length ? 'checkAgain' : 'resume')}</GlassButton>
+                        onClick={() => onOpenAdd(ch)}>
+                        {pendingPlatform ? label('continueChannel', title(pendingPlatform)) : label(ch.setup_checks?.length ? 'checkAgain' : 'resume')}
+                      </GlassButton>
                     ) : null}
                     <ChannelCopy channel={ch} />
                     <GlassButton

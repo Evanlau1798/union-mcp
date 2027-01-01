@@ -451,7 +451,13 @@ test('CloudflareTokenStore verifies, caches, uses saved token across calls, dete
     store,
   );
   assert.ok(redir.allowed_uris.includes('https://muse.ai/cb'));
-
+  const personal = 'https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-000000000000000000000001';
+  const addGemini = () => addCloudflareRedirectUri({ hostname: 'saved.example.com', redirect_uri: personal }, fetchImpl, store);
+  const expected = [...redir.allowed_uris, personal];
+  assert.deepEqual((await addGemini()).allowed_uris, expected);
+  const beforeRetry = baseCf.calls.length;
+  assert.deepEqual((await addGemini()).allowed_uris, expected);
+  assert.ok(baseCf.calls.slice(beforeRetry).every(c => c.method === 'GET'));
   // Upstream 401 marks store expired and surfaces CF_TOKEN_EXPIRED
   expired = true;
   await assert.rejects(
