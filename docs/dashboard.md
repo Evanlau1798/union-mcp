@@ -99,7 +99,7 @@ In Work you can create a group or start a local task. On a phone the menu opens 
 
 An accepted event does not prove that the plugin can sign in. If ChatGPT shows **Authentication needs updating**, open [Plugins](https://chatgpt.com/plugins), select the original plugin, then **Settings → Reconnect**. Complete sign-in before testing with a new message. Changing the grant duration alone cannot restore an expired sign-in. In Dots message settings, set the reminder after signing in. It is an estimate stored only in this browser and displayed on that page one day early (six hours early for a one-day grant). Union cannot see the provider's exact grant expiry and does not hold ChatGPT's refresh token.
 
-In v1.4.0 the dashboard enables Work locally by default. Connecting an AI for tool calls does not pair it for messages. See [Work configuration](configuration.md#work-on-local-and-remote-hosts) for managed channels, standalone hosts and opt-out controls.
+The dashboard enables Work locally by default. Connecting an AI for tool calls does not pair it for messages. See [Work configuration](configuration.md#work-on-local-and-remote-hosts) for managed channels, standalone hosts and opt-out controls.
 
 **Dots → Messages → Background DM instructions** offers an optional template when direct messages are subscribed. Review the text first. It lets your paired dot read new DMs one at a time and send a text reply in the same chat, including after you leave. It excludes groups, previous messages, commands and files. In your dot’s profile, choose **Customize → Instructions**, append only the text you agree to, keep your existing instructions and save. Remove that paragraph to withdraw the instruction. Pause notifications in Union to stop new deliveries.
 
