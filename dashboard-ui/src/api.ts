@@ -157,6 +157,11 @@ export type CfTokenStatus = {
   expires_on: string | null;
 };
 
+export type CfRedirectPayload = {
+  channel_id: string; created_at: number; hostname: string; redirect_uri: string;
+  api_token?: string; account_id?: string; app_id?: string;
+};
+
 export const api = {
   language: (language?: Language) => request<LanguageState>('/api/language',
     language ? { method: 'PUT', body: JSON.stringify({ language }) } : undefined),
@@ -263,9 +268,11 @@ export const api = {
     started:boolean;
     cloudflare:{account_id:string;app_id:string;tunnel_id:string;hostname:string;team_domain:string;preconfigured_redirect_uris:string[]};
   }>('/api/cloudflare/provision',{method:'POST',body:JSON.stringify(payload)}),
-  cfRedirectUri:(payload:{channel_id:string;created_at:number;api_token?:string;redirect_uri:string;account_id?:string;app_id?:string;hostname:string})=>request<{
+  cfRedirectUri:(payload:CfRedirectPayload)=>request<{
     app_id:string;allowed_uris:string[];
   }>('/api/cloudflare/redirect-uri',{method:'POST',body:JSON.stringify(payload)}),
+  cfGeminiClient:(payload:CfRedirectPayload)=>request<{client_id:string;client_secret:string}>(
+    '/api/cloudflare/gemini-client',{method:'POST',body:JSON.stringify(payload),cache:'no-store'}),
   createChannel(payload: Record<string, unknown>): Promise<{ channel: ChannelView }> {
     return request('/api/channels', {
       method: 'POST',

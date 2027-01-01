@@ -172,7 +172,7 @@ const phrases = {
   skipManualAttach: ['略過更新，改為手動處理回呼網址', 'Skip and add callback manually', '跳过更新，改为手动处理回调地址', '更新せず手動でコールバックを設定する'],
   redirectTitle: ['OAuth 回呼網址（redirect_uri）', 'OAuth callback URL (redirect_uri)', 'OAuth 回调地址（redirect_uri）', 'OAuth コールバック URL（redirect_uri）'],
   geminiRedirectTitle: ['Gemini 重新導向網址', 'Gemini redirect URL', 'Gemini 重定向网址', 'Gemini リダイレクト URL'],
-  alreadyAllowed: ['已允許回呼，前往驗證', 'Callback already allowed — verify', '已允许回调，前往验证', 'コールバックを許可済み・確認へ'],
+  alreadyAllowed: ["我已手動允許回呼","I manually allowed the callback","我已手动允许回调","手動で許可しました"],
   redirectHint: [
     '貼上平台顯示的完整回呼網址，按下方按鈕加入。',
     'Paste the exact callback URL from the platform and select Add below.',

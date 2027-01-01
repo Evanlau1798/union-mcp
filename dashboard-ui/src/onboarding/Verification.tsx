@@ -9,6 +9,7 @@ import { t } from '@/i18n';
 import { Launch } from './Platform';
 import { check, clearChannelProgress, title, type Platform } from './flow';
 import { label } from './words';
+import { geminiClientLabel } from './geminiClientWords';
 
 type Ticket = {id: string; code: string; expires_at: number};
 type State = {state: 'expired' | 'locked' | 'pending' | 'unavailable' | 'interrupted'} | {
@@ -113,7 +114,7 @@ export function Verification({platform, channel, complete, inspect}: {
   </>;
   if (!ticket) return <p role="status">{t('檢查中...')}</p>;
   return <>
-    <p>{label(platform === 'chatgpt' || platform === 'gemini' ? 'at' : 'connector')}</p>
+    <p>{platform === 'gemini' ? geminiClientLabel('auto') : label(platform === 'chatgpt' ? 'at' : 'connector')}</p>
     <div className="grid min-w-0 gap-1.5">
       <CopyButton inlineFeedback keepTogether={ticket.code} label={label('copyTest')} value={label(platform === 'muse' ? 'verifyTool' : 'challenge', ticket.code)} />
     </div>

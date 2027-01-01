@@ -47,7 +47,7 @@ async function preview(t,allowSetup=false){
       assert.equal(res.status,200);
       headers.cookie=res.headers.get('set-cookie').split(';')[0];
       headers['x-union-csrf']=(await res.json()).csrf_token;
-      return {app,call:async (url,data)=>{
+      return {app,headers,call:async (url,data)=>{
         const r=await fetch(app.url+url,{method:data?'POST':'GET',headers,body:JSON.stringify(data)});
         return {status:r.status,data:await r.json()};
       }};
@@ -69,7 +69,23 @@ test('preview port alone never enables service writes, LAN recovery or mail, eve
     assert.match(await (await fetch(app.url+'/')).text(),/data-preview="work"/);
     assert.equal((await call('/api/control/freeze',{frozen:true})).status,403);
     assert.equal((await call('/api/work/mail',{action:'noop'})).status,403);
+    assert.equal((await call('/api/cloudflare/gemini-client',{})).data.code,'PREVIEW_ONLY');
     assert.equal((await call('/api/auth/logout',{})).status,200);
+  }finally{await app.close();}
+});
+
+test('Gemini onboarding requires a local session, origin and CSRF before checking the selected channel',async t=>{
+  const {start}=await preview(t,true);
+  const {app,headers,call}=await start();
+  const url='/api/cloudflare/gemini-client';
+  try{
+    const send=h=>fetch(app.url+url,{method:'POST',headers:h,body:'{}'});
+    assert.equal((await send({origin:app.url})).status,401);
+    assert.equal((await send({...headers,'x-union-csrf':'different'})).status,403);
+    assert.equal((await send({...headers,origin:'https://unrelated.example.org'})).status,403);
+    const result=await call(url,{channel_id:'missing',created_at:3,hostname:'test.example.org',
+      redirect_uri:'https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-0123456789abcdef01234567'});
+    assert.deepEqual([result.status,result.data.code],[404,'CF_NOT_FOUND']);
   }finally{await app.close();}
 });
 

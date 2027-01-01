@@ -7,6 +7,7 @@ import { cfLabel } from './cfAutoWords';
 import { PlatformSetup } from './Platform';
 import { title, type Platform } from './flow';
 import { label } from './words';
+import { geminiClientLabel } from './geminiClientWords';
 
 export function PlatformAttachment({ channel, platform, clients, blocked, recheck, diagnosticPane, diagnosticHealthy, notStarted, confirmedUris,
   callbacksReadBack, autoRedirect, manualOpen, onEnableAutoRedirect, onRestartChoice }: {
@@ -38,8 +39,8 @@ export function PlatformAttachment({ channel, platform, clients, blocked, rechec
       <summary>{label('geminiHelp')}</summary>
       <div className="grid min-w-0 gap-2">
         <p>{label('geminiManualCallback')}</p>
-        <p>{label('geminiOAuthNote')}</p>
         <p>{label('geminiCallbackError')}</p>
+        <p>{geminiClientLabel('manual')}</p>
         <div><FieldLink field="audience" /></div>
         {diagnosticHealthy && diagnosticPane}
         {callbackList && <div><p>{callbackLabel}</p>{callbackList}</div>}

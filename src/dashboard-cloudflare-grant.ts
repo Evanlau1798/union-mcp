@@ -1,3 +1,4 @@
+import {accessAppRoute} from './dashboard-cloudflare-access.js';
 import * as z from 'zod/v4';
 import {createHash} from 'node:crypto';
 import {UnionError} from './errors.js';
@@ -20,8 +21,6 @@ const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value,(_,
   v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)).digest('hex');
 const duration=(v:unknown)=>typeof v==='string'&&/^(?:\d+[hms]){1,3}$/.test(v)?v:null;
 const seconds=(v:unknown)=>duration(v)?.match(/\d+[hms]/g)?.reduce((a,u)=>a+parseInt(u)*({h:3600,m:60,s:1}[u.slice(-1)]??0),0);
-const isAccount=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{32}$/i.test(v);
-const isApp=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f-]{8,64}$/i.test(v);
 function policyState(app:Row){
   if(!Array.isArray(app.policies)||!app.policies.length)return mismatch();
   return app.policies.map(({id,uid,created_at,updated_at,reusable,...rest})=>reusable?{id,...rest}:rest);
@@ -40,24 +39,7 @@ export async function manageGrant(raw:unknown,options:Options){
   const http=options.fetchImpl??fetch;
   return withResolvedToken(undefined,options.tokenStore,async token=>{
     const get=<T>(route:string)=>cfCall<T>(http,token,'GET',route);
-    let {account,id}=target;
-    if(!account&&!id){
-      const zones=await get<Array<{name:string;account:{id:string}}>>('/zones?status=active&per_page=50');
-      const accounts=new Set(zones.filter(z=>target.domain.endsWith('.'+z.name)||target.domain===z.name).map(z=>z.account?.id));
-      if(accounts.size!==1)return mismatch();
-      account=[...accounts][0];
-    }
-    if(!isAccount(account))return mismatch();
-    const root='/accounts/'+account+'/access';
-    const org=await get<Row>(root+'/organizations');
-    if(org.auth_domain!==target.issuer)return mismatch();
-    if(!id){
-      const matches=(await get<Row[]>(root+'/apps?per_page=100')).filter(a=>a.domain===target.domain&&a.aud===target.aud);
-      if(matches.length!==1)return mismatch();
-      id=matches[0].id;
-    }
-    if(!isApp(id))return mismatch();
-    const route=root+'/apps/'+id;
+    const {id,route}=await accessAppRoute(target,get);
     const inspect=async()=>{
       const app=await get<Row>(route);
       const oauth=app.oauth_configuration as Row|undefined;

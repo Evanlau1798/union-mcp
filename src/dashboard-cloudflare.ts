@@ -1,3 +1,5 @@
+import { registerGeminiClient } from './dashboard-cloudflare-gemini.js';
+import { lookupTeamDomain } from './dashboard-cloudflare-access.js';
 import { configureWake } from './dashboard-cloudflare-wake.js';
 import {grantDays,grantFor,manageGrant} from './dashboard-cloudflare-grant.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -25,7 +27,6 @@ import {
 const HEX32 = /^[0-9a-f]{32}$/i;
 const APP_UUID = /^[0-9a-f-]{8,64}$/i;
 const SUBDOMAIN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const TEAM_DOMAIN = /^[a-z0-9-]+\.cloudflareaccess\.com$/i;
 
 export const CLOUDFLARE_TOKEN_TEMPLATE_URL =
   'https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=' +
@@ -65,15 +66,6 @@ const redirectUriSchema = z.object({
   hostname: z.string().trim().toLowerCase().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/).optional(),
   redirect_uri: z.url().max(512).refine(validRedirectUri, 'Provide an exact HTTPS callback URI without wildcards or localhost.'),
 }).strict().refine(v => Boolean((v.account_id && v.app_id) || v.hostname), 'Provide account_id + app_id or hostname.');
-
-async function lookupTeamDomain(fetchImpl: FetchLike, token: string, accountId: string): Promise<string | null> {
-  const { status, data } = await cfRequest<{ auth_domain?: string }>(fetchImpl, token, 'GET', `/accounts/${accountId}/access/organizations`);
-  if (status === 401 || status === 403) throw cfHttpError(status,data);
-  if (status === 404) return null;
-  if (status < 200 || status >= 300 || data.success !== true) throw cfHttpError(status,data,'Unable to inspect the Access organization');
-  const domain = typeof data.result?.auth_domain === 'string' ? data.result.auth_domain.trim().toLowerCase() : '';
-  return TEAM_DOMAIN.test(domain) ? domain : null;
-}
 
 export async function inspectCloudflare(
   raw: unknown,
@@ -386,8 +378,8 @@ export async function addCloudflareRedirectUri(
 }
 
 const CF_STATUS: Record<string, number> = {
-  CF_UNAUTHORIZED: 401,
-  CF_TOKEN_EXPIRED: 401,
+  CF_UNAUTHORIZED: 401, CF_TOKEN_EXPIRED: 401,
+  GEMINI_CALLBACK_REQUIRED: 409, GEMINI_DCR_UNAVAILABLE: 502, GEMINI_DCR_UNCERTAIN: 502,
   CF_TOKEN_MISSING: 412,
   CF_FORBIDDEN: 403,
   HOSTNAME_IN_USE: 409,
@@ -447,6 +439,13 @@ export async function serveCloudflare(
     }
     if (method === 'POST') {
       const body = await readJsonBody(req);
+      if (pathname === '/api/cloudflare/gemini-client') {
+        sendJson(res, 201, await mutate(() => registerGeminiClient(body, {
+          channel: id => store.getChannel(id), config: id => channels.getConfiguration(id),
+          active: () => auth.isActive(session) && !res.destroyed, tokenStore,
+        })));
+        return;
+      }
       if(pathname==='/api/cloudflare/grant'){
         sendJson(res,200,await mutate(()=>manageGrant(body,{channel:id=>store.getChannel(id),config:id=>channels.getConfiguration(id),
           active:()=>auth.isActive(session),tokenStore})));

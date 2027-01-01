@@ -36,6 +36,7 @@ const workActions=new Set([
 const setupActions=new Set([
   '/api/connection-check','/api/tunnel-clients','/api/channels','/api/control/freeze','/api/downstream/disconnect',
   '/api/cloudflare/token','/api/cloudflare/inspect','/api/cloudflare/provision','/api/cloudflare/redirect-uri',
+  '/api/cloudflare/gemini-client',
 ]);
 
 export function previewAllows(mode:Preview|undefined,pathname:string,method:string){

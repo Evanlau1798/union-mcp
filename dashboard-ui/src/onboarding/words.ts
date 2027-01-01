@@ -159,7 +159,7 @@ const phrases = {
   gemini: ["點「建立自訂應用程式」，貼上這個 MCP 伺服器網址。","Select Create custom app and paste this MCP server URL.","点击“创建自定义应用”，粘贴此 MCP 服务器网址。","「カスタムアプリを作成」を選び、この MCP サーバー URL を貼り付けます。"],
   geminiConnectors: ["開啟 Gemini 連接器設定","Open Gemini Connectors","打开 Gemini 连接器设置","Gemini コネクタ設定を開く"],
   mcpServerUrl: ["MCP 伺服器網址","MCP server URL","MCP 服务器网址","MCP サーバー URL"],
-  geminiOAuthNote: ["使用 Managed OAuth 時，OAuth 用戶端 ID 和密鑰先留空。","With Managed OAuth, leave the OAuth client ID and secret blank.","使用托管 OAuth 时，OAuth 客户端 ID 和密钥先留空。","Managed OAuth を使う場合は、OAuth クライアント ID とシークレットを空欄にします。"],
+  geminiOAuthNote: ["若 Gemini 要求 ID 和密鑰，核對回呼後即可建立專用用戶端。","If Gemini asks for an ID and secret, confirm the callback to create a dedicated client.","若 Gemini 要求 ID 和密钥，核对回调后即可创建专用客户端。","Gemini が ID とシークレットを求めたら、コールバックを確認して専用クライアントを作成します。"],
   geminiCallbackNote: ["按「繼續」前，在「其他設定」點「複製重新導向 URI／URL」，將完整網址貼在這裡。","Before you continue, open Additional settings, select Copy redirect URI (or URL), and paste the full URL here.","点击“继续”前，在“其他设置”中点击“复制重定向 URI／URL”，将完整网址粘贴在这里。","続行する前に「その他の設定」で「リダイレクト URI／URL をコピー」を選び、完全な URL をここに貼り付けます。"],
   geminiHelp: ["手動設定與排錯","Manual setup and troubleshooting","手动配置与排错","手動設定とトラブルシューティング"],
   geminiManualCallback: ["手動設定時，在這個 Cloudflare Access 應用程式啟用 Managed OAuth，將完整網址新增至 Allowed redirect URIs。保留原有項目和身分限制。","For manual setup, enable Managed OAuth in this Cloudflare Access app and add the full URL to Allowed redirect URIs. Keep existing entries and the identity policy.","手动配置时，在此 Cloudflare Access 应用中启用托管 OAuth，将完整网址添加到 Allowed redirect URIs。保留已有条目和身份限制。","手動設定では、対象の Cloudflare Access アプリで Managed OAuth を有効にし、完全な URL を Allowed redirect URIs に追加します。既存項目とアクセス制限は維持します。"],

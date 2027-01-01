@@ -143,7 +143,7 @@ The following branches cover manual setup from source.
 2. Copy [examples/union-http.example.json](../examples/union-http.example.json) to `<REPO_DIR>\.artifacts\union-http.json` with those values and `state_directory: "<REPO_DIR>\\.artifacts\\http-state"`.
 3. Copy [examples/start-http.example.ps1](../examples/start-http.example.ps1) to `<REPO_DIR>\.artifacts\start-http.ps1` pointing `UNION_MCP_HTTP_CONFIG` to `<REPO_DIR>\.artifacts\union-http.json`.
 4. Guide the user through Cloudflare Tunnel routing (`https://<host>` -> `http://127.0.0.1:<port>`) and Cloudflare Access OAuth app creation (details in [web-mcp-setup.md](web-mcp-setup.md)).
-5. Instruct the user to add `https://<host>/mcp` in Gemini (`https://gemini.google.com/customize/connectors`). Before selecting Continue, have them expand Additional settings, copy their exact redirect URI, and add it to the Access application's Managed OAuth allowlist using the wizard or Cloudflare. With Managed OAuth, leave the client ID and secret blank. Return to Gemini to continue and complete OAuth, then run the read-only verification prompt.
+5. Instruct the user to add `https://<host>/mcp` in Gemini (`https://gemini.google.com/customize/connectors`). Before selecting Continue, have them expand Additional settings, copy their exact redirect URI, and add it to the Access application's Managed OAuth allowlist using the wizard or Cloudflare. Leave the client ID and secret blank initially. If Gemini still rejects the confirmed callback and asks for credentials, the user can select **Gemini still rejects? Create dedicated client** in the wizard, then copy the ID and secret into the matching Gemini fields themselves. Complete OAuth and run the read-only verification prompt in Auto mode.
 
 ---
 

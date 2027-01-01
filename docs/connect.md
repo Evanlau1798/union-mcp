@@ -73,9 +73,10 @@ In a private conversation with that recipient, select the dedicated connector an
 Replace the hostname in `https://mcp.example.com/mcp` with your protected hostname. Use the full URL in your client.
 
 1. Complete the Cloudflare section. Open [Gemini Connectors](https://gemini.google.com/customize/connectors), choose **Create custom app**, and paste the MCP server URL.
-2. Before selecting **Continue**, expand **Additional settings** and use **Copy redirect URI** (or URL). With Managed OAuth, leave the client ID and secret blank.
+2. Before selecting **Continue**, expand **Additional settings** and use **Copy redirect URI** (or URL). Leave the OAuth client ID and secret blank initially.
 3. Paste the exact personal redirect URL into the Union wizard and add it to the allowlist. For manual setup, add it to this Access application's Managed OAuth → Allowed redirect URIs. Keep existing entries and the Access identity policy. If already allowed, proceed to verification.
-4. Return to Gemini, select **Continue**, and authorize the intended account. Start a new chat in Auto mode, select the app, and verify the tools. After upgrades refresh schemas where available. Keep the existing connector until a replacement passes the same checks.
+4. Return to Gemini and select **Continue**. If Gemini still rejects the redirect and asks for OAuth credentials, return to step 3 or 4 of the wizard and select **Gemini still rejects? Create dedicated client** after confirming the callback. If you allowed the URI manually, first paste it into the wizard to confirm it. Copy the ID and secret separately into the matching fields under Gemini **Additional settings**. Keep the wizard open until both values are copied. Give them only to Gemini and keep them out of chat.
+5. Complete sign-in with the authorized account, then return to the wizard to verify the connection. In Gemini, start a new chat in Auto mode, type `@`, and select the app. If registration is uncertain, check Cloudflare before trying another client. After upgrades refresh schemas where available. Keep the existing connector until a replacement passes the same checks.
 
 ## Verification and cleanup
 

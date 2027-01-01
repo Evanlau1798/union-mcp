@@ -115,6 +115,7 @@ export function PlatformSetup({
         <Launch platform={platform} configure />
         <p>{label('gemini')}</p>
         <CopyButton inlineFeedback value={settings} label={label('copyValue', label('mcpServerUrl'))} />
+        <p className="muted text-xs">{label('geminiOAuthNote')}</p>
       </div>
       {autoRedirect}
     </>;
